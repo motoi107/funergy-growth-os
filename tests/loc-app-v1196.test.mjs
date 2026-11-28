@@ -144,9 +144,12 @@ test('who gets the new view: a confirmed own row that matches the master and the
     await login(c2, 'Oscar'); assert.equal(mode(c2), null, 'office crew at a store'); }
   { const rows = ROWS0(); rows['Sal Lee'] = { aff: 'hq', store: '', support: [] }; const c2 = app({ rows }); c2.EMPS.find(e => e.name === 'Sal Lee').store = 'OFFICE'; c2.EMPS.find(e => e.name === 'Sal Lee').support = [];
     await login(c2, 'Sal Lee'); assert.equal(mode(c2), null, 'store leader at head office'); }
-  // AM whose assigned stores are not in affiliation + support → today
+  // v1233（UI案105 D1 A）：本部所属の AM は管轄の店を応援に入れなくてよい → 応援に S2 が無くても新しい見え方（見える店は前から管轄＋応援）
   { const c2 = app(); c2.EMPS.find(e => e.name === 'Amy Area').support = ['S1']; const rows = c2.ROWS; rows['Amy Area'].support = ['S1'];
-    await login(c2, 'Amy Area'); assert.equal(mode(c2), null, 'AM missing S2'); }
+    await login(c2, 'Amy Area'); assert.deepEqual(mode(c2), { kind: 'hq' }, 'head-office AM without S2 in support (v1233)'); }
+  // store-affiliated AM whose assigned store is neither the home store nor support → today (unchanged)
+  { const c2 = app(); c2.STORES0.find(s => s.id === 'S2').am = 'Ann Store';
+    await login(c2, 'Ann Store', { store: 'S1' }); assert.equal(mode(c2), null, 'store-affiliated AM missing S2'); }
   // no row, a malformed row, before the SQL, an older function, not signed in, network failure → today
   { const rows = ROWS0(); delete rows['Gina M']; const c2 = app({ rows }); await login(c2, 'Gina M'); assert.equal(mode(c2), null, 'no row'); }
   { const rows = ROWS0(); rows['Gina M'] = { aff: 'boss' }; const c2 = app({ rows }); await login(c2, 'Gina M'); assert.equal(mode(c2), null, 'bad row'); }

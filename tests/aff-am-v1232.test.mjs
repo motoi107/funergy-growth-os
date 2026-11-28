@@ -111,6 +111,9 @@ test('closed stores left in the store master AM column are not counted as assign
   const c = await world();
   assert.deepEqual(R(c, 'E-AM'), [], 'head-office AM with S1 + S2 as support: S8 is closed, so nothing is missing');
   assert.deepEqual(Array.from(T(c).suggest(emp(c, 'E-AM')).support), ['S1', 'S2'], 'the suggestion does not add the closed store either');
+  // 店舗所属の AM でも同じ（v1233 から「am」を見るのは本部所属以外だけ）：閉じた S8 が管轄に残っていても出ない
+  const c2 = await world(x => { x.STORES.find(s => s.id === 'S8').am = 'Bo Store'; });
+  assert.deepEqual(R(c2, 'E-AMS'), [], 'store-affiliated AM: the closed S8 in the AM column is not counted');
   // before the fix, a closed store kept the reason even after the GM set every store that can be chosen
   assert.ok(src.includes("uniq(amStoresOf(e.name)).filter(isActiveStore)"), 'assigned stores are the active ones');
 });
@@ -119,8 +122,9 @@ test('correct AM settings have no reason; a real gap is still found and the miss
   let c = await world();
   assert.deepEqual(R(c, 'E-AMS'), [], 'store-affiliated AM whose assigned store is the home store');
   // 本当に足りない：本部所属で応援に S2 が無い
+  // v1233（D1 A）：本部所属の AM は管轄の店を応援に入れなくてよい → マスターと確かめた所属の違い（diff）だけが残る
   c = await world(x => { x.EMPS.find(e => e.id === 'E-AM').support = ['S1']; });
-  assert.deepEqual(R(c, 'E-AM'), ['diff', 'am'], 'master support S1 only (the confirmed row still says S1 + S2)');
+  assert.deepEqual(R(c, 'E-AM'), ['diff'], 'master support S1 only (the confirmed row still says S1 + S2); no "am" for a head-office AM since v1233');
   // 本当に足りない：店舗所属の AM の管轄に、所属にも応援にも無い動いている店が増えた
   c = await world(x => { x.STORES.find(s => s.id === 'S1').am = 'Bo Store'; });
   assert.deepEqual(R(c, 'E-AMS'), ['am'], 'Bo now also covers S1, which is neither home nor support');

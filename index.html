@@ -50923,7 +50923,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1232';
+const APP_VERSION = '1233';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -119748,7 +119748,10 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (!row) out.push('none'); else if (!matches(e, row)) out.push('diff');
     if ((OFFICE_ROLES[role] && st === 'store') || (STORE_ROLES[role] && (st === 'hq' || st === 'all'))) out.push('role');
     if (st === 'all') out.push('all'); else if (st === 'unknown') out.push('unknown');
-    if (role === 'am' && amMissing(e).length) out.push('am');
+    /* v1233（UI案105 D1 A・Moto さん 11/27「D1　A」）：本部所属の AM は、管轄の店を応援に入れなくてよい。
+       AM が見られる店は前から「管轄＋応援」（FUNERGY_LOC の hqIds）なので、本部所属なら応援に同じ店を二重に入れる意味が無い。
+       店舗所属の AM（自分の店以外の管轄は応援に要る）と、全店・空の AM（所属が決まっていない）は今までどおり */
+    if (role === 'am' && st !== 'hq' && amMissing(e).length) out.push('am');
     return out;
   }
   var R_L = {
