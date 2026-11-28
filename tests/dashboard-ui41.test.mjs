@@ -70,7 +70,8 @@ test('the dashboard no longer renders the overall verdict banner, and the grid h
   const areas = [...source.matchAll(/grid-template-areas:([^;]+);/g)].map(m => m[1]).filter(a => /hdr/.test(a));
   assert.equal(areas.length, 2, 'two dashboard layouts (2 and 3 columns)');
   for (const a of areas) assert.doesNotMatch(a, /\bver\b/, a);
-  assert.match(areas[0], /"hdr hdr"\s+"strip strip"\s+"main side"\s+"mid side"/);
+  // v1233（UI案105 D2）：2 列では今日の売上（mid）を店のカード（main）より上に
+  assert.match(areas[0], /"hdr hdr"\s+"strip strip"\s+"mid side"\s+"main side"/);
   assert.match(areas[1], /"hdr hdr hdr"\s+"strip strip strip"\s+"main mid side"/);
 });
 

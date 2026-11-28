@@ -1629,7 +1629,7 @@ body.mr-wide .btn:disabled { opacity:.45; cursor:not-allowed; }
   body.kev-wide .main { max-width:1500px; }   /* v1065: 成長カルテの「個別評価」と 4 項目の式の「査定一覧」（PC は横に並べる・表を切らない） */
   .md-shell { display:grid; align-items:start; gap:12px;
               grid-template-columns:minmax(0,1fr) 330px;
-              grid-template-areas:"hdr hdr" "strip strip" "main side" "mid side"; }   /* v1064: 判定の帯（ver）を外した */
+              grid-template-areas:"hdr hdr" "strip strip" "mid side" "main side"; }   /* v1064: 判定の帯（ver）を外した / v1233（UI案105 D2）：今日の売上（mid）を店のカード（main）より上へ */
   .md-a-hdr{grid-area:hdr} .md-a-ver{grid-area:ver}
   .md-a-strip{grid-area:strip} .md-col-main{grid-area:main}
   .md-col-mid{grid-area:mid} .md-col-side{grid-area:side}
@@ -6687,8 +6687,9 @@ function mdHeaderHtml(stores) {
     + (last ? escapeHtml(last) : '<b style="color:var(--red)">なし</b>') + '</div>'
     + '</div>'
     + mdStorePickHtml()
+    /* v1233（UI案105 D2・Moto さん 11/27「はい」）：押せない「今日 準備中」「今週 準備中」を外した。
+       今日は期間にせず、下の「今日の売上（速報）」カードを上に置く。今週は売上・客数・客単価だけで別に作る（docs/UI105_JA.md の 3） */
     + '<div class="phase-tabs" style="margin-top:8px">'
-    + tab('today', '今日', false) + tab('week', '今週', false)
     + tab('month', '今月', true) + tab('prev', '前月', true)
     + '</div></div>';
 }
@@ -7425,7 +7426,8 @@ function mdSummaryStripHtml(stores, ym, sc, counts) {
   /* v842: 全体判定はすぐ上のバナーと重複するので外した（v1064 でバナーも外した）。
      今日の売上は店舗×L/D の内訳が入って1タイルに収まらないため独立カードへ戻した。 */
   var h = '<div class="md-strip">';
-  h += tile('本日時点の進捗', pm.icon, pm.color,
+  /* v1233（UI案105 D2）：今月は前日までの実績なので「本日時点の進捗」→「売上の進捗（前日まで）」。前月は月末までの数字 */
+  h += tile((mdState.period === 'prev' ? '売上の進捗（月末まで）' : '売上の進捗（前日まで）'), pm.icon, pm.color,
         (tt.paceRate !== null ? tt.paceRate + '%' : '—'),
         mdMoney(tt.actToToday) + ' / 進捗予算 ' + mdMoney(tt.budToToday)
         + '<br>差 ' + mdSigned(tt.gap, 'money'), tt.paceRate);
@@ -7553,9 +7555,11 @@ function renderMgmtDash() {
   /* v861: KPI別の行（mdKpiChartHtml）と店舗別の表（mdStoresHtml）を、店舗カードに置き換える。
      1店の全体像が一目で見えることを優先した（Motoさん確認済み）。
      判定できていない理由は残す。今日の売上は中央カラムへ移す。 */
+  /* v1233（UI案105 D2）：今日の売上（速報）を店のカードより上へ（スマホは並びの順・PC 2 列は grid の順）。
+     速報を取るのは今月を見ているときだけなので、前月ではカードを出さない（前は「取得中…」のまま残っていた） */
+  if (mdState.period === 'month') h += '<div class="md-col-mid">' + mdFunergyNowHtml() + '</div>';
   h += '<div class="md-col-main">' + mdStoreCardsHtml(stores, ym)
     + mdReasonsHtml(stores, ym, codes) + '</div>';
-  h += '<div class="md-col-mid">' + mdFunergyNowHtml() + '</div>';
   h += '<div class="md-col-side">' + mdRailHtml(stores, counts) + '</div>';
   h += '</div>';
 
