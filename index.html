@@ -2342,6 +2342,110 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
   .lb-att > .lb-dlist { position:sticky; top:64px; }
   .lb-kpi4 { grid-template-columns:repeat(4, minmax(0,1fr)); }
 }
+
+/* ===== v1235（UI案105 ⑥・Moto さん 11/28「６ これで進めて」）：ナビ・タブ（docs/UI105_JA.md の 12）=====
+   上のナビ＝アイコン＋文字（14px）・選んだ所は太字とオレンジの下線・数はアイコンの右上の丸。
+   PC（1024px 以上）は上のナビを上のバーの中へ入れる（FUNERGY_NAV）。バーの高さは今の 52px のまま（固定した見出し・表の頭の位置を変えない）。
+   2 段目＝細い線のタブ。画面の中のタブ（phase-tab・seg-tab）＝区切りタブ（白い面と影が選択）。押すところ・処理は変えない */
+.nav-bar { gap:0; padding:0 6px; position:relative; }
+.nav-btn { position:relative; gap:7px; padding:0 11px; min-height:46px; font-size:14px; font-weight:600; color:var(--muted); border-bottom:0 !important; background:none !important; flex:0 0 auto; }
+.nav-btn:hover { color:var(--tm); }
+.nav-btn.active { color:var(--tm); font-weight:800; }
+.nav-btn.active::after { content:""; position:absolute; left:7px; right:7px; bottom:0; height:3px; border-radius:3px 3px 0 0; background:var(--accent); }
+.nav-btn i { font-size:17px; color:inherit !important; }
+.nav-btn.active i { color:var(--accent) !important; }
+.nav-btn[hidden] { display:none !important; }
+.nv-ico { position:relative; display:inline-flex; align-items:center; }
+.nv-ico.nv-hb { margin-right:9px; }   /* 数の丸が文字にかからないように */
+.nv-bub { position:absolute; top:-8px; right:-11px; min-width:17px; height:17px; padding:0 4px; box-sizing:border-box; border-radius:9px; background:#C2410C; color:#fff; font-size:10.5px; font-weight:800; line-height:17px; text-align:center; box-shadow:0 0 0 2px var(--surface); font-style:normal; }
+.nv-cnt { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 5px; box-sizing:border-box; border-radius:6px; background:#C2410C; color:#fff; font-size:11.5px; font-weight:800; margin-left:2px; }
+.nv-all { position:sticky; left:0; z-index:2; background:var(--surface) !important; padding:0 12px; border-right:1px solid var(--border) !important; margin-right:4px; }
+.nv-all .nv-bub { box-shadow:0 0 0 2px var(--surface); }
+.topbar > .nav-bar { flex:1 1 auto; min-width:0; height:52px; align-self:stretch; border-bottom:0; background:none; padding:0 2px; overflow:hidden; margin-left:6px; }
+.topbar > .nav-bar .nav-btn { min-height:52px; padding:0 10px; }
+.topbar > .nav-bar .nv-all { display:none; }
+.nv-pop { position:fixed; z-index:320; min-width:220px; background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 16px 40px rgba(40,25,10,.16); padding:6px; display:flex; flex-direction:column; }
+.nv-pop .nav-btn { justify-content:flex-start; min-height:44px; border-radius:10px; }
+.nv-pop .nav-btn.active::after { display:none; }
+.nv-sheet-bg { position:fixed; inset:0; z-index:330; background:rgba(22,18,15,.35); }
+.nv-sheet { position:fixed; left:0; right:0; bottom:0; z-index:331; background:var(--surface); border-radius:22px 22px 0 0; box-shadow:0 -10px 40px rgba(40,25,10,.18); padding:10px 16px calc(18px + env(safe-area-inset-bottom, 0px)); max-height:80vh; overflow-y:auto; }
+.nv-sheet-grip { width:40px; height:4px; border-radius:2px; background:var(--border); margin:0 auto 12px; }
+.nv-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+.nv-tile { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:84px; border-radius:16px; border:1px solid var(--border); background:var(--surface2); color:var(--tm); font-size:13.5px; font-weight:700; cursor:pointer; padding:8px 4px; text-align:center; }
+.nv-tile i { font-size:22px; color:var(--accent); }
+.nv-tile.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.subnav-bar { background:var(--surface); padding:0 10px; gap:2px; }
+.subnav-chip { position:relative; border:0 !important; border-radius:0; background:none !important; padding:0 10px; min-height:44px; font-size:14px; font-weight:600; color:var(--muted); gap:6px; flex:0 0 auto; }
+.subnav-chip i { display:none; }
+.subnav-chip:hover { color:var(--tm); }
+.subnav-chip.active { color:var(--tm); font-weight:800; }
+.subnav-chip.active::after { content:""; position:absolute; left:8px; right:8px; bottom:0; height:2px; background:var(--tm); }
+.phase-tabs { width:fit-content; max-width:100%; gap:2px; padding:3px; background:var(--surface2); border:1px solid var(--border); border-radius:12px; box-sizing:border-box; }
+.phase-tab { border:0; background:transparent; border-radius:9px; padding:6px 13px; font-size:13px; color:var(--muted); }
+.phase-tab:hover { color:var(--tm); }
+.phase-tab.active { background:var(--surface); color:var(--tm); font-weight:800; border-color:transparent; box-shadow:0 1px 2px rgba(40,25,10,.12), 0 0 0 1px rgba(40,25,10,.05); }
+.seg-tab { font-size:13px; }
+.seg-tab.active { color:var(--tm); font-weight:800; }
+@media (max-width:767px), (pointer: coarse) { .phase-tab { min-height:36px; display:inline-flex; align-items:center; } }
+/* ===== v1235（UI案105 ⑦）：通知センター・ログイン時のカード・届いた知らせ・中間レビューの「新しい返信」 ===== */
+#topbar-notif.nc-on { background:var(--tm); color:var(--surface); border-color:var(--tm); }
+#notif-badge { background:#C2410C !important; }
+.nc-drawer { position:fixed; top:52px; right:0; bottom:0; width:440px; max-width:100vw; background:var(--surface); border-left:1px solid var(--border); box-shadow:-16px 0 40px rgba(40,25,10,.12); z-index:300; overflow:hidden; }
+@media (max-width:767px) { .nc-drawer { width:100vw; border-left:0; } }
+.nc-in { display:flex; flex-direction:column; height:100%; }
+.nc-hd { padding:14px 16px 10px; display:flex; flex-direction:column; gap:10px; border-bottom:1px solid var(--border); }
+.nc-hd-r { display:flex; align-items:center; gap:6px; }
+.nc-ttl { font-size:18px; }
+.nc-x { width:40px; height:40px; border-radius:12px; border:1px solid var(--border); background:var(--surface); color:var(--muted); display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:17px; }
+.nc-lnk { background:none; border:none; color:#C2410C; font-weight:700; font-size:13.5px; cursor:pointer; min-height:40px; padding:0 8px; }
+.nc-seg { display:flex; gap:2px; background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:3px; max-width:100%; overflow-x:auto; }
+.nc-sg { flex:1 1 auto; display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:36px; padding:0 6px; border-radius:9px; border:0; background:transparent; color:var(--muted); font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; }
+@media (max-width:600px) { .nc-seg { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); } .nc-sg { flex-direction:column; gap:2px; padding:5px 2px; min-height:50px; font-size:12.5px; } }
+.nc-sg.on { background:var(--surface); color:var(--tm); font-weight:800; box-shadow:0 1px 2px rgba(40,25,10,.12); }
+.nc-body { flex:1; overflow-y:auto; padding-bottom:8px; }
+.nc-sec { font-size:12px; font-weight:800; letter-spacing:.06em; color:var(--muted); padding:14px 18px 6px; }
+.nc-it { position:relative; display:flex; gap:12px; align-items:flex-start; padding:12px 18px 12px 22px; cursor:pointer; }
+.nc-it:hover { background:var(--surface2); }
+.nc-un::before { content:""; position:absolute; left:9px; top:24px; width:7px; height:7px; border-radius:50%; background:#C2410C; }
+.nc-un .nc-t1 { font-weight:800; }
+.nc-rd { opacity:.68; }
+.nc-lost { cursor:default; background:var(--surface2); }
+.nc-av { width:40px; height:40px; border-radius:12px; flex:0 0 40px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px; }
+.nc-av i { font-size:18px; }
+.nc-av-mr { background:#E3ECFA; color:#1E3A8A; }
+.nc-av-dm { background:#FFE4D3; color:#9A3412; border-radius:50%; }
+.nc-av-gr { background:#DFF2E6; color:#14532D; font-size:12px; }
+.nc-av-cs { background:#EFE5FA; color:#5B21B6; }
+.nc-av-an { background:#FFF1D6; color:#7A4A00; }
+.nc-av-sys { background:var(--surface2); color:var(--muted); }
+.nc-tx { flex:1; min-width:0; display:flex; flex-direction:column; }
+.nc-t1 { font-size:14.5px; font-weight:700; line-height:1.45; color:var(--tm); overflow-wrap:anywhere; }
+.nc-t2 { font-size:12.5px; color:var(--muted); line-height:1.5; margin-top:2px; overflow-wrap:anywhere; }
+.nc-tm { font-size:12px; color:var(--muted); white-space:nowrap; }
+.nc-rt { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+.nc-kind { display:inline-block; font-size:11px; font-weight:800; padding:1px 6px; border-radius:5px; margin-right:6px; }
+.nc-k-mr { background:#E3ECFA; color:#1E3A8A; } .nc-k-dm { background:#FFE4D3; color:#9A3412; } .nc-k-gr { background:#DFF2E6; color:#14532D; } .nc-k-cs { background:#EFE5FA; color:#5B21B6; } .nc-k-an { background:#FFF1D6; color:#7A4A00; }
+.nc-at { font-size:11px; font-weight:800; color:#fff; background:#1D4ED8; border-radius:6px; padding:1px 6px; margin-left:6px; }
+.nc-rm { margin-top:8px; align-self:flex-start; }
+.nc-empty { padding:40px 20px; text-align:center; color:var(--muted); font-size:13px; } .nc-empty i { font-size:28px; display:block; margin-bottom:6px; }
+.nc-ft { padding:10px 18px; border-top:1px solid var(--border); font-size:12px; color:var(--muted); }
+.nc-card { position:fixed; right:16px; z-index:310; width:400px; max-width:calc(100vw - 20px); background:var(--surface); border:1px solid var(--border); border-radius:20px; box-shadow:0 20px 50px rgba(40,25,10,.18); padding:16px; display:flex; flex-direction:column; gap:10px; }
+@media (max-width:767px) { .nc-card { top:auto !important; left:10px; right:10px; bottom:calc(14px + env(safe-area-inset-bottom, 0px)); width:auto; } }
+.nc-card-hd b { font-size:16px; }
+.nc-crow { display:flex; align-items:center; gap:12px; width:100%; padding:12px; border-radius:14px; background:var(--surface2); border:1px solid var(--border); text-align:left; cursor:pointer; color:var(--tm); font-family:inherit; min-height:56px; }
+.nc-crow > i { color:#C2410C; font-size:18px; }
+.nc-card-ft { display:flex; justify-content:flex-end; align-items:center; gap:8px; }
+.nc-toast { position:fixed; right:16px; z-index:320; width:380px; max-width:calc(100vw - 20px); display:flex; align-items:center; gap:12px; background:#16120F; color:#fff; border-radius:16px; padding:12px 10px 12px 14px; box-shadow:0 16px 40px rgba(0,0,0,.28); }
+@media (max-width:767px) { .nc-toast { left:10px; right:10px; width:auto; } }
+.nc-toast .nc-av { width:36px; height:36px; flex-basis:36px; }
+.nc-go { background:#F0661F; color:#140A04; border:none; border-radius:10px; min-height:40px; padding:0 14px; font-weight:900; cursor:pointer; flex:0 0 auto; }
+.nc-tx-x { background:none; border:none; color:#A69D94; width:36px; height:40px; cursor:pointer; font-size:16px; flex:0 0 auto; }
+.nc-mrbar { position:sticky; top:60px; z-index:40; display:flex; align-items:center; gap:12px; background:#16120F; color:#fff; border-radius:12px; padding:9px 12px 9px 14px; margin:0 0 10px; font-size:13.5px; }
+.nc-mrdot { width:8px; height:8px; border-radius:50%; background:#F0661F; flex:0 0 8px; }
+.nc-mrnext { background:#2A2522; color:#fff; border:none; border-radius:9px; min-height:36px; padding:0 12px; font-weight:700; cursor:pointer; }
+.mr-rp.mr-rp-new { border:2px solid #F0661F; box-shadow:0 0 0 5px rgba(240,102,31,.12); }
+.mr-c-new { background:#F0661F !important; color:#140A04 !important; }
+@media (min-width:1024px) { .topbar-store { max-width:220px; } }
 </style>
 </head>
 <body>
@@ -2483,7 +2587,7 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
       <button class="topbar-icon-btn" onclick="doLogout()" title="ログアウト"><i class="ti ti-logout"></i></button>
     </div>
   </div>
-  <div id="notif-panel" style="display:none;position:fixed;top:50px;right:8px;width:330px;max-width:92vw;max-height:72vh;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 34px rgba(0,0,0,0.22);z-index:300"></div>
+  <div id="notif-panel" class="nc-drawer" role="dialog" aria-label="通知" style="display:none"></div>   <!-- v1235（UI案105 ⑦）：右から出る通知センター（スマホは全画面） -->
   <div class="nav-bar" id="nav-bar"></div>
   <div class="subnav-bar" id="subnav-bar"></div>
   <div class="main" id="main-content"></div>
@@ -23751,6 +23855,7 @@ async function enterAppWithSync(){
   var lsEl=document.getElementById('login-screen'); if(lsEl) lsEl.style.display='none';
   var ap=document.getElementById('app-shell'); if(ap) ap.style.display='block';
   try { initApp(); } catch(e){ console.error('initApp', e); }
+  try { if (typeof ncAfterLogin === 'function') ncAfterLogin(); } catch(e){}   /* v1235（UI案105 ⑦）：未読があればログイン時のカード（1 回だけ・画面をふさがない） */
   window._uxLoginBusy = false;   /* v1127 */
   try{ if (window.FUNERGY_UX && FUNERGY_UX.afterEnter) FUNERGY_UX.afterEnter(); }catch(e){}
   try{ if (window.FUNERGY_ML) FUNERGY_ML.afterEnter(); }catch(e){}   /* v1185：メールで入った GM・CEO・経理の給与（PIN が要るあいだ） */
@@ -23879,6 +23984,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}   /* v1185：メールのログインを閉じる（サーバー側も・タイマーも止める） */
   try{ if(window.FUNERGY_PK) FUNERGY_PK.onLogout(); }catch(e){}   /* v1189：パスキー・メールのコードのログインのあいだを終える（サーバー側も・タイマーも止める） */
   try{ notifRealtimeStop(); }catch(e){}
+  try{ if(typeof ncOnLogout==='function') ncOnLogout(); }catch(e){}   /* v1235：通知センター・カード・知らせを閉じる */
   try{ if(typeof lalaRealtimeStop==='function') lalaRealtimeStop(); }catch(e){}   /* v1098：LaLa の見張りも止める（次の人が開いたときに始め直す） */
   try{ if(typeof mdState!=='undefined' && mdState) mdState.store=''; if(typeof mdLaborMarksClear==='function') mdLaborMarksClear(); }catch(e){}   /* v1090: 次にログインする人に前の人の選んだ店・勤怠の印を残さない */
   try{ tipLiveStop(); }catch(e){}   /* v1091 */
@@ -23909,6 +24015,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}   /* v1185：メールのログインを閉じる（サーバー側も・タイマーも止める） */
   try{ if(window.FUNERGY_PK) FUNERGY_PK.onLogout(); }catch(e){}   /* v1189：パスキー・メールのコードのログインのあいだを終える（サーバー側も・タイマーも止める） */
   try{ notifRealtimeStop(); }catch(e){}
+  try{ if(typeof ncOnLogout==='function') ncOnLogout(); }catch(e){}   /* v1235：通知センター・カード・知らせを閉じる */
   try{ if(typeof lalaRealtimeStop==='function') lalaRealtimeStop(); }catch(e){}   /* v1098：LaLa の見張りも止める（次の人が開いたときに始め直す） */
   try{ if(typeof mdState!=='undefined' && mdState) mdState.store=''; if(typeof mdLaborMarksClear==='function') mdLaborMarksClear(); }catch(e){}   /* v1090: 次にログインする人に前の人の選んだ店・勤怠の印を残さない */
   try{ tipLiveStop(); }catch(e){}   /* v1091 */
@@ -24363,7 +24470,7 @@ function _groupColor(id){ return _GROUP_COLOR[id] || 'var(--accent)'; }
 /* v1084: ナビの件数バッジ（承認・休暇・経理レビュー・差し戻し）。経理レビューは 1 ページだけのタブになったので、
    そのときはタブ（グループ）のボタンに出す（前は食材管理の中の小タブに出ていた）。 */
 function navBadgeCount(pid, memo){
-  if (pid==='chat') return (typeof chatUnread==='function') ? chatUnread() : 0;   /* v1156：チャットの未読 */
+  if (pid==='chat') return (typeof ncChatCount==='function') ? ncChatCount() : ((typeof chatUnread==='function') ? chatUnread() : 0);   /* v1156：チャットの未読 / v1235（UI案105 ⑦）：未読のある会話の数（ベルの「チャット」・チャットのボタンと同じ） */
   if (pid==='approval') return (typeof _apClosed==='function' && _apClosed()) ? 0 : ls('approvals', []).filter(a=>a.status==='pending' && !a.wrq).length;   /* v1159：閉じたあとはワークセンターの申請で数える */   /* v1155：段階 2 の申請はワークセンターで数える */
   if (pid==='vacation') return getVacations().filter(v=>v.status==='申請中' && canApproveVacation(v)).length;
   if (pid==='acct_review' || pid==='invoice') {
@@ -24373,17 +24480,29 @@ function navBadgeCount(pid, memo){
   }
   return 0;
 }
-function _navBadgeHtml(n){ return n ? `<span style="background:var(--red);color:#fff;border-radius:9px;font-size:9px;padding:0 5px;margin-left:4px">${n}</span>` : ''; }
+/* v1235（UI案105 ⑥）：数の見た目（2 段目のタブ＝四角い数・上のナビ＝アイコンの右上の丸） */
+function _navBadgeHtml(n){ return n ? '<span class="nv-cnt">'+(n>99?'99+':n)+'</span>' : ''; }
+function _navBubHtml(n){ return n ? '<b class="nv-bub" aria-label="'+t('未読 ','Unread ')+n+'">'+(n>99?'99+':n)+'</b>' : ''; }
 function buildNav() {
   var groups = groupsForRole();
   if (!curGroup || !groups.find(g=>g.id===curGroup)) curGroup = groupOfPage(curPage).id;
   var nav = document.getElementById('nav-bar');
   var memo = {};
-  nav.innerHTML = groups.map(function(g){
-    var gc=_groupColor(g.id);
-    var gb = (g.children && g.children.length===1 && navChildAllowed(g.children[0])) ? _navBadgeHtml(navBadgeCount(g.children[0], memo)) : '';   /* v1084 */
-    return '<button class="nav-btn '+(g.id===curGroup?'active':'')+'" style="--gc:'+gc+'" onclick="goGroup(\''+g.id+'\')"><i class="ti '+g.icon+'" style="color:'+gc+'"></i>'+navLabelEn(g.label)+gb+'</button>';
-  }).join('');
+  /* v1235（UI案105 ⑦）：通知の数は行き先のタブに 1 回だけ数える（中間レビュー → 予実、チャット・行き先の無い知らせ → ワークセンター）。ベルの数＝その合計 */
+  var nc = null; try { nc = (typeof ncNavParts === 'function') ? ncNavParts(groups) : null; } catch(e) { nc = null; }
+  var pageN = function(pid){ return navBadgeCount(pid, memo) + (nc && nc.byPage[pid] ? nc.byPage[pid] : 0); };
+  var groupN = function(g){
+    var kids = (g.children || []).filter(navChildAllowed);
+    if (kids.length === 1) return pageN(kids[0]);   /* v1084：1 ページだけのタブは今までどおりそのページの数 */
+    return nc ? kids.reduce(function(a, pid){ return a + (nc.byPage[pid] || 0); }, 0) : 0;
+  };
+  var counts = groups.map(groupN), offN = 0;
+  counts.forEach(function(n){ offN += n; });
+  nav.innerHTML = '<button type="button" class="nav-btn nv-all" onclick="FUNERGY_NAV.sheet()" aria-label="'+t('すべてのメニュー','All menus')+'"><span class="nv-ico"><i class="ti ti-layout-grid"></i>'+(offN ? '<b class="nv-bub" style="min-width:9px;width:9px;height:9px;padding:0;top:-4px;right:-5px"></b>' : '')+'</span></button>'
+    + groups.map(function(g, i){
+      return '<button type="button" class="nav-btn '+(g.id===curGroup?'active':'')+'" data-g="'+g.id+'" onclick="goGroup(\''+g.id+'\')"><span class="nv-ico'+(counts[i] ? ' nv-hb' : '')+'"><i class="ti '+g.icon+'"></i>'+_navBubHtml(counts[i])+'</span>'+navLabelEn(g.label)+'</button>';
+    }).join('')
+    + '<button type="button" class="nav-btn nv-more" hidden onclick="FUNERGY_NAV.more(event)" aria-haspopup="true"><span class="nv-ico nv-hb"><i class="ti ti-dots"></i><b class="nv-bub" hidden></b></span>'+t('その他','More')+'</button>';
   // サブメニュー
   var sub = document.getElementById('subnav-bar');
   var group = groups.find(g=>g.id===curGroup);
@@ -24392,11 +24511,75 @@ function buildNav() {
     var children = group.children.filter(navChildAllowed);
     sub.innerHTML = children.map(pid => {
       var item = navItemById(pid);
-      var badge = _navBadgeHtml(navBadgeCount(pid, memo));
-      return `<button class="subnav-chip ${pid===curPage?'active':''}" onclick="go('${pid}')"><i class="ti ${item.icon}"></i>${navLabelEn(item.label)}${badge}</button>`;
+      var badge = _navBadgeHtml(pageN(pid));
+      return `<button type="button" class="subnav-chip ${pid===curPage?'active':''}" onclick="go('${pid}')"><i class="ti ${item.icon}"></i>${navLabelEn(item.label)}${badge}</button>`;
     }).join('');
   } else { sub.innerHTML = ''; }
+  try { if (window.FUNERGY_NAV) FUNERGY_NAV.after(); } catch(e) {}
 }
+/* ===== v1235（UI案105 ⑥）：FUNERGY_NAV — PC は上のナビを上のバーの中へ。入らない分は「その他」。スマホ・タブレットは「すべてのメニュー」 ===== */
+(function(W, D){
+  var mq = null; try { mq = W.matchMedia ? W.matchMedia('(min-width:1024px)') : null; } catch(e) { mq = null; }
+  var pop = null, sheetEl = null, bgEl = null;
+  function $(id){ return D.getElementById(id); }
+  function pc(){ return !!(mq && mq.matches); }
+  function place(){
+    var nav = $('nav-bar'), bar = D.querySelector('#app-shell > .topbar'), right = bar && bar.querySelector('.topbar-right');
+    if (!nav || !bar || !right) return;
+    if (pc()) { if (nav.parentNode !== bar) bar.insertBefore(nav, right); }
+    else if (nav.parentNode === bar) bar.parentNode.insertBefore(nav, bar.nextSibling);
+  }
+  function btns(nav){ return Array.prototype.slice.call(nav.querySelectorAll('.nav-btn[data-g]')); }
+  function fit(){
+    var nav = $('nav-bar'); if (!nav) return;
+    var more = nav.querySelector('.nv-more'), list = btns(nav);
+    list.forEach(function(b){ b.hidden = false; });
+    if (!more) return;
+    more.hidden = true;
+    if (!pc() || nav.parentNode === null || !/\btopbar\b/.test(nav.parentNode.className || '')) return;
+    if (nav.scrollWidth <= nav.clientWidth + 1) return;
+    more.hidden = false;
+    var n = 0;
+    for (var i = list.length - 1; i >= 0 && nav.scrollWidth > nav.clientWidth + 1; i--) {
+      if (/\bactive\b/.test(list[i].className)) continue;
+      list[i].hidden = true;
+    }
+    list.forEach(function(b){ if (b.hidden) { var x = b.querySelector('.nv-bub'); if (x) n += Number(String(x.textContent).replace(/\D/g, '')) || 0; } });
+    var mb = more.querySelector('.nv-bub'); if (mb) { mb.hidden = !n; mb.textContent = n > 99 ? '99+' : String(n); }
+  }
+  function closePop(){ if (pop && pop.parentNode) pop.parentNode.removeChild(pop); pop = null; D.removeEventListener('click', outside, true); }
+  function outside(e){ if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.nv-more'))) closePop(); }
+  function more(ev){
+    if (ev) { try { ev.stopPropagation(); } catch(e) {} }
+    if (pop) { closePop(); return; }
+    var nav = $('nav-bar'), mb = nav && nav.querySelector('.nv-more'); if (!mb) return;
+    pop = D.createElement('div'); pop.className = 'nv-pop'; pop.setAttribute('role', 'menu');
+    btns(nav).filter(function(b){ return b.hidden; }).forEach(function(b){ var c = b.cloneNode(true); c.hidden = false; c.setAttribute('role', 'menuitem'); pop.appendChild(c); });
+    D.body.appendChild(pop);
+    var r = mb.getBoundingClientRect(), z = 1; try { z = parseFloat(W.getComputedStyle(D.body).zoom) || 1; } catch(e) { z = 1; }
+    pop.style.top = Math.round((r.bottom + 4) / z) + 'px'; pop.style.left = Math.max(8, Math.round(r.left / z)) + 'px';
+    setTimeout(function(){ D.addEventListener('click', outside, true); }, 0);
+  }
+  function closeSheet(){ [sheetEl, bgEl].forEach(function(x){ if (x && x.parentNode) x.parentNode.removeChild(x); }); sheetEl = bgEl = null; }
+  function sheet(){
+    closeSheet();
+    var nav = $('nav-bar'); if (!nav) return;
+    bgEl = D.createElement('div'); bgEl.className = 'nv-sheet-bg'; bgEl.onclick = closeSheet;
+    sheetEl = D.createElement('div'); sheetEl.className = 'nv-sheet'; sheetEl.setAttribute('role', 'dialog'); sheetEl.setAttribute('aria-label', t('すべてのメニュー','All menus'));
+    var tiles = btns(nav).map(function(b){
+      var g = b.getAttribute('data-g'), ic = b.querySelector('i'), bub = b.querySelector('.nv-bub');
+      return '<button type="button" class="nv-tile'+(/\bactive\b/.test(b.className) ? ' on' : '')+'" onclick="FUNERGY_NAV.closeSheet();goGroup(\''+g+'\')"><span class="nv-ico"><i class="'+(ic ? ic.className : 'ti ti-circle')+'"></i>'+(bub ? bub.outerHTML : '')+'</span>'+escapeHtml(b.textContent.replace(/^\s*\d+\+?\s*/, '').trim())+'</button>';
+    }).join('');
+    sheetEl.innerHTML = '<div class="nv-sheet-grip"></div><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><b style="font-size:17px">'+t('すべてのメニュー','All menus')+'</b><button type="button" class="btn btn-secondary btn-sm" style="min-height:40px" onclick="FUNERGY_NAV.closeSheet()">'+t('閉じる','Close')+'</button></div><div class="nv-grid">'+tiles+'</div>';
+    D.body.appendChild(bgEl); D.body.appendChild(sheetEl);
+  }
+  function after(){ closePop(); place(); fit(); }
+  var rt = null;
+  function onResize(){ if (rt) clearTimeout(rt); rt = setTimeout(function(){ rt = null; place(); fit(); }, 120); }
+  try { if (mq) { if (mq.addEventListener) mq.addEventListener('change', after); else if (mq.addListener) mq.addListener(after); } } catch(e) {}
+  try { W.addEventListener('resize', onResize); W.addEventListener('load', function(){ setTimeout(fit, 300); }); } catch(e) {}
+  W.FUNERGY_NAV = { after:after, place:place, fit:fit, more:more, sheet:sheet, closeSheet:closeSheet, closePop:closePop };
+})(window, document);
 
 function openStoreCmd() {
   curPage = 'store_cmd';
@@ -24806,7 +24989,7 @@ function mrBanner(){
   var who = (w.name ? t('：',': ') + e(w.name) : '') + (w.role ? t('（',' (') + e(mrRoleL(w.role)) + t('）',')') : '');
   return '<div class="mr-chips">'
     + '<span class="mr-chip mr-c-none">'+mrPcSp(t('本番の数字（会議タブと同じ・読むだけ）','Live numbers (same as the meeting tab, read only)'), t('本番の数字','Live numbers'))+'</span>'
-    + '<span class="mr-chip mr-c-none">'+mrPcSp(t('店舗公開 OFF・通知 OFF','Store publication off, notices off'), t('公開・通知 OFF','Publication, notices off'))+'</span>'
+    + '<span class="mr-chip mr-c-none">'+mrPcSp(t('店舗公開 OFF・返信はアプリ内で通知','Store publication off, replies notified in the app'), t('公開 OFF・返信を通知','Publication off, replies notified'))+'</span>'
     + (a ? '<span class="mr-chip mr-c-info">'+mrPcSp(t('PIN でログイン中','PIN login') + who, 'PIN' + who)+'</span>' : '')
     + '</div>';
 }
@@ -24847,7 +25030,7 @@ function renderMidReview(){
 function mrIsAdmin(){ return !!(_mr.who && (_mr.who.role === 'gm' || _mr.who.role === 'ceo')); }
 function mrOffHtml(){
   var w = _mr.who, h = '<div class="mr-col"><div style="font-size:14px;font-weight:700">'+t('中間レビュー（非公開確認）は OFF です','The mid-month review (private check) is off')+'</div>';
-  if (mrIsAdmin()) h += mrFlagsConfHtml() + '<div class="mr-m">'+t('ON にすると、利用者（CEO・GM・AM・Head Chef・入力担当）が開けるようになります（店舗公開・通知は OFF のまま）。','When on, the members (CEO, GM, AMs, Head Chef, input people) can open it (store publication and notices stay off).')+'</div><button class="btn btn-primary btn-sm" '+(_mr.busy ? 'disabled' : '')+' onclick="mrSetFlags({ private:true })">'+t('非公開確認を ON にする','Turn the private check on')+'</button>';
+  if (mrIsAdmin()) h += mrFlagsConfHtml() + '<div class="mr-m">'+t('ON にすると、利用者（CEO・GM・AM・Head Chef・入力担当）が開けるようになります（店舗公開は OFF のまま。返信はアプリ内で相手に知らせる）。','When on, the members (CEO, GM, AMs, Head Chef, input people) can open it (store publication and notices stay off).')+'</div><button class="btn btn-primary btn-sm" '+(_mr.busy ? 'disabled' : '')+' onclick="mrSetFlags({ private:true })">'+t('非公開確認を ON にする','Turn the private check on')+'</button>';
   else h += '<div class="mr-m">'+t('GM・CEO が ON にするまでお待ちください。','Please wait until the GM or CEO turns it on.')+'</div>';
   return mrCard(h + '</div>');
 }
@@ -24912,7 +25095,7 @@ function mrOpenStore(id){
   try { window.scrollTo(0,0); } catch(e) {}
 }
 /* 開いた店の読み込みと書きかけを捨てる（もう一度開いたときに読み直す） */
-function mrClearRec(){ _mr.cmp = {}; _mr.dlOpen = false; _mr.srvMiss = null; _mr.rec = null; _mr.recKey = ''; Object.keys(_mr.load || {}).forEach(function(k){ if (k.indexOf('rec|') === 0) delete _mr.load[k]; }); }
+function mrClearRec(){ _mr.ntNew = null; _mr.ntNewKey = ''; _mr.cmp = {}; _mr.dlOpen = false; _mr.srvMiss = null; _mr.rec = null; _mr.recKey = ''; Object.keys(_mr.load || {}).forEach(function(k){ if (k.indexOf('rec|') === 0) delete _mr.load[k]; }); }
 /* 保存されていない入力・送っていない返信があるか（戻る・別の店・ログアウト・閉じる前に聞く） */
 function mrCmpUnsent(){ var c = (_mr && _mr.cmp) || {}; return Object.keys(c).some(function(k){ return c[k] && (c[k].busy || !mrBlank(c[k].text)); }); }
 function mrUnsaved(){ var ed = _mr && _mr.ed; return !!(ed && (ed.state === 'dirty' || ed.state === 'error' || ed.state === 'conflict' || ed.state === 'saving' || ed.pending)) || mrCmpUnsent() || mrSetUnsaved(); }
@@ -24984,6 +25167,7 @@ function mrBodyFrom(src, sn){
 function mrStoreHtml(){
   var e = escapeHtml, key = mrRecKey();
   if (!mrLoadRec()) {
+    if (_mr.load['rec|' + key] === 'err' && _mr.ntFocus && /^(not_found|forbidden)$/.test(String(_mr.errCode || ''))) return ncMrLostHtml();   /* v1235：知らせから来て開けなかった */
     if (_mr.load['rec|' + key] === 'err') return mrCard('<div class="mr-err">'+e(_mr.err)+'</div><div class="mr-btns" style="margin-top:8px"><button class="btn btn-secondary btn-sm" onclick="mrReloadRec()">'+t('もう一度','Retry')+'</button><button class="btn btn-secondary btn-sm" onclick="mrBack()">'+t('← 全店一覧','← All stores')+'</button></div>');
     return mrCard('<div class="mr-m">'+t('読み込み中…','Loading…')+'</div>');
   }
@@ -24994,6 +25178,7 @@ function mrStoreHtml(){
   if (op === 'write' && P.input && !(r && r.status === 'confirmed') && (!_mr.ed || _mr.ed.key !== key)) mrEdStart(R);
   var ctx = mrCtx(R);
   var h = mrPageHead(ctx) + mrPageNotes(ctx);
+  if (typeof ncMrBarHtml === 'function') { h += ncMrBarHtml(R); setTimeout(ncMrAfterPaint, 0); }   /* v1235（UI案105 ⑦）：新しい返信の帯・知らせから来たらその返信へ */
   h += '<div class="mr-pg"><nav class="mr-rail" id="mr-rail" aria-label="'+t('この店の項目','Sections')+'">' + mrRailInner(ctx) + '</nav><div class="mr-main">';
   h += mrStrip(ctx) + mrFilterNote(ctx) + mrSec1(ctx) + mrSec2(ctx) + mrSec3(ctx) + mrSec4(ctx) + mrSec5(ctx) + mrHistoryHtml(R);
   h += '</div></div>';
@@ -25423,7 +25608,8 @@ function mrRepChip(ctx, tg){
 function mrAvColor(r){ return r === 'ceo' ? '#211b15' : r === 'gm' ? '#0b6b43' : r === 'am' ? '#1f4f9c' : r === 'chef' ? '#7a4a05' : '#b4501a'; }
 function mrReplyHtml(x){
   var e = escapeHtml, nm = String(x.author_name || '—'), d = mrDecOf(x.decision), first = Array.from(nm)[0] || '?';
-  return '<div class="mr-rp'+(x.mine ? ' me' : '')+'"><div class="mr-rph"><span class="mr-av" style="background:'+mrAvColor(x.author_role)+'">'+e(first)+'</span><b>'+e(nm)+'</b><span class="mr-chip mr-c-none">'+e(mrRoleL(x.author_role))+'</span>'
+  var nw = typeof ncMrIsNew === 'function' && ncMrIsNew(String(x.id));   /* v1235（UI案105 ⑦）：自分あての知らせが来た返信＝「新しい返信」（画面に出たら既読） */
+  return '<div class="mr-rp'+(x.mine ? ' me' : '')+(nw ? ' mr-rp-new' : '')+'" id="mr-rp-'+e(String(x.id))+'" data-rid="'+e(String(x.id))+'"><div class="mr-rph">'+(nw ? '<span class="mr-chip mr-c-new">'+t('新しい返信','New reply')+'</span>' : '')+'<span class="mr-av" style="background:'+mrAvColor(x.author_role)+'">'+e(first)+'</span><b>'+e(nm)+'</b><span class="mr-chip mr-c-none">'+e(mrRoleL(x.author_role))+'</span>'
     + (x.kind === 'note' ? '<span class="mr-chip mr-c-warn">'+t('補足（入力担当）','Note (input person)')+'</span>' : x.kind === 'done' ? '<span class="mr-chip mr-c-ok">✓ '+t('実行完了','Done')+'</span>' : '')
     + '<span class="mr-m">'+e(mrHst(x.at))+'</span>'+(d ? '<span class="mr-chip mr-c-'+d[3]+'">'+e(t(d[1], d[2]))+'</span>' : '')+'</div>'
     + '<div class="mr-rpt">'+mrText(x.text)+'</div>'+(x.due ? '<div class="mr-m">'+t('期限 ','Due ')+e(mrMD(x.due))+'</div>' : '')+'</div>';
@@ -25775,7 +25961,7 @@ function mrSettingsHtml(){
   var e = escapeHtml, w = _mr.who;
   var hd = '<div class="card mr-hd"><div class="mr-hd-l"><div class="mr-m"><button class="mr-linkb mr-back" onclick="mrBack()">← '+t('全店一覧','All stores')+'</button>　'+t('予実 › 中間レビュー › 担当・閲覧設定','Budget › Mid-month review › Access settings')+'</div><div class="mr-hd-t">'+t('担当・閲覧設定','Access settings')+'</div>'
     + '<div class="mr-m">'+t('GM・CEO だけが変えられます（サーバーでも同じ制限）。ここでの設定は中間レビューの中だけで、PL など他の画面の権限は変わりません。','Only the GM and CEO can change these (the server checks the same). They apply to the mid-month review only; other screens (PL etc.) are not affected.')+'</div></div>'
-    + '<div class="mr-hd-r"><span class="mr-chip mr-c-none">'+t('店舗公開 OFF','Store publication off')+'</span><span class="mr-chip mr-c-none">'+t('通知 OFF','Notices off')+'</span></div></div>';
+    + '<div class="mr-hd-r"><span class="mr-chip mr-c-none">'+t('店舗公開 OFF','Store publication off')+'</span><span class="mr-chip mr-c-none">'+t('返信はアプリ内で通知','Replies notified in the app')+'</span></div></div>';
   if (!mrIsAdmin()) return hd + mrCard('<div class="mr-m">'+t('GM・CEO だけが開けます。','Only the GM and CEO can open this.')+'</div>');
   var ym = _mr.accYm || mrYmLive(), ak = 'acc|' + ym;
   if (!_mr.acc || _mr.acc.ym !== ym) {
@@ -50927,7 +51113,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1234';
+const APP_VERSION = '1235';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -97719,6 +97905,7 @@ function markAllNotifRead(){
   arr.forEach(function(n){ if(notifForMe(n) && (n.readBy||[]).indexOf(curUserName)<0){ if(!n.readBy)n.readBy=[]; n.readBy.push(curUserName); changed=true; } });
   if(changed) lsSet('notifications', arr);
   renderNotifBell(); renderNotifPanel();
+  try{ ncRefresh(); }catch(e){}   /* v1235：ナビの数も */
 }
 function notifIcon(type){
   if(type==='reject')   return {icon:'ti-arrow-back-up', col:'var(--red)'};
@@ -97842,54 +98029,165 @@ function trimNotificationsOnce(){
     lsSet('notifications', arr.slice(arr.length-150));
   }catch(e){}
 }
+/* ===== v1235（UI案105 ⑦⑧・Moto さん 11/28「７ これで進めて」・D3・D4）：通知センター（docs/UI105_JA.md の 12）=====
+   ・数の決まり：ベル＝未読の知らせ（全種類）＋未読のある会話の数＝上のナビの数の合計（中間レビュー → 予実、チャット・行き先の無い知らせ → ワークセンター）。
+   ・既読：今の知らせ＝押して開いた・すべて既読（今と同じ）。中間レビューの返信＝その返信が画面に出たとき。チャット＝今のチャットの既読（会話を開く）。
+   ・閉じる・あとで・ベルを開く・画面下の知らせが消える＝未読のまま。既読はサーバーに残る（v1152 の印・チャットの既読の位置）。
+   ・知らせの文に本文は入れない。共有の端末・チャットのロック中は、送った人と会話名を出さない（UI79 のまま）。OS のプッシュ・メールは作らない */
+var _ncFlt = 'all';
+function ncIsMr(n){ return !!(n && n.type === 'mr_reply' && n.mr && typeof n.mr === 'object'); }
+function ncKey(k){ return 'nc_' + k + '_' + (curUserName || 'anon'); }
+function ncSetGet(k){ try{ var v = JSON.parse(localStorage.getItem(ncKey(k)) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+function ncSetAdd(k, ids){ try{ var v = ncSetGet(k); (ids || []).forEach(function(id){ if (v.indexOf(id) < 0) v.push(id); }); localStorage.setItem(ncKey(k), JSON.stringify(v.slice(-300))); }catch(e){} }
+function ncHidden(id){ return ncSetGet('hidden').indexOf(id) >= 0; }
+function ncLostHas(id){ return ncSetGet('lost').indexOf(id) >= 0; }
+function ncUnread(n){ return (n.readBy || []).indexOf(curUserName) < 0; }
+function ncMine(){ return myNotifs().filter(function(n){ return !ncHidden(n.id); }); }
+function ncUnreadIds(){ try{ return ncMine().filter(ncUnread).map(function(n){ return n.id; }); }catch(e){ return []; } }
+function ncChatSnap(){ try{ return (typeof chatUnreadThreads === 'function') ? chatUnreadThreads() : null; }catch(e){ return null; } }
+function ncChatCount(){ var s = ncChatSnap(); if (!s) return 0; if (s.locked) return s.total > 0 ? 1 : 0; return s.list.length; }
+function ncCounts(){
+  var u = ncMine().filter(ncUnread), mr = u.filter(function(n){ return ncIsMr(n) && !ncLostHas(n.id); }).length, lost = u.filter(function(n){ return ncIsMr(n) && ncLostHas(n.id); }).length;
+  var other = u.length - mr - lost, chat = ncChatCount();
+  return { mr:mr, other:other, chat:chat, total:mr + other + chat };
+}
+/* 上のナビの数（行き先のタブに 1 回だけ）。'chat' のページはナビの今の数（navBadgeCount）が同じ数を出すので足さない */
+function ncNavParts(groups){
+  var c = ncCounts(), pages = {}, by = {};
+  (groups || []).forEach(function(g){ (g.children || []).filter(navChildAllowed).forEach(function(p){ pages[p] = 1; }); });
+  if (pages.mid_review && c.mr) by.mid_review = c.mr;
+  if (pages.tasks && !pages.chat && c.chat) by.tasks = (by.tasks || 0) + c.chat;   /* チャットのページがある役割（Crew）はそのページの数（navBadgeCount）で出す */
+  var oh = pages.tasks ? 'tasks' : (pages.notifications ? 'notifications' : '');
+  if (oh && c.other) by[oh] = (by[oh] || 0) + c.other;
+  return { byPage:by, counts:c };
+}
+var _ncNavT = null;
+function ncRefresh(){
+  try{ renderNotifBell(); }catch(e){}
+  try{ var p = document.getElementById('notif-panel'); if (p && p.style.display === 'block') renderNotifPanel(); }catch(e){}
+  if (_ncNavT) clearTimeout(_ncNavT);
+  _ncNavT = setTimeout(function(){ _ncNavT = null; try{ if (document.getElementById('nav-bar') && typeof buildNav === 'function' && curRole) buildNav(); }catch(e){} }, 60);
+}
 function renderNotifBell(){
   var b=document.getElementById('notif-badge'); if(!b) return;
-  var n=myUnreadCount();
+  var n=0; try{ n = ncCounts().total; }catch(e){ n = myUnreadCount(); }
   if(n>0){ b.textContent=(n>99?'99+':String(n)); b.style.display='inline-block'; }
   else { b.style.display='none'; }
+}
+function ncTopPx(){
+  var z = 1; try{ z = parseFloat(window.getComputedStyle(document.body).zoom) || 1; }catch(e){ z = 1; }
+  var bar = document.querySelector('#app-shell > .topbar'); var r = bar ? bar.getBoundingClientRect() : null;
+  return r ? Math.max(0, Math.round(r.bottom / z)) : 52;
 }
 function toggleNotifPanel(ev){
   if(ev){ ev.stopPropagation(); }
   var p=document.getElementById('notif-panel'); if(!p) return;
   if(p.style.display==='none' || !p.style.display){
+    ncCardClose();
     renderNotifPanel();
-    p.style.display='block';
-    var btn=document.getElementById('topbar-notif');
-    if(btn){ var r=btn.getBoundingClientRect(); p.style.top=(r.bottom+6)+'px'; } p.style.right='8px'; p.style.left='auto';
+    p.style.display='block'; p.style.top = ncTopPx() + 'px';
+    var btn=document.getElementById('topbar-notif'); if (btn) btn.classList.add('nc-on');
     setTimeout(function(){ document.addEventListener('click', notifOutside); }, 0);
   } else { closeNotifPanel(); }
 }
 function notifOutside(e){
   var p=document.getElementById('notif-panel'); var btn=document.getElementById('topbar-notif');
-  if(p && !p.contains(e.target) && btn && !btn.contains(e.target)) closeNotifPanel();
+  if(p && !p.contains(e.target) && btn && !btn.contains(e.target) && !(e.target.closest && e.target.closest('.modal-overlay'))) closeNotifPanel();
 }
-function closeNotifPanel(){ var p=document.getElementById('notif-panel'); if(p) p.style.display='none'; document.removeEventListener('click', notifOutside); }
+function closeNotifPanel(){ var p=document.getElementById('notif-panel'); if(p) p.style.display='none'; document.removeEventListener('click', notifOutside); var btn=document.getElementById('topbar-notif'); if (btn) btn.classList.remove('nc-on'); }
+function ncSetFlt(f){ if (['all','mr','chat','other'].indexOf(f) < 0) return; _ncFlt = f; renderNotifPanel(); }
+function ncWhen(iso){
+  var ms = Date.parse(iso || ''); if (!isFinite(ms)) return '';
+  var p2 = function(n){ return String(n).padStart(2,'0'); };
+  var u = new Date(ms - 10*3600*1000), now = new Date(Date.now() - 10*3600*1000);
+  if (u.getUTCFullYear() === now.getUTCFullYear() && u.getUTCMonth() === now.getUTCMonth() && u.getUTCDate() === now.getUTCDate()) return p2(u.getUTCHours()) + ':' + p2(u.getUTCMinutes());
+  return (u.getUTCMonth()+1) + '/' + u.getUTCDate();
+}
+var NC_ROLE_L = { ceo:'CEO', gm:'GM', am:'AM', chef:'Chef', staff:'入力' };
+function ncKindChip(k){
+  var L = { mr:[t('中間レビュー','Mid review'),'nc-k-mr'], dm:['DM','nc-k-dm'], group:[t('グループ','Group'),'nc-k-gr'], case:[t('申請','Request'),'nc-k-cs'], an:[t('アナウンス','Announcement'),'nc-k-an'] }[k];
+  return L ? '<span class="nc-kind '+L[1]+'">'+escapeHtml(L[0])+'</span>' : '';
+}
+function ncNoteRow(n){
+  var unread = ncUnread(n), lost = ncIsMr(n) && ncLostHas(n.id), e = escapeHtml;
+  if (lost) return '<div class="nc-it nc-lost"><span class="nc-av nc-av-sys"><i class="ti ti-lock"></i></span><div class="nc-tx"><div class="nc-t1">'+t('この返信は見られなくなりました','You can no longer see this reply')+'</div><div class="nc-t2">'+t('見られる範囲が変わったか、返信が消されました。数には入れません。','Access changed or the reply is gone. Not counted.')+'</div>'
+    + '<button type="button" class="btn btn-secondary btn-sm nc-rm" onclick="event.stopPropagation();ncDismiss([\''+e(n.id)+'\'])">'+t('一覧から消す','Remove')+'</button></div></div>';
+  var av, sub;
+  if (ncIsMr(n)) {
+    av = '<span class="nc-av nc-av-mr">'+e(NC_ROLE_L[n.mr.role] || (n.by ? Array.from(String(n.by))[0] : '・'))+'</span>';
+    sub = ncKindChip('mr') + e(n.text || '');
+  } else {
+    var ic = notifIcon(n.type);
+    av = '<span class="nc-av nc-av-sys" style="color:'+ic.col+'"><i class="ti '+ic.icon+'"></i></span>';
+    sub = (n.text ? e(n.text) : '') + (n.by ? '<span class="nc-by">'+(n.text ? ' · ' : '')+e(n.by)+'</span>' : '');
+  }
+  return '<div class="nc-it'+(unread ? ' nc-un' : ' nc-rd')+'" role="button" tabindex="0" onclick="ncOpen(\''+e(n.id)+'\')" onkeydown="if(event.key===\'Enter\')ncOpen(\''+e(n.id)+'\')">'+av
+    + '<div class="nc-tx"><div class="nc-t1">'+e(n.title || '')+'</div><div class="nc-t2">'+sub+'</div>'
+    + (n.ack ? _notifAckHtml(n) : '') + (n.apTab === 'acct' && typeof _apAcctNotifHtml === 'function' ? _apAcctNotifHtml(n) : '')
+    + '</div><span class="nc-tm">'+e(ncWhen(n.at))+'</span></div>';
+}
+function ncTm(v){ var x = Date.parse(v || ''); return isFinite(x) ? x : 0; }
+function ncChatRows(s){ return ncChatItems(s).map(function(x){ return x.h; }).join(''); }
+/* 会話の行（時刻つき：未読の欄で知らせと時刻の順に混ぜる。ロック中の 1 行はいちばん上） */
+function ncChatItems(s){
+  var e = escapeHtml;
+  if (!s || (!s.locked && !s.list.length) || (s.locked && !(s.total > 0))) return [];
+  if (s.locked) return [{ t:Infinity, h:'<div class="nc-it nc-un" role="button" tabindex="0" onclick="ncOpenChat(\'\')" onkeydown="if(event.key===\'Enter\')ncOpenChat(\'\')"><span class="nc-av nc-av-sys"><i class="ti ti-lock"></i></span><div class="nc-tx"><div class="nc-t1">'+t('新着メッセージがあります','You have new messages')+'</div><div class="nc-t2">'+t('共有の端末・チャットのロック中は、送った人と会話名を出しません','Sender and conversation are hidden on a shared device or while chat is locked')+'</div></div></div>' }];
+  return s.list.slice().sort(function(a, b){ return ncTm(b.at) - ncTm(a.at); }).map(function(r){
+    var k = r.kind === 'dm' ? 'dm' : r.kind === 'case' ? 'case' : 'group', nm = String(r.title || ''), first = Array.from(nm)[0] || '?';
+    var av = k === 'dm' ? '<span class="nc-av nc-av-dm">'+e(first)+'</span>' : k === 'case' ? '<span class="nc-av nc-av-cs"><i class="ti ti-file-text"></i></span>' : '<span class="nc-av nc-av-gr">'+e(Array.from(nm).slice(0,2).join(''))+'</span>';
+    var sub = ncKindChip(k) + (k === 'dm' ? e(t('新しいメッセージ ' + r.unread + ' 件', r.unread + ' new message' + (r.unread > 1 ? 's' : ''))) : e((r.from ? t('最後：','Last: ') + r.from + ' ・ ' : '') + t(r.unread + ' 件', r.unread + ' new')));
+    return { t:ncTm(r.at), h:'<div class="nc-it nc-un" role="button" tabindex="0" onclick="ncOpenChat(\''+e(r.id)+'\')" onkeydown="if(event.key===\'Enter\')ncOpenChat(\''+e(r.id)+'\')">'+av
+      + '<div class="nc-tx"><div class="nc-t1">'+e(nm)+(r.mention ? '<span class="nc-at">@'+t('あなた','you')+'</span>' : '')+'</div><div class="nc-t2">'+sub+'</div></div>'
+      + '<div class="nc-rt"><span class="nc-tm">'+e(ncWhen(r.at))+'</span><span class="nv-cnt">'+(r.unread > 99 ? '99+' : r.unread)+'</span></div></div>' };
+  });
+}
+function ncAnnRows(){
+  try{
+    if (typeof myCompanyMessages !== 'function') return '';
+    return myCompanyMessages().map(function(x){
+      var seen = cmSeen(x.scope, x.m.month), e = escapeHtml;
+      return '<div class="nc-it '+(seen ? 'nc-rd' : 'nc-un nc-dot')+'" role="button" tabindex="0" onclick="ncOpenAnn(\''+e(x.scope)+'\')" onkeydown="if(event.key===\'Enter\')ncOpenAnn(\''+e(x.scope)+'\')"><span class="nc-av nc-av-an"><i class="ti ti-speakerphone"></i></span>'
+        + '<div class="nc-tx"><div class="nc-t1">'+e(x.m.title || (t('会社からのメッセージ','Company message') + '（' + fmtMonthLabel(x.m.month) + '）'))+'</div><div class="nc-t2">'+ncKindChip('an')+e(fmtMonthLabel(x.m.month))+'</div></div></div>';
+    }).join('');
+  }catch(e){ return ''; }
+}
 function renderNotifPanel(){
   var p=document.getElementById('notif-panel'); if(!p) return;
-  var list=myNotifs();
-  var head='<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface);z-index:1">'
-    +'<div style="font-weight:700;font-size:14px"><i class="ti ti-bell"></i> 通知</div>'
-    +(list.length?'<button class="btn btn-secondary btn-sm" style="padding:2px 8px" onclick="markAllNotifRead()">すべて既読</button>':'')+'</div>'
-    +((typeof ntHintHtml==='function') ? ntHintHtml() : '');   /* v1152 */
-  if(!list.length){ p.innerHTML=head+'<div style="padding:24px;text-align:center;color:var(--muted);font-size:12px">通知はありません</div>'; return; }
-  var rows=list.slice(0,50).map(function(n){
-    var unread=(n.readBy||[]).indexOf(curUserName)<0;
-    var ic=notifIcon(n.type);
-    return '<div onclick="onNotifClick(\''+n.id+'\')" style="display:flex;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);cursor:pointer;background:'+(unread?'rgba(43,111,214,0.07)':'transparent')+'">'
-      +'<div style="flex-shrink:0;width:22px;text-align:center;color:'+ic.col+'"><i class="ti '+ic.icon+'"></i></div>'
-      +'<div style="flex:1;min-width:0">'
-        +'<div style="font-size:13px;font-weight:'+(unread?'700':'500')+';color:var(--tm)">'+escapeHtml(n.title||'')+'</div>'
-        +(n.text?'<div style="font-size:12px;color:var(--muted);margin-top:2px;word-break:break-word">'+escapeHtml(n.text)+'</div>':'')
-        +'<div style="font-size:10px;color:var(--muted);margin-top:3px">'+escapeHtml(n.by||'')+' · '+notifAgo(n.at)+'</div>'
-        +(n.ack?_notifAckHtml(n):'')
-        +(n.apTab==='acct'?_apAcctNotifHtml(n):'')
-      +'</div>'
-      +(unread?'<div style="flex-shrink:0;width:8px;height:8px;border-radius:50%;background:var(--accent2);margin-top:6px"></div>':'')
-      +'</div>';
-  }).join('');
-  p.innerHTML=head+rows;
+  var e = escapeHtml, c = ncCounts(), all = ncMine(), s = ncChatSnap(), f = _ncFlt;
+  var keep = function(n){ return f === 'all' || (f === 'mr' ? ncIsMr(n) : f === 'other' ? !ncIsMr(n) : false); };
+  var byAt = function(a, b){ return ncTm(b.at) - ncTm(a.at); };   /* 新しい順 */
+  var un = all.filter(function(n){ return ncUnread(n) && keep(n); }), rd = all.filter(function(n){ return !ncUnread(n) && keep(n); }).sort(byAt).slice(0, 30);
+  var chatI = (f === 'all' || f === 'chat') ? ncChatItems(s) : [];
+  var annH = (f === 'all' || f === 'other') ? ncAnnRows() : '';
+  var seg = function(k, l, n){ return '<button type="button" class="nc-sg'+(f === k ? ' on' : '')+'" onclick="event.stopPropagation();ncSetFlt(\''+k+'\')">'+e(l)+(n ? '<span class="nv-cnt">'+(n > 99 ? '99+' : n)+'</span>' : '')+'</button>'; };
+  var h = '<div class="nc-in"><div class="nc-hd"><div class="nc-hd-r"><b class="nc-ttl">'+t('通知','Notifications')+'</b><span style="flex:1"></span>'
+    + (c.mr + c.other ? '<button type="button" class="nc-lnk" onclick="event.stopPropagation();markAllNotifRead();ncRefresh()">'+t('すべて既読','Mark all read')+'</button>' : '')
+    + '<button type="button" class="nc-x" aria-label="'+t('閉じる','Close')+'" onclick="closeNotifPanel()"><i class="ti ti-x"></i></button></div>'
+    + '<div class="nc-seg" role="tablist">' + seg('all', t('すべて','All'), c.total) + seg('mr', t('中間レビュー','Mid review'), c.mr) + seg('chat', t('チャット','Chat'), c.chat) + seg('other', t('そのほか','Other'), c.other) + '</div></div>'
+    + ((typeof ntHintHtml === 'function') ? ntHintHtml() : '')
+    + '<div class="nc-body">';
+  var unH = un.map(function(n){ return { t:ncTm(n.at), h:ncNoteRow(n) }; }).concat(chatI).sort(function(a, b){ return b.t - a.t; }).map(function(x){ return x.h; }).join('');
+  if (!unH && !rd.length && !annH) h += '<div class="nc-empty"><i class="ti ti-bell-off"></i><div>'+t('通知はありません','No notifications')+'</div></div>';
+  else {
+    if (unH) h += '<div class="nc-sec">'+t('未読','Unread')+'</div>' + unH;
+    if (annH) h += '<div class="nc-sec">'+t('会社からのメッセージ','Company message')+'</div>' + annH;
+    if (rd.length) h += '<div class="nc-sec">'+t('既読','Read')+'</div>' + rd.map(ncNoteRow).join('');
+  }
+  h += '</div><div class="nc-ft">'+t('開いただけでは既読にしません。行を押して中身を見たら既読です。','Opening this list does not mark anything read; opening an item does.')
+    + (typeof navChildAllowed === 'function' && navChildAllowed('notifications') ? ' <button type="button" class="nc-lnk" onclick="closeNotifPanel();go(\'notifications\')">'+t('通知の一覧へ','All notifications')+'</button>' : '') + '</div></div>';
+  p.innerHTML = h;
+}
+function ncOpen(id){
+  var n = getNotifs().find(function(x){ return x.id === id; });
+  if (!n) return;
+  if (ncIsMr(n)) { closeNotifPanel(); ncOpenMr(n); return; }
+  onNotifClick(id);
+  ncRefresh();
 }
 function onNotifClick(id){
+  var n0=getNotifs().find(function(x){return x.id===id;});
+  if (ncIsMr(n0)) { closeNotifPanel(); ncOpenMr(n0); return; }   /* v1235：中間レビューの返信は、返信が画面に出たときに既読 */
   markNotifRead(id);
   var n=getNotifs().find(function(x){return x.id===id;});
   closeNotifPanel(); renderNotifBell();
@@ -97899,6 +98197,165 @@ function onNotifClick(id){
   try{ if(typeof wrApplyNotifFocus==='function') wrApplyNotifFocus(n); }catch(e){}   /* v1131 */
   if(n && n.page){ go(n.page); }
 }
+function ncOpenChat(tid){
+  closeNotifPanel(); ncCardClose();
+  try{
+    if (tid && typeof chatGo === 'function') { chatGo(tid); return; }
+    if (typeof chatOpenLatest === 'function') { chatOpenLatest(); return; }
+    if (typeof chatFab === 'function') chatFab();
+  }catch(e){}
+}
+function ncOpenAnn(scope){
+  closeNotifPanel();
+  try{ var x = myCompanyMessages().filter(function(y){ return y.scope === scope; }); if (x.length) showCompanyMsgPopup(x); }catch(e){}
+}
+function ncDismiss(ids){
+  (ids || []).forEach(function(id){ try{ markNotifRead(id); }catch(e){} });
+  ncSetAdd('hidden', ids);
+  ncRefresh();
+}
+function ncMarkLost(ids){ ncSetAdd('lost', ids); (ids || []).forEach(function(id){ try{ markNotifRead(id); }catch(e){} }); ncRefresh(); }
+/* 中間レビューの返信へ（店・月・提出版・項目を開き、その返信までスクロールして光らせる。既読は返信が画面に出たとき） */
+function ncOpenMr(n){
+  var m = n && n.mr; if (!m) return;
+  var okId = function(v){ return typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v); };
+  if (!okId(m.store_id) || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(String(m.ym || ''))) return;
+  if (typeof mrCanSee === 'function' && !mrCanSee()) { ncMarkLost([n.id]); try{ showToast(t('この返信は見られなくなりました','You can no longer see this reply'),'warning'); }catch(e){} return; }
+  try{
+    if (typeof curPage !== 'undefined' && curPage === 'mid_review' && typeof mrLeaveOk === 'function' && !mrLeaveOk()) return;
+    if (typeof mrEdStop === 'function') mrEdStop();
+    if (typeof mrClearRec === 'function') mrClearRec();
+    _mr.env = 'live'; _mr.ym = m.ym; _mr.view = { id:m.store_id }; _mr.op = ''; _mr.flt = 'all';
+    _mr.subNo = (Number.isInteger(m.sub_no) && m.sub_no > 0) ? m.sub_no : 0;
+    _mr.ntFocus = { reply:okId(m.reply_id) || /^[0-9a-f-]{36}$/i.test(String(m.reply_id || '')) ? String(m.reply_id) : '', store:m.store_id, ym:m.ym, ids:[n.id] };
+  }catch(e){ return; }
+  go('mid_review');
+}
+function ncMrNew(){ return (_mr && _mr.ntNew) || {}; }
+function ncMrIsNew(rid){ return !!ncMrNew()[rid]; }
+/* 店のページを描くときに呼ぶ：この店・月の自分あての未読の返信を「新しい返信」にする（このページにいるあいだは既読にしても残す） */
+function ncMrBarHtml(R){
+  try{
+    if (!R || !R.store) return '';
+    if (!_mr.ntNew || _mr.ntNewKey !== R.store.store_id + '|' + R.ym) { _mr.ntNew = {}; _mr.ntNewKey = R.store.store_id + '|' + R.ym; }
+    ncMine().forEach(function(n){ if (ncIsMr(n) && ncUnread(n) && n.mr.store_id === R.store.store_id && n.mr.ym === R.ym && n.mr.reply_id) _mr.ntNew[String(n.mr.reply_id)] = 1; });
+    var ids = mrArr(R.replies).map(function(x){ return String(x.id); }).filter(function(id){ return _mr.ntNew[id]; });
+    if (!ids.length) return '';
+    return '<div class="nc-mrbar" role="status"><span class="nc-mrdot"></span><b>'+escapeHtml(t('新しい返信 ' + ids.length + ' 件', ids.length + ' new repl' + (ids.length > 1 ? 'ies' : 'y')))+'</b><span style="flex:1"></span>'
+      + '<button type="button" class="nc-mrnext" onclick="ncMrNext()">'+t('次の新しい返信へ ↓','Next new reply ↓')+'</button></div>';
+  }catch(e){ return ''; }
+}
+var _ncMrIdx = -1, _ncMrObs = null;
+function ncMrNext(){
+  var els = Array.prototype.slice.call(document.querySelectorAll('.mr-rp-new')); if (!els.length) return;
+  _ncMrIdx = (_ncMrIdx + 1) % els.length;
+  try{ els[_ncMrIdx].scrollIntoView({ behavior:'smooth', block:'center' }); }catch(e){}
+}
+function ncMarkMrRead(rid){
+  var ids = ncMine().filter(function(n){ return ncIsMr(n) && ncUnread(n) && String(n.mr.reply_id) === String(rid); }).map(function(n){ return n.id; });
+  if (!ids.length) return;
+  ids.forEach(function(id){ try{ markNotifRead(id); }catch(e){} });
+  ncRefresh();
+}
+/* 描いたあと：知らせから来たならその返信へ。「新しい返信」が画面に出たら既読 */
+function ncMrAfterPaint(){
+  try{
+    if (typeof curPage === 'undefined' || curPage !== 'mid_review' || !_mr || !_mr.rec) return;
+    var R = _mr.rec, f = _mr.ntFocus;
+    if (f && R.store && f.store === R.store.store_id && f.ym === R.ym) {
+      var el = f.reply ? document.getElementById('mr-rp-' + f.reply) : null;
+      if (el) { _mr.ntFocus = null; try{ el.scrollIntoView({ behavior:'smooth', block:'center' }); }catch(e){} }
+      else if (!mrArr(R.replies).some(function(x){ return String(x.id) === f.reply; })) { _mr.ntFocus = null; ncMarkLost(f.ids); try{ showToast(t('この返信は見られなくなりました','You can no longer see this reply'),'warning'); }catch(e){} }
+    }
+    if (_ncMrObs) { try{ _ncMrObs.disconnect(); }catch(e){} _ncMrObs = null; }
+    var els = document.querySelectorAll('.mr-rp-new'); if (!els.length) return;
+    if (typeof IntersectionObserver === 'undefined') { Array.prototype.forEach.call(els, function(x){ ncMarkMrRead(x.getAttribute('data-rid')); }); return; }
+    _ncMrObs = new IntersectionObserver(function(es){ es.forEach(function(en){ if (en.isIntersecting && en.intersectionRatio >= 0.5) { try{ _ncMrObs.unobserve(en.target); }catch(x){} ncMarkMrRead(en.target.getAttribute('data-rid')); } }); }, { threshold:[0.5] });
+    Array.prototype.forEach.call(els, function(x){ _ncMrObs.observe(x); });
+  }catch(e){}
+}
+/* 開けなかった（見られる範囲が変わった・消えた）：知らせから来たときだけ、店のページの代わりに出す */
+function ncMrLostHtml(){
+  var f = _mr && _mr.ntFocus; if (!f) return '';
+  var ids = JSON.stringify(f.ids || []).replace(/"/g, '&quot;');
+  return '<div class="card" style="padding:18px 20px;display:flex;flex-direction:column;gap:10px"><b style="font-size:17px">'+t('この返信は見られなくなりました','You can no longer see this reply')+'</b>'
+    + '<div class="mr-m">'+t('中間レビューを見られる範囲が変わったか、返信が消されました。この知らせは数に入れません。','Your access to this review changed or the reply is gone. This notice is not counted.')+'</div>'
+    + '<div class="mr-btns"><button class="btn btn-primary btn-sm" onclick="ncMarkLost('+ids+');ncDismiss('+ids+');_mr.ntFocus=null;mrBack()">'+t('一覧から消す','Remove')+'</button><button class="btn btn-secondary btn-sm" onclick="ncMarkLost('+ids+');_mr.ntFocus=null;mrBack()">'+t('閉じる','Close')+'</button></div></div>';
+}
+/* 新しく届いた知らせ（使っている最中）：中間レビューの返信は小さな知らせで「開く」。ほかは今までどおり */
+function ncAnnounce(beforeIds){
+  try{
+    var b = {}; (beforeIds || []).forEach(function(id){ b[id] = 1; });
+    var fresh = ncMine().filter(function(n){ return ncUnread(n) && !b[n.id]; });
+    if (!fresh.length) return;
+    var mr = fresh.filter(ncIsMr);
+    if (mr.length) { var n = mr[0]; ncToast({ av:NC_ROLE_L[n.mr.role] || '・', avCls:'nc-av-mr', title:n.title || '', sub:n.text || '', open:function(){ ncOpenMr(n); } }); }
+    else showToast(t('新しい通知があります','New notification'),'info');
+  }catch(e){}
+}
+function ntUiRefresh(newer, beforeIds){
+  try{ ncRefresh(); }catch(e){}
+  if(newer){ if (beforeIds) ncAnnounce(beforeIds); else { try{ showToast('新しい通知があります','info'); }catch(e){} } }
+}
+/* チャット：会話の未読が増えた（D3：送った人・会話名・時刻。本文は出さない。共有の端末・ロック中は「新着メッセージがあります」だけ） */
+function ncChatArrived(r, locked){
+  try{
+    ncRefresh();
+    if (locked || (typeof curStoreLogin !== 'undefined' && curStoreLogin)) { ncToast({ av:'…', avCls:'nc-av-sys', title:t('新着メッセージがあります','You have new messages'), sub:'', open:function(){ ncOpenChat(''); } }); return; }
+    var k = r.kind === 'dm' ? 'dm' : r.kind === 'case' ? 'case' : 'group', nm = String(r.title || ''), from = r.from || (k === 'dm' ? nm : '');
+    var title = k === 'dm' ? t(nm + ' から新しいメッセージ', 'New message from ' + nm) : t((from ? from + '（' + nm + '）' : nm + ' ') + 'に新しいメッセージ', 'New message in ' + nm + (from ? ' from ' + from : ''));
+    ncToast({ av:Array.from(from || nm)[0] || '?', avCls:k === 'dm' ? 'nc-av-dm' : k === 'case' ? 'nc-av-cs' : 'nc-av-gr', title:title, sub:(k === 'dm' ? 'DM' : k === 'case' ? t('申請','Request') : t('グループ','Group')) + (r.mention ? ' ・ @' + t('あなた','you') : ''), open:function(){ ncOpenChat(r.id); } });
+  }catch(e){}
+}
+var _ncToastT = null;
+function ncToast(o){
+  try{
+    var old = document.getElementById('nc-toast'); if (old) old.parentNode.removeChild(old);
+    var d = document.createElement('div'); d.id = 'nc-toast'; d.className = 'nc-toast'; d.setAttribute('role', 'status');
+    d.style.top = (ncTopPx() + 12) + 'px';
+    d.innerHTML = '<span class="nc-av '+(o.avCls || 'nc-av-sys')+'">'+escapeHtml(String(o.av || '・'))+'</span><div class="nc-tx"><div class="nc-t1" style="color:#fff">'+escapeHtml(o.title || '')+'</div>'+(o.sub ? '<div class="nc-t2" style="color:#CFC7BE">'+escapeHtml(o.sub)+'</div>' : '')+'</div>'
+      + '<button type="button" class="nc-go">'+t('開く','Open')+'</button><button type="button" class="nc-tx-x" aria-label="'+t('閉じる','Close')+'"><i class="ti ti-x"></i></button>';
+    document.body.appendChild(d);
+    d.querySelector('.nc-go').onclick = function(){ ncToastClose(); try{ o.open && o.open(); }catch(e){} };
+    d.querySelector('.nc-tx-x').onclick = ncToastClose;
+    if (_ncToastT) clearTimeout(_ncToastT);
+    _ncToastT = setTimeout(ncToastClose, 6500);
+  }catch(e){}
+}
+function ncToastClose(){ var d = document.getElementById('nc-toast'); if (d && d.parentNode) d.parentNode.removeChild(d); if (_ncToastT) { clearTimeout(_ncToastT); _ncToastT = null; } }
+/* ログインしたとき：中間レビューの返信・チャットの未読があれば、画面をふさがないカードで 1 回だけ案内（あとで＝未読のまま） */
+var _ncCard = { shown:false, gen:0 };
+function ncAfterLogin(){
+  _ncCard = { shown:false, gen:_ncCard.gen + 1 };
+  var g = _ncCard.gen;
+  [3500, 7000, 12000].forEach(function(ms){ setTimeout(function(){ if (g === _ncCard.gen) ncCardMaybe(); }, ms); });
+}
+function ncCardMaybe(){
+  try{
+    if (_ncCard.shown || !curRole || (typeof curStoreLogin !== 'undefined' && curStoreLogin)) return;
+    if (document.querySelector('.modal-overlay.open')) return;   /* 会社からのメッセージなどの箱が出ているあいだは待つ（次の回に） */
+    var c = ncCounts(); if (!c.mr && !c.chat) return;
+    _ncCard.shown = true;
+    var e = escapeHtml, rows = '', s = ncChatSnap();
+    if (c.mr) {
+      var mrs = ncMine().filter(function(n){ return ncIsMr(n) && ncUnread(n) && !ncLostHas(n.id); });
+      var where = []; mrs.forEach(function(n){ var w = (n.text || '').split(' ・ ')[0]; if (w && where.indexOf(w) < 0) where.push(w); });
+      rows += '<button type="button" class="nc-crow" onclick="ncCardClose();ncOpen(\''+e(mrs[0].id)+'\')"><span class="nc-av nc-av-mr">'+e(NC_ROLE_L[mrs[0].mr.role] || '・')+'</span><span class="nc-tx"><span class="nc-t1">'+e(t('中間レビューの返信 ' + c.mr + ' 件', c.mr + ' mid-review repl' + (c.mr > 1 ? 'ies' : 'y')))+'</span><span class="nc-t2">'+e(where.slice(0,3).join('・'))+'</span></span><i class="ti ti-chevron-right"></i></button>';
+    }
+    if (c.chat) {
+      var sub = s && !s.locked ? s.list.map(function(r){ return r.title; }).slice(0,3).join('・') : t('送った人・会話名は出しません（ロック中）','Sender and conversation are hidden (locked)');
+      var one = s && !s.locked && s.list.length === 1 ? s.list[0].id : '';
+      rows += '<button type="button" class="nc-crow" onclick="ncCardClose();ncOpenChat(\''+e(one)+'\')"><span class="nc-av nc-av-dm"><i class="ti ti-message"></i></span><span class="nc-tx"><span class="nc-t1">'+e(t('チャット ' + c.chat + ' 会話', c.chat + ' conversation' + (c.chat > 1 ? 's' : '')))+(s && s.mention ? '<span class="nc-at">@'+t('あなた','you')+'</span>' : '')+'</span><span class="nc-t2">'+e(sub)+'</span></span><i class="ti ti-chevron-right"></i></button>';
+    }
+    var d = document.createElement('div'); d.id = 'nc-card'; d.className = 'nc-card'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', t('未読があります','You have unread items'));
+    d.style.top = (ncTopPx() + 12) + 'px';
+    d.innerHTML = '<div class="nc-card-hd"><b>'+t('未読があります','You have unread items')+'</b></div>' + rows
+      + '<div class="nc-card-ft"><button type="button" class="nc-lnk" onclick="ncCardClose()">'+t('あとで','Later')+'</button><button type="button" class="btn btn-primary btn-sm" onclick="ncCardClose();toggleNotifPanel(event)">'+t('通知センターを開く','Open notifications')+'</button></div>';
+    document.body.appendChild(d);
+  }catch(e){}
+}
+function ncCardClose(){ var d = document.getElementById('nc-card'); if (d && d.parentNode) d.parentNode.removeChild(d); }
+function ncOnLogout(){ _ncCard = { shown:false, gen:_ncCard.gen + 1 }; ncCardClose(); ncToastClose(); closeNotifPanel(); _ncFlt = 'all'; }
 
 /* ===== Realtime（即時）：app_state の notifications 変更を購読 =====
    設定（Supabase側）: alter publication supabase_realtime add table public.app_state;
@@ -97946,17 +98403,14 @@ async function notifPullNow(){
 function onNotifIncoming(arr){
   try{
     if(!Array.isArray(arr)) return;
-    var before = myUnreadCount();
+    var before = myUnreadCount(), beforeIds = (typeof ncUnreadIds === 'function') ? ncUnreadIds() : null;   /* v1235 */
     /* v1087: 手元の通知と合わせてから書く。前はクラウドの値で置き換えていたので、まだ送れていない通知
        （電波の無いときの承認の知らせなど）が手元から消え、送り直されなかった。 */
     try{ var _loc=_lsRaw('notifications', null); if(Array.isArray(_loc) && _loc.length) arr=mergeNotifs(arr, _loc); }catch(e){}
     _lsWriteVerified('notifications', JSON.stringify(arr));       /* v763 */
     try{ localStorage.removeItem('_nt_mig_v1152'); }catch(e){}   /* v1152：REST で全部を取り込んだ（関数の道に戻ったら写しを直す） */
     var after = myUnreadCount();
-    renderNotifBell();
-    var p=document.getElementById('notif-panel');
-    if(p && p.style.display==='block') renderNotifPanel();
-    if(after>before){ try{ showToast('新しい通知があります','info'); }catch(e){} }
+    ntUiRefresh(after>before, beforeIds);   /* v1235：ベル・ナビの数・通知センター・届いた知らせ */
   }catch(e){}
 }
 
@@ -98113,11 +98567,7 @@ function ntDropDone(done){
   var d={}; (done||[]).forEach(function(id){ d[String(id)]=1; });
   ntWrite(ntLocal().filter(function(n){ return n && typeof n==='object' && n.id!=null && !n._s && !d[String(n.id)]; }));
 }
-function ntUiRefresh(newer){
-  try{ renderNotifBell(); }catch(e){}
-  try{ var p=document.getElementById('notif-panel'); if(p && p.style.display==='block') renderNotifPanel(); }catch(e){}
-  if(newer){ try{ showToast('新しい通知があります','info'); }catch(e){} }
-}
+/* v1235：ntUiRefresh は通知センター（ncAnnounce）の中へ移した */
 /* 送る（syncMasterToSupabase から。送信待ち・送り直しも同じ道）。true＝送れた／false＝送れなかった（送信待ちに残す）／'rest'＝関数が前の版（今までどおり REST で） */
 function ntMigReset(){ try{ localStorage.removeItem(NT_MIG); }catch(e){} }   /* 今までどおり（REST）の道に戻った：関数の道に戻ったら写しを直す */
 async function ntPush(){
@@ -98148,14 +98598,14 @@ function ntPull(){
   _ntPullP=(async function(){
     try{
       ntMigrate();
-      var rx0=_nt.rx, before=myUnreadCount();
+      var rx0=_nt.rx, before=myUnreadCount(), beforeIds=(typeof ncUnreadIds==='function') ? ncUnreadIds() : null;   /* v1235：新しく届いた知らせを見分ける */
       var r=await ntCall({ action:'nt' });
       if(ssStale(tk)) return null;
       if(r.legacy){ ntMigReset(); return 'rest'; }
       if(!r.ok || !r.j || !Array.isArray(r.j.items)) return false;
       if(_nt.rx!==rx0) return true;   /* 頼んでいるあいだに、送った答えでもっと新しい写しを置いた */
       ntReceive(r.j.items, []);
-      ntUiRefresh(myUnreadCount()>before);
+      ntUiRefresh(myUnreadCount()>before, beforeIds);
       var d=ntDelta(ntMe(), false);
       if(d.add.length || d.read.length || d.ack.length){ try{ _pushWithOutbox('notifications', ntLocal()); }catch(e){} }   /* 送れていない印・通知 */
       return true;
@@ -121470,7 +121920,13 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     }
     (j.threads || []).forEach(function(r){
       var old = C.threads[r.id]; C.threads[r.id] = r; if (seen) seen[r.id] = 1;
-      if (!first && old && (Number(r.mention) || 0) > (Number(old.mention) || 0) && !(C.open === r.id && visible() && !hid())) toast(T('新着メッセージがあります（あなた宛ての @）','You have a new message (an @ for you)'));   /* v1167：知らせに送った人・会話の名前・本文は出さない（依頼書の 5） */
+      /* v1235（UI案105 ⑦・D3）：未読が増えた会話は、送った人・会話名・時刻の小さな知らせ（本文は出さない・開いて見ている会話は出さない）。共有の端末・ロック中は「新着メッセージがあります」だけ */
+      var _inc = !first && (Number(r.unread) || 0) > (old ? (Number(old.unread) || 0) : 0) && !(C.open === r.id && visible() && !hid());   /* 初めて届いた会話（old が無い）も */
+      if (_inc && typeof W.ncChatArrived === 'function') {
+        var _pv = r.preview && typeof r.preview === 'object' ? r.preview : null;
+        W.ncChatArrived({ id:r.id, kind:r.kind, title:String(r.title || ''), mention:(Number(r.mention) || 0) > (old ? (Number(old.mention) || 0) : 0), from:(_pv && !_pv.locked && _pv.emp !== C.me && !gated(r)) ? String(_pv.name || '') : '' }, lockedNow());
+      }
+      else if (!first && old && (Number(r.mention) || 0) > (Number(old.mention) || 0) && !(C.open === r.id && visible() && !hid())) toast(T('新着メッセージがあります（あなた宛ての @）','You have a new message (an @ for you)'));   /* v1167：知らせに送った人・会話の名前・本文は出さない（依頼書の 5） */
       /* v1168：キーが変わった・決められた（この端末の印では開かない）→ この会話の写しを捨てて、キーを聞く */
       if (gated(r) && !(old && gated(old))) keyNeed(r.id, true);
       else if (C.open === r.id && old && old.chg !== r.chg) loadMsgs(r.id, 'latest');
@@ -121603,7 +122059,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     }).then(function(){
       if (g !== C.gen || !C.msgs[tid]) return;
       m.busy = false;
-      if (C.open === tid) { paintPane(mode === 'older' ? 'older' : (m.list.length && !m.painted ? 'bottom' : 'keep')); m.painted = true; }
+      if (C.open === tid) { paintPane(mode === 'older' ? 'older' : (m.toUnread && m.list.length ? 'unread' : (m.list.length && !m.painted ? 'bottom' : 'keep'))); m.painted = true; if (mode !== 'older' && m.list.length) m.toUnread = false; }
       paintList(); markRead();
       if (m.again) { m.again = false; loadMsgs(tid, 'latest'); }
     });
@@ -121629,8 +122085,14 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   /* 見えているか：チャットの画面がある・ロックしていない・パネルをたたんでいない */
   function visible(){ return !!$id('chat-root') && !L.locked && !(H.where === 'float' && !H.shown); }
   /* v1167：業務の画面を開いたまま、パネル（スマホは下から半画面）で開く。チャットのページを見ているときはそこで */
+  /* v1235（UI案105 ⑦）：開いたときの未読の最初（「ここから未読」の線とスクロール。開いているあいだは線を残す） */
+  function markUnreadFrom(tid){
+    var r = C.threads[tid], m = C.msgs[tid]; if (!m) return;
+    var n = r ? (Number(r.unread) || 0) : 0;
+    m.unreadFrom = n > 0 ? (Number(r.last_read) || 0) + 1 : 0; m.unreadN = n; m.toUnread = n > 0;
+  }
   W.chatGo = function(tid){
-    if (tid) { C.open = tid; C.msgs[tid] = C.msgs[tid] || newMsgs(); freshCache(tid); }
+    if (tid) { C.open = tid; C.msgs[tid] = C.msgs[tid] || newMsgs(); freshCache(tid); markUnreadFrom(tid); }
     if (onChatPage()) { paintAll(); }
     else floatShow();
     if (tid) loadMsgs(tid, 'latest');
@@ -121638,7 +122100,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   W.chatOpen = function(tid){
     if (!C.threads[tid]) return;
     C.open = tid; closePop();
-    var m = C.msgs[tid] || (C.msgs[tid] = newMsgs()); freshCache(tid); m.painted = !!m.list.length;
+    var m = C.msgs[tid] || (C.msgs[tid] = newMsgs()); freshCache(tid); m.painted = !!m.list.length; markUnreadFrom(tid);
     paintAll(); scrollBottom();
     loadMsgs(tid, 'latest');
   };
@@ -122506,7 +122968,26 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
 
   /* ---------------------------------------------------------------- 数（ナビ・ワークセンター） */
   W.chatUnread = function(){ return canUse() ? (C.unread || 0) : 0; };
-  function badgeInner(){ return C.unread ? '<span class="tag tag-red" style="font-size:8px">' + C.unread + (C.mention ? '・@' + C.mention : '') + '</span>' : ''; }
+  /* v1235（UI案105 ⑦・D3）：未読のある会話（ベルの「チャット」・チャットのボタン・ワークセンターの数＝未読のある会話の数）。
+     送った人は会話の一覧の最後のメッセージの名前（preview.name・キーを開けている会話だけサーバーが返す）。本文は渡さない。
+     ロック中（暗証番号を開けていない・この端末で閉じている）は会話を渡さない（数だけ） */
+  function lockedNow(){ return !!L.locked || C.guard.unlocked === false; }
+  function convList(){
+    return Object.keys(C.threads).map(function(id){ return C.threads[id]; }).filter(function(r){ return r && (Number(r.unread) || 0) > 0; });
+  }
+  function convCount(){ if (!canUse()) return 0; if (lockedNow()) return (Number(C.unread) || 0) > 0 ? 1 : 0; return convList().length; }
+  W.chatConvCount = convCount;
+  W.chatUnreadThreads = function(){
+    if (!canUse()) return null;
+    var locked = lockedNow();
+    var list = locked ? [] : convList().map(function(r){
+      var pv = r.preview && typeof r.preview === 'object' ? r.preview : null;
+      return { id:r.id, kind:r.kind, title:String(r.title || ''), unread:Number(r.unread) || 0, mention:Number(r.mention) || 0, at:r.last_at || (pv && pv.at) || '',
+        from:(pv && !pv.locked && pv.emp !== C.me && !gated(r)) ? String(pv.name || '') : '' };
+    });
+    return { locked:locked, total:Number(C.unread) || 0, mention:Number(C.mention) || 0, list:list };
+  };
+  function badgeInner(){ var n = convCount(); return n ? '<span class="nv-cnt">' + n + (C.mention ? '・@' : '') + '</span>' : ''; }
   W.chatTabBadge = function(){ return ' <span id="chat-wc-badge">' + badgeInner() + '</span>'; };
   W.chatTodayTile = function(){
     if (!canUse() || C.st === 'missing' || C.st === 'old') return '';
@@ -122514,7 +122995,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     return '<div style="cursor:pointer" onclick="setWorkTab(\'chat\')">' + (typeof kpi === 'function' ? kpi(T('チャットの未読','Unread chat'), n == null ? '—' : n + T('件',''), C.mention ? T('自分宛ての @ ','@ to you ') + C.mention : T('DM・チャットのタブ','Chat tab'), n ? 'var(--red)' : 'var(--green)') : '') + '</div>';
   };
   function badges(){
-    var k = C.unread + '|' + C.mention;
+    var k = C.unread + '|' + C.mention + '|' + convCount() + '|' + (lockedNow() ? 1 : 0);   /* v1235：会話の数・ロックの変わり目でもナビとベルを描き直す */
+    try { if (typeof W.renderNotifBell === 'function') W.renderNotifBell(); } catch(e){}
     fabPaint();   /* v1167：右下のボタンの数 */
     var el = D.getElementById('chat-wc-badge'); if (el) el.innerHTML = badgeInner();
     if (k === C.painted) return;
@@ -122608,7 +123090,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (!on) { if (b) b.hidden = true; return; }
     if (!b) { try { b = D.createElement('button'); b.id = 'chat-fab'; b.type = 'button'; b.className = 'chat-fab'; b.onclick = function(){ W.chatFab(); }; (D.body || D.documentElement).appendChild(b); } catch(e){ return; } }
     b.hidden = false;
-    var n = Number(C.unread) || 0;
+    var n = convCount();   /* v1235（UI案105 ⑦）：未読のある会話の数（ベルの「チャット」と同じ） */
     var h = '<i class="ti ' + (L.locked ? 'ti-lock' : EXT ? 'ti-picture-in-picture' : 'ti-messages') + '" aria-hidden="true"></i><span class="chat-fab-t">' + T('チャット','Chat') + '</span>' + (n ? '<span class="chat-fab-n">' + (n > 99 ? '99+' : n) + '</span>' : '');
     if (b.innerHTML !== h) b.innerHTML = h;
     try { b.setAttribute('aria-label', T('チャット','Chat') + (n ? ' ' + n : '') + (EXT ? T('（別ウィンドウで開いています）',' (open in a separate window)') : '')); } catch(e){}
@@ -123664,8 +124146,9 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (m.older) h += '<div style="text-align:center;margin:4px 0 10px"><button class="btn btn-secondary btn-sm" onclick="chatOlder()"' + (m.busy ? ' disabled' : '') + '>' + T('前のメッセージを読む','Load earlier messages') + '</button></div>';
     else if ((Number(r.history_from) || 1) > 1) h += '<div class="chat-day">' + T('あなたが加わる前の会話は見られません','Messages from before you joined are not shown') + '</div>';
     if (!m.list.length && !out.length) h += '<div class="chat-empty">' + T('まだメッセージはありません。最初のメッセージを送りましょう','No messages yet. Send the first one') + '</div>';
-    var lastDay = '', prev = null, dm = r.kind === 'dm';
+    var lastDay = '', prev = null, dm = r.kind === 'dm', uDone = false;
     m.list.forEach(function(x){
+      if (!uDone && m.unreadFrom && !x.mine && Number(x.seq) >= m.unreadFrom) { uDone = true; h += '<div class="chat-udiv" id="chat-udiv">' + T('ここから未読 ' + (m.unreadN || '') + ' 件', 'Unread from here (' + (m.unreadN || '') + ')') + '</div>'; prev = null; }   /* v1235 */
       var day = dayKey(x.at);
       if (day !== lastDay) { h += '<div class="chat-day">' + esc(hst(x.at, { month:'numeric', day:'numeric', weekday:'short' })) + '</div>'; lastDay = day; prev = null; }
       var showName = !x.mine && (!prev || prev.emp !== x.emp || (Date.parse(x.at) - Date.parse(prev.at)) > 300000);
@@ -123736,7 +124219,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     var box = $id('chat-msgs');
     var near = box ? (box.scrollHeight - box.scrollTop - box.clientHeight < 80) : true, prevH = box ? box.scrollHeight : 0, prevT = box ? box.scrollTop : 0;
     var hd = $id('chat-head'); if (hd) hd.innerHTML = headHtml();
-    if (box) { box.innerHTML = msgsHtml(); box.scrollTop = mode === 'older' ? box.scrollHeight - prevH + prevT : (mode === 'bottom' || near) ? box.scrollHeight : prevT; }
+    if (box) { box.innerHTML = msgsHtml(); box.scrollTop = mode === 'older' ? box.scrollHeight - prevH + prevT : (mode === 'bottom' || (near && mode !== 'unread')) ? box.scrollHeight : prevT;
+      if (mode === 'unread') { var ud = $id('chat-udiv'); if (ud) { try { box.scrollTop = Math.max(0, box.scrollTop + ud.getBoundingClientRect().top - box.getBoundingClientRect().top - 12); } catch(e){} } else box.scrollTop = box.scrollHeight; } }   /* v1235：「ここから未読」へ */
     fetchThumbs();
   }
   function paintAll(){ if (!visible()) return; paintSide(); paintPane('keep'); }
@@ -123768,6 +124252,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       + '.chat-pane{display:flex;flex-direction:column;min-width:0;min-height:0}'
       + '.chat-head{padding:9px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}'
       + '.chat-msgs{flex:1;overflow-y:auto;padding:12px;min-height:0}'
+      + '.chat-udiv{margin:10px auto;width:fit-content;font-size:12px;font-weight:800;color:#9A3412;background:#FFF1E8;border:1px solid #F6CFB5;border-radius:999px;padding:4px 12px}'
       + '.chat-msg{margin:5px 0;display:flex;flex-direction:column;align-items:flex-start;max-width:78%}'
       + '.chat-msg.me{margin-left:auto;align-items:flex-end}'
       + '.chat-bub{padding:8px 11px;border-radius:14px;background:var(--surface2);font-size:13px;line-height:1.55;word-break:break-word;overflow-wrap:anywhere}'
