@@ -14,7 +14,8 @@ import vm from 'node:vm';
 const src = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i + 1); assert.ok(i > 0 && j > i, a); return src.slice(i, j); };
 const NC = cut('/* ===== v1235（UI案105 ⑦⑧', '/* ===== Realtime（即時）');
-const NAV = cut('\nfunction _navBadgeHtml(', '\n/* ===== v1235（UI案105 ⑥）：FUNERGY_NAV');
+const NAV = cut('\nfunction _navBadgeHtml(', '\n/* ===== v1235（UI案105 ⑥）・v1236');
+const FNAV = (() => { const i = src.indexOf('/* ===== v1235（UI案105 ⑥）・v1236'), j = src.indexOf('})(window, document);', i); assert.ok(i > 0 && j > i); return src.slice(i, j + 21); })();
 const NTUI = (() => { const i = src.indexOf('\nfunction ntUiRefresh('); assert.ok(i > 0); return src.slice(i, src.indexOf('\n}\n', i) + 3); })();   // v1152 の通知の道の中（関数で読む人・REST の人の両方が呼ぶ）
 const J = v => JSON.parse(JSON.stringify(v ?? null));
 
@@ -179,7 +180,7 @@ test('buildNav: the top nav shows a round count on the icon, the second row a sq
   assert.match(h, /class="nav-btn active" data-g="g_pl"[^>]*><span class="nv-ico nv-hb"><i class="ti ti-chart-bar"><\/i><b class="nv-bub" aria-label="未読 3">3<\/b><\/span>予実/);
   assert.match(h, /data-g="g_wc"[^>]*><span class="nv-ico nv-hb"><i class="ti ti-layout-kanban"><\/i><b class="nv-bub" aria-label="未読 3">3<\/b>/, 'a one-page tab: its own count (1) + notices (2)');
   assert.match(h, /data-g="g_my"[^>]*><span class="nv-ico"><i class="ti ti-user"><\/i><\/span>マイページ/, 'no count, no bubble');
-  assert.match(h, /class="nav-btn nv-more" hidden/);
+  assert.doesNotMatch(h, /nv-more|その他/, 'v1236：「その他」は無い（大タブはいつも全部）');
   assert.match(sub.innerHTML, /subnav-chip active" onclick="go\('mid_review'\)"><i class="ti ti-x"><\/i>中間レビュー<span class="nv-cnt">3<\/span>/);
   assert.match(sub.innerHTML, /go\('budget'\)"><i class="ti ti-x"><\/i>予算<\/button>/);
   assert.equal(c._navBubHtml(120), '<b class="nv-bub" aria-label="未読 120">99+</b>');
@@ -195,4 +196,53 @@ test('static: the panel is a drawer, logout clears it, login checks once, the be
   assert.doesNotMatch(NC, /Notification\.requestPermission|pushManager|showNotification|sendEmail|mailto:/);
   const panel = cut('\nfunction toggleNotifPanel(', '\nfunction notifOutside(');
   assert.doesNotMatch(panel, /markNotifRead|markAllNotifRead/, 'opening the bell reads nothing');
+});
+
+// v1236（11/28「N1 P2・N2 PB・N3 今まで通りが理想」）：大タブは隠さない。入らないときだけ順に詰め、右側は入るかぎり今のまま
+test('v1236 fit: nothing is hidden; it squeezes one step at a time only while the bar does not fit; the phone keeps the bar as it is', () => {
+  const SAVE = { 'nv-c1': 100, 'nv-c2': 120, 'nv-c3': 45, 'nv-c4': 60, 'nv-c5': 50 };
+  function run(width, isPc = true) {
+    const cls = new Set(), navCls = new Set();
+    const classList = set => ({ add: c => set.add(c), remove: c => set.delete(c), contains: c => set.has(c) });
+    const btns = [1, 2, 3].map(i => ({ hidden: i === 3, className: 'nav-btn', getAttribute: () => 'g' + i }));
+    const right = { cls: 'topbar-right' };
+    const bar = { classList: classList(cls), parentNode: null, scrollWidth: 1000, clientWidth: 1000, querySelector: q => (q === '.topbar-right' ? right : null),
+      insertBefore(el) { el.parentNode = bar; } };
+    const shell = { insertBefore(el) { el.parentNode = shell; } }; bar.parentNode = shell;
+    const nav = { parentNode: shell, classList: classList(navCls), querySelectorAll: () => btns, clientWidth: width,
+      get scrollWidth() { let w = 900; for (const c of cls) w -= SAVE[c] || 0; return w; } };
+    const c = { console, setTimeout: () => 0, clearTimeout() {}, t: ja => ja, escapeHtml: s => s,
+      document: { getElementById: id => (id === 'nav-bar' ? nav : null), querySelector: q => (q === '#app-shell > .topbar' ? bar : null), querySelectorAll: () => [], createElement: () => ({}), body: {} },
+      window: null };
+    c.window = { matchMedia: () => ({ matches: isPc, addEventListener() {} }), addEventListener() {} };
+    vm.createContext(c); vm.runInContext(FNAV, c);
+    const N = c.window.FUNERGY_NAV;
+    N.place();
+    const lv = N.fit();
+    return { lv, cls: [...cls].sort(), scroll: navCls.has('nv-scroll'), hidden: btns.filter(b => b.hidden).length, inBar: nav.parentNode === bar, api: Object.keys(N).sort() };
+  }
+  const wide = run(1000);
+  assert.deepEqual([wide.lv, wide.cls, wide.scroll, wide.hidden, wide.inBar], [0, [], false, 0, true], 'fits: the right side stays as it is (no class)');
+  assert.deepEqual(run(850).cls, ['nv-c1'], 'first the tabs get tighter');
+  assert.deepEqual(run(700).cls, ['nv-c1', 'nv-c2'], 'then save / sync / check become marks');
+  assert.deepEqual(run(580).lv, 4);
+  const narrow = run(500);
+  assert.deepEqual([narrow.lv, narrow.cls.length, narrow.scroll, narrow.hidden], [6, 5, true, 0], 'last: the tab row scrolls; still nothing hidden');
+  const phone = run(390, false);
+  assert.deepEqual([phone.lv, phone.cls, phone.inBar], [0, [], false], 'phone / tablet: the tabs stay in their own row under the bar');
+  assert.deepEqual(wide.api, ['after', 'closeSheet', 'fit', 'place', 'sheet'], 'no "more" menu any more');
+});
+
+test('v1236 static: one 52px bar on PC (tabs as icon over name), the phone row is pinned under the bar, and what stops on the page stops under --stk', () => {
+  assert.match(src, /\.topbar > \.nav-bar \.nav-btn \{ flex-direction:column; justify-content:center; gap:3px; font-size:11\.5px;/);
+  assert.match(src, /@media \(max-width:1023px\) \{\n  #app-shell \{ --stk:100px; \}\n  #app-shell > \.nav-bar \{ position:sticky; top:52px; z-index:99; height:48px;/);
+  assert.match(src, /#app-shell \{ --stk:52px; \}/);
+  for (const re of [/\.ac-nav\{position:sticky;top:var\(--stk, 52px\);/, /table\[data-stickh\] > thead > tr > th \{ position:sticky; top:var\(--stk, 52px\);/, /\.nc-mrbar \{ position:sticky; top:calc\(var\(--stk, 52px\) \+ 8px\);/,
+    /\.bud-day-side\{[^}]*top:calc\(var\(--stk, 52px\) \+ 12px\)\}/, /scroll-margin-top:calc\(var\(--stk, 52px\) \+ 18px\)/])
+    assert.match(src, re);
+  assert.equal((src.match(/position:sticky;top:var\(--stk, 52px\);z-index:30;/g) || []).length, 2, 'the two meeting headers');
+  assert.doesNotMatch(src, /FUNERGY_NAV\.more|class="nav-btn nv-more"|\.nv-pop \{/);
+  assert.match(src, /\.topbar > \.nav-bar \{ flex:1 1 auto; min-width:0; height:52px;/, 'the bar stays 52px');
+  assert.match(src, /<div class="topbar-logo">F<span class="tl-rest">unergy<\/span><span>\+<\/span><\/div>/, 'the logo reads Funergy+ as before; F+ only when squeezed');
+  assert.doesNotMatch(src.slice(src.indexOf('/* ===== v1236'), src.indexOf('/* ===== v1235（UI案105 ⑦）')), /font-size:0/, 'no font-size:0 (a minimum font size in the browser can keep the text)');
 });

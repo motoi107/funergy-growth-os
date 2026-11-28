@@ -740,7 +740,7 @@ body.shift-wide .main { max-width:1900px; }
 .bud-dk.watch{color:#A16207}
 .bud-day-split{display:flex;gap:12px;align-items:flex-start}
 .bud-day-main{flex:1;min-width:0}
-.bud-day-side{width:280px;flex-shrink:0;position:sticky;top:64px}
+.bud-day-side{width:280px;flex-shrink:0;position:sticky;top:calc(var(--stk, 52px) + 12px)}
 .bud-day-on td{outline:2px solid var(--accent);outline-offset:-2px}
 .bud-dl-sum{margin:0 0 8px;border:1px solid var(--border);border-radius:12px;overflow:auto}
 .card.bud-dl:not([data-ld]) .bud-ld{display:none}
@@ -954,7 +954,7 @@ body.shift-wide .main { max-width:1900px; }
 .mr-vers { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
 /* 1 ページの並び：左の欄（PC）＋カード 1 列 */
 .mr-pg { display:flex; gap:18px; align-items:flex-start; }
-.mr-rail { width:236px; flex-shrink:0; display:flex; flex-direction:column; gap:4px; background:var(--surface2); border-radius:14px; padding:8px; position:sticky; top:64px; }
+.mr-rail { width:236px; flex-shrink:0; display:flex; flex-direction:column; gap:4px; background:var(--surface2); border-radius:14px; padding:8px; position:sticky; top:calc(var(--stk, 52px) + 12px); }
 .mr-rail-w { width:280px; }
 .mr-railt { padding:4px 8px; font-weight:800; }
 .mr-railb { display:flex; align-items:center; gap:8px; border-radius:10px; padding:8px 10px; font-family:inherit; font-size:13px; font-weight:700; color:var(--tm); background:transparent; border:1px solid transparent; min-height:44px; text-align:left; cursor:pointer; width:100%; }
@@ -965,7 +965,7 @@ body.shift-wide .main { max-width:1900px; }
 .mr-num { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; background:#211b15; color:#fff; font-size:13px; font-weight:800; flex-shrink:0; }
 .mr-num-s { width:24px; height:24px; font-size:12px; }
 .mr-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:18px; }
-.mr-sec { display:flex; flex-direction:column; gap:10px; scroll-margin-top:70px; min-width:0; }
+.mr-sec { display:flex; flex-direction:column; gap:10px; scroll-margin-top:calc(var(--stk, 52px) + 18px); min-width:0; }
 .card.mr-sec { margin-bottom:0; }
 .mr-sech { font-size:17px; font-weight:800; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
 .mr-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap:12px; align-items:start; }
@@ -985,7 +985,7 @@ body.shift-wide .main { max-width:1900px; }
 .mr-lnk { font-family:inherit; font-size:12px; font-weight:700; margin-left:auto; color:#b4501a; background:transparent; border:0; padding:4px 0; cursor:pointer; }
 span.mr-lnk { cursor:default; color:var(--muted); font-weight:400; }
 /* カード：結果 → 担当者評価 → コメント・対策 → 返信 */
-.mr-k { background:#fff; border-radius:14px; display:flex; flex-direction:column; overflow:hidden; border:2px solid #d9cfc2; scroll-margin-top:70px; min-width:0; box-shadow:0 1px 2px rgba(33,27,21,.04); }
+.mr-k { background:#fff; border-radius:14px; display:flex; flex-direction:column; overflow:hidden; border:2px solid #d9cfc2; scroll-margin-top:calc(var(--stk, 52px) + 18px); min-width:0; box-shadow:0 1px 2px rgba(33,27,21,.04); }
 .mr-k-ok { border-color:#15a66a; } .mr-k-warn { border-color:#9c6209; } .mr-k-miss { border-color:#e23b3b; }
 .mr-k-ref { border:1.5px dashed #b9ae9f; background:#f7f3ee; }
 .mr-kh { display:flex; align-items:center; gap:8px; padding:9px 14px; flex-wrap:wrap; background:#f7f3ee; }
@@ -1180,7 +1180,7 @@ body.mr-wide .btn:disabled { opacity:.45; cursor:not-allowed; }
 /* v883: 経理センターのタブ帯。トップバー（52px）の直下に貼り付けて、
    下にスクロールしても大タブ・中タブが常に見えるようにする。
    ナビ自体は sticky ではないため、スクロールすると行き先が全部消えていた。 */
-.ac-nav{position:sticky;top:52px;z-index:60;background:var(--bg);
+.ac-nav{position:sticky;top:var(--stk, 52px);z-index:60;background:var(--bg);
   margin:0 -14px 10px;padding:4px 14px 0;border-bottom:1px solid var(--border);
   box-shadow:0 6px 10px -8px rgba(33,27,21,.18)}
 .ac-main{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
@@ -1866,7 +1866,7 @@ i.ti-loader, i.ti-loader-2 { display:inline-block; animation:uxSpin 1s linear in
   /* 表：横に送る表は名前の列を固定・ページ全体は横に送らない */
   table[data-stick1] > * > tr > :first-child { position:sticky; left:0; z-index:2; background:var(--surface); box-shadow:1px 0 0 var(--border); }
   table[data-ovx] { display:block; max-width:100%; overflow-x:auto; }
-  table[data-stickh] > thead > tr > th { position:sticky; top:52px; z-index:3; background:var(--surface); }
+  table[data-stickh] > thead > tr > th { position:sticky; top:var(--stk, 52px); z-index:3; background:var(--surface); }
   /* 入力の多い箱・表のある箱は全画面。見出しと保存・閉じるを上下に固定（iPhone の下の余白も） */
   .modal-overlay.open:has(> #modal-body[data-mfull]) { padding:0; align-items:stretch; }
   #modal-body.modal[data-mfull] { max-width:none; width:100%; height:100%; max-height:none; border:0; border-radius:0; padding:0 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
@@ -2364,9 +2364,6 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
 .topbar > .nav-bar { flex:1 1 auto; min-width:0; height:52px; align-self:stretch; border-bottom:0; background:none; padding:0 2px; overflow:hidden; margin-left:6px; }
 .topbar > .nav-bar .nav-btn { min-height:52px; padding:0 10px; }
 .topbar > .nav-bar .nv-all { display:none; }
-.nv-pop { position:fixed; z-index:320; min-width:220px; background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 16px 40px rgba(40,25,10,.16); padding:6px; display:flex; flex-direction:column; }
-.nv-pop .nav-btn { justify-content:flex-start; min-height:44px; border-radius:10px; }
-.nv-pop .nav-btn.active::after { display:none; }
 .nv-sheet-bg { position:fixed; inset:0; z-index:330; background:rgba(22,18,15,.35); }
 .nv-sheet { position:fixed; left:0; right:0; bottom:0; z-index:331; background:var(--surface); border-radius:22px 22px 0 0; box-shadow:0 -10px 40px rgba(40,25,10,.18); padding:10px 16px calc(18px + env(safe-area-inset-bottom, 0px)); max-height:80vh; overflow-y:auto; }
 .nv-sheet-grip { width:40px; height:4px; border-radius:2px; background:var(--border); margin:0 auto 12px; }
@@ -2387,6 +2384,46 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
 .seg-tab { font-size:13px; }
 .seg-tab.active { color:var(--tm); font-weight:800; }
 @media (max-width:767px), (pointer: coarse) { .phase-tab { min-height:36px; display:inline-flex; align-items:center; } }
+/* ===== v1236（UI案105 ⑥ の再提案・Moto さん 11/28「N1 P2・N2 PB・N3 今まで通りが理想」）：大タブはいつも全部・上に固定（docs/UI105_JA.md の 14）=====
+   PC（1024px 以上）：上のバー 1 本（52px のまま）の中に、大タブを「アイコンの下に名前」で全部。「その他」は無い。
+     入らないときだけ、順に詰める（FUNERGY_NAV.fit が .topbar に nv-c1〜nv-c5 を付ける）：
+     1 大タブの間と文字　2 保存・同期・診断を色の印だけ（スマホと同じ）　3 自分の欄は名前だけ　4 ロゴ F+・店を短く　5 自分の欄は役割の札だけ。
+     それでも入らないときだけ大タブの段を横に動かせる（隠さない）。右側は入るかぎり今のまま。
+   スマホ・タブレット（1023px まで）：大タブの 1 段（横にスワイプ）を上のバーの下に固定（P-B）。固定の高さ --stk＝52px＋48px。
+   画面の中で止まる見出し・表の頭・中間レビューの帯は --stk の下で止まる（PC は 52px のまま＝今と同じ位置） */
+#app-shell { --stk:52px; }
+.topbar > .nav-bar .nav-btn { flex-direction:column; justify-content:center; gap:3px; font-size:11.5px; padding:0 9px; line-height:1.1; }
+.topbar > .nav-bar .nav-btn .nv-ico i { font-size:19px; }
+.topbar > .nav-bar .nav-btn .nv-ico.nv-hb { margin-right:0; }
+.topbar > .nav-bar .nv-bub { top:-7px; right:-13px; }
+.topbar > .nav-bar.nv-scroll { overflow-x:auto; scrollbar-width:none; }
+.topbar.nv-c1 > .nav-bar .nav-btn { padding:0 5px; font-size:10.5px; }
+.topbar.nv-c1 > .nav-bar .nav-btn .nv-ico i { font-size:18px; }
+.topbar.nv-c2 .ux-trio { gap:6px; padding:0 8px !important; }
+.topbar.nv-c2 .ux-seg .ux-seg-l, .topbar.nv-c2 .ux-seg .ux-seg-m { display:none; }
+.topbar.nv-c2 .ux-seg .ux-seg-ic { display:inline-block; font-size:15px; }
+.topbar.nv-c2 .ux-seg.is-ok .ux-seg-ic { color:var(--green); }
+.topbar.nv-c2 .ux-seg.is-warn .ux-seg-ic { color:var(--amber); }
+.topbar.nv-c2 .ux-seg.is-none .ux-seg-ic { color:var(--muted); }
+.topbar.nv-c2 .ux-seg.is-busy .ux-seg-ic { display:none; }
+.topbar.nv-c2 .ux-seg.is-busy .ux-seg-m { display:inline-block; }
+.topbar.nv-c2 .ux-seg .ux-seg-x { display:none; }
+.topbar.nv-c2 .topbar-right { gap:6px; }
+.topbar.nv-c2 { gap:8px; }
+.topbar.nv-c3 .topbar-role-badge .tb-role { display:none; }
+.topbar.nv-c3 .topbar-role-badge { padding:3px 10px; }
+.topbar-logo .tl-rest { color:inherit; }   /* 見た目は今の「Funergy+」と同じ（狭いときだけ F+ にするための分け目） */
+.topbar.nv-c4 .topbar-logo { font-size:18px; }
+.topbar.nv-c4 .topbar-logo .tl-rest { display:none; }
+.topbar.nv-c4 .topbar-store { padding:4px 8px; font-size:12px; max-width:104px; }
+.topbar.nv-c5 .topbar-role-badge .tb-name { display:none; }
+.topbar.nv-c5 .topbar-role-badge .tb-role { display:inline-block; }
+.topbar.nv-c5 .topbar-role-badge { padding:2px 4px; }
+@media (max-width:1023px) {
+  #app-shell { --stk:100px; }
+  #app-shell > .nav-bar { position:sticky; top:52px; z-index:99; height:48px; box-sizing:border-box; align-items:stretch; }
+  #app-shell > .nav-bar .nav-btn { min-height:47px; }
+}
 /* ===== v1235（UI案105 ⑦）：通知センター・ログイン時のカード・届いた知らせ・中間レビューの「新しい返信」 ===== */
 #topbar-notif.nc-on { background:var(--tm); color:var(--surface); border-color:var(--tm); }
 #notif-badge { background:#C2410C !important; }
@@ -2440,7 +2477,7 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
 .nc-toast .nc-av { width:36px; height:36px; flex-basis:36px; }
 .nc-go { background:#F0661F; color:#140A04; border:none; border-radius:10px; min-height:40px; padding:0 14px; font-weight:900; cursor:pointer; flex:0 0 auto; }
 .nc-tx-x { background:none; border:none; color:#A69D94; width:36px; height:40px; cursor:pointer; font-size:16px; flex:0 0 auto; }
-.nc-mrbar { position:sticky; top:60px; z-index:40; display:flex; align-items:center; gap:12px; background:#16120F; color:#fff; border-radius:12px; padding:9px 12px 9px 14px; margin:0 0 10px; font-size:13.5px; }
+.nc-mrbar { position:sticky; top:calc(var(--stk, 52px) + 8px); z-index:40; display:flex; align-items:center; gap:12px; background:#16120F; color:#fff; border-radius:12px; padding:9px 12px 9px 14px; margin:0 0 10px; font-size:13.5px; }
 .nc-mrdot { width:8px; height:8px; border-radius:50%; background:#F0661F; flex:0 0 8px; }
 .nc-mrnext { background:#2A2522; color:#fff; border:none; border-radius:9px; min-height:36px; padding:0 12px; font-weight:700; cursor:pointer; }
 .mr-rp.mr-rp-new { border:2px solid #F0661F; box-shadow:0 0 0 5px rgba(240,102,31,.12); }
@@ -2575,7 +2612,7 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
 <!-- ====== APP SHELL ====== -->
 <div id="app-shell">
   <div class="topbar">
-    <div class="topbar-logo">Funergy<span>+</span></div>
+    <div class="topbar-logo">F<span class="tl-rest">unergy</span><span>+</span></div>
     <div class="topbar-store" id="topbar-store" onclick="openStoreSwitcher()">
       <i class="ti ti-chevron-down" style="font-size:12px;"></i>
     </div>
@@ -24501,8 +24538,7 @@ function buildNav() {
   nav.innerHTML = '<button type="button" class="nav-btn nv-all" onclick="FUNERGY_NAV.sheet()" aria-label="'+t('すべてのメニュー','All menus')+'"><span class="nv-ico"><i class="ti ti-layout-grid"></i>'+(offN ? '<b class="nv-bub" style="min-width:9px;width:9px;height:9px;padding:0;top:-4px;right:-5px"></b>' : '')+'</span></button>'
     + groups.map(function(g, i){
       return '<button type="button" class="nav-btn '+(g.id===curGroup?'active':'')+'" data-g="'+g.id+'" onclick="goGroup(\''+g.id+'\')"><span class="nv-ico'+(counts[i] ? ' nv-hb' : '')+'"><i class="ti '+g.icon+'"></i>'+_navBubHtml(counts[i])+'</span>'+navLabelEn(g.label)+'</button>';
-    }).join('')
-    + '<button type="button" class="nav-btn nv-more" hidden onclick="FUNERGY_NAV.more(event)" aria-haspopup="true"><span class="nv-ico nv-hb"><i class="ti ti-dots"></i><b class="nv-bub" hidden></b></span>'+t('その他','More')+'</button>';
+    }).join('');   /* v1236：「その他」は無い（大タブはいつも全部） */
   // サブメニュー
   var sub = document.getElementById('subnav-bar');
   var group = groups.find(g=>g.id===curGroup);
@@ -24517,10 +24553,12 @@ function buildNav() {
   } else { sub.innerHTML = ''; }
   try { if (window.FUNERGY_NAV) FUNERGY_NAV.after(); } catch(e) {}
 }
-/* ===== v1235（UI案105 ⑥）：FUNERGY_NAV — PC は上のナビを上のバーの中へ。入らない分は「その他」。スマホ・タブレットは「すべてのメニュー」 ===== */
+/* ===== v1235（UI案105 ⑥）・v1236（11/28「N1 P2・N2 PB・N3 今まで通りが理想」）：FUNERGY_NAV =====
+   PC は大タブを上のバーの中へ（アイコンの下に名前・全部）。入らないときだけ順に詰める（右側は入るかぎり今のまま）。
+   スマホ・タブレットは上のバーの下の 1 段（横にスワイプ・固定）と「すべてのメニュー」 */
 (function(W, D){
   var mq = null; try { mq = W.matchMedia ? W.matchMedia('(min-width:1024px)') : null; } catch(e) { mq = null; }
-  var pop = null, sheetEl = null, bgEl = null;
+  var sheetEl = null, bgEl = null, LV = ['nv-c1', 'nv-c2', 'nv-c3', 'nv-c4', 'nv-c5'];
   function $(id){ return D.getElementById(id); }
   function pc(){ return !!(mq && mq.matches); }
   function place(){
@@ -24529,36 +24567,18 @@ function buildNav() {
     if (pc()) { if (nav.parentNode !== bar) bar.insertBefore(nav, right); }
     else if (nav.parentNode === bar) bar.parentNode.insertBefore(nav, bar.nextSibling);
   }
-  function btns(nav){ return Array.prototype.slice.call(nav.querySelectorAll('.nav-btn[data-g]')); }
+  function over(nav, bar){ return nav.scrollWidth > nav.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1; }
+  /* 入るまで 1 つずつ詰める（0＝今のまま）。どこまで詰めたかを返す（試験・確かめ用） */
   function fit(){
-    var nav = $('nav-bar'); if (!nav) return;
-    var more = nav.querySelector('.nv-more'), list = btns(nav);
-    list.forEach(function(b){ b.hidden = false; });
-    if (!more) return;
-    more.hidden = true;
-    if (!pc() || nav.parentNode === null || !/\btopbar\b/.test(nav.parentNode.className || '')) return;
-    if (nav.scrollWidth <= nav.clientWidth + 1) return;
-    more.hidden = false;
+    var nav = $('nav-bar'), bar = D.querySelector('#app-shell > .topbar');
+    if (!nav || !bar) return -1;
+    nav.querySelectorAll('.nav-btn[data-g]').forEach(function(b){ b.hidden = false; });
+    LV.forEach(function(c){ bar.classList.remove(c); }); nav.classList.remove('nv-scroll');
+    if (!pc() || nav.parentNode !== bar) return 0;
     var n = 0;
-    for (var i = list.length - 1; i >= 0 && nav.scrollWidth > nav.clientWidth + 1; i--) {
-      if (/\bactive\b/.test(list[i].className)) continue;
-      list[i].hidden = true;
-    }
-    list.forEach(function(b){ if (b.hidden) { var x = b.querySelector('.nv-bub'); if (x) n += Number(String(x.textContent).replace(/\D/g, '')) || 0; } });
-    var mb = more.querySelector('.nv-bub'); if (mb) { mb.hidden = !n; mb.textContent = n > 99 ? '99+' : String(n); }
-  }
-  function closePop(){ if (pop && pop.parentNode) pop.parentNode.removeChild(pop); pop = null; D.removeEventListener('click', outside, true); }
-  function outside(e){ if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.nv-more'))) closePop(); }
-  function more(ev){
-    if (ev) { try { ev.stopPropagation(); } catch(e) {} }
-    if (pop) { closePop(); return; }
-    var nav = $('nav-bar'), mb = nav && nav.querySelector('.nv-more'); if (!mb) return;
-    pop = D.createElement('div'); pop.className = 'nv-pop'; pop.setAttribute('role', 'menu');
-    btns(nav).filter(function(b){ return b.hidden; }).forEach(function(b){ var c = b.cloneNode(true); c.hidden = false; c.setAttribute('role', 'menuitem'); pop.appendChild(c); });
-    D.body.appendChild(pop);
-    var r = mb.getBoundingClientRect(), z = 1; try { z = parseFloat(W.getComputedStyle(D.body).zoom) || 1; } catch(e) { z = 1; }
-    pop.style.top = Math.round((r.bottom + 4) / z) + 'px'; pop.style.left = Math.max(8, Math.round(r.left / z)) + 'px';
-    setTimeout(function(){ D.addEventListener('click', outside, true); }, 0);
+    while (n < LV.length && over(nav, bar)) { bar.classList.add(LV[n]); n++; }
+    if (over(nav, bar)) { nav.classList.add('nv-scroll'); return LV.length + 1; }
+    return n;
   }
   function closeSheet(){ [sheetEl, bgEl].forEach(function(x){ if (x && x.parentNode) x.parentNode.removeChild(x); }); sheetEl = bgEl = null; }
   function sheet(){
@@ -24566,19 +24586,21 @@ function buildNav() {
     var nav = $('nav-bar'); if (!nav) return;
     bgEl = D.createElement('div'); bgEl.className = 'nv-sheet-bg'; bgEl.onclick = closeSheet;
     sheetEl = D.createElement('div'); sheetEl.className = 'nv-sheet'; sheetEl.setAttribute('role', 'dialog'); sheetEl.setAttribute('aria-label', t('すべてのメニュー','All menus'));
-    var tiles = btns(nav).map(function(b){
+    var tiles = Array.prototype.slice.call(nav.querySelectorAll('.nav-btn[data-g]')).map(function(b){
       var g = b.getAttribute('data-g'), ic = b.querySelector('i'), bub = b.querySelector('.nv-bub');
       return '<button type="button" class="nv-tile'+(/\bactive\b/.test(b.className) ? ' on' : '')+'" onclick="FUNERGY_NAV.closeSheet();goGroup(\''+g+'\')"><span class="nv-ico"><i class="'+(ic ? ic.className : 'ti ti-circle')+'"></i>'+(bub ? bub.outerHTML : '')+'</span>'+escapeHtml(b.textContent.replace(/^\s*\d+\+?\s*/, '').trim())+'</button>';
     }).join('');
     sheetEl.innerHTML = '<div class="nv-sheet-grip"></div><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><b style="font-size:17px">'+t('すべてのメニュー','All menus')+'</b><button type="button" class="btn btn-secondary btn-sm" style="min-height:40px" onclick="FUNERGY_NAV.closeSheet()">'+t('閉じる','Close')+'</button></div><div class="nv-grid">'+tiles+'</div>';
     D.body.appendChild(bgEl); D.body.appendChild(sheetEl);
   }
-  function after(){ closePop(); place(); fit(); }
+  function after(){ place(); fit(); }
   var rt = null;
   function onResize(){ if (rt) clearTimeout(rt); rt = setTimeout(function(){ rt = null; place(); fit(); }, 120); }
   try { if (mq) { if (mq.addEventListener) mq.addEventListener('change', after); else if (mq.addListener) mq.addListener(after); } } catch(e) {}
   try { W.addEventListener('resize', onResize); W.addEventListener('load', function(){ setTimeout(fit, 300); }); } catch(e) {}
-  W.FUNERGY_NAV = { after:after, place:place, fit:fit, more:more, sheet:sheet, closeSheet:closeSheet, closePop:closePop };
+  /* 右側の数や保存・同期の文字が変わって幅が変わったときも入れ直す（PC だけ・描き直しは軽い） */
+  try { if (W.ResizeObserver) { var ro = new W.ResizeObserver(function(){ if (pc()) onResize(); }); setTimeout(function(){ var r = D.querySelector('#app-shell > .topbar .topbar-right'); if (r) ro.observe(r); }, 0); } } catch(e) {}
+  W.FUNERGY_NAV = { after:after, place:place, fit:fit, sheet:sheet, closeSheet:closeSheet };
 })(window, document);
 
 function openStoreCmd() {
@@ -34977,7 +34999,7 @@ function _meetApplyPl(k, storeId, ym){
    載せるのは「どの店か」「未達が何件か」「速報/確定」「予算の考え方」の4つだけ。 */
 function _meetStorePinHtml(store, missCount, ym){
   var col = (missCount===0) ? 'var(--green)' : (missCount<=1 ? 'var(--yellow)' : 'var(--red)');
-  var h = '<div style="position:sticky;top:52px;z-index:30;background:var(--surface);'
+  var h = '<div style="position:sticky;top:var(--stk, 52px);z-index:30;background:var(--surface);'
     +     'margin:0 0 9px;padding:6px 0 7px;border-bottom:1px solid var(--border);'
     +     'display:flex;align-items:center;gap:7px;flex-wrap:nowrap">'
     +  '<i class="ti ti-building-store" style="font-size:15px;color:var(--muted);flex-shrink:0"></i>'
@@ -35017,7 +35039,7 @@ function _meetPinHtml(store, rows, sts, paceBudget, isCurrent, ymForPin){
   });
   /* v908: 外枠は固定、中のKPIだけ横スクロール。
      「予算の考え方」はスクロール領域の外に置くので、右へ流れて消えない。 */
-  var h = '<div style="position:sticky;top:52px;z-index:30;background:var(--surface);'
+  var h = '<div style="position:sticky;top:var(--stk, 52px);z-index:30;background:var(--surface);'
     +     'margin:0 0 9px;padding:6px 0 7px;border-bottom:1px solid var(--border);'
     +     'display:flex;gap:6px;align-items:stretch">'
     +     '<div style="display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;flex:1;min-width:0">';
@@ -51113,7 +51135,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1235';
+const APP_VERSION = '1236';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
