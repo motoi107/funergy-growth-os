@@ -50927,7 +50927,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1233';
+const APP_VERSION = '1234';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -130110,6 +130110,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   function respOf(k, g){ return k === 'G' && RESP[g] ? { t:LR(RESP[g][0]), d:LR(RESP[g][1]) } : null; }
   /* Career Score の対象（Moto さん 11/26）：G は G2〜G6（G1 は対象外・スキルレベル）。Chef の S・経理の S は S1〜S6 すべて。Prep は Prep の評価表（段）。
      表示だけ（Career Score の画面・Q4 のマスターの数は変えない） */
+  /* v1234（UI案105 の 5・Moto さん 11/28「G1の表記 これで進めて」）：G1 は「対象外」ではなく評価方法「スキルレベル」として出す（言葉だけ・対象と計算は同じ） */
   function csIn(k, g){ return k === 'S_CHEF' || k === 'S_OFFICE' || (k === 'G' && g !== 'G1'); }
   /* 給与の仕組み（11/26 の答え 2・3「G4 以上のみ」）：見る人が従業員マスターの G4〜G6 か GM・CEO のときだけ。
      店の共有ログイン・候補者向けには出さない。個人の時給・額は出さない（今ある決まりの文と Q4 のマスターの数だけ） */
@@ -130130,7 +130131,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   }
   function csTag(k, g){
     if (k === 'PREP') return '<span class="cr-tagx cr-tag-out">' + esc(T('Prep の評価表（段の判定）', 'Prep sheet (sets the step)')) + '</span>';
-    if (!csIn(k, g)) return '<span class="cr-tagx cr-tag-out">' + esc(T('Career Score の対象外（スキルレベル）', 'Not in Career Score (skill level)')) + '</span>';
+    if (!csIn(k, g)) return '<span class="cr-tagx cr-tag-out">' + esc(T('評価方法：スキルレベル', 'Assessment: Skill level')) + '</span>';
     return '<span class="cr-tagx cr-tag-cs">' + esc(T('Career Score の対象', 'In Career Score')) + '</span>';
   }
   /* 境目：G1｜G2＝Career Score（黒の点線）、G3｜G4＝マネージャー職（こげ茶の破線）、店舗｜本部＝細い線（本部配属は G5 から） */
@@ -130141,7 +130142,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     return i > 0 && asgOf(k, gs[i - 1]) !== asgOf(k, g) ? ' cr-b-asg' : '';
   }
   function prepShort(p){ if (!p) return ''; if (!Number(p.speedMin)) return T('見習い', 'Trainee'); return T('速さ ', 'Speed ') + fmt(p.speedMin) + T('・範囲 ', ' · range ') + Math.round(Number(p.rangeMin) * 100) + '%'; }
-  function metricOf(k, g){ if (k === 'PREP') return prepShort(payOf(g)); if (!csIn(k, g)) return T('スキルレベル（CS 対象外）', 'Skill level (not in CS)'); return T('基準点 ', 'Base ') + baseOf(k, g); }
+  function metricOf(k, g){ if (k === 'PREP') return prepShort(payOf(g)); if (!csIn(k, g)) return T('スキルレベル', 'Skill level'); return T('基準点 ', 'Base ') + baseOf(k, g); }
   function stepH(k, g){ var i = grades(k).indexOf(g); return k === 'PREP' ? 140 + i * 14 : 140 + (Number(baseOf(k, g)) - 55) * 2; }
   /* 段の中の文：G は Moto さんのメインの責任（全員）。S・Prep は役割の文（案）の「責任を持つ範囲」と要約（公開まで GM・CEO だけ） */
   function stepText(k, g, cand){
@@ -130168,7 +130169,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     var gs = grades(k), n = flat ? 0 : gs.length;
     if (k === 'PREP') return segHtml(n, false, 'P', T('Prep の評価表で段を決める（Career Score の点は使わない）', 'The Prep sheet sets the step (no Career Score points)'), T('品質の確認・速さ・習得範囲', 'Quality checks, speed and range'));
     var sub = T('Q4 の評価表・基準点で判定・賞与 ① にも使う', 'Q4 sheet, judged against the base score; also used for bonus ①');
-    if (k === 'G') return segHtml(flat ? 0 : 1, false, T('外', 'Out'), T('G1 は対象外（スキルレベル）', 'G1 not included (skill level)'), '') + segHtml(flat ? 0 : n - 1, true, 'CS', T('Career Score の対象（G2〜G6）', 'In Career Score (G2–G6)'), sub, !flat);
+    if (k === 'G') return segHtml(flat ? 0 : 1, false, 'Lv', T('G1：スキルレベル', 'G1: Skill level'), '') + segHtml(flat ? 0 : n - 1, true, 'CS', T('Career Score の対象（G2〜G6）', 'In Career Score (G2–G6)'), sub, !flat);
     return segHtml(n, true, 'CS', T('Career Score の対象（', 'In Career Score (') + lab(k, gs[0]) + '〜' + lab(k, gs[gs.length - 1]) + T('）', ')'), sub);
   }
   function cardOn(k, g, cand){ return S.sys === k && S.grade === g && (cand ? S.view === 'cdetail' : S.view === 'detail'); }
@@ -130192,7 +130193,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
       return out;
     }
     out += lbl(T('最低条件', 'Minimum conditions'), T('総合点とは別', 'Separate from the total')) + gs.map(function(g){
-      if (!csIn(k, g)) return rowCell(k, g, '—', T('Career Score の対象外', 'Not in Career Score'), true);
+      if (!csIn(k, g)) return rowCell(k, g, T('スキルレベルで評価', 'Assessed by skill level'), '', true);
       var ts = typesOf(g), m = minimumLines(k, g, k === 'G' ? ts[0] : '');
       var first = m.length ? m[0].replace('のそれぞれの平均', ' 各平均') : '—';
       var rest = m.length > 1 ? (k === 'G' && ts.length > 1 ? T('ほかの条件は担当型ごと', 'Other conditions depend on the type') : T('ほかに ', 'plus ') + (m.length - 1) + T(' つ', ' more')) : '';
@@ -130260,7 +130261,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     return lgi('<span class="cr-sw" style="background:#F3ECE2;border-color:#E2D3BF"></span>', T('店舗配属（店で働く）', 'Store-based'))
       + lgi('<span class="cr-sw" style="background:#DCE6F2;border-color:#BFD0E4"></span>', T('本部配属（本部から見る）', 'HQ-based'))
       + lgi('<span class="cr-sw" style="background:#1E293B;color:#fff">CS</span>', T('Career Score の対象', 'In Career Score'))
-      + lgi('<span class="cr-sw cr-sw-d">' + esc(T('外', 'Out')) + '</span>', T('Career Score の対象外・Prep の評価表', 'Not in Career Score / Prep sheet'))
+      + lgi('<span class="cr-sw cr-sw-d">Lv</span>', T('評価方法がスキルレベル（G1）・Prep の評価表', 'Assessed by skill level (G1) / Prep sheet'))
       + lgi('<span class="cr-ln2" style="border-top:3px dotted #1E293B"></span>', T('Career Score の境目（G1｜G2）', 'Career Score boundary (G1|G2)'))
       + lgi('<span class="cr-ln2" style="border-top:3px dashed #9A3412"></span>', T('マネージャー職の境目（G3｜G4）', 'Manager boundary (G3|G4)'))
       + lgi('<span class="cr-ln2" style="border-top:1px solid #94A3B8"></span>', T('配属の境目（店舗｜本部）', 'Store | HQ boundary'))
@@ -130363,9 +130364,9 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   function evalBody(k, g, cand){
     if (k === 'PREP') return prepEval(cand) + '<div class="cr-warn" style="margin-top:8px">' + esc(isEn() ? R.separateRules.en : R.separateRules.ja) + '</div>' + (cand ? '' : evalLinks());
     if (!csIn(k, g)) {
-      var h1 = '<div class="cr-off" style="--b:#FAFAF9;--l:#57534E"><div class="cr-p"><b>' + esc(T('G1 は Career Score の対象外です（G2 から対象）。', 'G1 is not in Career Score (it starts at G2).')) + '</b> ' + esc(T('G1 はスキルレベルで見ます。', 'G1 is checked by skill level.')) + '</div></div>';
+      var h1 = '<div class="cr-off" style="--b:#FAFAF9;--l:#57534E"><div class="cr-p"><b>' + esc(T('評価方法：スキルレベル', 'Assessment: Skill level')) + '</b> ' + esc(T('G1 は、ポジションごとのスキルレベルで評価します。', 'G1 is assessed by skill level in each position.')) + '</div></div>';
       if (!cand) h1 += '<div class="cr-row" style="margin-top:8px">' + goBtn('skill', 'スキルレベルの画面を開く', 'Open Skill level') + '</div>';
-      h1 += kv(T('次の G2 から', 'From G2'), esc(T('G2 から Career Score の対象になります（G2 の基準点 ', 'Career Score starts at G2 (G2 base score ') + baseOf(k, 'G2') + T(' 点）。', ').')));
+      h1 += kv(T('次の G2 から', 'From G2'), esc(T('G2 から評価方法が Career Score になります（G2 の基準点 ', 'From G2 the assessment is Career Score (G2 base score ') + baseOf(k, 'G2') + T(' 点）。', ').')));
       if (!cand && textOk() && (R.notes || []).length) h1 += more(T('評価と昇格の考え方（制度資料）', 'How evaluation and promotion work (system document)'), '<ul class="cr-ul">' + R.notes.map(function(n){ return '<li>' + esc(L(n)) + ' <span class="cr-note">(' + esc(n.src) + ')</span></li>'; }).join('') + '</ul>');
       return h1 + '<div class="cr-warn" style="margin-top:8px">' + esc(isEn() ? R.separateRules.en : R.separateRules.ja) + '</div>';
     }
@@ -130397,7 +130398,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     }
     if (r && r.next && textFor(cand)) h += kv(T('次の段階で増える仕事と責任', 'What grows at the next step'), esc(L(r.next)) + (published() ? '' : ' ' + draftBadge()));
     else h += kv(T('次の段階で増える仕事と責任', 'What grows at the next step'), '<span class="cr-note">' + esc(T('文は会社が確認中です。', 'Text under company review.')) + '</span>');
-    if (!csIn(k, g)) h += kv(T('Career Score', 'Career Score'), esc(T('G2 から Career Score の対象になります（G2 の基準点 ', 'Career Score starts at G2 (G2 base score ') + baseOf(k, nx) + T(' 点）', ')')));
+    if (!csIn(k, g)) h += kv(T('Career Score', 'Career Score'), esc(T('G2 から評価方法が Career Score になります（G2 の基準点 ', 'From G2 the assessment is Career Score (G2 base score ') + baseOf(k, nx) + T(' 点）', ')')));
     else {
       var b0 = baseOf(k, g), b1 = baseOf(k, nx), w0 = weightsOf(k, g, S.type) || {}, w1 = weightsOf(k, nx, '') || {};
       h += kv(T('基準点と配点の変わり方（Q4 のマスター）', 'How the base score and weights change (Q4 master)'), '<div class="cr-note">' + esc(T('基準点 ', 'Base ')) + b0 + ' → <b>' + b1 + '</b>' + (k === 'G' && typesOf(nx).length > 1 ? esc(T('（次の等級の配点は担当型ごと。下は「' + typesOf(nx)[0] + '」）', ' (next-grade weights depend on the type; shown: "' + typesOf(nx)[0] + '")')) : '') + '</div><div class="cr-w">'
@@ -130419,7 +130420,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
       var P = sysM('PREP');
       h += kv(T('身につけること（今のマスター）', 'What to learn (current master)'), esc(T('品質の確認 Q1〜Q3・行動の確認 ' + (P.items || []).length + ' 項目・店で必要な作業（習得範囲）と速さ。', 'Quality checks Q1–Q3, the ' + (P.items || []).length + '-item behavior check, the store\'s tasks (range) and speed.')));
     } else if (!csIn(k, g)) {
-      h += kv(T('G1 で身につけること', 'What to learn at G1'), esc(T('G1 は Career Score の対象外で、スキルレベルで見ます。', 'G1 is not in Career Score; it is checked by skill level.'))) + '<div class="cr-row" style="margin-top:6px">' + goBtn('skill', 'スキルレベルの画面を開く', 'Open Skill level') + '</div>';
+      h += kv(T('G1 で身につけること', 'What to learn at G1'), esc(T('G1 はスキルレベルで評価します。', 'G1 is assessed by skill level.'))) + '<div class="cr-row" style="margin-top:6px">' + goBtn('skill', 'スキルレベルの画面を開く', 'Open Skill level') + '</div>';
     } else {
       var cs = catsOn(k, g, S.type);
       h += kv(T('この等級で評価される項目', 'Items evaluated at this grade'), '<div class="cr-w">' + cs.map(function(c){ return '<div>' + esc(catName(k, c.key)) + ' <b>' + itemsOf(k, c.key).length + '</b>' + esc(T(' 項目', '')) + '</div>'; }).join('') + '</div>');
@@ -130456,7 +130457,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     rows.push(['Tip Rate', T('Tip の決まり（Tip Rate Policy）', 'Tip rules (Tip Rate Policy)')]);
     if (k === 'PREP') rows.push([T('賞与', 'Bonus'), T('Prep は賞与の対象外です。', 'Prep is not eligible for bonuses.')]);   /* Moto さん 11/27 */
     else {
-      rows.push([T('賞与 ①', 'Bonus ①'), csIn(k, g) ? T('2026 Q4 からは「Career Score」→「今期の評価」で確定・公開した評価で決めます。', 'From 2026 Q4, set by the evaluation confirmed and published in Career Score › This period.') : T('Career Score を使う賞与 ① は G2 から（G1 は Career Score の対象外）。', 'Bonus ① uses Career Score, which starts at G2 (G1 is not in Career Score).')]);
+      rows.push([T('賞与 ①', 'Bonus ①'), csIn(k, g) ? T('2026 Q4 からは「Career Score」→「今期の評価」で確定・公開した評価で決めます。', 'From 2026 Q4, set by the evaluation confirmed and published in Career Score › This period.') : T('Career Score を使う賞与 ① は G2 から（G1 の評価方法はスキルレベル）。', 'Bonus ① uses Career Score, which starts at G2 (G1 is assessed by skill level).')]);
       if (csIn(k, g)) rows.push([T('基準点', 'Base score'), lab(k, g) + T(' は ', ': ') + baseOf(k, g) + T(' 点', ' points') + (nx ? T('（次の ' + lab(k, nx) + ' は ' + baseOf(k, nx) + ' 点）', ' (next ' + lab(k, nx) + ': ' + baseOf(k, nx) + ')') : '') + T('・Q4 のマスター', ' · Q4 master')]);
     }
     rows.push([T('福利厚生', 'Benefits'), sepR]);

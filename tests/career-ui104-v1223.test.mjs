@@ -73,10 +73,10 @@ test('v1223：G のメインの責任（Moto さんの文）は案のあいだ�
 
 test('v1223：Career Score の対象（G2〜G6・S1〜S6）・Prep は Prep の評価表・境目（CS・マネージャー職・店舗｜本部）', () => {
   const w = world({ role: 'crew' }); const h = w.mount();
-  assert.match(col(h, 'G', 'G1'), /スキルレベル（CS 対象外）/); assert.doesNotMatch(col(h, 'G', 'G1'), /基準点/);
+  assert.match(col(h, 'G', 'G1'), /スキルレベル/); assert.doesNotMatch(col(h, 'G', 'G1'), /対象外/, 'v1234（UI案105 の 5）：G1 は評価方法として「スキルレベル」だけ'); assert.doesNotMatch(col(h, 'G', 'G1'), /基準点/);
   for (const g of ['G2', 'G3', 'G4', 'G5', 'G6']) assert.match(col(h, 'G', g), new RegExp('基準点 ' + master.base.G[g.slice(1)]), g);
   for (const k of ['S_CHEF', 'S_OFFICE']) for (const g of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']) assert.match(col(h, k, g), new RegExp('基準点 ' + master.base.S[g.slice(1)]), k + g);
-  assert.match(h, /Career Score の対象（G2〜G6）/); assert.match(h, /G1 は対象外（スキルレベル）/);
+  assert.match(h, /Career Score の対象（G2〜G6）/); assert.match(h, /G1：スキルレベル/); assert.doesNotMatch(h, /G1 は対象外/);
   assert.match(h, /Career Score の対象（Chef S1〜Chef S6）/); assert.match(h, /Career Score の対象（経理 S1〜経理 S6）/);
   assert.match(h, /Prep の評価表で段を決める（Career Score の点は使わない）/);
   // 境目：G2 の列に Career Score（cr-b-cs）、G4 の列にマネージャー職（cr-b-mgr）、本部配属は G5 と Chef S3 から（cr-b-asg）
@@ -88,7 +88,7 @@ test('v1223：Career Score の対象（G2〜G6・S1〜S6）・Prep は Prep の�
   // スマホのはしご：配属の見出しと境目の線
   assert.match(h, /ここから Career Score の対象/); assert.match(h, /ここからマネージャー職/);
   // パネルの評価：G1 は対象外、Chef S1 は対象
-  w.crOpen('G', 'G1'); w.crSet('ptab', 'eval'); assert.match(w.root(), /G1 は Career Score の対象外です（G2 から対象）/); assert.match(w.root(), /Career Score の対象外（スキルレベル）/);
+  w.crOpen('G', 'G1'); w.crSet('ptab', 'eval'); assert.match(w.root(), /<b>評価方法：スキルレベル<\/b> G1 は、ポジションごとのスキルレベルで評価します。/); assert.match(w.root(), /cr-tag-out">評価方法：スキルレベル</); assert.match(w.root(), /G2 から評価方法が Career Score になります（G2 の基準点 /); assert.doesNotMatch(w.root(), /Career Score の対象外/);
   w.crOpen('S_CHEF', 'S1'); assert.match(w.root(), /<span>基準点<\/span><b>65<\/b>/); assert.match(w.root(), /cr-tag-cs">Career Score の対象/);
   w.crOpen('G', 'G3'); w.crSet('ptab', 'next'); assert.match(w.root(), /cr-flag-mgr" style="margin:0">ここからマネージャー職/);
   w.crOpen('G', 'G4'); assert.match(w.root(), /cr-tag-hq[^>]*><i[^>]*><\/i> 本部配属<\/span><span class="cr-note">（ここから）/);
@@ -101,7 +101,7 @@ test('v1223：給与の仕組みは G4 以上（従業員マスター）と GM�
     w.crOpen('PREP', 'P3'); w.crSet('ptab', 'pay'); assert.equal(w.st().ptab, 'pay', label); assert.match(w.root(), /この段（P3）は \$19（Q4 のマスター）/);
     assert.match(w.root(), /<b>賞与<\/b><span>Prep は賞与の対象外です。<\/span>/, label); assert.doesNotMatch(w.root().slice(w.root().indexOf('<aside class="cr-panel"')), /賞与 ①/, label + '：Prep のパネルに賞与 ① の行は出さない');
     w.crOpen('G', 'G4'); assert.match(w.root(), /G4 は 85 点（次の G5 は 90 点）/); assert.match(w.root(), /「Career Score」→「今期の評価」で確定・公開した評価で決めます/);
-    w.crOpen('G', 'G1'); assert.match(w.root(), /Career Score を使う賞与 ① は G2 から（G1 は Career Score の対象外）/); };
+    w.crOpen('G', 'G1'); assert.match(w.root(), /Career Score を使う賞与 ① は G2 から（G1 の評価方法はスキルレベル）/); };
   sees(world({ role: 'gm' }), 'gm'); sees(world({ role: 'ceo' }), 'ceo');
   sees(world({ role: 'g4', me: 'Mia Manager' }), 'G4（Store Manager）'); sees(world({ role: 'am', me: 'Ann Area' }), 'G5（Area Manager）');
   sees(world({ role: 'chef', me: 'Cal Chef' }), 'Head Chef（従業員マスター G4）'); sees(world({ role: 'office', me: 'Oki Office' }), 'Accountant（従業員マスター G4）');

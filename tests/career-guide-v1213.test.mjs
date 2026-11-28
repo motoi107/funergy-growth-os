@@ -5,7 +5,7 @@
 //   最初の画面＝キャリアマップ（カード）→ カードを押すと 1〜5。業務の分担はマトリクス、候補者向けは同じマスターから。
 //   試験の意図（案のあいだは出さない・公開したら出す・評価の数は Q4 のマスターから）は v1213 のまま、見る場所だけ新しい画面に合わせた。
 // v1223（UI案104・docs/UI104_CAREER_JA.md）：詳細は右のパネル（タブ：役割・評価・次の段階…）。評価のタブは crSet('ptab','eval') で開いてから見る。
-//   G1 は Career Score の対象外（スキルレベル）・G のメインの責任は全員に出す・給与の仕組みは G4 以上だけ（tests/career-ui104-v1223.test.mjs）。
+//   G1 の評価方法はスキルレベル（v1234 で言葉だけ変えた）・G のメインの責任は全員に出す・給与の仕組みは G4 以上だけ（tests/career-ui104-v1223.test.mjs）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -95,12 +95,12 @@ test('案のあいだ：スタッフ・候補者には役割の文を出さな�
   let h = crew.mount();
   assert.match(h, /キャリア・育成/); assert.match(h, /役割の説明は会社が確認中です/);
   assert.doesNotMatch(h, /Opening・Closing を手順どおりに終え/);
-  assert.match(h, /基準点 65/, 'キャリアマップの段は Q4 のマスターの基準点（役割の文の代わり）'); assert.match(h, /スキルレベル（CS 対象外）/, 'G1 は Career Score の対象外');
+  assert.match(h, /基準点 65/, 'キャリアマップの段は Q4 のマスターの基準点（役割の文の代わり）'); assert.match(h, /G1：スキルレベル/, 'G1 の評価方法はスキルレベル（v1234）');
   assert.match(h, /自分のポジションを責任持ってやり切る/, 'G のメインの責任（Moto さんの文）は案のあいだも全員に'); assert.doesNotMatch(h, new RegExp(sum('S_CHEF', 0)));
   for (const g of ['G1', 'G2', 'G3', 'G4', 'G5', 'G6']) assert.match(h, new RegExp("crOpen\\('G','" + g + "'\\)"));
   assert.doesNotMatch(h, /G7（|'G7'/);
   crew.crOpen('G', 'G1'); assert.match(crew.root(), /役割の説明は会社が確認中です/); assert.doesNotMatch(crew.root(), /Opening・Closing を手順どおりに終え/);
-  crew.crSet('ptab', 'eval'); assert.match(crew.root(), /G1 は Career Score の対象外です/);
+  crew.crSet('ptab', 'eval'); assert.match(crew.root(), /評価方法：スキルレベル/);
   crew.crOpen('G', 'G2'); assert.match(crew.root(), /<span>基準点<\/span><b>65<\/b>/, '評価の見方（Q4 のマスター）は出す（開いたパネルのタブのまま）');
   crew.crSet('view', 'matrix'); assert.match(crew.root(), /業務の分担（責任マトリクス）は会社が確認中です/); assert.doesNotMatch(crew.root(), /Opening・Closing と各種リスト/);
   crew.crSet('view', 'cand'); assert.match(crew.root(), /等級ごとの役割の説明は準備中です/); assert.doesNotMatch(crew.root(), /手順とルールを守って基本の仕事/);
@@ -149,7 +149,7 @@ test('評価の見方は Q4 のマスターから（基準点・配点・最低�
   assert.equal(w.FUNERGY_CAREER.state().view, 'detail', '前後の等級はパネルの中で動く');
   for (const x of w.FUNERGY_CAREER.minimumLines('G', 'G2', 'Kitchen中心')) assert.ok(h.includes(x), x);
   assert.match(h, /主担当（Kitchen）の平均 [\d.]+ 以上/); assert.match(h, /他部門（サービス）の平均 [\d.]+ 以上/); assert.match(h, /指定項目（01-13・01-14・01-09・01-16）がそれぞれ 2 点以上/, 'G2 から指定項目（Q4 のマスターの fromGrade）');
-  w.crSet('grade', 'G1'); h = w.root(); assert.match(h, /G1 は Career Score の対象外です（G2 から対象）/); assert.doesNotMatch(h, /<span>基準点<\/span>/, 'G1 に基準点は出さない（スキルレベル）');
+  w.crSet('grade', 'G1'); h = w.root(); assert.match(h, /評価方法：スキルレベル/); assert.match(h, /G2 から評価方法が Career Score になります/); assert.doesNotMatch(h, /<span>基準点<\/span>/, 'G1 に基準点は出さない（スキルレベル）');
   w.crOpen('S_CHEF', 'S3'); h = w.root();
   assert.match(h, /<span>基準点<\/span><b>75<\/b>/); assert.match(h, /衛生安全の平均 2\.00 以上/); assert.match(h, /品質管理の平均 2\.00 以上/);
   assert.doesNotMatch(h, /未担当（G だけ）/, 'S に未担当は無い');
