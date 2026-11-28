@@ -98293,10 +98293,6 @@ function ncAnnounce(beforeIds){
     else showToast(t('新しい通知があります','New notification'),'info');
   }catch(e){}
 }
-function ntUiRefresh(newer, beforeIds){
-  try{ ncRefresh(); }catch(e){}
-  if(newer){ if (beforeIds) ncAnnounce(beforeIds); else { try{ showToast('新しい通知があります','info'); }catch(e){} } }
-}
 /* チャット：会話の未読が増えた（D3：送った人・会話名・時刻。本文は出さない。共有の端末・ロック中は「新着メッセージがあります」だけ） */
 function ncChatArrived(r, locked){
   try{
@@ -98567,7 +98563,11 @@ function ntDropDone(done){
   var d={}; (done||[]).forEach(function(id){ d[String(id)]=1; });
   ntWrite(ntLocal().filter(function(n){ return n && typeof n==='object' && n.id!=null && !n._s && !d[String(n.id)]; }));
 }
-/* v1235：ntUiRefresh は通知センター（ncAnnounce）の中へ移した */
+/* v1235（UI案105 ⑦）：ベル・ナビの数・通知センターを描き直す。新しく届いた知らせは、中間レビューの返信なら小さな知らせ（ncAnnounce）、ほかは今までどおり */
+function ntUiRefresh(newer, beforeIds){
+  try{ if (typeof ncRefresh === 'function') ncRefresh(); else { renderNotifBell(); var p=document.getElementById('notif-panel'); if(p && p.style.display==='block') renderNotifPanel(); } }catch(e){}
+  if(newer){ if (beforeIds && typeof ncAnnounce === 'function') ncAnnounce(beforeIds); else { try{ showToast('新しい通知があります','info'); }catch(e){} } }
+}
 /* 送る（syncMasterToSupabase から。送信待ち・送り直しも同じ道）。true＝送れた／false＝送れなかった（送信待ちに残す）／'rest'＝関数が前の版（今までどおり REST で） */
 function ntMigReset(){ try{ localStorage.removeItem(NT_MIG); }catch(e){} }   /* 今までどおり（REST）の道に戻った：関数の道に戻ったら写しを直す */
 async function ntPush(){

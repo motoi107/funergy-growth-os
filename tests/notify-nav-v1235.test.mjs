@@ -15,6 +15,7 @@ const src = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').r
 const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i + 1); assert.ok(i > 0 && j > i, a); return src.slice(i, j); };
 const NC = cut('/* ===== v1235（UI案105 ⑦⑧', '/* ===== Realtime（即時）');
 const NAV = cut('\nfunction _navBadgeHtml(', '\n/* ===== v1235（UI案105 ⑥）：FUNERGY_NAV');
+const NTUI = (() => { const i = src.indexOf('\nfunction ntUiRefresh('); assert.ok(i > 0); return src.slice(i, src.indexOf('\n}\n', i) + 3); })();   // v1152 の通知の道の中（関数で読む人・REST の人の両方が呼ぶ）
 const J = v => JSON.parse(JSON.stringify(v ?? null));
 
 function el(id) { return { id, innerHTML: '', style: {}, textContent: '', classList: { add() {}, remove() {} }, contains: () => false }; }
@@ -38,7 +39,7 @@ function harness({ notes = [], chat = null, me = 'Server Lead', storeLogin = fal
     _notes: notes, _chat: chat,
   };
   vm.createContext(c);
-  vm.runInContext(NC, c);
+  vm.runInContext(NC + NTUI, c);
   const told = [];
   c.ncToast = o => told.push({ title: o.title, sub: o.sub, av: o.av });
   return { c, els, store, toasts, pages, reads, told };
