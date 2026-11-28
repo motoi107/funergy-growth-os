@@ -50923,7 +50923,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1231';
+const APP_VERSION = '1232';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -119723,7 +119723,13 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   function uniq(a){ var m = {}, o = []; (a || []).forEach(function(x){ x = String(x == null ? '' : x).trim(); if (x && !m[x]) { m[x] = 1; o.push(x); } }); return o; }
   function supOf(e){ return uniq(Array.isArray(e && e.support) ? e.support : []); }
   function sameSet(a, b){ a = uniq(a); b = uniq(b); if (a.length !== b.length) return false; var m = {}; a.forEach(function(x){ m[x] = 1; }); return b.every(function(x){ return m[x]; }); }
-  function amOf(e){ try{ return (e && e.role === 'am' && typeof amStoresOf === 'function') ? uniq(amStoresOf(e.name)).filter(isStoreId) : []; }catch(x){ return []; } }
+  /* v1232（AM の所属エラーの調べ・docs/UI105_JA.md の 4）：管轄＝店舗マスターの AM 欄。閉じた店（active が false）は数えない。
+     左上で AM が選べる店（FUNERGY_LOC の hqIds・todayIds）も、応援に足せる店（下の選ぶ欄）も、動いている店だけだから。
+     前は閉じた店も管轄に入れていたので、AM 欄が残った閉じた店があると、正しく決めても「管轄の店が所属・応援に無い」が消えなかった */
+  function isActiveStore(id){ return storesAll().some(function(x){ return x.id === id && x.active; }); }
+  function amOf(e){ try{ return (e && e.role === 'am' && typeof amStoresOf === 'function') ? uniq(amStoresOf(e.name)).filter(isActiveStore) : []; }catch(x){ return []; } }
+  /* 管轄のうち、所属（店のとき）にも応援にも無い店（「確認が必要」の理由の横に店の名前を出す） */
+  function amMissing(e){ var st = hqState(e), have = (st === 'store' ? [mStore(e)] : []).concat(supOf(e)); return amOf(e).filter(function(s){ return have.indexOf(s) < 0; }); }
   function hqState(e){ try{ return empHqState(e); }catch(x){ return 'unknown'; } }
 
   /* ---------------------------------------------------------------- 決まり */
@@ -119742,10 +119748,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (!row) out.push('none'); else if (!matches(e, row)) out.push('diff');
     if ((OFFICE_ROLES[role] && st === 'store') || (STORE_ROLES[role] && (st === 'hq' || st === 'all'))) out.push('role');
     if (st === 'all') out.push('all'); else if (st === 'unknown') out.push('unknown');
-    if (role === 'am') {
-      var have = (st === 'store' ? [v] : []).concat(supOf(e));
-      if (amOf(e).some(function(s){ return have.indexOf(s) < 0; })) out.push('am');
-    }
+    if (role === 'am' && amMissing(e).length) out.push('am');
     return out;
   }
   var R_L = {
@@ -119894,7 +119897,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       body = '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-bottom:8px">'
         + '<span>' + T('決まっていない','Not confirmed') + ' <b>' + c.none + '</b></span>'
         + '<span>' + T('合わない','Mismatch') + ' <b>' + c.diff + '</b></span>'
-        + '<span>' + T('管轄と所属が違う AM','AMs with missing stores') + ' <b>' + c.am + '</b></span></div>'
+        + '<span>' + T('管轄の店が応援に無い AM','AMs whose assigned stores are not in support') + ' <b>' + c.am + '</b></span></div>'
         + (c.need ? '' : '<div style="font-size:12px;color:var(--green,#0f7b3f);margin-bottom:8px"><i class="ti ti-check"></i> ' + T('全員、所属を確かめ済みです','Everyone is confirmed') + '</div>')
         + '<button class="btn btn-primary btn-sm" onclick="FUNERGY_AFF.h.open()">' + T('所属の確認を開く','Open affiliation check') + '</button>';
     } else if (E.load === 'err') {
@@ -120025,7 +120028,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   function curLbl(e){ var v = mStore(e), s = supOf(e); return esc(storeLbl(v)) + (s.length ? '<div style="font-size:11px;color:var(--muted)">' + T('応援 ','Support ') + esc(supLbl(s)) + '</div>' : ''); }
   function reasonsHtml(e){
     var rs = reasons(e), id = String(e.id), row = E.rows[id];
-    var h = rs.map(function(c){ return '<span class="aff-rs' + (c === 'none' ? ' none' : '') + '">' + esc(rL(c)) + '</span>'; }).join('');
+    var h = rs.map(function(c){ return '<span class="aff-rs' + (c === 'none' ? ' none' : '') + '">' + esc(rL(c)) + (c === 'am' ? '：' + esc(amMissing(e).map(storeName).join('・')) : '') + '</span>'; }).join('');
     if (row) h += '<div style="font-size:10.5px;color:var(--muted);margin-top:2px">' + T('確かめた所属：','Confirmed: ') + esc(valLbl(row)) + (row.by ? ' · ' + esc(row.by) : '') + '</div>';
     return h || '<span style="font-size:11px;color:var(--muted)">—</span>';
   }
