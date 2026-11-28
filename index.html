@@ -1377,6 +1377,7 @@ body.mr-wide .btn:disabled { opacity:.45; cursor:not-allowed; }
 .md-shell { display:flex; flex-direction:column; gap:10px; }
 .md-col-main, .md-col-side { display:flex; flex-direction:column; gap:10px; min-width:0; }
 .md-hdr { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
+.md-hdr-r { margin-left:auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px 12px; }   /* v1237：取得時刻・売上最終同期（見出しと同じ行・入らなければ折り返す） */
 .md-verdict { border:2px solid; border-radius:14px; }
 .md-verdict-state { font-size:26px; font-weight:800; line-height:1.2; letter-spacing:-.01em; }
 .md-ph { border:1px dashed var(--border); border-radius:12px; padding:18px 14px;
@@ -1409,6 +1410,15 @@ body.mr-wide .btn:disabled { opacity:.45; cursor:not-allowed; }
           display:flex; align-items:center; gap:4px; }
 .md-t-v { font-size:22px; font-weight:800; line-height:1.15; margin-top:3px; letter-spacing:-.02em; }
 .md-t-s { font-size:10px; color:var(--muted); margin-top:2px; line-height:1.5; }
+.md-t-go { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:8px; }   /* v1237（UI案105 ③-2）：行き先 */
+.md-go { background:none; border:0; padding:4px 0; font:inherit; font-size:11.5px; font-weight:700; color:var(--accent); cursor:pointer; text-align:left; }
+.md-go:hover { text-decoration:underline; }
+.md-watch td, .md-watch th { padding:7px 8px; border-top:1px solid var(--border); font-size:12px; text-align:right; white-space:nowrap; }
+.md-watch th { border-top:0; color:var(--muted); font-size:11px; font-weight:700; }
+.md-watch td:first-child, .md-watch th:first-child { text-align:left; }
+.md-watch tr.md-w-r { cursor:pointer; }
+.md-watch tr.md-w-r:hover td { background:var(--surface2); }
+.md-eg-n { font-size:10.5px; color:var(--muted); white-space:nowrap; margin-left:auto; padding-left:6px; }
 .md-bar { position:relative; height:5px; border-radius:99px; background:var(--border);
           margin-top:7px; overflow:visible; }
 .md-bar > i { display:block; height:100%; border-radius:99px; }
@@ -6824,8 +6834,11 @@ function mdHeaderHtml(stores) {
     + escapeHtml(curUserName || '') + '（' + escapeHtml(mdRoleLabel()) + '）</div>'
     + '<div style="font-size:11px;color:var(--muted)"><i class="ti ti-building-store"></i> '
     + escapeHtml(mdScopeLabel(stores)) + '</div>'
-    + '<div style="font-size:11px;color:var(--muted);margin-left:auto"><i class="ti ti-refresh"></i> 売上最終同期：'
-    + (last ? escapeHtml(last) : '<b style="color:var(--red)">なし</b>') + '</div>'
+    /* v1237（UI案105 ③-1・Moto さん 11/28「Management Dashboard と取得時刻で１行」）：上の「Management Console」の見出しと、
+       画面の上の取得時刻（売上・予算・勤怠）をこの 1 行にまとめた。取得時刻は今までと同じ部品（fstChipsHtml・取れないときの「取り直す」も同じ） */
+    + '<div class="md-hdr-r">' + ((typeof fstChipsHtml === 'function') ? fstChipsHtml() : '')
+    + '<span style="font-size:11px;color:var(--muted);white-space:nowrap"><i class="ti ti-refresh"></i> 売上最終同期：'
+    + (last ? escapeHtml(last) : '<b style="color:var(--red)">なし</b>') + '</span></div>'
     + '</div>'
     + mdStorePickHtml()
     /* v1233（UI案105 D2・Moto さん 11/27「はい」）：押せない「今日 準備中」「今週 準備中」を外した。
@@ -7556,12 +7569,19 @@ function mdFunergyNowHtml() {
 }
 function mdSummaryStripHtml(stores, ym, sc, counts) {
   var tt = mdScopeTotals(stores, ym);
-  function tile(label, icon, color, value, sub, rate) {
+  function tile(label, icon, color, value, sub, rate, go) {
     return '<div class="md-t" style="border-top-color:' + color + '">'
       + '<div class="md-t-l"><i class="ti ' + icon + '" style="color:' + color + '"></i>' + label + '</div>'
       + '<div class="md-t-v" style="color:' + color + '">' + value + '</div>'
-      + '<div class="md-t-s">' + sub + '</div>' + mdBar(rate, color) + '</div>';
+      + '<div class="md-t-s">' + sub + '</div>' + mdBar(rate, color) + (go || '') + '</div>';
   }
+  /* v1237（UI案105 ③-2）：行き先。開ける画面だけ出す（押すと今までと同じ画面へ） */
+  function dest(list) {
+    var h = list.filter(function (x) { return x[0] === 'budget' ? (typeof navChildAllowed !== 'function' || navChildAllowed('budget')) : true; })
+      .map(function (x) { return '<button type="button" class="md-go" onclick="' + x[2] + '">' + x[1] + ' →</button>'; }).join('');
+    return h ? '<div class="md-t-go">' + h + '</div>' : '';
+  }
+  var toBud = dest([['budget', '予実管理で見る', "go('budget')"]]);
   var pm = mdStateMeta(tt.gap === null ? 'unknown' : (tt.gap >= 0 ? 'ok' : 'miss'));
   var fm = mdStateMeta(tt.fcGap === null ? 'unknown' : (tt.fcGap >= 0 ? 'ok' : 'miss'));
   /* v842: 全体判定はすぐ上のバナーと重複するので外した（v1064 でバナーも外した）。
@@ -7571,21 +7591,22 @@ function mdSummaryStripHtml(stores, ym, sc, counts) {
   h += tile((mdState.period === 'prev' ? '売上の進捗（月末まで）' : '売上の進捗（前日まで）'), pm.icon, pm.color,
         (tt.paceRate !== null ? tt.paceRate + '%' : '—'),
         mdMoney(tt.actToToday) + ' / 進捗予算 ' + mdMoney(tt.budToToday)
-        + '<br>差 ' + mdSigned(tt.gap, 'money'), tt.paceRate);
+        + '<br>差 ' + mdSigned(tt.gap, 'money'), tt.paceRate, toBud);
   h += tile('月末の着地予測', fm.icon, fm.color, mdMoney(tt.forecast),
         '月間予算 ' + mdMoney(tt.budMonth) + '<br>予測差 ' + mdSigned(tt.fcGap, 'money'),
-        tt.budMonth > 0 ? Math.round(tt.forecast / tt.budMonth * 1000) / 10 : null);
+        tt.budMonth > 0 ? Math.round(tt.forecast / tt.budMonth * 1000) / 10 : null, toBud);
   /* v1084: 「要対応」（管理統括と同じデータ）のタイルは、管理統括の廃止と一緒に外した */
   var ac = counts.approvals, ec = counts.errors;   /* v1088: タスクは廃止（UI案52 5A） */
   h += tile('承認・エラー', 'ti-checklist',
         (ac || ec.high) ? 'var(--yellow)' : 'var(--green)',
         ac + ' / ' + ec.total,
         '承認待ち ' + ac + '<br>エラー ' + ec.total
-        + (ec.high ? '（要対応 ' + ec.high + '）' : ''), null);
+        + (ec.high ? '（要対応 ' + ec.high + '）' : ''), null,
+        dest([['approval', '承認待ち', "renderPage('approval')"], ['error_center', 'エラーセンター', "renderPage('error_center')"]]));   /* 右の列の「ひらく」と同じ行き先 */
   var dm = counts.missDays ? 'var(--yellow)' : 'var(--green)';
   h += tile('データの入り', 'ti-database', dm,
         counts.missDays ? counts.missDays + ' 日' : 'OK',
-        counts.missDays ? '未入力があると判定不可になります' : '売上の未入力はありません', null);
+        counts.missDays ? '未入力があると判定不可になります' : '売上の未入力はありません', null, toBud);
   h += '</div>';
   return h;
 }
@@ -7624,6 +7645,65 @@ function mdListCard(title, icon, items, empty, page, render) {
   }
   return h + '</div>';
 }
+/* v1237（UI案105 ③-3・Moto さん 11/28「はい」）：要注意の店。今の判定（mdStoreVerdict）で未達の店だけを、売上の差（実績−進捗予算）の小さい順に。
+   数字はどれも店のカードと同じ判定（mdVerdict）を出すだけ（新しい計算は作らない）。押すと店のカードと同じ行き先（mdOpenStore） */
+function mdWatchHtml(stores, ym) {
+  var rows = [];
+  (stores || []).forEach(function (id) {
+    var sv = mdStoreVerdict(id, ym);
+    if (sv.state !== 'miss') return;
+    rows.push({ id: id, sv: sv, sales: mdVerdict(id, 'sales', ym), lab: mdVerdict(id, 'labor_rate', ym), fc: mdVerdict(id, 'cost_rate', ym) });
+  });
+  var e = escapeHtml;
+  var h = '<div class="card md-watch" style="padding:12px 14px;margin-bottom:10px"><div class="md-sec-t"><i class="ti ti-alert-triangle" style="color:var(--red)"></i>要注意の店'
+    + '<span class="md-sub">今の判定で「未達」の店を、売上の差が大きい順に</span></div>';
+  if (!rows.length) return h + '<div class="md-empty"><i class="ti ti-circle-check"></i> 未達の店はありません</div></div>';
+  rows.sort(function (a, b) { var x = a.sales.diff, y = b.sales.diff; if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return x - y; });
+  var kpi = function (v) {
+    if (!v || (v.actual == null && v.ref == null)) return '<span style="color:var(--muted)">—</span>';
+    var a = v.actual != null ? mdFmt(v.actual, 'pct') : mdFmt(v.ref, 'pct') + '（参考）';
+    return '<span' + (v.state === 'miss' ? ' style="color:var(--red);font-weight:700"' : '') + '>' + a + '</span>' + (v.target != null ? '<span style="color:var(--muted)">（' + mdFmt(v.target, 'pct') + '）</span>' : '');
+  };
+  h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th>店</th><th>売上（進捗予算比）</th><th>差</th><th>人件費率（目標）</th><th>原価率（目標）</th><th></th></tr></thead><tbody>';
+  rows.forEach(function (r) {
+    var s = r.sales, miss = r.sv.misses.map(function (m) { return m.label; }).join('・');
+    h += '<tr class="md-w-r" onclick="mdOpenStore(\'' + e(r.id) + '\')"><td><b>' + e(mcStoreLabel(r.id)) + '</b><div style="font-size:10.5px;color:var(--red)">未達：' + e(miss) + '</div></td>'
+      + '<td>' + (s.rate != null ? '<span' + (s.state === 'miss' ? ' style="color:var(--red);font-weight:700"' : '') + '>' + (Math.round(s.rate * 10) / 10) + '%</span>' : '<span style="color:var(--muted)">—</span>') + '</td>'
+      + '<td>' + (s.diff != null ? mdSigned(s.diff, 'money') : '—') + '</td><td>' + kpi(r.lab) + '</td><td>' + kpi(r.fc) + '</td>'
+      + '<td><span class="md-go">開く →</span></td></tr>';
+  });
+  var others = (stores || []).length - rows.length;
+  return h + '</tbody></table></div>' + (others > 0 ? '<div style="font-size:11px;color:var(--muted);margin-top:6px">ほかの ' + others + ' 店は未達なし（判定できない項目がある店を含む）。並べ方は今の判定のまま、新しい計算は作らない。</div>' : '') + '</div>';
+}
+/* v1237（UI案105 ③-6・Moto さん 11/28「はい」）：エラーセンター（右の列）を種類ごとにまとめる。
+   種類＝不備の印（key の頭。例 overlap・clock）。名前は同じ種類の題名に共通する後ろの部分（無ければ分類）。数・店の数・いちばん重い札。
+   中身・解除・行き先（エラーセンター）は今までどおり */
+function mdErrorGroups(list) {
+  var order = { high: 0, mid: 1 }, rank = function (v) { return order[v] != null ? order[v] : 2; };
+  var rest = function (x) { var t = String(x.title || ''), k = t.indexOf('：'); return k >= 0 ? t.slice(k + 1).trim() : t; };
+  var pre = {};
+  (list || []).forEach(function (x) { var k0 = String(x.key || '').split('|')[0] || 'x'; var k = k0 === 'x' ? 'x|' + String(x.cat || '') : k0; (pre[k] = pre[k] || []).push(x); });
+  var out = [];
+  var add = function (key, items, kind) {
+    var o = { key: key, items: items, stores: {}, sev: 'low', cat: items[0].cat || '' };
+    items.forEach(function (x) { if (x.store) o.stores[x.store] = 1; if (rank(x.sev) < rank(o.sev)) o.sev = x.sev; });
+    o.storeN = Object.keys(o.stores).length;
+    o.label = items.length === 1 ? String(items[0].title || '') : ((o.cat ? o.cat + '：' : '') + kind);
+    out.push(o);
+  };
+  Object.keys(pre).forEach(function (k) {
+    var items = pre[k], by = {}, keys = [];
+    items.forEach(function (x) { var r = rest(x); if (!by[r]) { by[r] = []; keys.push(r); } by[r].push(x); });
+    if (keys.length < items.length) { keys.forEach(function (r) { add(k + '|' + r, by[r], r); }); return; }   /* 同じ中身がくり返す（例：Email未登録）→ 中身ごと */
+    /* 中身が 1 件ずつ違う（例：日付・名前つきの「打刻の時間が重なっています」）→ 後ろの共通の部分を名前に */
+    var ts = items.map(rest), suf = ts[0];
+    ts.forEach(function (t) { var n = 0; while (n < suf.length && n < t.length && suf[suf.length - 1 - n] === t[t.length - 1 - n]) n++; suf = suf.slice(suf.length - n); });
+    if (ts.some(function (t) { return t.length > suf.length && !/[\s：:]/.test(t[t.length - suf.length - 1]); })) { var sp = suf.search(/\s/); suf = sp >= 0 ? suf.slice(sp + 1) : ''; }
+    suf = suf.replace(/^[\s：:・、,]+/, '').trim();
+    add(k, items, suf.length >= 4 ? suf : 'その他の不備');
+  });
+  return out.sort(function (a, b) { return (rank(a.sev) - rank(b.sev)) || (b.items.length - a.items.length); });
+}
 function mdRailHtml(stores, counts) {
   var h = '';   /* v1084: 「要対応」（管理統括と同じデータ）のカードは、管理統括の廃止と一緒に外した */
   h += mdListCard('承認待ち', 'ti-clipboard-check', counts.approvalList, '承認待ちはありません', 'approval',
@@ -7632,13 +7712,18 @@ function mdRailHtml(stores, counts) {
         + escapeHtml(a.type || '申請') + '</span>'
         + '<span class="md-li-t">' + escapeHtml(a.title || '') + '</span></div>';
     });
-  h += mdListCard('エラーセンター', 'ti-alert-circle', counts.errorList, 'エラーはありません', 'error_center',
-    function (e) {
-      var m = (typeof ecSevMeta === 'function') ? ecSevMeta(e.sev) : { c: 'var(--muted)', l: '' };
-      return '<div class="md-li"><span class="md-pill" style="background:' + m.c + '22;color:' + m.c + '">'
-        + escapeHtml(m.l || e.sev || '') + '</span>'
-        + '<span class="md-li-t">' + escapeHtml(e.title || '') + '</span></div>';
-    });
+  /* v1237（UI案105 ③-6）：種類ごとにまとめる（件数は今までどおり全部の件数） */
+  (function () {
+    var groups = mdErrorGroups(counts.errorList);
+    var card = mdListCard('エラーセンター', 'ti-alert-circle', groups, 'エラーはありません', 'error_center',
+      function (o) {
+        var m = (typeof ecSevMeta === 'function') ? ecSevMeta(o.sev) : { c: 'var(--muted)', l: '' };
+        return '<div class="md-li"><span class="md-pill" style="background:' + m.c + '22;color:' + m.c + '">'
+          + escapeHtml(m.l || o.sev || '') + '</span>'
+          + '<span class="md-li-t">' + escapeHtml(o.label) + '</span><span class="md-eg-n">' + (o.storeN ? o.storeN + ' 店・' : '') + o.items.length + ' 件</span></div>';
+      });
+    h += card.replace('<span class="md-sub">' + groups.length + ' 件</span>', '<span class="md-sub">' + counts.errorList.length + ' 件・' + groups.length + ' 種類</span>').replace(/ほか (\d+) 件<\/div>/, 'ほか $1 種類</div>');
+  })();
   /* ★v968: Qコミットの「状態」だけを出す（Motoさん 2026-08-20）。
      詳細は会議タブに置く。ダッシュボードは判断の場なので、
      全店の提出状況と未達件数だけを見せてタップで飛ばす。 */
@@ -7680,7 +7765,7 @@ function renderMgmtDash() {
   counts.approvals = counts.approvalList.length;
   counts.errors = { total: errs.length, high: errs.filter(function (e) { return e.sev === 'high'; }).length };
 
-  var h = head;
+  var h = '';   /* v1237（UI案105 ③-1）：見出しは下の「Management Dashboard」の 1 行だけ（Management Console の見出しは、開けない・店が無いときの案内だけに残す） */
   /* v1153（UI案70）：G4（店長）は自店の KPI を先に見る。G4 は am に読み替えるので本当の役割で見る */
   if (curRealRole === 'g4') { try { h += k2FocusCard(myStoreId(), 'mgmt'); } catch (e) {} }
   h += '<div class="md-shell">';
@@ -7699,7 +7784,7 @@ function renderMgmtDash() {
   /* v1233（UI案105 D2）：今日の売上（速報）を店のカードより上へ（スマホは並びの順・PC 2 列は grid の順）。
      速報を取るのは今月を見ているときだけなので、前月ではカードを出さない（前は「取得中…」のまま残っていた） */
   if (mdState.period === 'month') h += '<div class="md-col-mid">' + mdFunergyNowHtml() + '</div>';
-  h += '<div class="md-col-main">' + mdStoreCardsHtml(stores, ym)
+  h += '<div class="md-col-main">' + mdWatchHtml(stores, ym) + mdStoreCardsHtml(stores, ym)   /* v1237（UI案105 ③-3）：要注意の店 */
     + mdReasonsHtml(stores, ym, codes) + '</div>';
   h += '<div class="md-col-side">' + mdRailHtml(stores, counts) + '</div>';
   h += '</div>';
@@ -31108,6 +31193,8 @@ function fstWhyOf(kind, bad){
    保存・同期・診断の状態はどの画面でも右上に出し、最新は自動で取る。同期と診断は「設定 › 診断と記録」（GM・CEO・経理・事務Crew）。
    ダッシュボード・予実・会議などは、売上・予算・勤怠の「取得の状態」（v1105）だけを残す（取れなかったときの「取り直す」は Toast の取り直し） */
 function pageSyncStrip(scope){
+  /* v1237（UI案105 ③-1）：画面の中にもう取得時刻があるとき（マネージメントダッシュボードの見出しの行）は、上に同じものを足さない */
+  try{ if(scope==='dash' && document.getElementById('fst-chips')) return ''; }catch(e){}
   if(scope==='dash'||scope==='budget'){
     return '<div class="fst-strip" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin:0 0 8px">'
       +fstChipsHtml()
@@ -51135,7 +51222,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1236';
+const APP_VERSION = '1237';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
