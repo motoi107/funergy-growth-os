@@ -133,11 +133,11 @@ ok('キャリアマップ：G・Prep・Chef の S・経理の S の順・どれ�
 ok('テーマカラー：段の上の線（G＝オレンジ・Prep＝深緑・Chef＝黄色・経理＝紫）', await G.page.evaluate(() => { const top = (k, g) => getComputedStyle(document.querySelector(`#cr-root .cr-pc [onclick="crOpen('${k}','${g}')"]`).parentElement.querySelector('.cr-stp')).borderTopColor; return top('G', 'G1') === 'rgb(240, 102, 31)' && top('PREP', 'P1') === 'rgb(21, 128, 61)' && top('S_CHEF', 'S1') === 'rgb(234, 179, 8)' && top('S_OFFICE', 'S1') === 'rgb(147, 51, 234)'; }));
 ok('段の高さ＝基準点（G2 < G3 < G4 < G5 < G6）', await G.page.evaluate(() => { const h = g => document.querySelector(`#cr-root .cr-pc [onclick="crOpen('G','${g}')"]`).parentElement.querySelector('.cr-stp').getBoundingClientRect().height; return h('G1') < h('G2') && h('G2') < h('G3') && h('G3') < h('G4') && h('G4') < h('G5') && h('G5') < h('G6'); }));
 ok('G のメインの責任（Moto さんの文）が 6 段に', RESP.every(x => t.includes(x)));
-ok('Career Score：G1 は対象外（スキルレベル）・G2〜G6 と Chef S1〜S6・経理 S1〜S6 は対象・Prep は Prep の評価表', /G1 は対象外（スキルレベル）/.test(t) && /スキルレベル（CS 対象外）/.test(t) && /Career Score の対象（G2〜G6）/.test(t) && /Career Score の対象（Chef S1〜Chef S6）/.test(t) && /Career Score の対象（経理 S1〜経理 S6）/.test(t) && /Prep の評価表で段を決める/.test(t));
+ok('Career Score：G1 の評価方法はスキルレベル（v1234）・G2〜G6 と Chef S1〜S6・経理 S1〜S6 は対象・Prep は Prep の評価表', /G1：スキルレベル/.test(t) && !/G1 は対象外/.test(t) && !/CS 対象外/.test(t) && /Career Score の対象（G2〜G6）/.test(t) && /Career Score の対象（Chef S1〜Chef S6）/.test(t) && /Career Score の対象（経理 S1〜経理 S6）/.test(t) && /Prep の評価表で段を決める/.test(t));
 const border = await G.page.evaluate(() => { const b = g => { const c = getComputedStyle(document.querySelector(`#cr-root .cr-pc [onclick="crOpen('G','${g}')"]`).parentElement); return c.borderLeftStyle + ' ' + c.borderLeftWidth; }; return { G2: b('G2'), G3: b('G3'), G4: b('G4'), G5: b('G5') }; });
 ok('境目：G1｜G2＝点線（CS ここから）・G3｜G4＝破線（マネージャー職 ここから）・G4｜G5＝細い線（本部配属は G5 から）', /^dotted/.test(border.G2) && /^dashed/.test(border.G4) && /^solid/.test(border.G5) && /^none/.test(border.G3) && /CS ここから/.test(t) && /マネージャー職 ここから/.test(t), border);
 ok('配属の帯：G は店舗配属 4 列・本部配属 2 列、経理の S は全部本部配属', await G.page.evaluate(() => { const ln = [...document.querySelectorAll('#cr-root .cr-pc .cr-ln')]; const bands = l => [...l.querySelectorAll('.cr-band')].map(b => b.querySelector('b').innerText + ':' + b.style.gridColumn); return JSON.stringify(bands(ln[0])) === JSON.stringify(['店舗配属:span 4', '本部配属:span 2']) && JSON.stringify(bands(ln[3])) === JSON.stringify(['本部配属:span 6']) && JSON.stringify(bands(ln[2])) === JSON.stringify(['店舗配属:span 2', '本部配属:span 4']); }));
-ok('C の行：最低条件（G1 は Career Score の対象外）・担当型', /最低条件/.test(t) && /Career Score の対象外/.test(t) && /Kitchen中心・Server中心・両部門育成/.test(t));
+ok('C の行：最低条件（G1 はスキルレベルで評価）・担当型', /最低条件/.test(t) && /スキルレベルで評価/.test(t) && /Kitchen中心・Server中心・両部門育成/.test(t));
 ok('給与の仕組み（GM＝見える）：G の帯・Prep の時給の段 $17〜$22（Q4 のマスター）', /G の給与の仕組み/.test(t) && /P1 \$17 〜 P6 \$22/.test(t) && ['$17', '$18', '$19', '$20', '$21', '$22'].every(x => t.includes(x)));
 ok('1440：横にはみ出さない（キャリアマップ）', (await overflowX(G.page)) <= 0);
 await shot(G.page, '01-gm-map-1440');
@@ -163,7 +163,7 @@ await G.page.locator('#cr-root .cr-panel .cr-pchip', { hasText: 'G4 ›' }).clic
 ok('パネルの「G4 ›」で前後の等級へ（タブはそのまま）', await G.page.evaluate(() => FUNERGY_CAREER.state().grade === 'G4' && FUNERGY_CAREER.state().ptab === 'pay'));
 await G.page.evaluate(() => crOpen('G', 'G1')); await sleep(300);
 p = await tab(G.page, 'eval');
-ok('G1 の評価：Career Score の対象外（スキルレベル・G2 から）', /G1 は Career Score の対象外です（G2 から対象）/.test(p) && /スキルレベル/.test(p) && !/基準点\s*55/.test(p));
+ok('G1 の評価：評価方法はスキルレベル（G2 から Career Score）', /評価方法：スキルレベル/.test(p) && /G2 から評価方法が Career Score になります/.test(p) && /スキルレベル/.test(p) && !/基準点\s*55/.test(p));
 p = await tab(G.page, 'plan');
 ok('G1 の育成計画：担当する人（Aki Crew）の計画を開ける', /Aki Crew/.test(p), p.slice(0, 200));
 for (const [k, g, name] of [['S_CHEF', 'S3', '05-gm-panel-chefS3-eval-1440'], ['S_OFFICE', 'S4', '06-gm-panel-acctS4-eval-1440'], ['PREP', 'P3', '07-gm-panel-prepP3-eval-1440']]) {
@@ -308,7 +308,7 @@ p = await tab(A.page, 'role');
 ok('Crew の役割：メインの責任は出す・ほかは「会社が確認中」', /自分のポジションを責任持ってやり切る/.test(p) && /役割の説明は会社が確認中です/.test(p));
 await shot(A.page, '20-crew-sheet-G1-390');
 p = await tab(A.page, 'eval');
-ok('Crew の評価：G1 は Career Score の対象外（スキルレベル）', /G1 は Career Score の対象外です/.test(p));
+ok('Crew の評価：G1 の評価方法はスキルレベル', /評価方法：スキルレベル/.test(p));
 p = await tab(A.page, 'next');
 ok('Crew の次の段階：G1 → G2・ここから Career Score・G2 の基準点 65', /ここから Career Score の対象/.test(p) && /G2 の基準点 65/.test(p) && /OJT の習得確認/.test(p));
 await shot(A.page, '21-crew-sheet-next-390');

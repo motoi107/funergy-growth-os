@@ -185,7 +185,7 @@ test('crew DM: start a DM, Ctrl/⌘+Enter sends (Enter and Japanese input do not
   // 読み直し（合図の代わり）
   b.ctx.chatRetrySync(); await b.idle();
   assert.equal(b.ctx.chatUnread(), 2);
-  assert.match(b.ctx.chatTabBadge(), />2</);
+  assert.match(b.ctx.chatTabBadge(), />1</);   // v1235（UI案105 ⑦）：ボタン・タブの数は未読のある会話の数（未読のメッセージ 2 件は会話 1 つ）
   b.show(); await b.idle();
   assert.match(text(b.D.getElementById('chat-list')), /Cam Crew/);
   assert.match(text(b.D.getElementById('chat-list')), /class="chat-unread">2/);
@@ -498,7 +498,7 @@ test('the app keeps chat off the device and is wired into the navigation, logout
   assert.match(html, /if \(workTab==='chat' \|\| workTab==='announce'\) return bar \+ renderNoticeChat\(\);/);
   assert.match(html, /function renderNoticeChat\(\)\{[\s\S]*chatWorkTab\(\)/);
   assert.match(html, /if \(typeof W\.chatCaseButton === 'function'\) h \+= W\.chatCaseButton\(r\);/);
-  assert.match(html, /if \(pid==='chat'\) return \(typeof chatUnread==='function'\) \? chatUnread\(\) : 0;/);
+  assert.match(html, /if \(pid==='chat'\) return \(typeof ncChatCount==='function'\) \? ncChatCount\(\) : \(\(typeof chatUnread==='function'\) \? chatUnread\(\) : 0\);/);   // v1235：未読のある会話の数
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   const v = /const APP_VERSION = '(\d+)'/.exec(html)[1];
   assert.ok(Number(v) >= 1156); assert.match(sw, new RegExp("const SW_BUILD = '" + v + "'"));

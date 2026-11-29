@@ -486,3 +486,46 @@ test('without the UI79 SQL the start dialog is not offered and the error says th
   assert.match(code, /documentPictureInPicture\.requestWindow\(/);
   assert.match(code, /W\.open\('', 'funergy-chat', 'popup=yes/);
 });
+
+// v1235（UI案105 ⑦・D3）：未読のある会話（ベル・チャットのボタン）、届いたときの小さな知らせ（送った人・会話名。本文なし）、
+// 開いたときの「ここから未読」の線、ロック中は会話を渡さない（数だけ）。
+test('v1235: unread conversations give the sender and the name but never the text; a new one calls the notice; opening shows “unread from here”; locked gives the count only', async () => {
+  const srv = await server();
+  const a = await app(srv, 'E8'), b = await app(srv, 'E9');
+  const got = [];
+  b.ctx.ncChatArrived = (r, locked) => got.push([JSON.parse(JSON.stringify(r)), locked]);
+  await start(a); await start(b);
+  const tid = await openDm(a, 'E9');
+  await a.type('一通目の本文'); await a.send();
+  await a.type('二通目の本文'); await a.send();
+  b.ctx.chatRetrySync(); await b.idle();
+  assert.deepEqual(got.map(x => [x[0].id, x[0].from, x[1]]), [[tid, NAME.E8, false]], 'a conversation that arrives for the first time is told too (once)');
+  let U = J(b.ctx.chatUnreadThreads());
+  assert.equal(U.locked, false);
+  assert.equal(U.list.length, 1);
+  assert.deepEqual([U.list[0].id, U.list[0].kind, U.list[0].unread, U.list[0].from], [tid, 'dm', 2, NAME.E8]);
+  assert.doesNotMatch(JSON.stringify(U), /本文/, 'no message text');
+  assert.equal(b.ctx.chatConvCount(), 1, 'one conversation (not two messages)');
+  // a third one while signed in: the notice is called with the sender and the name, no text
+  await a.type('三通目の本文'); await a.send();
+  b.ctx.chatRetrySync(); await b.idle();
+  const last = got.at(-1);
+  assert.ok(last, 'the new-message notice was called');
+  assert.deepEqual([last[0].id, last[0].kind, last[0].from, last[1]], [tid, 'dm', NAME.E8, false]);
+  assert.doesNotMatch(JSON.stringify(got), /本文/);
+  // open it: “unread from here (3)” before the first unread one
+  b.ctx.chatGo(tid); await b.idle(); b.show(); await b.idle();
+  const box = el(b, 'chat-msgs').innerHTML;
+  assert.match(box, /id="chat-udiv"[^>]*>ここから未読 3 件</);
+  assert.ok(box.indexOf('chat-udiv') < box.indexOf('一通目の本文'), 'the line is above the first unread message');
+  // the chat-row badge keeps its own class (the line has another one)
+  assert.doesNotMatch(box, /class="chat-unread" id=/);
+  // locked: no conversations are handed out, only that there is something
+  await a.type('四通目'); await a.send();
+  b.ctx.chatLockNow();
+  b.ctx.chatRetrySync(); await b.idle();
+  U = J(b.ctx.chatUnreadThreads());
+  assert.equal(U.locked, true);
+  assert.deepEqual(U.list, []);
+  assert.ok(b.ctx.chatConvCount() <= 1);
+});
