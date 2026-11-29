@@ -68,8 +68,8 @@
 3. **S1 の賞与の対象**：今はグレード履歴で G2 以上の区間がある人だけが対象（S1 の人もグレード履歴しだい）。
 4. 参考（変えていない）：G3 の職種（賞与の ① の幅の区分）は 2026 Q4 も四半期ごとに選ぶ（Q4 の評価表の型からは決めていない）。
 
-## 8. 確かめ
+## 8. 確かめ（合成データだけ）
 
-- VM（`node --test`）：`tests/karte-q4-v1239.test.mjs` 9 件、関係する 9 ファイル（career-score-q4-ui・karte-*・bonus-*）。
-- 本物の Chromium（模擬サーバー・本物の関数 secure-state／bonus-close と SQL・合成データ）：`tests/e2e-karte-q4/karte-q4-v1239.mjs`（結果は PR の本文）。
-- 2026 Q3 の前後（v1238 と v1239）：`tests/e2e-karte-q4/q3-compare.mjs` を版ごとに流して比べた（結果は PR の本文）。
+- VM（`node --test`）：`tests/karte-q4-v1239.test.mjs` 9/9。関係する 40 ファイル 735 件のうち 729 件成功（失敗 5 件は origin/main でも同じ前からの失敗：cs-card-icons・cs-grade-view・cs-strengths・specialist-career の配線の文）。cs-grade-view の「管理の表示の Level」はこの版で 2026 Q4 だけ出さないことにしたので試験を合わせた。static release pass/1239。
+- 本物の Chromium（模擬サーバー：`SS_REAL=1 CSQ4_DB=1 BC_REAL=1`・合成データ `node tests/e2e-karte-q4/data-karte-q4.mjs`）：`tests/e2e-karte-q4/karte-q4-v1239.mjs` 44/44・pageerror 0（約 20 分）。GM が評価表・評価を関数に頼んで作り（`seeds.mjs`：G3 の境目・最低条件・入力中・非該当・S Chef S2・S 経理 S2・Prep 2 人）、成長カルテを画面の操作で：Q3 の仮締め → 確定 → Q4（一覧・対象外・個人ページ・個別評価・本人に見せる表示・同期 3 回・「今期の評価」で保存・要設定で仮締めできない → 無条件で基準額 → 仮締め → 確定）→ Q3（同じ）。メールのログインは模擬サーバーに無いので試しの印（関数と SQL は本物）。
+- 2026 Q3 の前後（v1238 と v1239）：`tests/e2e-karte-q4/q3-compare.mjs` を版ごとに模擬サーバー（`APP_DIR`）を立て直して流した。一覧の全文・6 人 × 4 画面（概要・グレード・ボーナス・面談・本人に見せる表示）・計算（11 人）がすべて同じ。
