@@ -1413,11 +1413,6 @@ body.mr-wide .btn:disabled { opacity:.45; cursor:not-allowed; }
 .md-t-go { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:8px; }   /* v1237（UI案105 ③-2）：行き先 */
 .md-go { background:none; border:0; padding:4px 0; font:inherit; font-size:11.5px; font-weight:700; color:var(--accent); cursor:pointer; text-align:left; }
 .md-go:hover { text-decoration:underline; }
-.md-watch td, .md-watch th { padding:7px 8px; border-top:1px solid var(--border); font-size:12px; text-align:right; white-space:nowrap; }
-.md-watch th { border-top:0; color:var(--muted); font-size:11px; font-weight:700; }
-.md-watch td:first-child, .md-watch th:first-child { text-align:left; }
-.md-watch tr.md-w-r { cursor:pointer; }
-.md-watch tr.md-w-r:hover td { background:var(--surface2); }
 .md-eg-n { font-size:10.5px; color:var(--muted); white-space:nowrap; margin-left:auto; padding-left:6px; }
 .md-bar { position:relative; height:5px; border-radius:99px; background:var(--border);
           margin-top:7px; overflow:visible; }
@@ -1639,7 +1634,7 @@ body.mr-wide .btn:disabled { opacity:.45; cursor:not-allowed; }
   body.kev-wide .main { max-width:1500px; }   /* v1065: 成長カルテの「個別評価」と 4 項目の式の「査定一覧」（PC は横に並べる・表を切らない） */
   .md-shell { display:grid; align-items:start; gap:12px;
               grid-template-columns:minmax(0,1fr) 330px;
-              grid-template-areas:"hdr hdr" "strip strip" "mid side" "main side"; }   /* v1064: 判定の帯（ver）を外した / v1233（UI案105 D2）：今日の売上（mid）を店のカード（main）より上へ */
+              grid-template-areas:"hdr hdr" "strip strip" "main side" "mid side"; }   /* v1064: 判定の帯（ver）を外した / v1238：今日の売上（mid）は店のカード（main）の下（v1233 で上へ移したのを戻した） */
   .md-a-hdr{grid-area:hdr} .md-a-ver{grid-area:ver}
   .md-a-strip{grid-area:strip} .md-col-main{grid-area:main}
   .md-col-mid{grid-area:mid} .md-col-side{grid-area:side}
@@ -7645,36 +7640,6 @@ function mdListCard(title, icon, items, empty, page, render) {
   }
   return h + '</div>';
 }
-/* v1237（UI案105 ③-3・Moto さん 11/28「はい」）：要注意の店。今の判定（mdStoreVerdict）で未達の店だけを、売上の差（実績−進捗予算）の小さい順に。
-   数字はどれも店のカードと同じ判定（mdVerdict）を出すだけ（新しい計算は作らない）。押すと店のカードと同じ行き先（mdOpenStore） */
-function mdWatchHtml(stores, ym) {
-  var rows = [];
-  (stores || []).forEach(function (id) {
-    var sv = mdStoreVerdict(id, ym);
-    if (sv.state !== 'miss') return;
-    rows.push({ id: id, sv: sv, sales: mdVerdict(id, 'sales', ym), lab: mdVerdict(id, 'labor_rate', ym), fc: mdVerdict(id, 'cost_rate', ym) });
-  });
-  var e = escapeHtml;
-  var h = '<div class="card md-watch" style="padding:12px 14px;margin-bottom:10px"><div class="md-sec-t"><i class="ti ti-alert-triangle" style="color:var(--red)"></i>要注意の店'
-    + '<span class="md-sub">今の判定で「未達」の店を、売上の差が大きい順に</span></div>';
-  if (!rows.length) return h + '<div class="md-empty"><i class="ti ti-circle-check"></i> 未達の店はありません</div></div>';
-  rows.sort(function (a, b) { var x = a.sales.diff, y = b.sales.diff; if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return x - y; });
-  var kpi = function (v) {
-    if (!v || (v.actual == null && v.ref == null)) return '<span style="color:var(--muted)">—</span>';
-    var a = v.actual != null ? mdFmt(v.actual, 'pct') : mdFmt(v.ref, 'pct') + '（参考）';
-    return '<span' + (v.state === 'miss' ? ' style="color:var(--red);font-weight:700"' : '') + '>' + a + '</span>' + (v.target != null ? '<span style="color:var(--muted)">（' + mdFmt(v.target, 'pct') + '）</span>' : '');
-  };
-  h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th>店</th><th>売上（進捗予算比）</th><th>差</th><th>人件費率（目標）</th><th>原価率（目標）</th><th></th></tr></thead><tbody>';
-  rows.forEach(function (r) {
-    var s = r.sales, miss = r.sv.misses.map(function (m) { return m.label; }).join('・');
-    h += '<tr class="md-w-r" onclick="mdOpenStore(\'' + e(r.id) + '\')"><td><b>' + e(mcStoreLabel(r.id)) + '</b><div style="font-size:10.5px;color:var(--red)">未達：' + e(miss) + '</div></td>'
-      + '<td>' + (s.rate != null ? '<span' + (s.state === 'miss' ? ' style="color:var(--red);font-weight:700"' : '') + '>' + (Math.round(s.rate * 10) / 10) + '%</span>' : '<span style="color:var(--muted)">—</span>') + '</td>'
-      + '<td>' + (s.diff != null ? mdSigned(s.diff, 'money') : '—') + '</td><td>' + kpi(r.lab) + '</td><td>' + kpi(r.fc) + '</td>'
-      + '<td><span class="md-go">開く →</span></td></tr>';
-  });
-  var others = (stores || []).length - rows.length;
-  return h + '</tbody></table></div>' + (others > 0 ? '<div style="font-size:11px;color:var(--muted);margin-top:6px">ほかの ' + others + ' 店は未達なし（判定できない項目がある店を含む）。並べ方は今の判定のまま、新しい計算は作らない。</div>' : '') + '</div>';
-}
 /* v1237（UI案105 ③-6・Moto さん 11/28「はい」）：エラーセンター（右の列）を種類ごとにまとめる。
    種類＝不備の印（key の頭。例 overlap・clock）。名前は同じ種類の題名に共通する後ろの部分（無ければ分類）。数・店の数・いちばん重い札。
    中身・解除・行き先（エラーセンター）は今までどおり */
@@ -7781,11 +7746,12 @@ function renderMgmtDash() {
   /* v861: KPI別の行（mdKpiChartHtml）と店舗別の表（mdStoresHtml）を、店舗カードに置き換える。
      1店の全体像が一目で見えることを優先した（Motoさん確認済み）。
      判定できていない理由は残す。今日の売上は中央カラムへ移す。 */
-  /* v1233（UI案105 D2）：今日の売上（速報）を店のカードより上へ（スマホは並びの順・PC 2 列は grid の順）。
-     速報を取るのは今月を見ているときだけなので、前月ではカードを出さない（前は「取得中…」のまま残っていた） */
-  if (mdState.period === 'month') h += '<div class="md-col-mid">' + mdFunergyNowHtml() + '</div>';
-  h += '<div class="md-col-main">' + mdWatchHtml(stores, ym) + mdStoreCardsHtml(stores, ym)   /* v1237（UI案105 ③-3）：要注意の店 */
+  /* v1238（Moto さん 11/28「今日の売上も店舗別のカードの下に戻して」）：今日の売上（速報）は店のカードの下（v1233 の前の位置）。
+     速報を取るのは今月を見ているときだけなので、前月ではカードを出さない（v1233 のまま。前は「取得中…」のまま残っていた）。
+     v1238（同「要注意の店は廃止」）：v1237 の要注意の店は外した */
+  h += '<div class="md-col-main">' + mdStoreCardsHtml(stores, ym)
     + mdReasonsHtml(stores, ym, codes) + '</div>';
+  if (mdState.period === 'month') h += '<div class="md-col-mid">' + mdFunergyNowHtml() + '</div>';
   h += '<div class="md-col-side">' + mdRailHtml(stores, counts) + '</div>';
   h += '</div>';
 
@@ -51222,7 +51188,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1237';
+const APP_VERSION = '1238';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。

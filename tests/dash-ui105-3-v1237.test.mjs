@@ -2,7 +2,7 @@
 // index.html の本物の関数を VM で動かす（合成の値だけ）。確かめること：
 //  ③-1 見出しは「Management Dashboard」の 1 行に取得時刻（今と同じ部品）。上の「Management Console」と画面の上の取得時刻の帯は出さない
 //  ③-2 最初の 4 枚に行き先（開ける画面だけ）
-//  ③-3 要注意の店：今の判定で未達の店だけ、売上の差の小さい順（新しい計算なし）
+//  ③-3 要注意の店：v1238 で廃止（Moto さん 11/28）
 //  ③-6 エラーセンター：種類ごとにまとめる（件数・店の数・いちばん重い札）
 //  ③-4・③-5：店のカードと「予算を登録する」の文は変えない／今週は作らない（W1「今週は廃止」）
 import test from 'node:test';
@@ -50,25 +50,10 @@ test('③-2: the four tiles have where-to-go links (only pages the person can op
   assert.doesNotMatch(strip([]), /予実管理で見る/, 'no budget page, no link');
 });
 
-test('③-3: watch list — only stores the current verdict calls 未達, the biggest sales shortfall first, numbers from the same verdicts, opens like the card', () => {
-  const V = {
-    A: { state: 'miss', misses: [{ label: '売上' }], sales: { state: 'miss', rate: 96.4, diff: -4542 }, lab: { state: 'ok', actual: 26, target: 28 }, fc: { state: 'unknown', actual: null, ref: 29.5, target: null } },
-    B: { state: 'ok', misses: [], sales: { state: 'ok', rate: 144, diff: 49000 } },
-    F: { state: 'miss', misses: [{ label: '売上' }, { label: '原価率' }], sales: { state: 'miss', rate: 73.4, diff: -38617 }, lab: { state: 'ok', actual: 27.1, target: 28 }, fc: { state: 'miss', actual: 33.8, target: 30 } },
-    G: { state: 'miss', misses: [{ label: '人件費率' }], sales: { state: 'ok', rate: 101, diff: 900 }, lab: { state: 'miss', actual: 31, target: 28 }, fc: { state: 'ok', actual: 29, target: 30 } },
-  };
-  const c = { console, escapeHtml: esc, mcStoreLabel: id => 'Store ' + id,
-    mdStoreVerdict: id => ({ state: V[id].state, misses: V[id].misses }),
-    mdVerdict: (id, code) => (code === 'sales' ? V[id].sales : code === 'labor_rate' ? V[id].lab : V[id].fc),
-    mdFmt: (v, u) => v + (u === 'pct' ? '%' : ''), mdSigned: (n, u) => (n > 0 ? '+' : '−') + '$' + Math.abs(n) };
-  vm.createContext(c); vm.runInContext(fn('mdWatchHtml'), c);
-  const h = c.mdWatchHtml(['A', 'B', 'F', 'G'], '2026-11');
-  const order = ['Store F', 'Store A', 'Store G'].map(n => h.indexOf('<b>' + n + '</b>'));
-  assert.ok(order.every(i => i > 0) && order[0] < order[1] && order[1] < order[2], 'F (−38,617) → A (−4,542) → G (+900)');
-  assert.doesNotMatch(h, /Store B/, 'not 未達: not listed');
-  assert.match(h, /未達：売上・原価率/); assert.match(h, /29\.5%（参考）/, 'a reference value is shown as reference, not as a verdict');
-  assert.match(h, /onclick="mdOpenStore\('F'\)"/); assert.match(h, /ほかの 1 店は未達なし/);
-  assert.match(c.mdWatchHtml(['B'], '2026-11'), /未達の店はありません/);
+test('③-3 was taken out (v1238, Moto さん 11/28「要注意の店は廃止」): no watch list on the dashboard', () => {
+  assert.doesNotMatch(src, /mdWatchHtml|md-watch|class="md-w-r"/, 'no function, no styles, no rows');
+  assert.doesNotMatch(fn('renderMgmtDash').replace(/\/\*[\s\S]*?\*\//g, ''), /要注意/, 'nothing on the page (only the comment that says it was taken out)');
+  assert.match(fn('renderMgmtDash'), /'<div class="md-col-main">' \+ mdStoreCardsHtml\(stores, ym\)/);
 });
 
 test('③-6: the error center is grouped by kind — name, stores, count and the heaviest tag; the total count stays', () => {
@@ -97,6 +82,5 @@ test('③-6: the error center is grouped by kind — name, stores, count and the
 
 test('static: store cards and the 予算を登録する texts are unchanged (③-4・③-5); no week view (W1)', () => {
   assert.doesNotMatch(src, /mdWeekNow|mdWeekStripHtml|tab\('week'/);
-  assert.match(fn('renderMgmtDash'), /mdWatchHtml\(stores, ym\) \+ mdStoreCardsHtml\(stores, ym\)/);
   assert.match(fn('mdStoreCardHtml'), /var sv = mdStoreVerdict\(storeId, ym\);/);
 });

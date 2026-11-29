@@ -2,7 +2,7 @@
 // index.html の本物の関数を VM で動かす（通信なし・合成の値だけ）。確かめること：
 //  1. 押せない「今日 準備中」「今週 準備中」を出さない。今月・前月は今までどおり押せる
 //  2. 最初のタイルの名前：今月は「売上の進捗（前日まで）」・前月は「売上の進捗（月末まで）」
-//  3. 今日の売上（速報）は店のカードより上（スマホは並びの順・PC 2 列は grid の順）。前月ではカードを出さない（速報を取らないため）
+//  3. 今日の売上（速報）は店のカードの下（v1238 で v1233 の前の位置に戻した）。前月ではカードを出さない（速報を取らないため）
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -47,12 +47,12 @@ test('the first tile says how far the numbers run (yesterday for this month, the
   assert.doesNotMatch(strip, /tile\('本日時点の進捗'/);
 });
 
-test("today's sales card sits above the store cards and is only shown for this month", () => {
+test("today's sales card sits below the store cards again (v1238) and is only shown for this month", () => {
   const dash = fn('renderMgmtDash');
   const mid = dash.indexOf('<div class="md-col-mid">'), main = dash.indexOf('<div class="md-col-main">');
-  assert.ok(mid > 0 && main > 0 && mid < main, 'the today card comes first in the page order (phones stack in this order)');
-  assert.match(dash, /if \(mdState\.period === 'month'\) h \+= '<div class="md-col-mid">' \+ mdFunergyNowHtml\(\) \+ '<\/div>';/);
+  assert.ok(mid > 0 && main > 0 && main < mid, 'v1238（Moto さん 11/28「今日の売上も店舗別のカードの下に戻して」）：店のカード → 今日の売上（スマホはこの順）');
+  assert.match(dash, /if \(mdState\.period === 'month'\) h \+= '<div class="md-col-mid">' \+ mdFunergyNowHtml\(\) \+ '<\/div>';/, 'last month still has no realtime card (it is never fetched there)');
   const areas = [...source.matchAll(/grid-template-areas:([^;]+);/g)].map(m => m[1]).filter(a => /hdr/.test(a));
-  assert.match(areas[0], /"hdr hdr"\s+"strip strip"\s+"mid side"\s+"main side"/, 'PC two columns: today above the store cards');
+  assert.match(areas[0], /"hdr hdr"\s+"strip strip"\s+"main side"\s+"mid side"/, 'PC two columns: today below the store cards (as before v1233)');
   assert.match(areas[1], /"main mid side"/, 'PC three columns: unchanged (today is its own column)');
 });
