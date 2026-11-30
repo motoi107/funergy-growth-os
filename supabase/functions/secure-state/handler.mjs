@@ -668,7 +668,19 @@ export function ntVisible(n, c) {
 //   v1197（UI案96 の 6B）：tab（店のタブレット＝店舗の PIN の共有ログイン）。中タブ（p:）だけ。人の例外・指定スタッフ限定は無い（人ではないため）。
 //   ノード：p:<画面の ID>（中タブ）・c:<カードの ID>（マイページのカード）・g1:<グループの ID>（G1 の画面の大タブ。g1 の列と人の例外だけ）。
 //   固定のもの（承認・閲覧設定・成長カルテ・中間レビュー・承認センター・セキュアページのカード）は中身に入れられない（画面がいつもの決まりで出す）。
-export const PV_COLS = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'am', 'chef', 'acct', 'tab'];
+//   v1243（UI案102・Moto さん 11/30「全部Aで」）：S の等級の列 so1〜so6（S Office）・sc1〜sc6（S Chef）。中タブ（p:）とカード（c:）。
+//   列は、Career Score 2026 Q4 の評価表（csq4_assign・従業員マスターの 1 人の画面で GM・CEO が決める）が S Office／S Chef の人で、
+//   役割が経理・事務Crew（S Office）・Head Chef（S Chef）の人だけに当てる（pv_get の scol）。中身にその列が無いあいだは今の列（acct・chef）のまま。
+export const PV_S_COLS = ['so1', 'so2', 'so3', 'so4', 'so5', 'so6', 'sc1', 'sc2', 'sc3', 'sc4', 'sc5', 'sc6'];
+export const PV_COLS = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'am', 'chef', 'acct', 'tab', ...PV_S_COLS];
+// 評価表（system・grade）と役割 → S の列（当てはまらなければ null）
+export function pvSCol(role, system, grade) {
+  const m = /^S([1-6])$/.exec(String(grade || ''));
+  if (!m) return null;
+  if (system === 'S_OFFICE' && (role === 'office' || role === 'office_crew')) return 'so' + m[1];
+  if (system === 'S_CHEF' && role === 'chef') return 'sc' + m[1];
+  return null;
+}
 export const PV_NEVER = ['p:ar_settings', 'p:growth_karte', 'p:mid_review', 'p:approval', 'c:secure'];
 export const PV_NODE_RE = /^(?:p|c|g1):[a-z][a-z0-9_]{0,48}$/;
 export const PV_EMP_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -2465,13 +2477,48 @@ export function createHandler(deps) {
     if (!r) return { row: null };
     return { row: r, doc: pvCheck(r.doc) };
   }
+  // v1243：今の評価の期間（ハワイの日付で始まっている期間のうち、いちばん新しい期間）。表が無い（SQL の前）・読めないときは null
+  async function pvPeriod() {
+    const d = new Date(now() - 10 * 3600000).toISOString().slice(0, 10);   // ハワイの今日
+    const r = await rest('csq4_periods?starts=lte.' + d + '&select=period&order=starts.desc&limit=1');
+    return Array.isArray(r) && r[0] ? String(r[0].period) : null;
+  }
+  // v1243：ログインした人の S の列（評価表が S Office／S Chef・役割が合うときだけ）。読めなければ null（今の列のまま）
+  async function pvMyS(a) {
+    if (!a.emp || !['office', 'office_crew', 'chef'].includes(a.role)) return null;
+    try {
+      const per = await pvPeriod();
+      if (!per) return null;
+      const r = await rest('csq4_assign?emp_id=eq.' + encodeURIComponent(a.emp) + '&period=eq.' + encodeURIComponent(per) + '&select=system,grade&limit=1');
+      const x = Array.isArray(r) ? r[0] : null;
+      return x ? pvSCol(a.role, x.system, x.grade) : null;
+    } catch (e) { return null; }
+  }
+  // v1243：画面の表示の編集用。S Office／S Chef の評価表の人 → { 社員 ID: 'soN'|'scN' }（役割は社員の表の role で見る）
+  async function pvSAsg() {
+    try {
+      const per = await pvPeriod();
+      if (!per) return {};
+      const r = await rest('csq4_assign?period=eq.' + encodeURIComponent(per) + '&system=in.(S_OFFICE,S_CHEF)&select=emp_id,system,grade&limit=5000');
+      const ids = (Array.isArray(r) ? r : []).map(x => String(x.emp_id));
+      const role = new Map();
+      for (let i = 0; i < ids.length; i += 150) {
+        const es = await rest('employees?id=' + encodeURIComponent(IN(ids.slice(i, i + 150))) + '&select=id,role');
+        for (const e of (Array.isArray(es) ? es : [])) role.set(String(e.id), String(e.role || ''));
+      }
+      const o = {};
+      for (const x of (Array.isArray(r) ? r : [])) { const c = pvSCol(role.get(String(x.emp_id)), x.system, x.grade); if (c) o[String(x.emp_id)] = c; }
+      return o;
+    } catch (e) { return {}; }
+  }
   async function pvGet(a) {
     const x = await pvRead();
     if (x.nosql) return { pv: null, nosql: true };
     if (!x.row) return { pv: null };
     if (!x.doc) return { pv: null, broken: true };      // 形の合わない中身（SQL で手で直した など）：画面は今までの決まりで出す
     if (x.doc.off) return { pv: null, off: true, ver: x.row.ver };
-    return { pv: { ver: x.row.ver, at: x.row.updated_at, ...pvProject(x.doc, a.emp || '') } };
+    const scol = await pvMyS(a);   // v1243：S の列（中身にその列が無ければアプリは今の列のまま）
+    return { pv: { ver: x.row.ver, at: x.row.updated_at, ...pvProject(x.doc, a.emp || ''), scol }, sfn: 1 };
   }
   // v1197（UI案96 の 6B）：店のタブレットの列だけ（ログインを確かめない・ins_totals と同じ）。店舗の PIN のタブレットはこの関数を自分で呼べない（ログインの印が無い）。
   // どの画面をどの列に出すかは秘密ではない（pv_get もログインした人に列を全部返す）。人の例外・指定スタッフ限定・記録・だれが保存したかは返さない
@@ -2496,9 +2543,11 @@ export function createHandler(deps) {
     const x = await pvRead();
     if (x.nosql) return { pv: null, nosql: true };
     // tabok:1＝店のタブレットの列（v1197）を受け取れる関数（アプリは無い答えのとき、その列を出さない・保存に入れない）
-    if (!x.row) return { pv: null, ver: 0, tabok: 1 };
+    // sok:1＝S の等級の列（v1243）を受け取れる関数。sasg＝S の列に当たる人（編集の人数・人の例外の列）
+    const sasg = await pvSAsg();
+    if (!x.row) return { pv: null, ver: 0, tabok: 1, sok: 1, sasg };
     return { pv: x.doc ? { ver: x.row.ver, at: x.row.updated_at, by_name: x.row.by_name || '', by_role: x.row.by_role || '', doc: x.doc } : null,
-      ver: x.row.ver, broken: !x.doc, tabok: 1 };
+      ver: x.row.ver, broken: !x.doc, tabok: 1, sok: 1, sasg };
   }
   async function pvSave(a, b) {
     await pvMgr(a);

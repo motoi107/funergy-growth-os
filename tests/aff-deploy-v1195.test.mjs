@@ -75,6 +75,7 @@ test('the one-file secure-state answers the same as the module handler (aff_get,
       assert.equal(a[1].affn, 1, 'the v1195 one file says it knows the affiliation check');
       delete b[1].cs4fn;   // Career Score Q4 の段階 3-1 から handler は答えに cs4fn:1 も付ける（この版の 1 ファイルは付けない）
       delete b[1].gpfn;   // キャリア・育成 A-2 から gpfn:1 も
+      delete b[1].sfn; delete b[1].sok; delete b[1].sasg; if (b[1].pv) delete b[1].pv.scol;   // v1243：S の等級の列（pv_get の scol・pv_full の sok と sasg）
       assert.deepEqual(a, b, body.action);
     }
     const g = await ask(mod.createHandler({ env, fetch: fetchStub, now }), { action: 'aff_get' });

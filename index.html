@@ -51201,7 +51201,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1242';
+const APP_VERSION = '1243';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -66138,6 +66138,7 @@ function empRoleChanged(){
 }
 function empTitleChanged() {
   var title = document.getElementById('e-title').value;
+  try{ if (window.FUNERGY_CS4 && FUNERGY_CS4.eb) FUNERGY_CS4.eb.title(title, ((document.getElementById('e-career')||{}).value)||''); }catch(err){}   /* v1243：系統の候補を出すだけ（2 A） */
   var wrap = document.getElementById('e-pay-fields');
   if (!wrap) return;
   // 役職に応じた権限ロールの自動セット（任意・利便性）。v1103（回答 7）：専門職 × グレードで決めたロール → 役職マスターの既定。どちらも無ければ変えない（新しい肩書きで空のロールを入れない）
@@ -66268,6 +66269,7 @@ function openEmpModal(empId) {
       </select>
       <div id="e-career-note" style="font-size:11px;color:var(--muted);margin-top:4px">設定すると Career Score をこの専門職の部門別A〜H軸で評価します（未設定はGradeの担当軸）。</div>
     </div>
+    ${(!isNew && ['gm','ceo'].indexOf(curRole)>=0 && !curStoreLogin && window.FUNERGY_CS4 && FUNERGY_CS4.eb) ? '<div class="form-group" id="e-cs4-box"></div>' : ''}
     <div class="form-group"><label class="form-label">応援店舗（複数選択可）</label>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
         ${STORES.map(s=>`<label style="display:flex;align-items:center;gap:4px;font-size:12px;background:var(--surface2);padding:5px 8px;border-radius:6px;cursor:pointer">
@@ -66353,6 +66355,8 @@ function openEmpModal(empId) {
       <button class="btn btn-primary" onclick="saveEmp('${e.id}')">${isNew?'登録':'保存'}</button>
     </div>`);
   try{ window._cgEmpOk=null; cgEmpFormSync(false); }catch(err){}   /* v1103：専門職は肩書きから・表示の見本 */
+  /* v1243（UI案102 の 1 A）：Career Score 2026 Q4 の欄（系統・等級・担当型。GM・CEO だけ・この欄の保存はサーバーへすぐ） */
+  try{ if (document.getElementById('e-cs4-box')) FUNERGY_CS4.eb.open(e.id, e.title||'', e.career||''); else if (window.FUNERGY_CS4 && FUNERGY_CS4.eb) FUNERGY_CS4.eb.close(); }catch(err){}
 }
 
 function saveEmp(empId) {
@@ -119330,6 +119334,15 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   var EDIT_COLS = ['g2','g3','g4','g5','g6','am','chef','acct'];
   var COL_L = { g1:['G1','G1'], g2:['G2','G2'], g3:['G3','G3'], g4:['G4','G4'], g5:['G5','G5'], g6:['G6','G6'],
     am:['AM','AM'], chef:['Head Chef','Head Chef'], acct:['経理・事務','Accounting & office'], tab:['店のタブレット','Store tablet'] };
+  /* v1243（UI案102 の 3 A・5 A・Moto さん 11/30「全部Aで」）：S の等級の列。so1〜so6＝S Office（経理・事務Crew の役割の人）・sc1〜sc6＝S Chef（Head Chef の役割の人）。
+     等級は従業員マスターの Career Score 2026 Q4 の欄（評価表・csq4_assign）。関数が v1243（pv_full の sok:1）のときだけ出す・保存に入れる。
+     その人の列は関数が決める（pv_get の scol）。中身にその列が無いあいだは今の列（経理・事務／Head Chef）のまま。
+     初めの値：S1・S2 は今の列と同じ（S Office は今の経理・事務＝事務Crew と同じ・S Chef は今の Head Chef のまま）。S3〜S6 は今の列＋数字の画面（S_VIEW）を出す
+     （今の役割の決まりで開けない画面は、いつもの決まりで「見るだけ」＝帯が出て保存を止める）。個人の給与・賞与の画面は今のまま（列では広げない） */
+  var S_COLS = ['so1','so2','so3','so4','so5','so6','sc1','sc2','sc3','sc4','sc5','sc6'];
+  var S_VIEW = ['dashboard','budget','meeting','kpi_master','labor','purchase','monthly'];
+  S_COLS.forEach(function(c){ var n = c.slice(2); COL_L[c] = c.slice(0, 2) === 'so' ? ['S Office S' + n, 'S Office S' + n] : ['S Chef S' + n, 'S Chef S' + n]; });
+  function sBase(c){ return /^so[1-6]$/.test(c) ? 'acct' : (/^sc[1-6]$/.test(c) ? 'chef' : ''); }
   /* v1197（UI案96 の 6B）：店のタブレット（店舗の PIN の共有ログイン）の列。関数が v1197（pv_full の tabok:1）のときだけ出す・保存に入れる。
      出せる画面は、人ごとのデータ（給与・評価・相談・申請・人事）を出さない店の仕事の画面だけ（Claude が決めた・Moto さんに確かめる）。
      初めは今の 4 画面（店舗オペレーション・シフト・棚卸し・休暇承認）。足した画面は見るだけ（ほかの列と同じ）。人の例外・指定スタッフ限定は無い */
@@ -119346,12 +119359,14 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   /* どの木にも同じ大タブが無い画面の置き場所（MENU_GROUPS に無い画面） */
   var OTHER = { id:'g_other', label:'そのほか', icon:'ti-dots', children:['cc_plan','notifications','biz_guide','acct_export','monthly','expense','office_export'] };
   var COL_ROLES = { g2:['sl'], g3:['sl'], g4:['am'], g5:['am'], g6:['am'], am:['am'], chef:['chef'], acct:['office','office_crew'], tab:['sl'] };
+  S_COLS.forEach(function(c){ COL_ROLES[c] = COL_ROLES[sBase(c)].slice(); });   /* v1243 */
   var PROF = {
     g2:{ tree:'menu', role:'sl', gk:'G2', gnum:2 }, g3:{ tree:'menu', role:'sl', gk:'G3', gnum:3 },
     g4:{ tree:'menu', role:'am', gk:'G4', gnum:4, fin:1 }, g5:{ tree:'menu', role:'am', gk:'G5', gnum:5, fin:1 }, g6:{ tree:'menu', role:'am', gk:'G6', gnum:6, fin:1 },
     am:{ tree:'menu', role:'am', gk:'G5', gnum:5, fin:1 }, chef:{ tree:'chef', role:'chef', gk:null, gnum:4, fin:1 }, acct:{ tree:'acct', role:'office', gk:null, gnum:1, fin:1 },
     tab:{ tree:'store', role:'sl', gk:null, gnum:3 }
   };
+  S_COLS.forEach(function(c){ PROF[c] = PROF[sBase(c)]; });   /* v1243：今の決まり（見るだけの印）は元の列と同じ */
   var EMP_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
   function menuGroups(){ try{ return MENU_GROUPS; }catch(e){ return []; } }
@@ -119418,7 +119433,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   /* 初めの値：今の決まりのとおり（Grade別の非表示ページも）＋ 5A の 16 画面 ＋ カードは全部出す */
   function initialDoc(){
     var doc = { v:1, off:false, cols:{}, people:{}, only:{} }, pages = treePages();
-    editCols().forEach(function(col){
+    baseCols().forEach(function(col){
       var m = {};
       pages.forEach(function(pid){ if (colRoleOk(col, pid)) m['p:' + pid] = profToday(col, pid) ? 's' : 'h'; });
       if (col === 'acct') { ACCT_NEW.concat(['kpi_master']).forEach(function(pid){ if (colRoleOk('acct', pid)) m['p:' + pid] = 's'; }); }
@@ -119430,15 +119445,24 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       g1['g1:' + g.id] = (g.children || []).every(function(c){ return gh.indexOf(c) >= 0; }) ? 'h' : 's'; });
     CARDS.forEach(function(c){ g1['c:' + c[0]] = 's'; });
     doc.cols.g1 = g1;
+    if (E && E.sok) sSeed(doc, doc);   /* v1243 */
     return doc;
   }
+  /* v1243：S の列の初めの値（元の列の写し・S3〜S6 は数字の画面を足す）。from の列から作り、to に無い列だけ入れる */
+  function sSeedCol(c, from){
+    var m = Object.assign({}, ((from && from.cols) || {})[sBase(c)] || {});
+    if (+c.slice(2) >= 3) S_VIEW.forEach(function(pid){ if (colRoleOk(c, pid) && !FIXED[pid]) m['p:' + pid] = 's'; });
+    return m;
+  }
+  function sSeed(to, from){ var added = []; S_COLS.forEach(function(c){ if (!own(to.cols, c)) { to.cols[c] = sSeedCol(c, from); added.push(c); } }); return added; }
   /* 社員の行 → 列（CEO・GM・列の決まらない人は null） */
-  function pvColOf(e){
+  function pvColOf(e, sasg){
     if (!e) return null;
     var r = String(e.role || '');
     if (r === 'ceo' || r === 'gm') return null;
-    if (r === 'office' || r === 'office_crew') return 'acct';
-    if (r === 'chef') return 'chef';
+    var sc = (sasg && e.id != null) ? sasg[String(e.id)] : '';   /* v1243：関数が決めた S の列（評価表と役割が合う人だけ） */
+    if (r === 'office' || r === 'office_crew') return (sc && sBase(sc) === 'acct') ? sc : 'acct';
+    if (r === 'chef') return (sc && sBase(sc) === 'chef') ? sc : 'chef';
     if (r === 'am') return 'am';
     if (r === 'crew') return 'g1';
     var gt = 0; try{ gt = gradeNum(gradeOf(e.title)) || 0; }catch(x){ gt = 0; }
@@ -119480,8 +119504,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       if (typeof curStoreLogin !== 'undefined' && curStoreLogin) return null;
       var rr = (typeof curRealRole !== 'undefined' && curRealRole) || curRole;
       if (curRole === 'ceo' || curRole === 'gm' || rr === 'ceo' || rr === 'gm') return null;
-      if (curRole === 'office' || curRole === 'office_crew') return 'acct';
-      if (curRole === 'chef') return 'chef';
+      if (curRole === 'office' || curRole === 'office_crew') return sMine('acct');
+      if (curRole === 'chef') return sMine('chef');
       if (curRole === 'crew') return 'g1';
       if (rr === 'am') return 'am';
       if (rr === 'g4' || rr === 'sl' || rr === 'g2' || curRole === 'am' || curRole === 'sl') {
@@ -119491,6 +119515,11 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       }
       return null;
     }catch(e){ return null; }
+  }
+  /* v1243：S の列（関数の pv_get の scol）。元の列が合い、中身にその列があるときだけ。無ければ元の列（今のまま） */
+  function sMine(base){
+    try{ var pv = P.pv, c = pv && String(pv.scol || ''); if (c && sBase(c) === base && active() && pv.cols && own(pv.cols, c)) return c; }catch(e){}
+    return base;
   }
   /* ---------------------------------------------------------------- v1197：店のタブレット（店舗の PIN の共有ログイン）の列
      関数の pv_tab（ログインを確かめない・列だけ）を読む。今の 4 画面（STORE_GROUPS）は 表示／非表示 のとおり（隠したら行き先も止める）。
@@ -119828,10 +119857,13 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
 
   /* ---------------------------------------------------------------- 編集の画面（承認・閲覧設定 › 画面の表示・CEO・GM） */
   function freshE(){ return { k:'', load:'', err:'', code:'', base:null, ver:0, at:'', by:'', broken:false, draft:null, first:false,
-    init:null, sub:'grade', reason:'', busy:false, band:'', page:'', emp:'', addEmp:'', addVal:'h', logs:null, lload:'', lmore:false, det:null, tabok:false }; }
+    init:null, sub:'grade', reason:'', busy:false, band:'', page:'', emp:'', addEmp:'', addVal:'h', logs:null, lload:'', lmore:false, det:null, tabok:false,
+    sok:false, sasg:{}, sfam:'so', sseed:[] }; }
   var E = freshE();
   /* v1197：編集で出す列。店のタブレットの列は、関数が受け取れるとき（pv_full の tabok:1）だけ（前の版の関数に送ると形が合わずに断られるため） */
-  function editCols(){ return (E && E.tabok) ? EDIT_COLS.concat(['tab']) : EDIT_COLS.slice(); }
+  function editCols(){ var o = baseCols(); return (E && E.sok) ? o.concat(S_COLS.filter(function(c){ return c.slice(0, 2) === E.sfam; })) : o; }
+  /* v1243：S の列を除いた列（初めの値はこの列から作り、S の列はそのあとで写す） */
+  function baseCols(){ return (E && E.tabok) ? EDIT_COLS.concat(['tab']) : EDIT_COLS.slice(); }
   function phone(){ try{ return W.matchMedia && W.matchMedia('(max-width: 767px)').matches; }catch(e){ return false; } }
   function eSync(){ var k = tid() || ''; if (E.k !== k) { E = freshE(); E.k = k; } }
   function onPage(){ return typeof curPage !== 'undefined' && curPage === 'ar_settings'; }
@@ -119842,7 +119874,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     var o = [];
     try{ getEmployees().forEach(function(e){
       if (!e || e.id == null || (typeof empBlocked === 'function' && empBlocked(e))) return;
-      var col = pvColOf(e); if (!col) return;
+      var col = pvColOf(e, E && E.sok ? E.sasg : null); if (!col) return;
       o.push({ id:String(e.id), name:String(e.name || e.id), col:col, ok:EMP_RE.test(String(e.id)), e:e });
     }); }catch(x){}
     o.sort(function(a, b){ return a.name.localeCompare(b.name); });
@@ -119940,7 +119972,9 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       if (j.nosql) { E.load = 'err'; E.code = 'nosql'; }
       else {
         E.load = 'ok'; E.ver = Number(j.ver) || 0; E.broken = !!j.broken; E.tabok = j.tabok === 1;   /* v1197 */
-        if (j.pv && j.pv.doc) { E.base = normDoc(j.pv.doc); E.at = j.pv.at || ''; E.by = j.pv.by_name || ''; E.draft = clone(E.base); E.first = false; }
+        E.sok = j.sok === 1; E.sasg = (j.sasg && typeof j.sasg === 'object') ? j.sasg : {}; _stMemo = { at:0, v:null };   /* v1243 */
+        if (j.pv && j.pv.doc) { E.base = normDoc(j.pv.doc); E.at = j.pv.at || ''; E.by = j.pv.by_name || ''; E.draft = clone(E.base); E.first = false;
+          E.sseed = E.sok ? sSeed(E.draft, E.base) : []; }   /* v1243：S の列の初めの値は下書きにだけ（保存するまで効かない・変えた印が出る） */
         else { E.base = null; E.at = ''; E.by = ''; E.init = initialDoc(); E.draft = clone(E.init); E.first = true; }
       }
     } else if (r && r.status === 403) { E.load = 'err'; E.code = 'forbidden'; }
@@ -119993,8 +120027,17 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     return '<tr><th class="nm">' + esc(first) + '</th><th title="CEO・GM">CEO・GM</th>' + editCols().map(function(c){
       return '<th>' + esc(colL(c)) + '<div style="font-weight:400;font-size:10.5px;color:var(--muted)">' + (c === 'tab' ? ns + T(' 店',' stores') : (cc[c] || 0) + T(' 人',' ppl')) + '</div></th>'; }).join('') + '</tr>';
   }
+  /* v1243（UI案102 の 3 A）：S の列は S Office／S Chef を切り替えて 6 列ずつ */
+  function sSwitch(){
+    if (!E.sok) return '';
+    var h = '<div class="pv-row" style="margin:6px 0 4px;font-size:12.5px"><b>' + T('S の列：','S columns:') + '</b><div class="seg-tabs" style="max-width:320px;margin:0">'
+      + [['so','S Office'], ['sc','S Chef']].map(function(x){ return '<div class="seg-tab' + (E.sfam === x[0] ? ' active' : '') + '" onclick="FUNERGY_PV.h.sfam(\'' + x[0] + '\')">' + esc(x[1]) + '</div>'; }).join('')
+      + '</div><span style="font-size:11.5px;color:var(--muted)">' + T('等級は従業員マスターの Career Score 2026 Q4 の欄で決まります（S Office は経理・事務Crew、S Chef は Head Chef の役割の人）','Grades come from the Career Score 2026 Q4 box in the employee master (S Office: accounting/office crew roles; S Chef: Head Chef role)') + '</span></div>';
+    if ((E.sseed || []).length) h += '<div class="alert alert-info" style="font-size:12px;margin:4px 0 6px">' + T('S の列はまだ保存されていません。初めの値（S1・S2 は今の列と同じ、S3〜S6 は数字の画面を足す）を入れました。保存するまで今の列のまま動きます。','The S columns are not saved yet. Starting values are filled in (S1–S2 same as today; S3–S6 add the numbers screens). Until you save, people keep today\'s column.') + '</div>';
+    return h;
+  }
   function gradeTab(){
-    var h = '<div style="font-size:12px;color:var(--muted);margin:6px 0 8px;line-height:1.6">'
+    var h = sSwitch() + '<div style="font-size:12px;color:var(--muted);margin:6px 0 8px;line-height:1.6">'
       + T('セルを押すと 表示／非表示 を切り替えます。「新・見るだけ」は今の役割の決まりより広げた画面で、その人は見るだけです（押した保存・確定・削除は画面の側で止めます。サーバーの権限は今のまま）。CEO・GM はいつも全部です。','Tap a cell to switch Show / Hide. "New · view only" marks screens shown beyond the current role rules; those people can only view them (pressed saves, confirms and deletes are stopped on the screen; server permissions stay as they are). CEO and GM always see everything.')
       + '</div>';
     h += '<div class="pv-wrap"><table class="pv-tbl"><thead>' + headRow(T('大タブ › 中タブ','Group › tab')) + '</thead><tbody>';
@@ -120206,7 +120249,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (k0 !== E.k) return;
     E.busy = false;
     if (r && r.ok && r.j && r.j.ok) {
-      E.base = normDoc(doc); E.draft = clone(E.base); E.ver = Number(r.j.ver) || E.ver; E.at = r.j.at || E.at; E.first = false; E.broken = false; E.reason = ''; E.band = ''; E.logs = null; E.lload = '';
+      E.base = normDoc(doc); E.draft = clone(E.base); E.sseed = []; E.ver = Number(r.j.ver) || E.ver; E.at = r.j.at || E.at; E.first = false; E.broken = false; E.reason = ''; E.band = ''; E.logs = null; E.lload = '';
       try{ E.by = String(curUserName || ''); }catch(e){}
       toast(r.j.same ? T('変わったところはありませんでした','Nothing changed') : T('保存しました','Saved'), 'success');
       load(true);   /* 自分の分も読み直す（GM・CEO の画面は変わらない） */
@@ -120215,7 +120258,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       try{ r2 = await ssCall({ action:'pv_full', ms:20000 }); }catch(e){ r2 = null; }
       if (k0 !== E.k) return;
       if (r2 && r2.ok && r2.j && !r2.j.nosql) {
-        E.tabok = r2.j.tabok === 1;
+        E.tabok = r2.j.tabok === 1; E.sok = r2.j.sok === 1; E.sasg = (r2.j.sasg && typeof r2.j.sasg === 'object') ? r2.j.sasg : {};   /* v1243 */
         var nb = (r2.j.pv && r2.j.pv.doc) ? normDoc(r2.j.pv.doc) : null;
         E.draft = rebase(oldBase, E.draft, nb); E.base = nb; E.init = nb ? null : (E.init || initialDoc()); E.ver = Number(r2.j.ver) || 0; E.broken = !!r2.j.broken; E.first = !nb;
         if (r2.j.pv) { E.at = r2.j.pv.at || ''; E.by = r2.j.pv.by_name || ''; }
@@ -120230,6 +120273,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   var h = {
     reload: function(){ E.load = ''; E.err = ''; E.code = ''; paint(); eLoad(); },
     sub: function(x){ E.sub = x; paint(); },
+    sfam: function(x){ if (x === 'so' || x === 'sc') { E.sfam = x; paint(); } },   /* v1243 */
     cell: function(col, node){
       if (phone() || E.busy || !E.draft) return;
       var cur = node.indexOf('p:') === 0 ? effCol(col, node.slice(2)) : (cellVal(col, node) || 's');
@@ -120276,7 +120320,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     /* 試験用 */
     _P:function(){ return P; }, _E:function(){ return E; }, _G:G, _RO_WRAP:RO_WRAP.slice(), _GESTURES:GESTURES.slice(), _initialDoc:initialDoc, _profToday:profToday, _pvColOf:pvColOf, _myCol:myCol,
     _core:core, _rebase:rebase, _flat:flat, _tree:tree, _explain:function(s, pid){ return explain(s, pid); }, _syncKey:syncKey, _todayAllowed:todayAllowed, _queryField:queryField,
-    ACCT_NEW:ACCT_NEW, EDIT_COLS:EDIT_COLS, TAB_OK:TAB_OK, _TB:function(){ return TB; }, _tabLoad:tabLoad, _editCols:function(){ return editCols(); }
+    ACCT_NEW:ACCT_NEW, EDIT_COLS:EDIT_COLS, TAB_OK:TAB_OK, S_COLS:S_COLS, S_VIEW:S_VIEW, _sMine:sMine, _sSeed:sSeed, _TB:function(){ return TB; }, _tabLoad:tabLoad, _editCols:function(){ return editCols(); }
   };
 })();
 /* ==== FUNERGY_PV end ==== */
@@ -121108,13 +121152,21 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   ];
   var ROLES = [['ceo','CEO','CEO'], ['gm','GM','GM'], ['am','AM','AM'], ['chef','Head Chef','Head Chef'],
     ['acct_mgr','経理マネージャー','Accounting manager'], ['acct_lead','経理リーダー','Accounting leader'], ['office_crew','事務Crew','Office crew']];
-  var ROLE_L = {}; ROLES.forEach(function(r){ ROLE_L[r[0]] = r; });
+  /* v1243（UI案102 の 4 A）：S の等級の役割。soN／scN＝その等級だけ・soN+／scN+＝その等級以上。等級は従業員マスターの Career Score 2026 Q4 の欄（評価表）。
+     SQL 20261221090000 の ar_role_label と同じ言葉。受け持ちの店は無い（全社） */
+  var S_ROLES = [];
+  [['so','S Office'], ['sc','S Chef']].forEach(function(f){ for (var n = 1; n <= 6; n++) {
+    S_ROLES.push([f[0] + n + '+', f[1] + ' S' + n + ' 以上', f[1] + ' S' + n + ' or above']);
+    S_ROLES.push([f[0] + n, f[1] + ' S' + n + ' だけ', f[1] + ' S' + n + ' only']);
+  } });
+  var ROLE_L = {}; ROLES.concat(S_ROLES).forEach(function(r){ ROLE_L[r[0]] = r; });
+  function sRole(r){ return /^(so|sc)[1-6]\+?$/.test(String(r || '')); }
   function roleL(r){ var x = ROLE_L[r]; return x ? T(x[1], x[2]) : String(r || ''); }
   /* サーバーが作る名前（役割・閲覧者・ルートの名前）は日本語。英語の画面では知っている言葉だけ置き換える（人の名前・店の名前はそのまま） */
   function PO(){ return T('（', ' ('); }   /* 英語の画面ではかっこ・区切りを半角に */
   function PC(){ return T('）', ')'); }
   function svL(s){ s = String(s == null ? '' : s); if (T('ja', 'en') !== 'en') return s;
-    return s.replace(/経理マネージャー/g, 'Accounting manager').replace(/経理リーダー/g, 'Accounting lead').replace(/事務Crew/g, 'Office crew')
+    return s.replace(/ S([1-6]) 以上/g, ' S$1 or above').replace(/ S([1-6]) だけ/g, ' S$1 only').replace(/経理マネージャー/g, 'Accounting manager').replace(/経理リーダー/g, 'Accounting lead').replace(/事務Crew/g, 'Office crew')
       .replace(/（担当店舗）/g, ' (assigned stores)').replace(/（全員）/g, ' (everyone)').replace(/^既定$/, 'Default').replace(/^条件 (\d+)$/, 'Condition $1')
       .replace(/（/g, ' (').replace(/）/g, ')').replace(/：/g, ': ').replace(/・/g, ', '); }
 
@@ -121143,6 +121195,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (!s) return '';
     if (s.t === 'emp') return empL(s.emp);
     var l = roleL(s.role);
+    if (sRole(s.role)) { if (s.each) l += T('（全員）',' (everyone)'); return l; }   /* v1243：S の等級は全社 */
     if (s.scope === 'mine') l += T('（担当店舗）',' (their stores)');
     else if (s.scope === 'stores') l += PO() + (s.stores || []).map(storeL).join('・') + PC();
     if (s.each) l += T('（全員）',' (everyone)');
@@ -121467,10 +121520,12 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
         + ps.map(function(x){ return '<option value="' + esc(x.id) + '"' + (p.emp === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>'
         + (A.rload === 'loading' ? ' <span style="font-size:11px;color:var(--muted)">' + T('読み込み中…','Loading…') + '</span>' : '') + '</div>';
     } else {
-      h += '<div class="ar-row" style="margin-top:6px"><select style="min-height:40px" onchange="FUNERGY_AR.h.pk(\'role\',this.value)">' + ROLES.map(function(r){ return '<option value="' + r[0] + '"' + (p.role === r[0] ? ' selected' : '') + '>' + esc(T(r[1], r[2])) + '</option>'; }).join('') + '</select>'
-        + '<select style="min-height:40px" onchange="FUNERGY_AR.h.pk(\'scope\',this.value)">' + [['all', T('すべての店','All stores')], ['mine', T('申請の店の担当','Assigned to the request’s store')], ['stores', T('決めた店','Chosen stores')]].map(function(o){ return '<option value="' + o[0] + '"' + (p.scope === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'
+      h += '<div class="ar-row" style="margin-top:6px"><select style="min-height:40px" onchange="FUNERGY_AR.h.pk(\'role\',this.value)">' + ROLES.map(function(r){ return '<option value="' + r[0] + '"' + (p.role === r[0] ? ' selected' : '') + '>' + esc(T(r[1], r[2])) + '</option>'; }).join('')
+          + '<optgroup label="' + esc(T('S の等級（従業員マスターの Career Score 2026 Q4）','S grades (employee master, Career Score 2026 Q4)')) + '">'
+          + S_ROLES.map(function(r){ return '<option value="' + r[0] + '"' + (p.role === r[0] ? ' selected' : '') + '>' + esc(T(r[1], r[2])) + '</option>'; }).join('') + '</optgroup></select>'
+        + (sRole(p.role) ? '<span style="font-size:11.5px;color:var(--muted)">' + T('全社（S の等級に店の受け持ちはありません）','Company-wide (S grades have no stores)') + '</span>' : '<select style="min-height:40px" onchange="FUNERGY_AR.h.pk(\'scope\',this.value)">' + [['all', T('すべての店','All stores')], ['mine', T('申請の店の担当','Assigned to the request’s store')], ['stores', T('決めた店','Chosen stores')]].map(function(o){ return '<option value="' + o[0] + '"' + (p.scope === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>')
         + (viewer ? '' : '<label style="font-size:12px;min-height:32px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" ' + (p.each ? 'checked' : '') + ' onchange="FUNERGY_AR.h.pk(\'each\',this.checked)"> ' + T('全員（1 人ずつ枠にする）','Everyone (one slot each)') + '</label>') + '</div>';
-      if (p.scope === 'stores') h += '<div class="ar-row" style="margin-top:6px">' + stores().map(function(s){ return '<label style="font-size:12px;min-height:32px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" ' + ((p.stores || []).indexOf(String(s.id)) >= 0 ? 'checked' : '') + ' onchange="FUNERGY_AR.h.pkStore(\'' + esc(String(s.id)) + '\',this.checked)">' + esc(s.name || s.id) + '</label>'; }).join('') + '</div>';
+      if (p.scope === 'stores' && !sRole(p.role)) h += '<div class="ar-row" style="margin-top:6px">' + stores().map(function(s){ return '<label style="font-size:12px;min-height:32px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" ' + ((p.stores || []).indexOf(String(s.id)) >= 0 ? 'checked' : '') + ' onchange="FUNERGY_AR.h.pkStore(\'' + esc(String(s.id)) + '\',this.checked)">' + esc(s.name || s.id) + '</label>'; }).join('') + '</div>';
     }
     if (viewer) h += '<div style="margin-top:6px;font-size:12px">' + T('見られるのは ','Can see ') + '<select style="min-height:36px" onchange="FUNERGY_AR.h.pk(\'from\',this.value)">' + fromOpts(p.from) + '</select></div>';
     var cand = pickSlot(), e = slotErr(cand, viewer);
@@ -121482,7 +121537,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   function pickSlot(){
     var p = A.pick || {};
     if (p.t === 'emp') return { t:'emp', emp:p.emp || '' };
-    var s = { t:'role', role:p.role || 'gm', scope:p.scope || 'all' };
+    var s = { t:'role', role:p.role || 'gm', scope:sRole(p.role) ? 'all' : (p.scope || 'all') };   /* v1243：S の等級の役割は全社（店の受け持ちが無い） */
     if (s.scope === 'stores') s.stores = (p.stores || []).slice();
     if (p.each && !(p.path === 'v' || p.path.slice(0, 2) === 'xv')) s.each = true;
     return s;
@@ -121543,7 +121598,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     var R = A.roles, h = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.6">' + T('役割はここでは変えません。CEO・GM はアカウント、AM と Head Chef は「承認・閲覧の権限の確かめ」と従業員マスター、経理はアカウント、事務Crew はアカウントか経費の画面の確かめで決まります。','Roles are not edited here: CEO/GM come from accounts, AM and Head Chef from the permission check and the employee master, accounting from accounts, office crew from accounts or the expense screen check.') + '</div>';
     var byRole = {}; (R.people || []).forEach(function(p){ (p.roles || []).forEach(function(r){ (byRole[r.role] = byRole[r.role] || []).push({ p:p, r:r }); }); });
     h += '<div class="ar-box"><table class="ar-tbl"><tr><th>' + T('役割','Role') + '</th><th>' + T('人数','People') + '</th><th>' + T('人（担当店舗）','People (stores)') + '</th></tr>'
-      + ROLES.map(function(r){ var xs = byRole[r[0]] || []; return '<tr><td><b>' + esc(T(r[1], r[2])) + '</b></td><td>' + xs.length + '</td><td>' + (xs.length ? xs.map(function(x){ return esc(x.p.name) + ((x.r.stores || []).length ? PO() + x.r.stores.map(storeL).map(esc).join('・') + PC() : '') + (x.p.out ? ' <span class="ar-err">' + T('退職・停止','left/disabled') + '</span>' : ''); }).join(T('、', ', ')) : '<span class="ar-warn">' + T('いません','nobody') + '</span>') + '</td></tr>'; }).join('') + '</table></div>';
+      + ROLES.concat(S_ROLES.filter(function(r){ return !/\+$/.test(r[0]) && (byRole[r[0]] || []).length; })).map(function(r){ var xs = byRole[r[0]] || []; return '<tr><td><b>' + esc(T(r[1], r[2])) + '</b></td><td>' + xs.length + '</td><td>' + (xs.length ? xs.map(function(x){ return esc(x.p.name) + ((x.r.stores || []).length ? PO() + x.r.stores.map(storeL).map(esc).join('・') + PC() : '') + (x.p.out ? ' <span class="ar-err">' + T('退職・停止','left/disabled') + '</span>' : ''); }).join(T('、', ', ')) : '<span class="ar-warn">' + T('いません','nobody') + '</span>') + '</td></tr>'; }).join('') + '</table></div>';
     if ((R.wait || []).length) h += '<div class="ar-box" style="border-color:#e8c98a"><div style="font-weight:800;margin-bottom:4px">' + T('まだ役割になっていない人','Not a role yet') + '</div><table class="ar-tbl">'
       + R.wait.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td>' + esc(svL(x.label)) + '</td><td style="font-size:12px">' + (x.why === 'confirm' ? T('GM・CEO の確かめがまだ（ワークセンター › 承認・閲覧の権限の確かめ）','Waiting for the GM/CEO check (Work Center › permission check)') : T('経理のアカウントがまだ','No accounting account yet')) + '</td></tr>'; }).join('') + '</table></div>';
     h += '<div class="ar-box"><div style="font-weight:800;margin-bottom:4px">' + T('店と担当 AM（店舗マスターの AM 欄）','Stores and AM (store master)') + '</div><table class="ar-tbl">'
@@ -121899,7 +121954,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   W.arRouteCard = routeCard;
   W.arLabel = svL;
   W.arAfter = arAfter;
-  W.FUNERGY_AR = { render:render, h:h, _A:function(){ return A; }, _defErrors:defErrors, _cleanDef:cleanDef };
+  W.FUNERGY_AR = { render:render, h:h, _A:function(){ return A; }, _defErrors:defErrors, _cleanDef:cleanDef, _S_ROLES:S_ROLES, _slotL:slotL, _slotErr:slotErr, _pickSlot:pickSlot };
 })();
 /* ==== FUNERGY_AR end ==== */
 </script>
@@ -128881,10 +128936,9 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       + '<select class="form-input" style="max-width:180px" onchange="FUNERGY_CS4.h.fstore(this.value)"><option value="">すべての店</option>'
       + stores.map(function(s){ return '<option value="' + esc(s) + '"' + (f.store === s ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select>'
       + '<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.reload()">最新を読む</button>';
-    var bulk = rows.filter(bulkOk);
-    if (bulk.length) h += '<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.bulk()">提案のまま評価表を決める（' + bulk.length + ' 人）</button>';
+    /* v1243（UI案102・Moto さん 11/30）：評価表（系統・等級・担当型）は従業員マスターの 1 人の画面だけで入れる（まとめて決めるボタンは外した） */
     h += '</div><div id="cs4-list">' + listRows(rows) + '</div>';
-    h += '<div class="cs4-note" style="margin-top:8px">評価表（G・S Chef・S Office・Prep と Grade・型）は GM・CEO が決めます（提案は役職・肩書き・G3 の職種から）。'
+    h += '<div class="cs4-note" style="margin-top:8px">評価表（G・S Chef・S Office・Prep と等級・担当型）は、GM・CEO が従業員マスターの 1 人の画面（Career Score 2026 Q4 の欄）で決めます（候補は肩書きから）。'
       + '確定・公開した評価だけが本人に見え、2026 Q4 の賞与の ① に使われます。時給・Tip Rate・Grade は自動では変えません。'
       + (mgr() ? '' : '採点して「確認待ちに出す」と、CEO・GM が確認して確定・公開します。') + '</div>';
     return h;
@@ -128901,7 +128955,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   }
   function rowActs(r){
     var i = ref(r.emp), st = rowSt(r), can = r.can || {}, a = [];
-    if (can.assign && !r.open) a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.asg(' + i + ')">' + (r.assign ? '評価表を変える' : '評価表を決める') + '</button>');
+    if (can.assign && !r.open) a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.asg(' + i + ')">' + (r.assign ? '評価表を変える' : '評価表を決める') + '（従業員マスター）</button>');   /* v1243 */
     if (r.open) a.push('<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.open(' + i + ')">' + (st === 'submitted' && can.confirm ? '確認する' : (can.score ? '再開' : '開く')) + '</button>');
     else if (r.published) {
       a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.open(' + i + ')">開く</button>');
@@ -129948,6 +130002,8 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     },
     asg:function(i){
       var r = rowOf(idAt(i)); if (!r || !(r.can && r.can.assign)) return;
+      /* v1243：従業員マスターの 1 人の画面（Career Score 2026 Q4 の欄）を開く。社員の表に無い人（読み込み前など）だけ前の小さな画面 */
+      try{ if (typeof openEmpModal === 'function' && getEmployees().some(function(x){ return String(x.id) === String(r.emp); })) { openEmpModal(String(r.emp)); setTimeout(function(){ var b = byId('e-cs4-box'); if (b && b.scrollIntoView) b.scrollIntoView({ block:'center' }); }, 60); return; } }catch(e){}
       var s = r.assign || r.suggest || { system:'G' };
       E.asg = { emp:String(r.emp), system:s.system || 'G', grade:s.grade || '', type:s.type || '' };
       asgModal();
@@ -130502,9 +130558,161 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     })();
   }
 
+  /* ---------------------------------------------------------------- v1243：従業員マスターの 1 人の画面の「Career Score 2026 Q4」の欄
+     UI案102（Moto さん 11/30「全部Aで」）：1 A＝1 人の画面に囲みを 1 つ・2 A＝肩書を変えたら系統の候補を出すだけ（押すまで変えない）。
+     系統・等級・担当型を入れるのはここだけ（Career Score の画面の「評価表を決める」はここへの入口にした）。保存は関数の cs4_assign（GM・CEO・版の確かめ）。
+     評価中（下書き・確認待ち・差戻し）の人は変えられない（関数が 'open' で断る）。Q3 以前の記録・時給・Tip Rate・Grade（グレード履歴）は変えない。 */
+  var EB = null;
+  var PREP_TITLES = ['Prep', 'Prep Specialist'];
+  var OFFICE_TITLES = ['Office Crew', 'Office Staff', 'Office Crew Leader', 'Accounting Leader', 'Office Manager', 'Accountant'];
+  var TOP_TYPE = { G4:'店長', G5:'管轄責任', G6:'全社責任' };
+  var TITLE_TYPE = { 'Kitchen Leader':'Kitchen中心', 'Server Leader':'Server中心', 'Operation Leader':'両部門育成' };
+  /* 肩書（画面で選んでいる値）からの候補。関数の cs4Suggest と同じ考え方（部門は肩書の専門職から・等級は肩書の Grade） */
+  function titleSuggest(title, career){
+    title = String(title || '');
+    if (!title) return null;
+    if (PREP_TITLES.indexOf(title) >= 0) return { system:'PREP', grade:null, type:null };
+    var n = 0; try{ n = gradeNum(gradeOf(title)) || 0; }catch(e){ n = 0; }
+    var dept = ''; try{ dept = (typeof SPECIALIST_TITLE_DEPT !== 'undefined' && SPECIALIST_TITLE_DEPT[title]) || String(career || ''); }catch(e){ dept = String(career || ''); }
+    if (dept === '調理') return { system:'S_CHEF', grade:n ? 'S' + n : null, type:null };
+    if (dept === '経理' || OFFICE_TITLES.indexOf(title) >= 0) return { system:'S_OFFICE', grade:n ? 'S' + n : null, type:null };
+    if (!n) return null;
+    var g = 'G' + n;
+    return { system:'G', grade:g, type:TOP_TYPE[g] || TITLE_TYPE[title] || null };
+  }
+  function ebRow(){ return (EB && E.rosMap && E.rosMap[EB.emp]) || null; }
+  function ebPerm(){
+    var sys = EB.system, g = EB.grade, n = String(g || '').slice(1), role = '';
+    try{ var e0 = getEmployees().find(function(x){ return String(x.id) === EB.emp; }); role = String((e0 && e0.role) || ''); }catch(e){ role = ''; }
+    var fr = byId('e-role'); if (fr && fr.value) role = fr.value;
+    if (sys === 'PREP') return 'Prep は権限を足しません（今のまま）。';
+    if (sys === 'G') return '画面の表示は ' + esc(g || 'G') + ' の列（今のまま）。承認のルートは今の役割のまま。';
+    var fam = sys === 'S_OFFICE' ? 'S Office' : 'S Chef', base = sys === 'S_OFFICE' ? ['office', 'office_crew'] : ['chef'];
+    if (!g) return '等級を選ぶと、当たる権限が出ます。';
+    var h = '承認のルートでは「' + fam + ' ' + esc(g) + ' だけ」と「' + fam + ' S1〜' + esc(g) + ' 以上」に当たります。';
+    if (base.indexOf(role) >= 0) h += '画面の表示は「' + fam + ' ' + esc(g) + '」の列（設定 › 承認・閲覧設定 › 画面の表示）。' + (+n >= 3 ? '数字の画面は、今の役割で開けないものは見るだけ。' : '');
+    else h += '画面の表示は、役割が ' + (sys === 'S_OFFICE' ? '経理・事務Crew' : 'Head Chef') + ' のときだけ S の列になります（今の役割のあいだは今の列のまま）。';
+    return h + '個人の給与・賞与は CEO・GM だけ（変わりません）。';
+  }
+  function ebHist(){
+    var out = '';
+    try{
+      var R0 = (typeof ghQRange === 'function') ? ghQRange('2026-Q4') : null, recs = (typeof ghRecs === 'function') ? ghRecs(EB.emp) : [];
+      if (!R0) return '';
+      var rows = recs.filter(function(r){ return r.d <= R0.qe; });
+      if (!rows.length) return '<div class="cs4-note">グレード履歴はまだありません。</div>';
+      out = '<table class="cs4-tbl" style="font-size:12px"><thead><tr><th>確定日</th><th>Grade</th><th>元</th></tr></thead><tbody>'
+        + rows.slice(-6).map(function(r){ return '<tr><td>' + esc(r.d) + '</td><td>' + esc((r.from ? r.from + ' → ' : '') + r.g) + '</td><td class="cs4-note">' + esc((typeof GH_SRC !== 'undefined' && GH_SRC[r.src]) || r.src || '') + '</td></tr>'; }).join('')
+        + '</tbody></table>';
+    }catch(e){ return ''; }
+    return out;
+  }
+  function ebHtml(){
+    if (!EB) return '';
+    var h = '<div class="cs4-card" style="margin:0;border:1px solid var(--border);border-radius:12px;padding:10px 12px">'
+      + '<div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><b>Career Score 2026 Q4</b><span class="cs4-note">ここだけで入れます・変えられるのは GM・CEO</span></div>';
+    if (!E.ros) return h + '<div class="cs4-note" style="margin-top:6px">' + (E.rosErr ? esc(E.rosErr) + ' <button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.eb.reload()">もう一度</button>' : '読み込んでいます…') + '</div></div>';
+    var r = ebRow();
+    if (!r) return h + '<div class="cs4-note" style="margin-top:6px">この人は評価の一覧にいません（CEO・退職・評価の対象外）。</div></div>';
+    var can = !!(r.can && r.can.assign) && !r.out, open = !!r.open, lock = !can || open || EB.busy;
+    if (r.assign) h += '<div class="cs4-note" style="margin-top:4px">今：' + sysLine(r.assign) + '（' + esc(hst(r.assign.at)) + ' ' + esc(r.assign.by_name || '') + '）</div>';
+    else h += '<div class="cs4-note" style="margin-top:4px">今：<b>未設定</b></div>';
+    if (open) h += '<div class="cs4-warn" style="margin-top:6px">評価中（' + esc(ST_LABEL[r.open.status] || r.open.status) + '）なので変えられません。Career Score の画面で取り消すか確定してから変えてください。</div>';
+    else if (!can) h += '<div class="cs4-note" style="margin-top:6px">見るだけ（変えられるのは GM・CEO）。</div>';
+    var sys = EB.system;
+    h += '<div style="margin-top:8px"><div class="form-label" style="margin-bottom:4px">系統</div><div class="seg-tabs" style="max-width:420px;margin:0">'
+      + [['G','G'], ['S_OFFICE','S Office'], ['S_CHEF','S Chef'], ['PREP','Prep']].map(function(x){
+        return '<div class="seg-tab' + (sys === x[0] ? ' active' : '') + '"' + (lock ? ' style="pointer-events:none;opacity:.7"' : ' onclick="FUNERGY_CS4.eb.set(\'system\',\'' + x[0] + '\')"') + '>' + esc(x[1]) + '</div>'; }).join('') + '</div></div>';
+    var grades = sys === 'PREP' ? [] : (sys === 'G' ? ['G1','G2','G3','G4','G5','G6'] : ['S1','S2','S3','S4','S5','S6']);
+    h += '<div class="form-row" style="margin-top:8px">';
+    h += '<div class="form-group"><label class="form-label">等級</label>' + (grades.length ? '<select class="form-select" id="e-cs4-grade"' + (lock ? ' disabled' : '') + ' onchange="FUNERGY_CS4.eb.set(\'grade\',this.value)"><option value="">選ぶ</option>'
+      + grades.map(function(g){ return '<option value="' + g + '"' + (EB.grade === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select>' : '<div class="cs4-note">— （Prep に等級はありません）</div>') + '</div>';
+    var types = sys === 'G' && EB.grade ? typesOf(EB.grade) : [];
+    h += '<div class="form-group"><label class="form-label">担当型</label>' + (sys === 'G' ? (EB.grade ? '<select class="form-select" id="e-cs4-type"' + (lock ? ' disabled' : '') + ' onchange="FUNERGY_CS4.eb.set(\'type\',this.value)"><option value="">選ぶ</option>'
+      + types.map(function(ty){ return '<option value="' + esc(ty) + '"' + (EB.type === ty ? ' selected' : '') + '>' + esc(ty) + '</option>'; }).join('') + '</select>' : '<div class="cs4-note">等級を先に選ぶ</div>') : '<div class="cs4-note">—（G だけ）</div>') + '</div></div>';
+    /* 肩書の候補（2 A：出すだけ・押すまで変えない） */
+    var sg = EB.sug;
+    if (sg && sg.system) {
+      var same = sg.system === sys && (!sg.grade || sg.grade === EB.grade);
+      h += '<div class="cs4-note" style="margin-top:2px">肩書「' + esc(EB.title || '') + '」の候補：<b>' + sysLine(sg) + '</b>' + (same ? '（今と同じ）'
+        : (lock ? '' : ' <button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.eb.useSug()">' + esc(SYS_LABEL[sg.system] || sg.system) + (sg.grade ? ' ' + esc(sg.grade) : '') + ' にする</button>')) + '</div>';
+    }
+    h += '<details style="margin-top:8px"><summary class="cs4-note" style="cursor:pointer">グレード履歴（Q4・日割りの元）</summary><div style="margin-top:6px">' + ebHist()
+      + '<div class="cs4-note" style="margin-top:4px">昇格・降格はグレード履歴の確定日で日割り（Q3 と同じ）。Q3 以前の行は変えません。</div></div></details>';
+    h += '<div class="cs4-note" style="margin-top:6px;line-height:1.6">この等級の権限：' + ebPerm() + '</div>';
+    var ok = sys === 'PREP' || (EB.grade && (sys !== 'G' || EB.type));
+    var a0 = r.assign || {}, changed = !r.assign || a0.system !== sys || (a0.grade || '') !== (sys === 'PREP' ? '' : EB.grade) || (a0.type || '') !== (sys === 'G' ? EB.type : '');
+    if (!lock) h += '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><button class="btn btn-primary btn-sm"' + (ok && changed ? '' : ' disabled') + ' onclick="FUNERGY_CS4.eb.save()">Q4 の評価表を保存</button>'
+      + '<span class="cs4-note">' + (changed ? (ok ? 'この欄はすぐサーバーに保存します（下の「保存」とは別）。' : (sys === 'G' ? '等級と担当型を選んでください。' : '等級を選んでください。')) : '変更はありません。') + '</span></div>';
+    else if (EB.busy) h += '<div class="cs4-note" style="margin-top:8px">保存しています…</div>';
+    return h + '</div>';
+  }
+  function ebPaint(){ setHtml('e-cs4-box', ebHtml()); }
+  function ebFromRow(){
+    var r = ebRow(); if (!EB || !r || EB.touched) return;
+    var s0 = r.assign || r.suggest || { system:'G' };
+    EB.system = s0.system || 'G'; EB.grade = s0.grade || ''; EB.type = s0.type || '';
+  }
+  async function ebOpen(emp, title, career){
+    sync();
+    if (!mgr() || emp == null || emp === '') { EB = null; return; }
+    EB = { emp:String(emp), system:'G', grade:'', type:'', touched:false, busy:false, title:String(title || ''), sug:titleSuggest(title, career) };
+    ebFromRow(); ebPaint();
+    try{ await loadRos(); }catch(e){}
+    if (!EB || EB.emp !== String(emp)) return;
+    ebFromRow(); ebPaint();
+  }
+  var eb = {
+    open:ebOpen,
+    html:function(){ return EB ? ebHtml() : ''; },
+    reload:function(){ sync(); E.rosAt = 0; E.rosErr = ''; E.rosNext = 0; ebPaint(); loadRos(true).then(function(){ ebFromRow(); ebPaint(); }); },
+    close:function(){ EB = null; },
+    set:function(f, v){
+      if (!EB) return;
+      v = String(v || ''); EB.touched = true;
+      if (f === 'system') {
+        if (['G','S_OFFICE','S_CHEF','PREP'].indexOf(v) < 0) return;
+        var n = String(EB.grade || '').replace(/^[GS]/, '');
+        EB.system = v; EB.type = '';
+        EB.grade = v === 'PREP' ? '' : (n ? (v === 'G' ? 'G' : 'S') + n : '');
+        if (v === 'G' && EB.grade && TOP_TYPE[EB.grade]) EB.type = TOP_TYPE[EB.grade];
+      } else if (f === 'grade') {
+        EB.grade = v;
+        if (EB.system !== 'G' || typesOf(v).indexOf(EB.type) < 0) EB.type = (EB.system === 'G' && TOP_TYPE[v] && typesOf(v).indexOf(TOP_TYPE[v]) >= 0) ? TOP_TYPE[v] : '';
+      } else if (f === 'type') EB.type = EB.system === 'G' ? v : '';
+      ebPaint();
+    },
+    /* 肩書を変えたとき（従業員マスターの画面から）。候補を出すだけで、系統・等級は変えない（2 A） */
+    title:function(title, career){ if (!EB) return; EB.title = String(title || ''); EB.sug = titleSuggest(title, career); ebPaint(); },
+    useSug:function(){
+      if (!EB || !EB.sug) return;
+      var sg = EB.sug; EB.touched = true;
+      EB.system = sg.system; EB.grade = sg.system === 'PREP' ? '' : (sg.grade || ''); EB.type = sg.system === 'G' ? (sg.type || '') : '';
+      if (EB.system === 'G' && EB.type && typesOf(EB.grade).indexOf(EB.type) < 0) EB.type = '';
+      ebPaint();
+    },
+    save:async function(){
+      var r = ebRow(); if (!EB || !r || EB.busy || E.busy) return;
+      var sys = EB.system, ok = sys === 'PREP' || (EB.grade && (sys !== 'G' || EB.type));
+      if (!ok) { toast(sys === 'G' ? '等級と担当型を選んでください' : '等級を選んでください', 'warning'); return; }
+      var emp = EB.emp, t0 = tok();
+      EB.busy = true; E.busy = 'asg'; ebPaint();
+      var res = await call({ action:'cs4_assign', items:[{ emp:r.emp, system:sys, grade:sys === 'PREP' ? null : EB.grade, type:sys === 'G' ? EB.type : null, expect:r.assign ? r.assign.ver : 0 }] }, 30000);
+      if (stale(t0)) return;
+      E.busy = '';
+      if (EB && EB.emp === emp) EB.busy = false;
+      if (res.ok && res.j) { toast('Career Score 2026 Q4 の評価表を保存しました', 'success'); if (EB && EB.emp === emp) EB.touched = false; }
+      else if (res.error === 'open') toast('評価中のため変えられません（Career Score の画面で取り消すか確定してから）', 'warning');
+      else if (res.status === 409 || res.error === 'conflict') toast('ほかの人が先に変えました。読み直したので確かめてください', 'warning');
+      else toast(errTxt(res), 'error');
+      E.rosAt = 0; await loadRos(true);
+      if (EB && EB.emp === emp) { ebFromRow(); ebPaint(); }
+    }
+  };
+
   /* ---------------------------------------------------------------- 外に出すもの */
   W.FUNERGY_CS4 = {
-    on:on, oldView:oldView, oldBlocked:oldBlocked, pageHtml:pageHtml, myCardHtml:myCardHtml, onLogout:onLogout,
+    on:on, oldView:oldView, oldBlocked:oldBlocked, pageHtml:pageHtml, myCardHtml:myCardHtml, onLogout:onLogout, eb:eb, _titleSuggest:titleSuggest,   /* v1243 */
     bonusQ:bonusQ, bonusRow:bonusRow, bonusRefresh:bonusRefresh, unsaved:function(){ return !!E.cu && unsaved(); }, h:h,
     karteQ:karteQ, periodClass:periodClass, karteCardHtml:karteCardHtml,   /* v1239：成長カルテ × 2026 Q4 */
     _t:{ E:function(){ return E; }, srv:srv, setMe:setMe, preview:function(){ return E.cu ? preview() : null; }, buildSave:function(m){ return E.cu ? buildSave(m) : null; },

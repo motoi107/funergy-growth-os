@@ -1,6 +1,12 @@
 # 改修・自動化の作業記録
 
 
+## 2026-11-30 Q4 ② 従業員マスターと S1〜S6 の権限（v1243）
+
+1. 済（Claude・ブランチ `claude/s-grade-perm-1243`）：UI案102（全部 A）の実装（`docs/S_GRADE_PERM_V1243_JA.md`）。
+2. 次：PR → Codex → Moto さんがマージ → `deploy/s-grade-perm-v1243/手順.md`（SQL → 関数 → アプリ 1243）→ 画面の表示で S の列を保存（理由を書いて）。
+3. 次（Claude）：③ 賞与の表 17 区分（S の等級の日割りの持ち方を含む）→ ④ 成長カルテ ①〜⑥。
+
 ## 2026-11-30 KPI設定と会議タブ（v1242）・Q4 Career Score の正式運用
 
 1. 済（Claude・ブランチ `claude/kpi-meeting-1242`）：v1242（`docs/KPI_MEETING_V1242_JA.md`）。次：PR → Codex → Moto さんがマージ → 端末を 1242 に → 実機で会議タブ（Google のタイル・OFF で消える）。

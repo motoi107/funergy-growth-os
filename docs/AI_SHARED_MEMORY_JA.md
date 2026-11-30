@@ -1,6 +1,15 @@
 # Claude / Codex 共通記録
 
 
+## 2026-11-30 v1243：Q4 ② 従業員マスターの Career Score 2026 Q4 の欄・S1〜S6 の権限（Claude・ブランチ `claude/s-grade-perm-1243`・main `2621dde9` の上・本番未反映）
+
+- 依頼：Q4 Career Score の正式運用の ②。Moto さん 11/30 の答え（S Chef S1〜S2 に事務Crew の画面なし・S3〜S6 は PL と人件費の合計を見るだけ・昇格／降格はグレード履歴の確定日で日割り・従業員マスターを正・設定の承認・閲覧設定に S1〜S6）と UI案102（https://claude.ai/artifact/5ZR7QSQqvdTSGs8Fvif9W5 ）を 06:12 HST に「全部Aで」。仕様：`docs/S_GRADE_PERM_V1243_JA.md`。入れる一式：`deploy/s-grade-perm-v1243/手順.md`（SQL → 関数 → アプリ・どの順でも壊れない）。
+- アプリ：従業員マスターの 1 人の画面に Career Score 2026 Q4 の欄（`FUNERGY_CS4.eb`・GM・CEO・`cs4_assign`・肩書は候補だけ・評価中は変えない）。Career Score の一覧の「評価表を決める」はこの欄を開く・まとめて決めるは外した。承認・閲覧設定のルールに S の等級（以上／だけ・全社）。画面の表示に S の列（S Office／S Chef の切り替え・関数が `sok:1` のときだけ・初めの値は今の列の写し＋S3〜S6 は数字の画面・保存するまで効かない）。
+- SQL `20261221090000`：`so1`〜`so6`・`so1+`〜`so6+`（S Chef は `sc`）を `csq4_assign`（今の期間）から。`ar_role_label`・`ar_role_rows`・`ar_slot_errors`・`ar_role_list` を作り直し・トリガー。表が無い・読めないときは S の役割なし。work-requests の関数は変えない。
+- 関数 secure-state：`PV_COLS` に S の列・`pv_get` の `scol`（S Office × 経理・事務Crew、S Chef × Head Chef だけ）・`pv_full` の `sok`・`sasg`。1 ファイルの出力先は `deploy/s-grade-perm-v1243/`（A-2 の 1 ファイルは sha256 で固定）。
+- 試験（合成データ）：新しい 4 ファイル 15/15（本物の SQL・PGlite・本物の handler を含む）。CI の一式は `invoice-mutations`（変異の環境が要る・main でも同じか確かめ中）以外すべて成功。static pass/1243。独立レビュー・Codex のレビューはまだ。
+- 未：S の等級の日割り（③ で。グレード履歴は G だけ・評価表は期間に 1 つ）・③ 賞与の表 17 区分・④ 成長カルテ。
+
 ## 2026-11-30 v1242：KPI設定を会議タブの正に・Google の口コミをほかの KPI と同じ形に（Claude・ブランチ `claude/kpi-meeting-1242`・main `c36948f7` の上・アプリだけ・本番未反映）
 
 - 依頼：Moto さん 11/30（KPI設定を会議タブの「達成状況カード」「KPIの推移」の正に・Google の別のカードをやめる）。答え：Google の実績は「月の平均★」（Business Profile の自動、無ければ KPI設定の手入力 gAvg。Places は残せないので実績に使わない）。仕様・照合の表・試験：`docs/KPI_MEETING_V1242_JA.md`。

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,13 +17,14 @@ const D = 'deploy/growth-plan-a2/';
 const ONE = D + '4_関数_secure-state_index.ts';
 
 test('the deploy folder: copies equal their sources; the one-file secure-state is up to date and has no private part', () => {
-  assert.equal(OUT, ONE, 'the build writes into the A-2 folder');
+  // v1243 から build() は deploy/s-grade-perm-v1243/ に書く。A-2 の 1 ファイルは渡したときのまま（sha256 で固定）
+  assert.notEqual(OUT, ONE, 'the build now writes into a later folder');
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, ONE))).digest('hex'), 'c3b4fdd93afe8fcf0a651a67eaa3843368822a480852278444fdbdf4b8dd38f2', 'the A-2 one file is as handed over');
   assert.equal(rd(D + '1_最初に確認_読むだけ.sql'), rd('db/gp-precheck.sql'));
   assert.equal(rd(D + '2_SQL_育成計画とOJT.sql'), rd('supabase/migrations/20261219090000_gp_plan.sql'));
   assert.equal(rd(D + '3_確認_読むだけ.sql'), rd('db/gp-postcheck.sql'));
   assert.equal(rd(D + '戻す_SQL.sql'), rd('db/gp-rollback.sql'));
   const one = rd(ONE);
-  assert.equal(one, build(), 'run node scripts/build-secure-state-one.mjs');
   assert.ok(one.endsWith(TAIL)); assert.ok(!/^import\s/m.test(one)); assert.ok(!/verifyPin/.test(one), 'no private part');
   assert.match(one, /gpfn: 1/); assert.match(one, /cs4fn: 1/);
   for (const a of ['gp_me', 'gp_roster', 'gp_get', 'gp_plan_save', 'gp_close', 'gp_task_save', 'gp_task_act', 'gp_note', 'gp_legacy', 'gp_copy']) assert.ok(one.includes(a + ':'), a);
