@@ -6,7 +6,7 @@
 - 依頼：Q4 Career Score の正式運用の ③。Moto さん 11/30「S の賞与基準は各等級で任意で設定できる様に（G と同じ）」「S1 も対象」。UI案106（https://claude.ai/artifact/SMQaqPwhdbx6SZYcAq68ee ）の答え 07:53 HST：1 A・2 B・3 B・4 A・5 B。仕様：`docs/BONUS_S_V1244_JA.md`。
 - 1 A：② の表の G の行の下に S Chef・S Office の S1〜S6（2026 Q4 から）。2 B：まだ保存していない値は同じ数字の G の行（S3＝G3 両部門育成・S6＝G6＝G5）。S1 は G1 が対象外なので基準額は未設定。3 B：基準額が全く無い人は対象外の人の欄に「未設定」（その人を除いて確定できる）。4 A：区間はグレード履歴の確定日・数字を S の等級に読み替え。5 B：① は区間ごとに、その区間の S の等級の基準点（マスターの S1 65〜S6 95）と S の行の幅。
 - キー：基準額 `gradeBase['S_CHEF:S3']`・4 項目 `bonus_eval_rule['S_CHEF:S3|<四半期>']`。v1239 の `s4:` の決まりは使わない（入れる画面が無かった）。キャリア × グレードの層は S の行では使わない。SQL・関数は変えない。
-- 試験：`tests/bonus-s-v1244.test.mjs` 6/6・`karte-q4-v1239` の S を新しい決まりに書き直し 9/9（CI に足した）・`career-score-q4-ui` 42/42。e2e（本物の Chromium・`tests/e2e-karte-q4/`）は S の期待を直して流し直し中。static pass/1244。
+- 試験：`tests/bonus-s-v1244.test.mjs` 6/6・`karte-q4-v1239` の S を新しい決まりに書き直し 9/9（CI に足した）・`career-score-q4-ui` 42/42。e2e（本物の Chromium・`tests/e2e-karte-q4/`・模擬サーバー SS_REAL・CSQ4_DB・BC_REAL・合成データ today 2026-11-25）は S の期待を直して 44/44・pageerror 0（Q3 の前後も同じ）。CI の一式（ローカル）もすべて成功。static pass/1244。
 - 気づき：S4 の人は G4 の行と同じく ② 売上・③ FL も反映から始まる（2B）。合成データの Chef はグレード履歴 G4・評価表 S Chef S2 → 区間は S Chef S4（4A）で、文で知らせる。
 
 ## 2026-11-30 v1243：Q4 ② 従業員マスターの Career Score 2026 Q4 の欄・S1〜S6 の権限（Claude・ブランチ `claude/s-grade-perm-1243`・main `2621dde9` の上・本番未反映）

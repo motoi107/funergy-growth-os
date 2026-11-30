@@ -39,7 +39,7 @@ UI案106（https://claude.ai/artifact/SMQaqPwhdbx6SZYcAq68ee ・Design・5 枚�
 - `tests/bonus-s-v1244.test.mjs` 6（VM・本物の関数）：基準額の順・区間の読み替え・4 項目の順と出所・未設定の人・② の表・保存と権限・印。
 - `tests/karte-q4-v1239.test.mjs`：S の試験を新しい決まりに書き直した（S2 と S3 の区間で同じ総合点でも基準点が違う・保存した S の行の幅で止める・1.00 固定・幅の確認）。CI に足した。
 - `tests/career-score-q4-ui.test.mjs`：`kevCareer4` の部品に `kevSScope` を足しただけ（42/42）。
-- `tests/e2e-karte-q4/karte-q4-v1239.mjs`（本物の Chromium・模擬サーバー・本物の secure-state と bonus-close と SQL）：S の人の期待を新しい決まりに直した（要設定 → 係数が出る・S の等級の印・S Chef S4 の行と基準点 85）。結果は共有記録。
+- `tests/e2e-karte-q4/karte-q4-v1239.mjs`（本物の Chromium・模擬サーバー・本物の secure-state と bonus-close と SQL）：S の人の期待を新しい決まりに直した（要設定 → 係数が出る・S の等級の印・S Chef S4 の行と基準点 85）。44/44・pageerror 0（Q3 → Q4 → Q3 の一覧・個人ページ・記録・確定版も同じ）。合成データの today は 2026-11-25。
 
 ## 5. まだのもの・気づき
 
