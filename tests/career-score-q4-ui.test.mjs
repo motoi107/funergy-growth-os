@@ -397,7 +397,7 @@ function k4App(X) {
   vm.createContext(c);
   vm.runInContext([lineOf('var KEV3_LV'), lineOf('function kevN('), lineOf('function kevQOk('), fnSrc('kevVer'), lineOf('function kevF3('), lineOf('function kevLvOk('), fnSrc('kevRange3Bad'), lineOf('function kevCsSheetName('),
     lineOf('function kevCs4Form('), fnSrc('kevCsMissTxt'), lineOf('var KEV4_STEP='), fnSrc('kevCs4Step'), fnSrc('kevCs4Need'),
-    lineOf('var KEV4_S_SYS ='), lineOf('function kevS4Key('), fnSrc('kevS4Rule'), fnSrc('kevCareer4')].join('\n'), c);
+    lineOf('var KEV4_S_SYS ='), lineOf('function kevS4Key('), fnSrc('kevS4Rule'), lineOf('var KEV_S_SYS ='), fnSrc('kevSScope'), fnSrc('kevCareer4')].join('\n'), c);   // v1244：S の行（kevSScope）
   return c;
 }
 const RULE = { c: { on: true, lo: 0.85, hi: 1.15 } };

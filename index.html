@@ -51201,7 +51201,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1243';
+const APP_VERSION = '1244';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -77463,8 +77463,14 @@ function bonusElig(e, cfg, ctx){
      対象者の数・原資の配分・支給額・確定版と履歴への記録に入れない。例外として入れることもできない。評価・育成の記録はカルテで見られる（対象外の人の欄から開く）。
      区分は 2026 Q4 の評価表（GM・CEO が決めたもの）で決める（今の役職では決めない）。2026 Q3 までは今までどおり */
   if(bonusCs4Prep(e, ctx.qr.q)) return {ok:false, out:{k:'prep', label:'Prep（2026 Q4 の賞与は対象外）', fixed:true}, prep:true};
-  var any=bonusSegs(e, ctx.qr, ctx.d).some(function(x){ return cfg.gradeBase && cfg.gradeBase[x.g]!=null; });
-  if(!any) return {ok:false, out:null, hide:true};
+  var _bs=bonusSegs(e, ctx.qr, ctx.d).map(function(x){ return bonusSegBase(e, x.g, cfg, ctx.qr.q); });   /* v1244：S の人は S の行の基準額 */
+  var any=_bs.some(function(b){ return b.gb!=null; });
+  if(!any){
+    /* v1244（3B）：S の行の基準額が無い人は「未設定」として対象外の人の欄に出す（その人を除いて確定できる。設定 › 賞与 ② で入れると対象） */
+    var _su=_bs.filter(function(b){ return /^S_/.test(String(b.key||'')); });
+    if(_su.length) return {ok:false, out:{k:'sunset', label:'未設定：'+_su.map(function(b){ return kevScopeLabel(b.key); }).filter(function(v, i, a){ return a.indexOf(v)===i; }).join('・')+' の基準額（設定 › 賞与 ② で入れると対象）', fixed:true}, sunset:true};
+    return {ok:false, out:null, hide:true};
+  }
   var out=bonusOutReason(e, ctx.qr);
   if(!out) return {ok:true, out:null};
   if(out.hide) return {ok:false, out:out, hide:true};
@@ -77618,14 +77624,16 @@ function kbExcCardHtml(cfg, tot){
     .sort(function(a,b){ return (b.st.exc?1:0)-(a.st.exc?1:0) || String(a.e.name||'').localeCompare(String(b.e.name||'')); });
   if(!list.length) return '';
   var _anyPrep=list.some(function(x){ return x.st.out.k==='prep'; });   /* v1239 */
+  var _anyS=list.some(function(x){ return x.st.out.k==='sunset'; });   /* v1244 */
   var h='<div class="card"><div class="card-title"><i class="ti ti-user-off" style="color:var(--accent)"></i>対象外の人（途中退職・休職'+(_anyPrep?'・Prep':'')+'など）'+(locked?'<span class="tag tag-green" style="margin-left:6px;font-size:10px">確定済み</span>':'')+'</div>';
   h+='<div style="font-size:11px;color:var(--muted);margin:-2px 0 6px;line-height:1.6">四半期の途中で辞めた人は支給の対象外です（CEO 10/5）。例外として入れると、在籍していた期間を日割りで計算して一覧に入ります。'
-    +(_anyPrep?'Prep（2026 Q4 の評価表が Prep の人）は 2026 Q4 の賞与の対象外です（例外として入れられません）。名前を押すと評価・育成の記録（カルテ）を開きます。':'')+'</div>';
+    +(_anyPrep?'Prep（2026 Q4 の評価表が Prep の人）は 2026 Q4 の賞与の対象外です（例外として入れられません）。名前を押すと評価・育成の記録（カルテ）を開きます。':'')
+    +(_anyS?'「未設定」の人は、S の行（設定 › 賞与 ②）の基準額を入れると対象になります。入れるまでは除いて確定できます。':'')+'</div>';
   list.forEach(function(x){
-    if(x.st.out.k==='prep'){   /* v1239：Prep は金額を出さず、例外のボタンも出さない */
+    if(x.st.out.k==='prep' || x.st.out.k==='sunset'){   /* v1239：Prep は金額を出さず、例外のボタンも出さない。v1244：S の行の基準額が未設定の人も（入れると対象） */
       h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding:7px 0">'
         +'<button class="btn btn-secondary btn-sm" style="font-weight:700" onclick="openKarteDetail('+cscJsArg(x.e.id)+')"><i class="ti ti-user"></i> '+escapeHtml(x.e.name||'')+'</button>'
-        +'<span style="font-size:11px;color:var(--muted)">'+escapeHtml(x.st.out.label)+'</span><span style="margin-left:auto;font-size:12px;font-weight:700;color:var(--muted)">対象外</span></div>';
+        +'<span style="font-size:11px;color:'+(x.st.out.k==='sunset' ? 'var(--red)' : 'var(--muted)')+'">'+escapeHtml(x.st.out.label)+'</span><span style="margin-left:auto;font-size:12px;font-weight:700;color:'+(x.st.out.k==='sunset' ? 'var(--red)' : 'var(--muted)')+'">'+(x.st.out.k==='sunset' ? '未設定' : '対象外')+'</span></div>';
       return;
     }
     var e=x.e, b=bonusForEmp(e, cfg), on=!!x.st.exc;
@@ -77865,6 +77873,14 @@ function bonusSetRate(v){ var c=kbCfg(); c.poolRate=Math.max(0,(parseFloat(v)||0
 function bonusSetQuarter(v){ var c=kbCfg();
   if(Number(c.profit)>0 && !c.profitQ) c.profitQ=String(c.quarter||'').trim();   /* v1042: 今までの経常利益は、そのとき選んでいた四半期のもの */
   var _qq=_bonusQParse(v); c.quarter=_qq?(_qq.y+'-Q'+_qq.q):String(v||'').trim(); kbSave(c); kbRefresh(); }   /* v1058: 2026-Q3 の形にそろえる（四半期ごとの記録のキー） */
+/* v1244（UI案106）：S の行の基準額。空欄にすると、同じ数字の G の行と同じに戻す（S1 は未設定）。変えられるのは GM・CEO（画面の欄も同じ） */
+function bonusSetSBase(sk, v){
+  if(!kevSScope(sk) || !kevCanEdit()) return;
+  var c=kbCfg(), t=String(v==null ? '' : v).replace(/[$, ]/g,'').trim();
+  if(t===''){ delete c.gradeBase[sk]; }
+  else { var n=parseFloat(t); if(!isFinite(n) || n<0){ showToast('基準額は 0 以上の数で入れてください','warning'); kbRefresh(); return; } c.gradeBase[sk]=n; }
+  kbSave(c); kbRefresh();
+}
 function bonusSetGradeBase(g,v){ var c=kbCfg(); c.gradeBase[g]=Math.max(0,parseFloat(String(v).replace(/[, ]/g,''))||0); kbSave(c); kbRefresh(); }
 function bonusSetCs(which,v){ var c=kbCfg(); c[which]=parseFloat(v)||0; kbSave(c); kbRefresh(); }
 function bonusSetStoreScore(sid,v){ var c=kbCfg(); c.storeScore=c.storeScore||{}; var n=parseFloat(String(v).replace(/[%, ]/g,'')); if(isNaN(n)){ delete c.storeScore[sid]; } else { c.storeScore[sid]=Math.max(0,n); } kbSave(c); kbRefresh(); }
@@ -80713,8 +80729,42 @@ function kevStamp(rec, prev){ rec.at=kevNow(); rec.by=kevMe(); rec._at=Math.max(
 function kevCanEdit(){ return ['gm','ceo'].indexOf(curRole)>=0; }
 function kevIsSelf(e){ var me=kevMe(); return !!(e && e.name && me && e.name===me); }
 function kevCanEditEmp(e){ return kevCanEdit() && !!e && !kevIsSelf(e); }
+/* v1244（UI案106・Moto さん 11/30「1A 2B 3B 4A 5B」・S の賞与基準は等級ごとに任意（G と同じ）・S1 も対象）：
+   2026 Q4 から、評価表（Career Score 2026 Q4）が S Chef／S Office の人は、賞与の基準額と 4 項目を「S Chef S3」などの S の行で決める。
+   ・区間はグレード履歴の確定日で区切り、数字を S の等級に読み替える（G2 → G3 は S2 → S3・4A）。
+   ・S の行をまだ保存していない値は、同じ数字の G の行の値（S3 は G3 の両部門育成の行・基準額は G3）を使う（2B）。G1 の行は対象外なので S1 は入れるまで未設定。
+   ・基準額が無い区間は対象外（その日数は 0）。基準額が全く無い人は「未設定」で対象外の人の欄（その人を除いて確定できる・3B）。
+   ・① は区間ごと：その区間の S の等級の基準点（評価表マスターの S の基準点）とその行の幅（5B）。総合点は確定・公開した評価 1 つ。
+   キー：基準額 cfg.gradeBase['S_CHEF:S3']・4 項目 bonus_eval_rule['S_CHEF:S3|<四半期>']（G の行と同じ形） */
+var KEV_S_SYS = {S_CHEF:'S Chef', S_OFFICE:'S Office'};
+function kevSScope(scope){
+  var m=/^(S_CHEF|S_OFFICE):S([1-6])$/.exec(String(scope||''));
+  return m ? {sys:m[1], n:+m[2], grade:'S'+m[2], g:'G'+m[2], gf:(m[2]==='3' ? 'G3-op' : 'G'+m[2]), label:KEV_S_SYS[m[1]]+' S'+m[2]} : null;
+}
+/* 2026 Q4 の評価表の区分が S Chef／S Office なら、その区分（読めない・決めていない・ほかの四半期は ''） */
+function kevSSysOf(e, q){
+  try{ var F=window.FUNERGY_CS4, sy=(F && typeof F.sysOf==='function') ? F.sysOf(e, q) : ''; return KEV_S_SYS[sy] ? sy : ''; }catch(err){ return ''; }
+}
+/* 区間の基準額。{gb（無ければ null）, key（S の行か G）, src：'s'＝S の行・'g'＝同じ数字の G の行（2B）・'none'} */
+function bonusSegBase(e, g, cfg, q){
+  var n=ghNormG(g), gbm=(cfg && cfg.gradeBase) || {}, sy=n ? kevSSysOf(e, q) : '';
+  if(sy){
+    var sk=sy+':S'+n.slice(1);
+    if(gbm[sk]!=null) return {gb:Number(gbm[sk])||0, key:sk, src:'s'};
+    if(gbm[n]!=null && n!=='G1') return {gb:Number(gbm[n])||0, key:sk, src:'g'};
+    return {gb:null, key:sk, src:'none'};
+  }
+  return (n && gbm[n]!=null) ? {gb:Number(gbm[n])||0, key:n, src:'g'} : {gb:null, key:n, src:'none'};
+}
+/* v1244：査定一覧の区間の印（S の人は S の等級） */
+function kevSegBadge(x){
+  var ss=kevSScope(x && x.key);
+  if(!ss) return ghBadge(x && x.g);
+  return '<span style="display:inline-block;background:'+(ss.sys==='S_CHEF' ? '#ca8a04' : '#7c3aed')+';color:#fff;font-weight:800;border-radius:6px;padding:1px 7px;font-size:11px">'+ss.grade+'</span> <span style="font-size:10.5px">'+escapeHtml(KEV_S_SYS[ss.sys])+'</span>';
+}
 function kevScopeLabel(scope){
   if(scope==='_common') return '共通設定';
+  var _ss=kevSScope(scope); if(_ss) return _ss.label;   /* v1244 */
   if(String(scope).indexOf('G3-')===0) return 'G3 '+((typeof cscTrackName==='function') ? cscTrackName(String(scope).slice(3)) : String(scope).slice(3));
   return String(scope||'');
 }
@@ -80891,7 +80941,13 @@ function kevRuleFor(scope, q, empId, sim, cfg, force2, cgx){   /* v1103：cgx＝
   var simC=!!(sim && sim.set && sim.set.c && typeof sim.set.c==='object' && kevN(sim.set.c.b8)), noCB=function(F0, same){ return (simC && same) ? Object.assign({}, F0||{}, {noCBase:true}) : F0; };
   if(cm) kevMerge(R, cm.set, 'common', M, noCB(FC, sim && sim.level==='common'));
   if(sim && sim.level==='common') kevMerge(R, sim.set, 'common', M, FC);
-  if(scope) kevMerge(R, gen3 ? kevGradeDefaults3(scope) : (gen2 ? kevGradeDefaults2(scope) : kevGradeDefaults(scope)), 'gradeDef', M);
+  var SS=kevSScope(scope), dScope=SS ? SS.gf : scope;   /* v1244：S の行の初めの値は同じ数字の G の行（2B） */
+  if(scope) kevMerge(R, gen3 ? kevGradeDefaults3(dScope) : (gen2 ? kevGradeDefaults2(dScope) : kevGradeDefaults(dScope)), SS ? 'gfall' : 'gradeDef', M);
+  var gfv=null;
+  if(SS){
+    var gf5=(SS.gf==='G6') ? kevVer(all, 'G5', q) : null; if(gf5) kevMerge(R, gf5.set, 'gfall', M, FR);
+    gfv=kevVer(all, SS.gf, q); if(gfv) kevMerge(R, gfv.set, 'gfall', M, FR);
+  }
   var g5=(scope==='G6') ? kevVer(all, 'G5', q) : null;   /* G6 は G5 と同じ（Motoさん 10/11）：G6 で別に決めていない値は G5 の設定 */
   if(g5) kevMerge(R, g5.set, 'g5', M, noCB(FR, sim && sim.level==='grade' && sim.scope==='G5' && scope==='G6'));
   if(sim && sim.level==='grade' && sim.scope==='G5' && scope==='G6') kevMerge(R, sim.set, 'g5', M, FR);
@@ -80900,7 +80956,7 @@ function kevRuleFor(scope, q, empId, sim, cfg, force2, cgx){   /* v1103：cgx＝
   /* v1103（Motoさん 10/21 13:52 の回答 2・3・9）：部門別の専門職・オフィス用 Career Score の人は、2026 Q3 から「キャリア × グレード」の層（グレード・職種の設定より細かく、個人設定より粗い）。
      ① の基準得点・1 段はこの層の値だけを使う（専門職は通常グレードの値で代わりに計算しない＝kevCsBase）。G5 の専門職は ① を反映（初期値） */
   var cg=null, cgv=null;
-  if(gen3 && typeof cgAtScope==='function'){
+  if(gen3 && typeof cgAtScope==='function' && !SS){   /* v1244：S の行は S の表だけ（キャリア × グレードの層は使わない） */
     cg=cgAtScope(empId ? cgOfId(empId) : (cgx || null), scope);
     if(cg){
       if(cg.g==='G5' || cg.g==='G6') kevMerge(R, {c:{on:true}}, 'careerDef', M);
@@ -80923,7 +80979,7 @@ function kevRuleFor(scope, q, empId, sim, cfg, force2, cgx){   /* v1103：cgx＝
     if(scope) lz(all, scope, gr, 'grade', simC && sim.level==='grade' && sim.scope===scope);
     if(empId) lz(ovAll, empId, ov, 'person', !!(sim && sim.level==='person' && sim.empId===empId && (simC || (sim.replace && !(sim.set && sim.set.c && typeof sim.set.c==='object')))));   /* 外す試算：① が残るなら ① は見る（独立レビュー 5db2653 の P3） */
   }
-  return {r:R, src:M, ovr:ov, grade:gr, g5:g5, common:cm, scope:scope, gen3:gen3, csLost:lost, cg:cg, cgv:cgv};
+  return {r:R, src:M, ovr:ov, grade:gr, g5:g5, common:cm, scope:scope, gen3:gen3, csLost:lost, cg:cg, cgv:cgv, ss:SS, gfv:gfv};
 }
 /* 項目ごとの出所（個人 > グレード > 共通） */
 function kevItemSrc(src, item){
@@ -80932,11 +80988,12 @@ function kevItemSrc(src, item){
   if(lv.indexOf('person')>=0) return 'person';
   if(lv.indexOf('career')>=0 || lv.indexOf('careerDef')>=0) return 'career';   /* v1103 */
   if(lv.indexOf('grade')>=0) return 'grade';
+  if(lv.indexOf('gfall')>=0) return 'gfall';   /* v1244：S の行で、同じ数字の G の行の値 */
   if(lv.indexOf('g5')>=0) return 'g5';
   if(lv.indexOf('gradeDef')>=0) return 'grade';
   return 'common';
 }
-function kevSrcLabel(src, scope){ if(src==='s4') return 'S の区分 × 等級の決まり'; if(src==='career') return 'キャリア × グレードの設定';   /* v1239 */ return src==='person' ? '個人設定' : (src==='grade' ? kevScopeLabel(scope)+' の設定' : (src==='g5' ? 'G5 の設定（G6 も同じ）' : '共通設定')); }
+function kevSrcLabel(src, scope){ if(src==='s4') return 'S の区分 × 等級の決まり'; var _ss=kevSScope(scope); if(src==='gfall') return (_ss ? kevScopeLabel(_ss.gf)+' と同じ（初期値）' : '初期値'); if(src==='career') return 'キャリア × グレードの設定';   /* v1239 */ return src==='person' ? '個人設定' : (src==='grade' ? kevScopeLabel(scope)+' の設定' : (src==='g5' ? 'G5 の設定（G6 も同じ）' : '共通設定')); }
 
 /* ---- この四半期に新しい式を使うか ---- */
 function kevSnapOk(d){ return !!(d && d.locked && d.evSnap && typeof d.evSnap==='object' && d.evSnap.lk===String(d.lockedAt)+'|'+String(d.lockedBy)); }
@@ -80977,6 +81034,8 @@ function kevStoresExtra(cfg){
 /* ---- 区間の職種（G3）と scope ---- */
 function kevScopeOf(e, seg, q){
   var g=ghNormG(seg.g);
+  var _sy=g ? kevSSysOf(e, q) : '';   /* v1244（4A）：S の人は区間のグレードの数字を S の等級に読み替える */
+  if(_sy) return {key:_sy+':S'+g.slice(1), g:g, s:_sy};
   if(g!=='G3') return {key:g, g:g};
   var ev=(typeof bonusSegEval==='function') ? bonusSegEval(e, seg) : null;
   if(ev && ev.track && CSC_TRACK_NAME[ev.track]) return {key:'G3-'+ev.track, g:g, track:ev.track, trackSrc:'grade'};
@@ -81588,11 +81647,12 @@ function kevBonusForEmp(e, cfg, kv, sim){
   if(kv.snap) return kevFromSnap(e, cfg, kv);
   var pm=kevPayOf(kv, e.id);   /* v1116：無条件で基準額・特別報酬（ボーナスの締めの記録） */
   if(pm && pm.base) return kevBaseOnly(e, cfg, kv, pm);
-  var qr=kv.qr, g=ghNormG(empGrade(e)), base=(cfg.gradeBase && cfg.gradeBase[g]!=null) ? Number(cfg.gradeBase[g])||0 : 0;
+  var qr=kv.qr, g=ghNormG(empGrade(e)), _b0=bonusSegBase(e, g, cfg, kv.q), base=(_b0.gb!=null) ? _b0.gb : 0;   /* v1244：S の人は S の行 */
   var segs=bonusSegs(e, qr, kv.d), out=[], total=0, prBase=0, blocked=null, miss=[], notDone=false, anyEl=false, firstInfo=null;
   segs.forEach(function(x){
-    var sg=ghNormG(x.g), gb=(cfg.gradeBase && cfg.gradeBase[sg]!=null) ? Number(cfg.gradeBase[sg])||0 : null, el=(gb!=null);
-    var o={g:sg, from:x.from, to:x.to, days:x.days, elig:el, gbase:(el ? gb : 0), pr:(el ? gb*x.days/qr.n : 0), noHist:!!x.noHist, rec:x.rec||null, prev:x.prev||null, amount:0};
+    var sg=ghNormG(x.g), _b=bonusSegBase(e, sg, cfg, kv.q), gb=_b.gb, el=(gb!=null);
+    var o={g:sg, from:x.from, to:x.to, days:x.days, elig:el, gbase:(el ? gb : 0), pr:(el ? gb*x.days/qr.n : 0), noHist:!!x.noHist, rec:x.rec||null, prev:x.prev||null, amount:0,
+      bkey:_b.key, bsrc:_b.src, sUnset:(!el && /^S_/.test(String(_b.key||'')))};   /* v1244：S の行の基準額が無い区間は「未設定」（3B：その日数は除く） */
     if(!el){ out.push(o); return; }
     anyEl=true;
     var I=kevSegItems(e, x, kv, sim);
@@ -81660,11 +81720,12 @@ function kevPayAttach(r, pm){
   return r;
 }
 function kevBaseOnly(e, cfg, kv, pm){
-  var qr=kv.qr, g=ghNormG(empGrade(e)), base=(cfg.gradeBase && cfg.gradeBase[g]!=null) ? Number(cfg.gradeBase[g])||0 : 0;
+  var qr=kv.qr, g=ghNormG(empGrade(e)), _b0=bonusSegBase(e, g, cfg, kv.q), base=(_b0.gb!=null) ? _b0.gb : 0;   /* v1244：S の人は S の行 */
   var out=[], total=0, prBase=0, anyEl=false;
   bonusSegs(e, qr, kv.d).forEach(function(x){
-    var sg=ghNormG(x.g), gb=(cfg.gradeBase && cfg.gradeBase[sg]!=null) ? Number(cfg.gradeBase[sg])||0 : null, el=(gb!=null);
-    var o={g:sg, from:x.from, to:x.to, days:x.days, elig:el, gbase:(el ? gb : 0), pr:(el ? gb*x.days/qr.n : 0), noHist:!!x.noHist, rec:x.rec||null, prev:x.prev||null, baseOnly:true, amount:0};
+    var sg=ghNormG(x.g), _b=bonusSegBase(e, sg, cfg, kv.q), gb=_b.gb, el=(gb!=null);
+    var o={g:sg, from:x.from, to:x.to, days:x.days, elig:el, gbase:(el ? gb : 0), pr:(el ? gb*x.days/qr.n : 0), noHist:!!x.noHist, rec:x.rec||null, prev:x.prev||null, baseOnly:true, amount:0,
+      bkey:_b.key, bsrc:_b.src, sUnset:(!el && /^S_/.test(String(_b.key||'')))};
     if(el){ anyEl=true; o.amount=Math.round(o.pr); total+=o.amount; prBase+=o.pr; }
     out.push(o);
   });
@@ -83131,7 +83192,7 @@ function kevRuleOpen(scope, part){
   if(!kevCanEdit()){ showToast('変えられるのは GM・CEO です','warning'); return; }
   var q=kv ? kv.q : KEV_START, R=JSON.parse(JSON.stringify(kevRuleFor(scope==='_common' ? null : scope, q, null, null, cfg).r));
   window._kevForm={kind:'rule', scope:scope, part:part, pre:'kevf-', q:q};
-  if(kevGen3(q) && part==='c' && scope!=='_common'){   /* v1099：店舗用の評価表の満点・初期値（G6 は G5 の値） */
+  if(kevGen3(q) && part==='c' && scope!=='_common' && !kevSScope(scope)){   /* v1099：店舗用の評価表の満点・初期値（G6 は G5 の値）。v1244：S の行は Q4 の評価表の基準点なので使わない */
     var _d=kevCsDefBase(scope), _RF0=kevRuleFor(scope, q, null, null, cfg), _kB=kevCsPick(_RF0.r, _RF0, 'bp'), _kS=kevCsPick(_RF0.r, _RF0, 'bs'), _ob=_kB.src==='grade', _os=_kS.src==='grade';
     var _inh=function(f, dv){ if(scope==='G6'){ var _R5=kevRuleFor('G5', q, null, null, cfg), n=kevCsPick(_R5.r, _R5, f).v; if(n!=null) return n; } return dv; };
     var _cur=function(f, dv){ var n=kevCsPick(_RF0.r, _RF0, f).v; return (n!=null) ? n : dv; };
@@ -83141,6 +83202,7 @@ function kevRuleOpen(scope, part){
   }
   openModal('<div class="modal-title"><i class="ti ti-settings"></i> '+escapeHtml(kevScopeLabel(scope))+(scope==='_common' ? (part==='j' ? '' : '（会社共通の初期値）') : ' の設定')+' ・ '+escapeHtml(kevPartLabel(part))+' <button class="modal-close" onclick="closeModalDirect()">×</button></div>'
     +((scope==='_common' && part!=='j') ? '<div style="font-size:11px;color:var(--muted);margin-bottom:8px">グレード・職種で決めていない値に使います（グレード・職種の設定と個人設定が優先）。</div>' : '')
+    +(kevSScope(scope) ? '<div style="font-size:11px;color:var(--muted);margin-bottom:8px">'+escapeHtml(kevScopeLabel(scope))+' でまだ保存していない値は、'+escapeHtml(kevScopeLabel(kevSScope(scope).gf))+' の行と同じです。ここで保存すると、この項目だけ '+escapeHtml(kevScopeLabel(scope))+' の設定になります（G の行を変えても変わりません）。① の基準点は Career Score 2026 Q4 の '+escapeHtml(kevScopeLabel(scope))+' の基準点です。</div>' : '')
     +(scope==='G6' ? '<div style="font-size:11px;color:var(--muted);margin-bottom:8px">G6 は G5 と同じ設定を使います。ここで保存すると、この項目だけ G6 の設定になります（G5 を変えても G6 のこの項目は変わらなくなります）。</div>' : '')
     +kevFormHtml(part, R, 'kevf-', scope==='_common')
     +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><label style="display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)">適用開始<select id="kevf-from" class="form-select" style="width:auto;font-size:16px" onchange="kevFormPreview()">'+kevQOpts(q).map(function(x){ return '<option'+(x===q ? ' selected' : '')+'>'+x+'</option>'; }).join('')+'</select></label>'
@@ -83252,7 +83314,7 @@ function kevOvrSave(empId, from, set, why, what){
   return kevPutVer('bonus_eval_ovr', kevOvrAll(), empId, from, set, why, what, Object.keys(set));
 }
 function kevRuleSave(scope, from, set, why, what){
-  if(!kevCanEdit() || (scope!=='_common' && KEV_SCOPES.indexOf(scope)<0)) return false;
+  if(!kevCanEdit() || (scope!=='_common' && KEV_SCOPES.indexOf(scope)<0 && !kevSScope(scope))) return false;   /* v1244：S の行も */
   if(scope==='_common'){   /* 会社共通では「反映・固定」と ① の幅は決めない（グレード・職種ごと） */
     set=JSON.parse(JSON.stringify(set||{}));
     ['c','s','f','p'].forEach(function(p){ if(set[p] && typeof set[p]==='object') delete set[p].on; });
@@ -83297,6 +83359,7 @@ function kevRuleCardHtml(cfg){
   if(gen3) h+='<div style="font-size:11px;color:var(--muted);line-height:1.7;margin:-2px 0 8px">'+escapeHtml(q)+' からは：G2・G3 は ① Career Score（総合点）、G4 は ① ② 売上 ③ FL、G5・G6 は ② 売上 ④ 利益（店舗管理利益）が初期値。各項目は「賞与に反映」（係数の幅を 0.85・0.90・0.95・1.00・1.05・1.10・1.15 から選ぶ）か「1.00 固定」で、押すと変えられます（理由と適用開始の四半期を残す）。① の基準得点と総合点 → 係数の表は下の ②（Career Score）、②③④ の段の決め方は ③。前の版（v1098 まで）で保存した ① の幅（グレード係数の幅を写したもの）は使わず、0.85〜1.15 から始めます。カテゴリーごとの基準ラインは昇格の判定だけに使います。</div>';
   else if(g2) h+='<div style="font-size:11px;color:var(--muted);line-height:1.7;margin:-2px 0 8px">'+escapeHtml(q)+' からは CEO の指示書の決め方：G2・G3 は ① Career Score、G4 は ① ② 売上 ③ FL、G5・G6 は ② 売上 ④ 利益（店舗管理利益）が初期値。各項目は「賞与に反映（係数の幅）」か「1.00 固定」で、押すと変えられます（理由と適用開始の四半期を残す）。どの達成率・差で下限・上限になるかは ③ 判定の決まり（会社共通）。前の版（v1068 まで）で保存した「反映・固定」と ②③④ の幅は使わず、この初期値から始めます（① の幅は今のまま。前の版の個人設定は、初期値とわざと変えた「反映・固定」だけ引き継ぎ）。基準ライン（Career Score）は昇格の判定だけに使います。</div>';
   else h+='<div style="font-size:11px;color:var(--muted);line-height:1.7;margin:-2px 0 8px">各項目は「賞与に反映（係数の幅）」か「1.00 固定」。1.00 固定でも評価・記録はします。押すと決め方（何点・何％で何倍か）を変えられます。G2・G3 の ②③④ と G4 の ④ は、店舗の数字で直接増減させない（1.00 固定）。G6 も G5 と同じ設定（10/11）。基準ライン（Career Score）は昇格の判定だけに使い、賞与には使いません。</div>';
+  h+='<!--kev-s-unset-->';
   h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:860px"><thead><tr style="background:var(--surface2);text-align:left">'
     +['グレード・職種','基準額（$）','① Career','② 売上','③ FL','④ 利益','出所'].map(function(x){ return '<th style="padding:7px 8px;font-size:10.5px;color:var(--muted);white-space:nowrap">'+x+'</th>'; }).join('')+'</tr></thead><tbody>';
   var g3=false;
@@ -83319,6 +83382,33 @@ function kevRuleCardHtml(cfg){
       +chip('c')+chip('s')+chip('f')+chip('p')
       +'<td style="padding:6px 8px;font-size:10.5px;color:var(--muted);white-space:nowrap">'+(gr ? '保存済み（'+escapeHtml(gr.from)+'〜）' : (key==='G6' && RF.g5 ? 'G5 と同じ（G5 '+escapeHtml(RF.g5.from)+'〜）' : (key==='G6' ? 'G5 と同じ（初期値）' : '初期値')))+((key==='G6' && gr) ? '・決めていない項目は G5 と同じ' : '')+'</td></tr>';
   });
+  /* v1244（UI案106 の 1 A・2 B）：2026 Q4 から、G の行の下に S Chef・S Office の S1〜S6（列は G と同じ）。まだ保存していない値は同じ数字の G の行と同じ（S1 の基準額は G1 が対象外なので未設定） */
+  var _q4s=false; try{ _q4s=!!(window.FUNERGY_CS4 && FUNERGY_CS4.bonusQ && FUNERGY_CS4.bonusQ(q)); }catch(err){ _q4s=false; }
+  if(_q4s){
+    var _M=window.FUNERGY_CSQ4_MASTER, _un=[];
+    [['S_CHEF','S Chef（調理の専門職）'], ['S_OFFICE','S Office（経理・人事の専門職）']].forEach(function(f){
+      h+='<tr style="border-top:2px solid var(--border);background:var(--surface2)"><td colspan="7" style="padding:7px 8px;font-weight:700;font-size:12px">'+escapeHtml(f[1])+'</td></tr>';
+      for(var n=1; n<=6; n++){
+        var sk=f[0]+':S'+n, SS=kevSScope(sk), gbm=cfg.gradeBase||{}, own=(gbm[sk]!=null), gfb=(n>1 && gbm['G'+n]!=null) ? Number(gbm['G'+n]) : null;
+        var RF=kevRuleFor(sk, q, null, null, cfg), R=RF.r, gr=RF.grade;
+        if(!own && gfb==null) _un.push(SS.label);
+        var bph=(!own && gfb!=null) ? ' placeholder="'+escapeHtml('G'+n+' と同じ '+gfb)+'"' : (!own ? ' placeholder="未設定"' : '');
+        var base='<input class="form-input" style="width:110px;text-align:right;font-size:16px;padding:4px 7px'+((!own && gfb==null) ? ';border-color:var(--red)' : '')+'" inputmode="decimal" aria-label="'+escapeHtml(SS.label)+' 基準額"'+dis+bph+' value="'+(own ? escapeHtml(String(Number(gbm[sk]))) : '')+'" onchange="bonusSetSBase(\''+sk+'\',this.value)">'
+          +((!own && gfb==null) ? '<div style="font-size:10px;color:var(--red);font-weight:700">未設定</div>' : (!own ? '<div style="font-size:10px;color:var(--muted)">G'+n+' と同じ</div>' : ''));
+        var chip=function(it){
+          var v=R[it], txt=(v.on===false) ? '1.00 固定' : ('反映 '+kevF2(v.lo)+'〜'+kevF2(v.hi)), extra='', rb=gen3 ? kevRange3Bad(v) : '';
+          if(it==='c' && _M && _M.base && _M.base.S) extra+='<div style="font-size:10px;color:var(--muted)">基準 '+escapeHtml(String(_M.base.S[String(n)]))+' 点（2026 Q4）</div>';
+          if(rb) extra+='<div style="font-size:10px;color:var(--red);font-weight:700">設定の確認が必要（選び直す）</div>';
+          return '<td style="padding:6px 8px"><button class="kev-chip'+(v.on===false ? '' : ' on')+'"'+(rb ? ' style="border-color:var(--red);color:var(--red)"' : '')+dis+' onclick="kevRuleOpen(\''+sk+'\',\''+it+'\')">'+txt+'</button>'+extra+'</td>';
+        };
+        h+='<tr style="border-top:1px solid var(--border)"><td style="padding:7px 8px;white-space:nowrap"><span class="badge" style="background:'+(f[0]==='S_CHEF' ? '#ca8a04' : '#7c3aed')+';color:#fff;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700">S'+n+'</span> '+escapeHtml(SS.label)+'</td><td style="padding:6px 8px">'+base+'</td>'
+          +chip('c')+chip('s')+chip('f')+chip('p')
+          +'<td style="padding:6px 8px;font-size:10.5px;color:var(--muted);white-space:nowrap">'+(gr ? '保存済み（'+escapeHtml(gr.from)+'〜）・決めていない項目は '+escapeHtml(kevScopeLabel(SS.gf))+' と同じ' : escapeHtml(kevScopeLabel(SS.gf))+' と同じ（初期値）')+'</td></tr>';
+      }
+    });
+    h+='<tr style="border-top:1px solid var(--border)"><td style="padding:7px 8px;white-space:nowrap"><span style="background:#166534;color:#fff;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700">P</span> Prep</td><td colspan="6" style="padding:6px 8px;font-size:11px;color:var(--muted)">賞与の対象外（評価のみ）</td></tr>';
+    if(_un.length) h=h.replace('<!--kev-s-unset-->', '<div style="padding:8px 12px;border:1px solid #fca5a5;background:#fef2f2;border-radius:8px;font-size:12px;color:#b42318;margin:0 0 8px"><b>未設定 '+_un.length+'</b>：'+escapeHtml(_un.join('・'))+'（基準額を入れるまで、その等級の人は賞与の対象外の欄に「未設定」と出ます。ほかの人は確定できます）</div>');
+  }
   h+='</tbody></table></div>';
   h+='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:11px;color:var(--muted)">昇格の基準ライン（Career Score・賞与には使わない）：'
     +['G2','G3-op','G3-sv','G3-kt','G4','G5'].map(function(k){ return '<button class="btn btn-secondary btn-sm"'+dis+' onclick="openCscModal(\''+k+'\')">'+escapeHtml(kevScopeLabel(k))+'</button>'; }).join('')+'</div>';
@@ -83356,7 +83446,7 @@ function kevListTableHtml(cfg, tot, V){
   var right={'基準額（日割り）':1,'調整前':1,'調整後':1,'通常賞与額':1,'特別報酬':1,'最終支給額':1};
   var h='<div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12px;min-width:'+(bcV ? 1180 : 900)+'px">';
   h+='<thead><tr style="background:var(--surface2);text-align:left">'+cols.map(function(x){ return '<th style="padding:7px 8px;font-size:10.5px;color:var(--muted);white-space:nowrap'+(right[x] ? ';text-align:right' : '')+'">'+x+'</th>'; }).join('')+'</tr></thead><tbody>';
-  if(!tot.rows.length) h+='<tr><td colspan="'+cols.length+'" style="padding:18px;text-align:center;color:var(--muted)">対象者（G2 以上・在籍）がいません</td></tr>';
+  if(!tot.rows.length) h+='<tr><td colspan="'+cols.length+'" style="padding:18px;text-align:center;color:var(--muted)">対象者（G2 以上・S1 以上・在籍）がいません</td></tr>';
   tot.rows.forEach(function(r){
     var e=r.e, b=r.b, el=(b.segs||[]).filter(function(x){ return x.elig; }), st=kevPersonState(e, b, kv), fin=kevFinalOf(tot, e), ov=kv.snap ? null : kevVer(kevOvrAll(), e.id, kv.q);
     var cf=(b.payMode==='base') ? '<span style="color:var(--accent);font-weight:700">基準額支給</span><div style="font-size:10.5px;color:var(--muted)">評価の計算なし（評価の記録はそのまま）</div>' : el.map(function(x){   /* v1116 */
@@ -83369,7 +83459,7 @@ function kevListTableHtml(cfg, tot, V){
       +'<td style="padding:7px 8px"><b>'+escapeHtml(e.name||'')+'</b><div style="font-size:10.5px;color:var(--muted)">'+((typeof empTitleHtml==='function') ? empTitleHtml(e,{noBadge:true, plain:true}) : escapeHtml(e.title||''))+'</div>'
       +'<button class="btn btn-secondary btn-sm kev-go" style="margin-top:4px;padding:2px 8px;font-size:11px" onclick="event.stopPropagation();kevOpenPerson('+cscJsArg(e.id)+',false)"><i class="ti ti-user"></i> 個人ページ</button></td>'   /* v1075：行を押すと個別評価（今までどおり） */
       +'<td style="padding:7px 8px;font-size:11.5px">'+escapeHtml(kevStoreNames(b.stores) || '—')+'<div style="font-size:10px;color:var(--muted)">'+escapeHtml(b.storeSrc==='person' ? '個人設定' : (b.storeSrc==='manual' ? '手動指定' : (b.storeBasis||'自動')))+'</div></td>'
-      +'<td style="padding:7px 8px;white-space:nowrap">'+el.map(function(x){ return ghBadge(x.g)+(x.track ? ' <span style="font-size:10.5px">'+escapeHtml(cscTrackName(x.track))+'</span>' : '')+'<div style="font-size:10px;color:var(--muted)">'+escapeHtml(ghMD(x.from)+'〜'+ghMD(x.to))+'・'+x.days+' 日</div>'; }).join('')+'</td>'
+      +'<td style="padding:7px 8px;white-space:nowrap">'+el.map(function(x){ return kevSegBadge(x)+(x.track ? ' <span style="font-size:10.5px">'+escapeHtml(cscTrackName(x.track))+'</span>' : '')+'<div style="font-size:10px;color:var(--muted)">'+escapeHtml(ghMD(x.from)+'〜'+ghMD(x.to))+'・'+x.days+' 日</div>'; }).join('')+'</td>'
       +'<td style="padding:7px 8px;text-align:right;white-space:nowrap">'+kevUsd(el.reduce(function(a, x){ return a+(Number(x.pr)||0); }, 0))+'</td>'
       +'<td style="padding:7px 8px;white-space:nowrap">'+cf+'</td>'
       +'<td style="padding:7px 8px;white-space:nowrap"><span class="tag" style="color:'+st.c+'">'+escapeHtml(st.t)+'</span></td>'
@@ -83986,14 +84076,18 @@ function kevCareer4(e, seg, R, RF, kv, scope){
   var F=window.FUNERGY_CS4, X=null;
   try{ X=(F && F.bonusRow) ? F.bonusRow(e, kv && kv.q) : null; }catch(err){ X=null; }
   X=X || {code:'off'};
-  var S4=(X.ok && KEV4_S_SYS[X.system]) ? kevS4Rule(X.system, X.grade, kv && kv.q) : null;   /* v1239 */
-  var r=S4 ? S4.r : R.c, miss=[], rb=(S4 && S4.need) ? '' : kevRange3Bad(r);
+  /* v1244（UI案106 の 2B・5B）：S の人は区間の S の行（設定 › 賞与 ②・まだ保存していない値は同じ数字の G の行）の幅と、区間の S の等級の基準点。
+     v1239 の「S の区分 × 等級の決まり（s4:）」は入れる画面が無かったので使わない */
+  var SS=kevSScope(scope), _M=window.FUNERGY_CSQ4_MASTER, _sBp=(SS && _M && _M.base && _M.base.S) ? kevN(_M.base.S[String(SS.n)]) : null;
+  var S4=(SS && X.ok && KEV4_S_SYS[X.system]) ? {key:scope, from:((RF && RF.grade) ? RF.grade.from : null), need:(_sBp==null ? SS.label+' の基準点が評価表マスターにありません' : ''), fixed:R.c.on===false,
+    sys:SS.sys, grade:SS.grade, evalGrade:X.grade||null, gfall:!(RF && RF.grade), gf:SS.gf} : null;
+  var r=R.c, miss=[], rb=(S4 && S4.need) ? '' : kevRange3Bad(r);
   var T={sheet:'cs4', src:'cs4', label:kevCsSheetName('cs4'), un:0, cats:[], keys:[], max:100, score:null, exact:null, frozen:true, date:'', by:''};
   if(X.ok){ T.score=X.score; T.exact=X.exact; T.date=X.date||''; T.cs4={id:X.id, rev:X.rev, system:X.system, grade:X.grade||null, type:X.type||null}; }
   else { T.missing='cs4_'+(X.code||'off'); if(X.pub) T.pub=X.pub; if(X.asg) T.asg=X.asg; }
-  var B={bp:X.ok ? X.base : null, bs:KEV4_STEP, sheet:'cs4', max:100, storeMax:100, srcBp:'cs4', srcBs:'cs4', derived:false};
+  var B={bp:X.ok ? (S4 ? _sBp : X.base) : null, bs:KEV4_STEP, sheet:'cs4', max:100, storeMax:100, srcBp:'cs4', srcBs:'cs4', derived:false};
   if(T.missing) miss.push('① '+kevCsMissTxt(T));
-  if(S4 && S4.need) miss.push('① 要設定：'+KEV4_S_SYS[X.system]+' '+X.grade+' の賞与 ① の決まり（'+S4.need+'）。G の係数は使いません。会社が決めるまで、この人の ① は出しません（設定の確認が必要・仮の値では解消しません）');
+  if(S4 && S4.need) miss.push('① '+S4.need+'（設定の確認が必要）');
   if(rb) miss.push('① '+rb+'（設定の確認が必要：設定タブ ② か個人設定で選び直してください）');
   var st=null, raw=null, coef=null, capped=false, nxt=null;
   if(X.ok){
@@ -84008,15 +84102,16 @@ function kevCareer4(e, seg, R, RF, kv, scope){
   /* G の人：グレード履歴の区間の等級と、2026 Q4 の評価表の等級が違うときは知らせる（止めない。基準点は評価表の等級・幅はグレード履歴の区間） */
   var sg=ghNormG(seg && seg.g), note=(X.ok && X.system==='G' && X.grade && sg && X.grade!==sg)
     ? 'グレード履歴の区間（'+sg+'）と、2026 Q4 の評価表の等級（'+X.grade+'）が違います。基準点は評価表の等級（'+X.grade+'）、① の幅と「反映／1.00 固定」はグレード履歴の区間（'+kevScopeLabel(scope)+'）の設定です' : '';
+  if(S4 && X.grade && X.grade!==S4.grade) note='この区間は '+SS.label+'（グレード履歴の区間）の基準点 '+kevPtsTxt(_sBp)+' 点と ' + SS.label + ' の行で計算します（評価表の等級は '+X.grade+'・総合点は同じ評価 1 つ）';   /* v1244（5B） */
   return {on:r.on!==false, gen:3, score:T.score, max:T.max, total:T, base:B, step:st, raw:raw, coef:(miss.length ? null : coef), capped:capped, next:nxt,
     rule:{lo:r.lo, hi:r.hi, bp:B.bp, bs:B.bs}, miss:miss, title:String((e && e.title)||''),
-    s4:(S4 ? {key:S4.key, from:S4.from, need:S4.need, fixed:S4.fixed, sys:X.system, grade:X.grade} : null), s4need:!!(S4 && S4.need), note:note, open:X.open||null};
+    s4:(S4 ? {key:S4.key, from:S4.from, need:S4.need, fixed:S4.fixed, sys:S4.sys, grade:S4.grade, evalGrade:S4.evalGrade, gfall:S4.gfall, gf:S4.gf} : null), s4need:!!(S4 && S4.need), note:note, open:X.open||null};
 }
 function kevCareerCardHtml4(e, c, I, kv){
   var T=c.total||{}, B=c.base||{}, r=c.rule||{}, X=T.cs4||{}, scope=I.sc.key || ghNormG(I.sc.g);
   var sysNm={G:'G（店舗）', S_CHEF:'S Chef', S_OFFICE:'S Office・経理・人事', PREP:'Prep'}[X.system]||X.system||'';
   var val=(T.score==null) ? '' : kevPtsTxt(T.score)+' / 100 点';
-  var h='<div class="card" style="display:flex;flex-direction:column;gap:6px;margin:0'+(c.on ? ';border-color:rgba(240,102,31,.45)' : '')+'">'+kevItemHead('①', 'Career Score（2026 Q4・総合点）', c, (c.s4 ? 's4' : I.src.c), scope, val, false);   /* v1239：S は S の区分 × 等級の決まり */
+  var h='<div class="card" style="display:flex;flex-direction:column;gap:6px;margin:0'+(c.on ? ';border-color:rgba(240,102,31,.45)' : '')+'">'+kevItemHead('①', 'Career Score（2026 Q4・総合点）', c, I.src.c, scope, val, false);   /* v1239：S は S の区分 × 等級の決まり */
   var bTxt='<span style="display:inline-block;border-radius:6px;padding:1px 8px;font-weight:700;font-size:12px;background:var(--surface2)">新しい Career Score'+(sysNm ? '：'+escapeHtml(sysNm)+(X.grade ? ' '+escapeHtml(X.grade) : '')+(X.type ? ' '+escapeHtml(X.type) : '') : '')+'</span><br>'
     +(B.bp==null ? '基準点：—（確定・公開した評価がまだありません）' : '基準点 <b>'+kevPtsTxt(B.bp)+' 点</b>・1 段 '+KEV4_STEP+' 点（基準点から '+KEV4_STEP+' 点ごとに 0.05 上下・境目ちょうどは上の段）');
   var res='';
@@ -84028,8 +84123,8 @@ function kevCareerCardHtml4(e, c, I, kv){
   }
   /* v1239：① の幅の出所（S は区分 × 等級の決まり・G はグレード履歴の区間の設定）と、入力中の評価（参考） */
   var S4=c.s4, rTxt='';
-  if(S4) rTxt=S4.need ? '<span style="display:inline-block;border-radius:6px;padding:1px 8px;font-weight:700;font-size:12px;background:#fbf0dc;color:#7a4f05">要設定</span> '+escapeHtml(KEV4_S_SYS[S4.sys]+' '+S4.grade)+' の賞与 ① の決まり（幅・反映／1.00 固定）がまだ決まっていません。G の係数は使いません'
-    : '① の決まり：'+escapeHtml(KEV4_S_SYS[S4.sys]+' '+S4.grade)+'（'+escapeHtml(String(S4.from||''))+' から）'+(S4.fixed ? '・1.00 固定' : '・幅 '+kevF2(r.lo)+'〜'+kevF2(r.hi));
+  if(S4) rTxt=S4.need ? '<span style="display:inline-block;border-radius:6px;padding:1px 8px;font-weight:700;font-size:12px;background:#fbf0dc;color:#7a4f05">要設定</span> '+escapeHtml(S4.need)
+    : '① の決まり：設定 › 賞与 ② の '+escapeHtml(kevScopeLabel(S4.key))+'（'+(S4.gfall ? escapeHtml(kevScopeLabel(S4.gf))+' と同じ・初期値' : escapeHtml(String(S4.from||''))+' から')+'）'+(S4.fixed ? '・1.00 固定' : '・幅 '+kevF2(r.lo)+'〜'+kevF2(r.hi));   /* v1244 */
   else if(X.system==='G') rTxt='① の幅と「反映／1.00 固定」：'+escapeHtml(kevScopeLabel(scope))+' の設定（グレード履歴の区間）';
   var oTxt='';
   if(c.open){ var O=c.open, oSt={draft:'入力中', submitted:'確認待ち', returned:'差戻し'}[O.status]||'入力中';
@@ -130358,6 +130453,17 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     var sys = (a && a.system) || (p && p.system) || '';
     return sys === 'PREP' ? 'prep' : (sys ? 'other' : 'none');
   }
+  /* v1244：2026 Q4 の評価表の区分（'G'・'S_CHEF'・'S_OFFICE'・'PREP'）。読めない・決めていない・ほかの四半期は ''（賞与の S の行に使う） */
+  function sysOfEmp(e, q){
+    q = String(q || '');
+    if (q !== Q) return '';
+    var c = periodClass(e, q);
+    if (c !== 'other' && c !== 'prep') return '';
+    var id = e && e.id != null ? String(e.id) : '', r = (E.ros && id) ? rowOf(id) : null, a = null, p = null;
+    if (r) { a = r.assign; p = r.published; }
+    else if (isSelfEmp(e) && E.me) { a = E.me.assign; p = E.me.published; }
+    return String((a && a.system) || (p && p.system) || '');
+  }
   /* v1239：成長カルテの四半期が 2026 Q4（新しい Career Score の期間）か。2026 Q3 までは前の制度のまま（false） */
   function karteQ(q){ return String(q || '') === Q && bonusQ(q); }
 
@@ -130714,7 +130820,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   W.FUNERGY_CS4 = {
     on:on, oldView:oldView, oldBlocked:oldBlocked, pageHtml:pageHtml, myCardHtml:myCardHtml, onLogout:onLogout, eb:eb, _titleSuggest:titleSuggest,   /* v1243 */
     bonusQ:bonusQ, bonusRow:bonusRow, bonusRefresh:bonusRefresh, unsaved:function(){ return !!E.cu && unsaved(); }, h:h,
-    karteQ:karteQ, periodClass:periodClass, karteCardHtml:karteCardHtml,   /* v1239：成長カルテ × 2026 Q4 */
+    karteQ:karteQ, periodClass:periodClass, karteCardHtml:karteCardHtml, sysOf:sysOfEmp,   /* v1244 */   /* v1239：成長カルテ × 2026 Q4 */
     _t:{ E:function(){ return E; }, srv:srv, setMe:setMe, preview:function(){ return E.cu ? preview() : null; }, buildSave:function(m){ return E.cu ? buildSave(m) : null; },
       shape:shape, guardLeave:guardLeave, ocsBlocked:ocsBlocked, ocsPer:ocsPer, fromPub:fromPub, fromRow:fromRow, exactTxt:exactTxt, resHtml:resHtml, Q:Q }
   };

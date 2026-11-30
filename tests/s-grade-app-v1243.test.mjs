@@ -343,6 +343,6 @@ test('the page wires the box into the employee master and the Career Score list 
   assert.doesNotMatch(CS4, /提案のまま評価表を決める（' \+ bulk\.length/);
   const av = (html.match(/\nconst APP_VERSION = '(\d+)';/) || [])[1];
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.equal(av, '1243'); assert.equal((sw.match(/\nconst SW_BUILD = '(\d+)';/) || [])[1], av);
+  assert.ok(Number(av) >= 1243, av); assert.equal((sw.match(/\nconst SW_BUILD = '(\d+)';/) || [])[1], av);
 });
 function same(a, b, m) { assert.deepEqual(J(a), b, m); }

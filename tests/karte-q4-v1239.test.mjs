@@ -52,7 +52,8 @@ test('version 1239 or later (page and service worker the same); the Q4 paths are
   assert.ok(fnSrc('karteEligibleEmps').includes('bonusElig(e, cfg, _ctx)'));
   assert.ok(fnSrc('kevTotals').includes('rows=karteEligibleEmps().map('));
   // S の ① の決まり
-  assert.ok(fnSrc('kevCareer4').includes('kevS4Rule(X.system, X.grade, kv && kv.q)'));
+  // v1244（UI案106）：S の ① は区間の S の行（設定 › 賞与 ②）と区間の S の等級の基準点（tests/bonus-s-v1244.test.mjs）
+  assert.ok(fnSrc('kevCareer4').includes('var SS=kevSScope(scope)'));
   // 2026 Q3 までの ① は今までどおり（kevCareer3 の先頭で Q4 だけ kevCareer4 へ）
   assert.ok(fnSrc('kevCareer3').split('\n')[1].includes('window.FUNERGY_CS4.bonusQ(kv && kv.q)) return kevCareer4('));
   // カルテ：2026 Q4 のカードと前の制度の札（2026 Q3 までは出さない）
@@ -195,55 +196,48 @@ function k4App(X, rules) {
   c.ghNormG = (g) => (g ? String(g) : '');
   c.kevScopeLabel = (x) => String(x || '');
   c.kevRuleAll = () => c.RULES;
+  c.kevPtsTxt = (v) => String(v);
+  c.FUNERGY_CSQ4_MASTER = { base: { G: { 1: 55, 2: 65, 3: 75, 4: 85, 5: 90, 6: 95 }, S: { 1: 65, 2: 70, 3: 75, 4: 85, 5: 90, 6: 95 } } };
   vm.createContext(c);
   vm.runInContext([lineOf('var KEV3_LV'), lineOf('function kevN('), lineOf('function kevQOk('), fnSrc('kevVer'), lineOf('function kevF3('), lineOf('function kevLvOk('), fnSrc('kevRange3Bad'), lineOf('function kevCsSheetName('),
     lineOf('function kevCs4Form('), fnSrc('kevCsMissTxt'), lineOf('var KEV4_STEP='), fnSrc('kevCs4Step'), fnSrc('kevCs4Need'),
-    lineOf('var KEV4_S_SYS ='), lineOf('function kevS4Key('), fnSrc('kevS4Rule'), fnSrc('kevCareer4'), lineOf('function kevItemNm('), fnSrc('kevAdoptCfgMiss')].join('\n'), c);
+    lineOf('var KEV4_S_SYS ='), lineOf('function kevS4Key('), fnSrc('kevS4Rule'), lineOf('var KEV_S_SYS ='), fnSrc('kevSScope'), fnSrc('kevCareer4'), lineOf('function kevItemNm('), fnSrc('kevAdoptCfgMiss')].join('\n'), c);
   return c;
 }
 const GRULE = { c: { on: true, lo: 0.85, hi: 1.15 } };
 const S2C = { ok: true, exact: '214/3', score: 71.3, base: 70, rev: 1, id: 7, system: 'S_CHEF', grade: 'S2', type: null };
 
-test('S Chef / S Office: ① uses only the S class × grade rule; without one it is "要設定" and the G range is never used', () => {
-  // 決まりが無い：要設定（G の幅 0.85〜1.15 を渡しても使わない）
+test('S Chef / S Office (v1244・UI案106 の 2B・5B): ① uses the segment\'s S row and the segment\'s S base point; the G range is the starting value', () => {
+  // S Chef S2 の区間・S2 の行の幅（まだ保存していなければ G2 の行と同じ＝kevRuleFor が渡す R）
   let c = k4App(S2C);
-  let r = c.kevCareer4({ title: 'Sous Chef' }, { g: 'G3' }, GRULE, {}, { q: '2026-Q4' }, 'G3-op');
-  assert.equal(r.step, 0);
-  assert.equal(r.coef, null);
-  assert.equal(r.s4need, true);
-  assert.equal(r.on, true, 'counted as missing (blocks), not as fixed');
-  assert.equal(r.s4.key, 's4:S_CHEF:S2');
-  assert.ok(r.miss.length === 1 && /要設定/.test(r.miss[0]) && /G の係数は使いません/.test(r.miss[0]), r.miss[0]);
-  same(r.rule.lo, null); same(r.rule.hi, null);
-  // 仮の値（暫定 1.00・指定）では解消しない：設定の確認が必要
-  same(c.kevAdoptCfgMiss('c', r), JSON.parse(JSON.stringify(r.miss)));
-  // S Chef S2 の決まり（2026 Q4 から・幅 0.90〜1.10）→ その幅で止める
-  const rules = { 's4:S_CHEF:S2|2026-Q4': { set: { c: { on: true, lo: 0.9, hi: 1.1 } } } };
-  c = k4App(Object.assign({}, S2C, { exact: '100/1', score: 100 }), rules);
-  r = c.kevCareer4({}, { g: 'G3' }, GRULE, {}, { q: '2026-Q4' }, 'G3-op');
+  let r = c.kevCareer4({ title: 'Sous Chef' }, { g: 'G2' }, GRULE, { grade: null }, { q: '2026-Q4' }, 'S_CHEF:S2');
+  assert.equal(r.base.bp, 70, 'S2 base point from the master');
+  assert.equal(r.step, 0); assert.equal(r.coef, 1); same(r.miss, []);
+  assert.equal(r.s4.key, 'S_CHEF:S2'); assert.equal(r.s4.gfall, true); assert.equal(r.s4.gf, 'G2'); assert.equal(r.s4need, false);
+  // 保存した S の行（2026-Q4 から・幅 0.90〜1.10）→ その幅で止める
+  c = k4App(Object.assign({}, S2C, { exact: '100/1', score: 100 }));
+  r = c.kevCareer4({}, { g: 'G2' }, { c: { on: true, lo: 0.9, hi: 1.1 } }, { grade: { from: '2026-Q4' } }, { q: '2026-Q4' }, 'S_CHEF:S2');
   assert.equal(r.step, 3); assert.equal(r.raw, 1.15); assert.equal(r.coef, 1.1); assert.equal(r.capped, true);
-  assert.equal(r.s4need, false); assert.equal(r.s4.from, '2026-Q4');
-  same(r.miss, []);
-  // S2 経理（S Office）は S2 Chef の決まりを使わない
-  c = k4App(Object.assign({}, S2C, { system: 'S_OFFICE' }), rules);
-  r = c.kevCareer4({}, { g: 'G2' }, GRULE, {}, { q: '2026-Q4' }, 'G2');
-  assert.equal(r.s4.key, 's4:S_OFFICE:S2'); assert.equal(r.s4need, true); assert.equal(r.coef, null);
-  // S Chef S3 も別（数字が同じ G3 の設定にも、S2 にも寄せない）
-  c = k4App(Object.assign({}, S2C, { grade: 'S3', base: 75 }), rules);
-  r = c.kevCareer4({}, { g: 'G3' }, GRULE, {}, { q: '2026-Q4' }, 'G3-op');
-  assert.equal(r.s4need, true);
-  // 2027 Q1 からの決まりは 2026 Q4 に使わない
-  c = k4App(S2C, { 's4:S_CHEF:S2|2027-Q1': { set: { c: { on: true, lo: 0.9, hi: 1.1 } } } });
-  r = c.kevCareer4({}, { g: 'G3' }, GRULE, {}, { q: '2026-Q4' }, 'G3-op');
-  assert.equal(r.s4need, true);
-  // 1.00 固定の決まり → 反映しない（評価は記録）・不足にしない
-  c = k4App(S2C, { 's4:S_CHEF:S2|2026-Q4': { set: { c: { on: false } } } });
-  r = c.kevCareer4({}, { g: 'G3' }, GRULE, {}, { q: '2026-Q4' }, 'G3-op');
-  assert.equal(r.on, false); assert.equal(r.s4.fixed, true); same(r.miss, []); assert.equal(r.s4need, false);
-  // 幅が 7 種類に合わない決まり → 要設定
-  c = k4App(S2C, { 's4:S_CHEF:S2|2026-Q4': { set: { c: { on: true, lo: 0.7, hi: 1.3 } } } });
-  r = c.kevCareer4({}, { g: 'G3' }, GRULE, {}, { q: '2026-Q4' }, 'G3-op');
-  assert.equal(r.s4need, true); assert.ok(/新しい決まり/.test(r.miss[0]));
+  assert.equal(r.s4.from, '2026-Q4'); assert.equal(r.s4.gfall, false);
+  // 5B：昇格前の区間（S2）と後の区間（S3）は、同じ総合点でも基準点が違う（S2 70・S3 75）
+  c = k4App(Object.assign({}, S2C, { grade: 'S3', base: 75, exact: '76/1', score: 76 }));
+  const a2 = c.kevCareer4({}, { g: 'G2' }, GRULE, {}, { q: '2026-Q4' }, 'S_CHEF:S2');
+  const a3 = c.kevCareer4({}, { g: 'G3' }, GRULE, {}, { q: '2026-Q4' }, 'S_CHEF:S3');
+  assert.equal(a2.base.bp, 70); assert.equal(a2.step, 2); assert.equal(a2.coef, 1.1);
+  assert.equal(a3.base.bp, 75); assert.equal(a3.step, 0); assert.equal(a3.coef, 1);
+  assert.ok(/S Chef S2/.test(a2.note) && /評価表の等級は S3/.test(a2.note), a2.note);
+  assert.equal(a3.note, '');
+  // S Office は S Office の行（区分が違えば別の行）
+  c = k4App(Object.assign({}, S2C, { system: 'S_OFFICE' }));
+  r = c.kevCareer4({}, { g: 'G2' }, GRULE, {}, { q: '2026-Q4' }, 'S_OFFICE:S2');
+  assert.equal(r.s4.key, 'S_OFFICE:S2'); assert.equal(r.s4.sys, 'S_OFFICE');
+  // 1.00 固定の行 → 反映しない（評価は記録）・不足にしない
+  r = c.kevCareer4({}, { g: 'G2' }, { c: { on: false } }, {}, { q: '2026-Q4' }, 'S_OFFICE:S2');
+  assert.equal(r.on, false); assert.equal(r.s4.fixed, true); same(r.miss, []);
+  // 幅が 7 種類に合わない → 設定の確認が必要（仮の値では解消しない）
+  r = c.kevCareer4({}, { g: 'G2' }, { c: { on: true, lo: 0.7, hi: 1.3 } }, {}, { q: '2026-Q4' }, 'S_OFFICE:S2');
+  assert.equal(r.coef, null); assert.ok(r.miss.some((m) => /新しい決まり/.test(m)));
+  same(c.kevAdoptCfgMiss('c', r), JSON.parse(JSON.stringify(r.miss)));
 });
 
 test('G: unchanged (scope range); a different grade in the grade history is shown but does not block; evaluation gaps can be covered provisionally', () => {
