@@ -7,7 +7,7 @@
 - アプリ：従業員マスターの 1 人の画面に Career Score 2026 Q4 の欄（`FUNERGY_CS4.eb`・GM・CEO・`cs4_assign`・肩書は候補だけ・評価中は変えない）。Career Score の一覧の「評価表を決める」はこの欄を開く・まとめて決めるは外した。承認・閲覧設定のルールに S の等級（以上／だけ・全社）。画面の表示に S の列（S Office／S Chef の切り替え・関数が `sok:1` のときだけ・初めの値は今の列の写し＋S3〜S6 は数字の画面・保存するまで効かない）。
 - SQL `20261221090000`：`so1`〜`so6`・`so1+`〜`so6+`（S Chef は `sc`）を `csq4_assign`（今の期間）から。`ar_role_label`・`ar_role_rows`・`ar_slot_errors`・`ar_role_list` を作り直し・トリガー。表が無い・読めないときは S の役割なし。work-requests の関数は変えない。
 - 関数 secure-state：`PV_COLS` に S の列・`pv_get` の `scol`（S Office × 経理・事務Crew、S Chef × Head Chef だけ）・`pv_full` の `sok`・`sasg`。1 ファイルの出力先は `deploy/s-grade-perm-v1243/`（A-2 の 1 ファイルは sha256 で固定）。
-- 試験（合成データ）：新しい 4 ファイル 15/15（本物の SQL・PGlite・本物の handler を含む）。CI の一式は `invoice-mutations`（変異の環境が要る・main でも同じか確かめ中）以外すべて成功。static pass/1243。独立レビュー・Codex のレビューはまだ。
+- 試験（合成データ）：新しい 4 ファイル 15/15（本物の SQL・PGlite・本物の handler を含む）。CI の一式（ローカル）はすべて成功（`invoice-mutations` は CI と同じ環境変数 `INVOICE_MUTATION_ONLY` で 30/30）。static pass/1243。独立レビュー・Codex のレビューはまだ。
 - 未：S の等級の日割り（③ で。グレード履歴は G だけ・評価表は期間に 1 つ）・③ 賞与の表 17 区分・④ 成長カルテ。
 
 ## 2026-11-30 v1242：KPI設定を会議タブの正に・Google の口コミをほかの KPI と同じ形に（Claude・ブランチ `claude/kpi-meeting-1242`・main `c36948f7` の上・アプリだけ・本番未反映）
