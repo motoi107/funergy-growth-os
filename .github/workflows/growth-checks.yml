@@ -87,6 +87,8 @@ jobs:
         run: node --test --test-concurrency=1 tests/deploy-all-v1141-v1152.test.mjs
       - name: Check v1153 KPI settings (targets per store and month carry forward and leave earlier months and other stores alone, the meeting's values and thresholds, labor hours without system accounts, the Google month average, focus cards by real role; the app's functions in a VM; synthetic data)
         run: node --test tests/kpi-settings-v1153.test.mjs
+      - name: KPI設定と会議タブの Google（v1242）
+        run: node --test tests/kpi-meeting-google-v1242.test.mjs
       - name: Check v1169 G1 and G2 screens (no Tip Rate history and no floor focus KPI card for G1, G2, the store tablet and office crew; G3, managers and G4 unchanged; the app's functions in a VM; synthetic data)
         run: node --test tests/g1g2-hide-v1169.test.mjs
       - name: Check v1171 upgrade rate breakdown (through yesterday, week over week, days, bowls and orders from the new read-only tables; the SQL on PGlite and the app module in a VM; synthetic data)

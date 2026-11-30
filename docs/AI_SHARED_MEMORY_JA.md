@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+
+## 2026-11-30 v1242：KPI設定を会議タブの正に・Google の口コミをほかの KPI と同じ形に（Claude・ブランチ `claude/kpi-meeting-1242`・main `c36948f7` の上・アプリだけ・本番未反映）
+
+- 依頼：Moto さん 11/30（KPI設定を会議タブの「達成状況カード」「KPIの推移」の正に・Google の別のカードをやめる）。答え：Google の実績は「月の平均★」（Business Profile の自動、無ければ KPI設定の手入力 gAvg。Places は残せないので実績に使わない）。仕様・照合の表・試験：`docs/KPI_MEETING_V1242_JA.md`。
+- 原因：会議の店舗カードがタイルから Google を外し、別のカード（`_meetGoogleCard`）を描いていた。直し：タイルは売上以外の ON の KPI すべて・別のカードは呼ばない。年間の表は前から KPI設定の ON で出し分け。
+- 試験（合成データ）：kpi-meeting-google-v1242 6/6（CI に足した）・前の試験 2 つを新しい形に・関連は main と同じ失敗だけ・static release pass/1242。独立レビュー・Codex のレビューはまだ。
+- 次：PR → Codex → Moto さんがマージ → 端末を 1242 に。そのあと Q4 Career Score の正式運用（Excel は今の評価表マスターと同じ sha256 `380884c8…`。①評価表 → ②従業員マスターと権限 → ③賞与 17 区分 → ④成長カルテ。画面は UI 案から）。
+
 ## 2026-11-29 成長カルテ × 2026 Q4 新評価制度（Claude・v1239・ブランチ `claude/karte-q4`・本番未反映）
 
 - 依頼：成長カルテに 2026 Q4 の評価を連携（参照元・表示・賞与を対象期間で切り替え）。詳しくは `docs/KARTE_Q4_V1239_JA.md`。アプリだけ（SQL・関数は変えない）。

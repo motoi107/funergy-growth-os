@@ -35634,7 +35634,8 @@ function _meetStoreCard(store, k, ym, isCurrent){
        ただの div ＝ 従来どおりの縦積みになる。 */
   /* v1184：KPI設定で「使う」の KPI だけ（KPI設定の並び・名前・単位・目標）。Google の口コミはすぐ下のカード。
      実績・目標が無いものも「—」で出す（0 とは分ける）。読めなかったら理由を出す（既定の KPI に戻さない） */
-  var _tiles=rows.filter(function(it){ return !it.isSales && it.key!=='google'; });
+  /* v1242：Google の口コミも KPI設定の「使う」が ON ならほかの KPI と同じタイル（前は下の別のカード） */
+  var _tiles=rows.filter(function(it){ return !it.isSales; });
   if(cfg.err) h+=_meetCfgErrHtml(cfg.err);
   else if(!cfg.on) h+=_meetNoCfgHtml(store.id);
   h+='<div class="meet-kpi-grid" data-meet-tiles="'+escapeHtml(store.id)+'">';
@@ -35966,7 +35967,7 @@ function renderMeetingReview(){
   ks.forEach(function(x){
       if (_multi) { try { html += _meetStoreSummary(x.s, x.k, ym, isCurrent); return; } catch(e){} }
       html += _meetStoreCard(x.s, x.k, ym, isCurrent);
-      try { if (k2On(x.s.id, ym, 'reviewScore')) html += _meetGoogleCard(x.s, ym); } catch(e){}   /* v1153（1A）。v1184：KPI設定で「使う」のときだけ */
+      /* v1242：Google の口コミの別のカードはやめた（店舗カードのタイルと年間の表の行に入っている。Places の「見る」は KPI設定 › Google の口コミ） */
       try { html += _meetYearMatrix(x.s, ym0.y, ym); } catch(e){ html += _meetCfgErrHtml(t('年間の表','Yearly table')+'：'+String((e && e.message) || e)); }
     });
   if (_multi) html += '</div>';   /* v927: meet-store-grid を閉じる */
@@ -51200,7 +51201,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1241';
+const APP_VERSION = '1242';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
