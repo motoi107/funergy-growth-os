@@ -165,7 +165,8 @@ test('② the meeting (keyKpiStats) reads the month targets: the source passes t
   assert.match(ym, /kk==='google'\)\{ try\{ var _gm=\(typeof grMonthOf==='function'\)\?grMonthOf\(sid, ym\):null; if\(_gm\) return _gm\.avg; return _k2Num\(\(getKpiManual\(sid, k2Period\(ym\)\)\|\|\{\}\)\.gAvg\)/);
   assert.match(ym, /kk==='google'\)\{ try\{ return k2ExplicitTarget\(sid, ym, 'reviewScore'\)/);
   assert.match(ym, /var KEYS=ORDER\.filter\(function\(k\)\{ return onAt\(k, selYm\); \}\);/, 'v1184：年間の表の行は KPI設定の「使う」（Google も使うときだけ）');
-  assert.match(fnSrc('renderMeetingReview'), /if \(k2On\(x\.s\.id, ym, 'reviewScore'\)\) html \+= _meetGoogleCard\(x\.s, ym\)/);
+  /* v1242：Google は別のカードをやめ、KPI設定の行（タイル・年間の表）に入る */
+  assert.doesNotMatch(fnSrc('renderMeetingReview'), /_meetGoogleCard\(/);
 });
 
 test('③ the table shows the meeting values and judges with the meeting thresholds', () => {

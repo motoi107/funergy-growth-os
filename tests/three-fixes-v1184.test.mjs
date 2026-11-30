@@ -147,7 +147,7 @@ test('1-7 会議タブの画面は KPI設定の行だけを使う（前の決ま
   assert.ok(/onAt\(k, selYm\)/.test(mat) && /k2On\(sid, ym, MEET_K2R\[kk\]\)/.test(mat), '年間の表の行は KPI設定の「使う」');
   assert.ok(/var ORDER=K2_DEFS\.map\(function\(d\)\{ return MEET_K2\[d\.key\]; \}\)\.filter\(Boolean\);/.test(mat) && /META\[kk\]\.label=/.test(mat), '年間の表の並びと名前は KPI設定（①〜⑪）');
   assert.ok(/data-meet-nokpi/.test(fnSrc('_meetNoCfgHtml')) && /表示するKPIが設定されていません/.test(fnSrc('_meetNoCfgHtml')));
-  assert.ok(/k2On\(x\.s\.id, ym, 'reviewScore'\)/.test(rev), 'Google の口コミのカードも KPI設定で使うときだけ');
+  assert.ok(!/_meetGoogleCard\(/.test(rev), 'v1242：Google の別のカードは出さない（KPI設定の行に入る）');
   assert.ok(/meetCfgSyncHtml\(ym\)/.test(rev), '開いたときに KPI設定をクラウドと照らす');
   assert.ok(/_applyKvRows\(rows, okKeys\)/.test(fnSrc('meetCfgSync')), '取り込みはまとめ取りと同じ（欄ごとに新しいほう・送れていない手元の変更は残す）');
   assert.ok(!/lsSet\(|setKpiManual\(/.test(fnSrc('meetCfgSync')), '会議タブは設定を書かない');
