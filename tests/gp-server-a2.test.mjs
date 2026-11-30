@@ -129,7 +129,13 @@ test('OJT: trainer, checker, the person; mastery needs a manager who is the chec
   fail(await pin('g4', { action: 'gp_task_save', plan: p.id, f: { title: 'x', trainer: 'E-OUT' } }), 400, 'bad_value', 'a retired person');
   fail(await pin('g4', { action: 'gp_task_save', plan: p.id, f: { title: 'x', due: '2026-02-30' } }), 400, 'bad_value');
   fail(await pin('g1', { action: 'gp_task_save', plan: p.id, f: { title: 'x' } }), 403, 'forbidden', 'the person does not make tasks');
-  const t = okj(await pin('g4', { action: 'gp_task_save', plan: p.id, f: { title: '仕込み表', items: ['04-03', '04-02'], trainer: 'E-1B', checker: 'E-3', due: '2026-12-12', standard: '完成時刻', method: '別の日 3 回' } }), 'task');
+  // 確認者はその人を採点できる人だけ（#220 のレビューの P2）：G3 は G1 を採点しない・確かめた写しの無い G2 も・同じ店でない人も
+  fail(await pin('g4', { action: 'gp_task_save', plan: p.id, f: { title: 'x', checker: 'E-3' } }), 400, 'checker_cannot_confirm', 'a G3 cannot confirm a G1');
+  fail(await pin('g4', { action: 'gp_task_save', plan: p.id, f: { title: 'x', checker: 'E-22' } }), 400, 'checker_cannot_confirm', 'an unconfirmed G2');
+  fail(await pin('g4', { action: 'gp_task_save', plan: p.id, f: { title: 'x', checker: 'E-1B' } }), 400, 'checker_cannot_confirm', 'a coworker');
+  fail(await pin('am', { action: 'gp_task_save', plan: p.id, f: { title: 'x', checker: 'E-2' } }), 400, 'checker_cannot_confirm', 'someone at another store');
+  okj(await pin('am', { action: 'gp_task_save', plan: p.id, f: { title: 'x2', checker: 'E-GM' } }), 'the GM can always be the checker');
+  const t = okj(await pin('am', { action: 'gp_task_save', plan: p.id, f: { title: '仕込み表', items: ['04-03', '04-02'], trainer: 'E-1B', checker: 'E-4', due: '2026-12-12', standard: '完成時刻', method: '別の日 3 回' } }), 'task (the AM names the G4 of the store)');
   const tv = async () => (await db.query('select ver from public.gp_tasks where id = $1', [t.id])).rows[0].ver;
   const act = async (who, a, note) => pin(who, { action: 'gp_task_act', id: t.id, expect: await tv(), act: a, note });
   // 指導者（G1 の同僚）は読めて、実施中・確認待ちにできる。習得確認はできない
@@ -138,13 +144,22 @@ test('OJT: trainer, checker, the person; mastery needs a manager who is the chec
   fail(await act('g1', 'master', '自分でできた'), 403, 'forbidden', 'the person cannot confirm mastery');
   assert.equal(okj(await act('g1', 'ask'), 'the person asks for a check').state, 'waiting');
   fail(await act('g1b', 'master', 'ok'), 403, 'forbidden', 'the trainer is not a manager');
-  fail(await act('g3', 'master', 'ok'), 403, 'forbidden', 'the checker G3 does not manage a G1 (Career Score scope)');
+  fail(await act('g3', 'master', 'ok'), 403, 'forbidden', 'a G3 does not manage a G1 (Career Score scope)');
   fail(await act('am', 'master', 'ok'), 403, 'forbidden', 'a manager who is not the named checker');
-  fail(await act('g4', 'master', 'ok'), 403, 'forbidden');
+  // 画面のボタンもサーバーと同じ決まり：名前のある確認者（G4）と GM には出る・AM には出ない
+  const cm = async who => (okj(await (who === 'gm' ? email('gm', { action: 'gp_get', emp: 'E-1' }) : pin(who, { action: 'gp_get', emp: 'E-1' })), 'get ' + who).tasks.find(x => x.id === t.id) || {}).can_master;
+  assert.equal(await cm('g4'), true); assert.equal(await cm('gm'), true); assert.equal(await cm('am'), false);
   fail(await email('gm', { action: 'gp_task_act', id: t.id, expect: await tv(), act: 'master', note: '' }), 400, 'reason_required');
   assert.equal(okj(await act('g1b', 'retry', '時刻を書いてから'), 'trainer retry').state, 'retry');
   okj(await act('g1', 'ask'), 'ask again');
   assert.equal(okj(await email('gm', { action: 'gp_task_act', id: t.id, expect: await tv(), act: 'master', note: '別の日 3 回・写真 2 枚' }), 'GM confirms').state, 'mastered');
+  // 前の版で選んだ・あとで確かめられなくなった確認者（G3）：ほかの採点できる人（AM）が確かめられる（行き止まりにしない）
+  const t3 = okj(await pin('am', { action: 'gp_task_save', plan: p.id, f: { title: '盛り付け' } }), 'task3');
+  await db.query("update public.gp_tasks set checker_emp = 'E-3', checker_name = 'Kit Three' where id = $1", [t3.id]);
+  const v3 = async () => (await db.query('select ver from public.gp_tasks where id = $1', [t3.id])).rows[0].ver;
+  okj(await pin('g1', { action: 'gp_task_act', id: t3.id, expect: await v3(), act: 'start' }), 's3'); okj(await pin('g1', { action: 'gp_task_act', id: t3.id, expect: await v3(), act: 'ask' }), 'a3');
+  assert.equal((okj(await pin('am', { action: 'gp_get', emp: 'E-1' }), 'am get').tasks.find(x => x.id === t3.id) || {}).can_master, true);
+  assert.equal(okj(await pin('am', { action: 'gp_task_act', id: t3.id, expect: await v3(), act: 'master', note: '確認者が確かめられないので AM' }), 'AM confirms').state, 'mastered');
   fail(await act('g1b', 'reopen', 'x'), 403, 'forbidden', 'only managers reopen');
   okj(await act('g4', 'reopen', '確認の取り違え'), 'reopen');
   // 確認者を G4 にすれば G4 が確かめられる
@@ -160,7 +175,7 @@ test('OJT: trainer, checker, the person; mastery needs a manager who is the chec
   assert.equal(okj(await pin('g4', { action: 'gp_note', plan: p.id, body: '来週から火・木' }), 'manager note').kind, 'manager');
   fail(await pin('g1', { action: 'gp_note', plan: p.id, step: 'x', body: 'y' }), 400, 'bad_value');
   const all = okj(await pin('g1', { action: 'gp_me' }), 'me');
-  assert.equal(all.tasks.length, 2); assert.ok(all.notes.some(n => n.kind === 'checker' && /写真/.test(n.body)), 'the basis is a checker note');
+  assert.equal(all.tasks.length, 4); assert.ok(all.notes.some(n => n.kind === 'checker' && /写真/.test(n.body)), 'the basis is a checker note');
   // 閉じる（理由が要る）→ 書けない・読める
   const ver = (await db.query('select ver from public.gp_plans where id = $1', [p.id])).rows[0].ver;
   fail(await pin('g1', { action: 'gp_close', id: p.id, expect: ver, reason: 'x' }), 403, 'forbidden');

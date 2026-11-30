@@ -2681,7 +2681,7 @@ export function createHandler(deps) {
       ids.add(id);
       // known：グレードが分かる（肩書きか役割が決まりにある・GM・CEO が確かめた写しにグレードがある）。どちらも空の人は wrGrade が 1 とみなすが「分からない」
       list.push({ id, name: e.name, confName: c && c.name && c.name !== e.name ? c.name : '', store: String(e.store || d.store || ''), support: support.filter(x => typeof x === 'string'), role, title, out, gS, known: !!ag || !!(c && c.grade > 0), dept,
-        top: !!mr || !!(c && c.role === 'am'), boss: mr === 'ceo' || mr === 'gm', confAm: !!(c && c.role === 'am'), cfgView, cfgEdit, cfgApprove });
+        top: !!mr || !!(c && c.role === 'am'), boss: mr === 'ceo' || mr === 'gm', confAm: !!(c && c.role === 'am'), confG: c ? c.grade : 0, gL, cfgView, cfgEdit, cfgApprove });
     }
     // 確かめた写しにだけある人（社員の表に行が無い）：その名前はだれにも見せない
     for (const [id, c] of conf) if (!ids.has(id) && c.name) list.push({ id, name: c.name, confName: '', store: '', support: [], role: '', title: '', out: true, gS: 0, known: false, dept: '', top: true, boss: false, confAm: c.role === 'am', cfgView: [], cfgEdit: [], cfgApprove: [] });
@@ -4451,6 +4451,32 @@ export function createHandler(deps) {
     if (!p) throw err('forbidden', 403);
     return p;
   }
+  // 確認者になれる人か（#220 のレビューの P2）：その人が対象の人を採点・確定できる見込み（Career Score Q4 の範囲 cs4Ctx の canScore と同じ決まりを、
+  // 社員の表と GM・CEO が確かめた写しで近く決める）。本当の権限はその人のログインで決まるので、ここは「決めても確かめられない人を選ばない」ための守り。
+  // 決めた人自身・GM・CEO はいつもよい。Head Chef と経理の範囲は近く決められないので選べない（GM・CEO か自分を選ぶ）。
+  function gpCanCheck(C, h, p, sys) {
+    if (!h || !p || h.out || p.out || h.id === p.id) return false;
+    if (h.id === C.me.id) return C.manage(p, sys);
+    if (h.boss) return true;
+    if (p.top) return false;
+    const hs = [h.store, ...h.support].filter(Boolean), ps = [p.store, ...p.support].filter(Boolean);
+    const near = hs.some(x => ps.includes(x));
+    if (h.confAm) return near;
+    const g = h.confG > 0 ? Math.min(h.gL, h.confG) : 0;   // 確かめた写しの無い人は採点しない（protStores と同じ）
+    if (g >= 4) return near && p.known && p.gS < g;
+    if (g === 3) {
+      const f = (C.A.get(p.id) || {}).system;
+      if ((sys !== undefined && sys !== 'G') || (f !== undefined && f !== 'G')) return false;
+      return near && !OFFICE_ROLES.includes(p.role) && p.known && p.gS === 2;
+    }
+    return false;
+  }
+  // 習得を確かめられるか：採点できる人で、確認者が決まっていればその人か GM・CEO。決めた確認者がもう確かめられない人なら（前の版で選んだ・異動・退職）、ほかの採点できる人も
+  function gpCanMaster(C, p, pl, t) {
+    if (p.id === C.me.id || !C.manage(p, pl.system)) return false;
+    if (C.top || !t.checker_emp || t.checker_emp === C.me.id) return true;
+    return !gpCanCheck(C, C.byId.get(String(t.checker_emp)), p, pl.system);
+  }
   function gpPlanOut(pl) { return pl ? { ...pl, support: Array.isArray(pl.support) ? pl.support : [] } : null; }
   async function gpBundle(pl) {
     if (!pl) return { plan: null, tasks: [], notes: [] };
@@ -4497,7 +4523,9 @@ export function createHandler(deps) {
     if (b.plan !== undefined) { pl = pls.find(x => x.id === b.plan) || null; if (!pl) throw err('not_found', 404); }
     const role = await gpRole(C, p, pl);
     if (!role) throw err('forbidden', 403);
-    return { ok: true, role, person: { emp: p.id, name: p.name, store: p.store, title: p.title || '', out: !!p.out }, ...(await gpBundle(pl)),
+    const bd = await gpBundle(pl);
+    if (pl && role === 'manager') bd.tasks = bd.tasks.map(t => ({ ...t, can_master: t.state === 'waiting' && gpCanMaster(C, p, pl, t) }));   // 画面のボタンはサーバーと同じ決まりで出す
+    return { ok: true, role, person: { emp: p.id, name: p.name, store: p.store, title: p.title || '', out: !!p.out }, ...bd,
       closed: pls.filter(x => x.status === 'closed').map(x => ({ id: x.id, closed_at: x.closed_at, close_reason: x.close_reason, system: x.system, grade: x.grade })),
       can: { manage: role === 'manager', self: role === 'self' } };
   }
@@ -4588,6 +4616,7 @@ export function createHandler(deps) {
         if (!cs4Id(v)) throw bad();
         const h = C.byId.get(v);
         if (!h || h.out || h.id === p.id) throw bad();
+        if (k === 'checker' && !gpCanCheck(C, h, p, pl.system)) throw err('checker_cannot_confirm', 400);
         out[k + '_emp'] = h.id; out[k + '_name'] = h.name;
       } else if (k === 'due') { if (!(v === null || gpDay(v))) throw bad(); out.due = v; }
       else throw bad();
@@ -4616,7 +4645,7 @@ export function createHandler(deps) {
     let ok = false;
     if (b.act === 'start' || b.act === 'ask') ok = self || trainer || checker || mgr;
     else if (b.act === 'retry') ok = trainer || checker || mgr;
-    else if (b.act === 'master') ok = !self && mgr && (C.top || checker || !t0.checker_emp);   // 本人は確かめない。確認者が決まっていればその人か GM・CEO
+    else if (b.act === 'master') ok = gpCanMaster(C, p, pl, t0);   // 本人は確かめない。確認者が決まっていればその人か GM・CEO（その人がもう確かめられなければほかの採点できる人も）
     else ok = mgr;   // reopen・drop
     if (!ok) throw err('forbidden', 403);
     const note = typeof b.note === 'string' ? b.note : null;
@@ -4672,7 +4701,7 @@ export function createHandler(deps) {
     gp_me: gpMe, gp_roster: gpRoster, gp_get: gpGet, gp_plan_save: gpPlanSave, gp_close: gpClose, gp_task_save: gpTaskSave, gp_task_act: gpTaskAct,
     gp_note: gpNote, gp_legacy: gpLegacy, gp_copy: gpCopy };   // キャリア・育成 A-2（gpfn:1）
   const CODES = { forbidden: 403, bad_value: 400, conflict: 409, locked: 429, gone: 410, not_found: 404, not_installed: 503,
-    no_emp: 403, state: 409, not_complete: 409, open_requests: 409, reason_required: 400, no_assign: 409, published: 409, open: 409, too_many: 409 };   // no_emp 以降は Career Score Q4（段階 3-1）
+    no_emp: 403, state: 409, not_complete: 409, open_requests: 409, reason_required: 400, no_assign: 409, published: 409, open: 409, too_many: 409, checker_cannot_confirm: 400 };   // no_emp 以降は Career Score Q4（段階 3-1）
 
   return async function handle(req) {
     const origin = req.headers.get('origin');

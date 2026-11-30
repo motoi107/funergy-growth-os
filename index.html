@@ -51188,7 +51188,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1239';
+const APP_VERSION = '1240';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -131621,7 +131621,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   var GP_KIND = { self:['本人','Self'], trainer:['指導者','Trainer'], checker:['確認者','Checker'], manager:['上司','Manager'] };
   var GP_STEP = { share:['学ぶ内容と完成の基準を共有','Shared what to learn and the finish standard'], demo:['見本・指導','Demonstration'], 'do':['本人の実施','Done by the person'], check:['確認','Check'], redo:['再実施','Done again'] };
   var GP_ERR = { conflict:['ほかの人が先に変えました。読み直しました','Someone else changed it first. Reloaded'], state:['今の状態ではできません','Not possible in the current state'],
-    forbidden:['この操作はできません','You cannot do this'], reason_required:['理由・根拠が要ります','A reason or basis is needed'], bad_value:['入れた内容を確かめてください','Please check what you entered'],
+    forbidden:['この操作はできません','You cannot do this'], checker_cannot_confirm:['この人はこの人の習得を確かめられません（採点できる人・GM・CEO・自分から選んでください）','This person cannot confirm this person\'s mastery (choose someone who can score them, the GM/CEO or yourself)'], reason_required:['理由・根拠が要ります','A reason or basis is needed'], bad_value:['入れた内容を確かめてください','Please check what you entered'],
     open:['この人には開いている計画があります','This person already has an open plan'], not_found:['見つかりません（読み直してください）','Not found (please reload)'],
     not_installed:['サーバーの準備がまだです','The server is not ready yet'], no_emp:['自分の社員の記録とつながっていません（自分の PIN でログインしてください）','Not linked to your employee record (sign in with your own PIN)'],
     too_many:['課題が多すぎます','Too many tasks'] };
@@ -131687,7 +131687,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     if (open && (t.state === 'not_started' || t.state === 'retry') && (self || trainer || checker || mgr)) acts.push(['start', T('実施中にする','Mark in progress')]);
     if (open && (t.state === 'in_progress' || t.state === 'retry') && (self || trainer || checker || mgr)) acts.push(['ask', T('確認をお願いする','Ask for a check')]);
     if (t.state === 'waiting' && (trainer || checker || mgr)) acts.push(['retry', T('再練習にする','Practice again')]);
-    if (t.state === 'waiting' && mgr && !self) acts.push(['master', T('習得を確かめた','Confirm mastery')]);
+    if (t.state === 'waiting' && mgr && !self && (t.can_master === undefined ? true : !!t.can_master)) acts.push(['master', T('習得を確かめた','Confirm mastery')]);   // サーバーと同じ決まり（確認者が決まっていればその人か GM・CEO・#220 のレビュー）
     if (t.state === 'mastered' && mgr) acts.push(['reopen', T('確認を戻す','Undo confirmation')]);
     if (open && mgr) acts.push(['drop', T('取りやめる','Drop')]);
     var h = '<div class="cr-task' + (t.state === 'waiting' ? ' cr-task-on' : '') + '"><div class="cr-task-h"><b>' + esc(t.title) + '</b>' + chipSt(t.state) + '</div>';
