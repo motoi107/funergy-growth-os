@@ -390,9 +390,14 @@ function k4App(X) {
   c.window = c;
   c.FUNERGY_CS4 = { bonusRow: () => c.X };
   c.ghMD = (d) => d;
+  c.ghNormG = (g) => (g ? String(g) : '');   // v1239：区間の等級（G）
+  c.kevScopeLabel = (x) => String(x || '');
+  c.RULES = {};
+  c.kevRuleAll = () => c.RULES;               // v1239：S の区分 × 等級の決まり（bonus_eval_rule）
   vm.createContext(c);
-  vm.runInContext([lineOf('var KEV3_LV'), lineOf('function kevN('), lineOf('function kevF3('), lineOf('function kevLvOk('), fnSrc('kevRange3Bad'), lineOf('function kevCsSheetName('),
-    fnSrc('kevCsMissTxt'), lineOf('var KEV4_STEP='), fnSrc('kevCs4Step'), fnSrc('kevCs4Need'), fnSrc('kevCareer4')].join('\n'), c);
+  vm.runInContext([lineOf('var KEV3_LV'), lineOf('function kevN('), lineOf('function kevQOk('), fnSrc('kevVer'), lineOf('function kevF3('), lineOf('function kevLvOk('), fnSrc('kevRange3Bad'), lineOf('function kevCsSheetName('),
+    lineOf('function kevCs4Form('), fnSrc('kevCsMissTxt'), lineOf('var KEV4_STEP='), fnSrc('kevCs4Step'), fnSrc('kevCs4Need'),
+    lineOf('var KEV4_S_SYS ='), lineOf('function kevS4Key('), fnSrc('kevS4Rule'), fnSrc('kevCareer4')].join('\n'), c);
   return c;
 }
 const RULE = { c: { on: true, lo: 0.85, hi: 1.15 } };

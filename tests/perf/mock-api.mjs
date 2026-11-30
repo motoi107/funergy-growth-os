@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import { createHandler as createSecureState, csIsKey, hrIsKey } from '../../supabase/functions/secure-state/handler.mjs';
 import { createCsq4Db } from './csq4-db.mjs';
+import { createBcDb } from './bc-db.mjs';
 // v1140：SS_REAL=1 のとき、本物の関数 secure-state（handler）をこの模擬サーバーの REST につなぐ（サーバーの鍵は SS_SERVICE）。
 // PIN のログインの印は人ごと（perf-session:<社員 ID>）・work-requests の whoami はその人を返す（live は false＝画面は今までどおり）。
 // RLS_CS=1 のとき、公開の鍵（アプリ）からは Career Score のキーを読めない・書けない（SQL 20261109090000 のまね）。
@@ -81,7 +82,7 @@ function finTs() { const d = new Date(); return d.toISOString().replace(/\.(\d{3
 
 export function createMock(data) {
   const T = {}; for (const [k, v] of Object.entries(data.tables)) T[k] = v.slice();
-  const opts = { hasIndex: process.env.HAS_INDEX !== '0', toastDelay: Number(process.env.TOAST_DELAY_MS || 1500), finGuard: process.env.FIN_GUARD !== '0', ssReal: process.env.SS_REAL === '1', csq4: process.env.CSQ4_DB === '1', rlsCs: process.env.RLS_CS === '1', rlsHr: process.env.RLS_HR === '1' };
+  const opts = { hasIndex: process.env.HAS_INDEX !== '0', toastDelay: Number(process.env.TOAST_DELAY_MS || 1500), finGuard: process.env.FIN_GUARD !== '0', ssReal: process.env.SS_REAL === '1', csq4: process.env.CSQ4_DB === '1', bcReal: process.env.BC_REAL === '1', rlsCs: process.env.RLS_CS === '1', rlsHr: process.env.RLS_HR === '1' };
   const ss = { calls: 0, anonCs: 0, anonHr: 0 };
   // v1142：RLS_HR=1 は SQL 20261111090000 のあと（公開の鍵では採用・お悩み相談室のキーを読めない・書けない）
   const hid = k => (opts.rlsCs && csIsKey(k)) || (opts.rlsHr && hrIsKey(k));
@@ -221,8 +222,15 @@ export function createMock(data) {
     return ssHandler(new Request('https://mock.local/functions/v1/secure-state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: body || '{}' }))
       .then(async res => ({ status: res.status, body: await res.text(), headers: { 'content-type': 'application/json' } }));
   }
-  function fn(name, body) {
+  // v1239：BC_REAL=1 のとき、本物の関数 bonus-close（handler）と本物の SQL（PGlite）。メールのログインの代わりに試しの印（tok-<社員 ID>）を使う
+  let bcDb = null;
+  async function bonusClose(body, headers) {
+    if (!bcDb) bcDb = createBcDb(T);
+    return (await bcDb).call(body, headers || {});
+  }
+  function fn(name, body, headers) {
     let p = {}; try { p = JSON.parse(body || '{}'); } catch (e) { }
+    if (opts.bcReal && name === 'bonus-close') return bonusClose(body, headers);
     if (opts.ssReal && name === 'secure-state') return secureState(body);
     if (opts.ssReal && name === 'work-requests' && p.action === 'whoami') { const me = whoami(p.pin_session); return me ? json(200, { me, live: false, fn: 3 }) : json(401, { error: 'unauthorized' }); }
     switch (name) {
@@ -235,7 +243,7 @@ export function createMock(data) {
   function handle(method, u, headers, body) {
       const m = u.pathname.match(/^\/rest\/v1\/rpc\/([\w-]+)$/); if (m) { if (headers['apikey'] !== SS_SERVICE) u.__anon = true; return rpc(m[1], body, u); }
       const t = u.pathname.match(/^\/rest\/v1\/([\w-]+)$/); if (t) return rest(method, t[1], u, headers, body);
-      const f = u.pathname.match(/^\/functions\/v1\/([\w-]+)$/); if (f) return fn(f[1], body);
+      const f = u.pathname.match(/^\/functions\/v1\/([\w-]+)$/); if (f) return fn(f[1], body, headers);
       return json(404, { error: 'nf' });
   }
   return { T, fin, ss, handle, csq4Stats: async () => (csq4 ? (await csq4).stats : null) };

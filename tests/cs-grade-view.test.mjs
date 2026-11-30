@@ -323,7 +323,8 @@ test('independent review P2-3: the view shown to the person has one verdict (no 
   assert.match(fnSrc('kdHeadHtml'), /\(noLv \? '' : '<span/);
   const self = fnSrc('renderKarteSelfView');
   assert.match(self, /kdHeadHtml\(e, g, gcol, lv, true\)/);
-  assert.equal((SRC.match(/kdHeadHtml\(e, g, gcol, lv\);/g) || []).length, 1, 'the manager page');
+  // v1239：管理の表示は今までどおり Level を出す（2026 Q4 のときだけ、前の制度の Level は出さない：kdCs4Q() が 2026 Q3 までは null）
+  assert.equal((SRC.match(/kdHeadHtml\(e, g, gcol, lv, !!kdCs4Q\(\)\);/g) || []).length, 1, 'the manager page');
 });
 
 test('specialists (department sheet, by role): the view uses the department categories of the person it is given, without re-reading the roster; base = the store share × 96', () => {
