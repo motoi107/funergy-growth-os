@@ -222,8 +222,10 @@ ok('Q4 ①, G3 boundary: just below base (74.976…, shown 75.0) ×0.95 / exactl
 ok('Q4 ①: total met but minimum condition not met → ① from the total (1.00); the minimum condition is shown separately (below)', CO.minNot === '1.00', CO.minNot);
 ok('Q4 ①: a whole category not applicable (target 95) → 71.8 → 2 steps below → 0.90', CO.na === '0.90', CO.na);
 ok('Q4 ①: an evaluation still in progress (未評価 5) is not used → 不足 (not 0, not provisional)', /^不足/.test(CO.wip) && /確定・公開した評価がまだありません/.test(CO.wip), CO.wip);
-ok('Q4 ①: S Chef S2 and S Office S2 → 要設定 (no G coefficient)', CO.chef === '要設定' && CO.sOffice === '要設定', { chef: CO.chef, sOffice: CO.sOffice });
-ok('Q4 list: S Chef S2 and S Office S2 rows say 「① 要設定」', /① 要設定/.test(rowOf(N.chef)) && /① 要設定/.test(rowOf(N.sOffice)), { chef: rowOf(N.chef).slice(0, 160), sOffice: rowOf(N.sOffice).slice(0, 160) });
+// v1244（UI案106・Moto さん 11/30「2B・4A・5B」）：S の人は S の行（まだ保存していなければ同じ数字の G の行）で ① を出す。区間はグレード履歴の数字（Chef は G4 → S Chef S4）
+// S Office S2 は G2 の行（① だけ反映）と同じ → ① の係数。S Chef S4 は G4 の行（① ② ③ 反映）と同じ → ① は出るが、② 売上は合成データに売上予算が無いので「不足」（要設定ではない）
+ok('Q4 ① (v1244): S Office S2 gets a coefficient from its S row (G2 as the starting value); S Chef S4 starts like G4 (② 売上 reflected → 不足 here), never 要設定', /^\d\.\d\d$/.test(CO.sOffice) && /^不足：売上予算/.test(CO.chef), { chef: CO.chef, sOffice: CO.sOffice });
+ok('Q4 list (v1244): the S people show their S grade from the grade history (S Chef S4・S Office S2) and no 「要設定」', /S4\s*S Chef/.test(rowOf(N.chef)) && /S2\s*S Office/.test(rowOf(N.sOffice)) && !/要設定/.test(rowOf(N.chef) + rowOf(N.sOffice)), { chef: rowOf(N.chef).slice(0, 200), sOffice: rowOf(N.sOffice).slice(0, 200) });
 await shot(page, 'q4-list');
 
 // 個人ページ（管理の表示）
@@ -262,10 +264,10 @@ await shot(page, 'q4-self-below');
 await page.locator('button', { hasText: '管理の表示に戻る' }).first().click(); await sleep(600);
 await back(page);
 await openPerson(page, N.chef); await detTab(page, 'グレード・ボーナス'); t = await main(page);
-ok('Q4 person (S Chef S2) grade tab: 「① 要設定」 and 「G の係数は使いません」', /① 要設定：S Chef S2/.test(t) && /G の係数は使いません/.test(t));
+ok('Q4 person (S Chef) grade tab (v1244): no 「要設定」', !/① 要設定/.test(t), (t.match(/① [^\n]{0,120}/) || [''])[0]);
 await page.locator('button', { hasText: '個別評価で開く' }).first().click(); await sleep(1500);
 t = await main(page);
-ok('Q4 個別評価 (S Chef S2): ① card shows S Chef S2, base 70 (S table), 「S の区分 × 等級の決まり」 and 要設定', /S Chef S2/.test(t) && /基準点 70 点/.test(t) && /S の区分 × 等級の決まり/.test(t) && /要設定/.test(t), (t.match(/① Career Score（2026 Q4[\s\S]{0,500}/) || [''])[0]);
+ok('Q4 個別評価 (S Chef, v1244): ① uses the S Chef S4 row (G4 と同じ・初期値) and the S4 base point 85; the form grade S2 is noted', /S Chef S4（G4 と同じ・初期値）/.test(t) && /基準点 85 点/.test(t) && /評価表の等級は S2/.test(t), (t.match(/① Career Score（2026 Q4[\s\S]{0,700}/) || [''])[0]);
 await shot(page, 'q4-eval-chef');
 await karteTab(page, '査定一覧');
 // Prep：対象外の人から開く（評価は見られる・賞与は対象外）
@@ -325,7 +327,7 @@ await back(page);
 await bcReady(page, '2026-Q4');
 ok('Q4: bulk 1.00 for the undecided parts (evaluation gaps only)', (await bulk1(page, 'Q4 の確かめ（合成）')) === 'ok');
 const blk = await blockers(page);
-ok('Q4: 仮締め stays disabled while S Chef S2 and S Office S2 are 「要設定」 (a provisional 1.00 does not resolve it)', await page.locator('button', { hasText: '仮締めを保存' }).first().isDisabled() && blk.some(x => x.startsWith(N.chef) && /要設定/.test(x)) && blk.some(x => x.startsWith(N.sOffice) && /要設定/.test(x)) && blk.length === 2, blk);
+ok('Q4 (v1244): the S people are not blocked by 「要設定」 any more', !blk.some(x => /要設定/.test(x)), blk);
 for (const nm of [N.chef, N.sOffice]) {
   await page.locator('#kbResult tr', { hasText: nm }).locator('button', { hasText: '無条件で基準額' }).first().click(); await sleep(600);
   await page.fill('#bc-ask-why', '会社の判断待ち（合成）');
@@ -361,7 +363,7 @@ ok('Q3 → Q4 → Q3: Q3 records (bonus_q 2026-Q3 incl. the confirmed copy, bonu
 ok('Q3 → Q4 → Q3: the confirmed Q3 version on the server is unchanged (same versions, same people and amounts)', JSON.stringify(S3.vers) === JSON.stringify(S3b.vers) && JSON.stringify(q3SnapSrv) === JSON.stringify(q3SnapSrv2), { before: S3.vers, after: S3b.vers });
 await shot(page, 'q3-after');
 
-fs.writeFileSync('/tmp/kq4/state.json', JSON.stringify({ before, after, q3SnapSrv, q3SnapSrv2, S3, S3b, S4, sn4, fs4, CO }));
+fs.mkdirSync('/tmp/kq4', { recursive: true }); fs.writeFileSync('/tmp/kq4/state.json', JSON.stringify({ before, after, q3SnapSrv, q3SnapSrv2, S3, S3b, S4, sn4, fs4, CO }));
 if (OUT) fs.writeFileSync(OUT, JSON.stringify({ results, errors }, null, 1));
 console.log('DONE', results.length, 'checks', results.filter(r => !r.ok).length, 'NG', 'pageerrors', errors.length, errors.slice(0, 3));
 await ctx.close();

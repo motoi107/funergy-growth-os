@@ -329,7 +329,7 @@ test('G3 track (not an evaluation): kept on the special record and used by the b
   assert.equal(c.STORE.grade_hist.neo.recs[0].track, 'kt');
   const e = empOf(c, 'neo');
   const seg = { g: 'G3', from: '2026-07-01', to: '2026-08-20' };
-  vm.runInContext(fnSrc('kevScopeOf'), c);
+  vm.runInContext('function kevSSysOf(){ return ""; }\n' + fnSrc('kevScopeOf'), c);   // v1244：S の人の読み替え（G の人は ""）
   c.E = e; c.SEG = seg;
   assert.equal(run(c, `ghSpecialSegTrack(E, SEG)`), 'kt');
   const cf = run(c, `bonusCoefFor(E, 'G3', null, SEG, '2026-Q3')`);
