@@ -1,6 +1,12 @@
 # 改修・自動化の作業記録
 
 
+## 2026-11-30 2027 年の月別予算と Q の重点項目の提出（UI案107）
+
+1. 済（Claude）：今の作りの調べと UI案107（https://claude.ai/artifact/VMBmK6YPBo3FiY7hrQbSHH ・決めてほしいこと 5）。
+2. 次（Moto さん）：答え。
+3. 次（Claude）：v1245 の実装（ブランチ `claude/budget-2027-1245`）→ 依頼の受入確認 6 つ（合成データ）→ 完了報告。
+
 ## 2026-11-30 Q4 ③ 賞与の表の S1〜S6（v1244）
 
 1. 済（Claude・ブランチ `claude/bonus-s-1244`・#247 の上）：UI案106 の答え（1A・2B・3B・4A・5B）の実装（`docs/BONUS_S_V1244_JA.md`）。

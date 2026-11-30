@@ -1,6 +1,13 @@
 # Claude / Codex 共通記録
 
 
+## 2026-11-30 2027 年の月別予算と Q の重点項目（Qコミット）の提出：UI案107（Claude・ブランチ `claude/budget-2027-1245`・#248 の上・提案だけ・コードの変更なし）
+
+- 依頼：Moto さん 11/30 13:05 HST の添付（2027 年 1〜12 月を予算設定で選べる・Q ごとに「月別予算 → 重点項目 → Q提出」・下書き保存と再開・Quarterly の登録は予算設定へ・提出した内容だけを中間レビューと会議で使う・受入確認 6 つ）。
+- 今の作り（調べた）：月の選択は今年の 12 か月だけ（`budgetMonthOptions`）。月別予算は `budgets_v2` の店ごとの `months[ym]`（考え方 ① 根拠・② 重点・変化点は月ごと・提出は月ごとに GM 承認・保存は FUNERGY_FINANCIAL_SAVE）。月データの無い月は店の共通の曜日設定（`b.dow`）を出す。Qコミットは `q_budgets[店_YYYYQn]` 1 つ（`focusItems`＝12 の固定キー・`basis` 必須・`focus` 任意・`status` draft／committed・`focusNotes`）で、会議・中間レビュー（`mrLiveSnap`）・Quarterly は下書きも読む。中間レビューの重点の進捗（status・done・remaining・next・owner）はサーバーだけにあり、本番では会議に出ていない（v2 の仕様で「店舗公開のとき」・デモは v1122 でやめた）。
+- UI案107（Design・Moto さんの非公開・8 枚）：https://claude.ai/artifact/VMBmK6YPBo3FiY7hrQbSHH 。決めてほしいこと 5（推奨はすべて A）：1 新しい流れは 2027 Q1 から／2 2027 年からは提出した額だけを日次進捗・会議・ダッシュボード・中間レビューで使う（下書きは別に持つ）／3 GM の承認は月ごとのまま（Q 提出で 3 件）／4 重点項目は直して「重点項目を再提出」（新しい版・前の版は残す）／5 会議の重点カードに中間レビューの最新の提出版をサーバーから読んで出す（見られる人だけ・共通データに書かない）。
+- 次：Moto さんの答え → 実装（v1245）→ 受入確認（合成データ）→ 完了報告（操作手順つき）。
+
 ## 2026-11-30 v1244：Q4 ③ 賞与の表に S Chef・S Office の S1〜S6（Claude・ブランチ `claude/bonus-s-1244`・`claude/s-grade-perm-1243` の上・アプリだけ・本番未反映）
 
 - 依頼：Q4 Career Score の正式運用の ③。Moto さん 11/30「S の賞与基準は各等級で任意で設定できる様に（G と同じ）」「S1 も対象」。UI案106（https://claude.ai/artifact/SMQaqPwhdbx6SZYcAq68ee ）の答え 07:53 HST：1 A・2 B・3 B・4 A・5 B。仕様：`docs/BONUS_S_V1244_JA.md`。
