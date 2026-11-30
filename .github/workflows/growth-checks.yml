@@ -89,6 +89,8 @@ jobs:
         run: node --test tests/kpi-settings-v1153.test.mjs
       - name: KPI設定と会議タブの Google（v1242）
         run: node --test tests/kpi-meeting-google-v1242.test.mjs
+      - name: S の等級の権限（v1243：承認のルートの S の役割・画面の表示の S の列・従業員マスターの Career Score 2026 Q4 の欄。本物の SQL は PGlite・合成データ）
+        run: node --test tests/ar-s-grade-v1243.test.mjs tests/ar-s-grade-deploy-v1243.test.mjs tests/pv-s-grade-v1243.test.mjs tests/s-grade-app-v1243.test.mjs
       - name: Check v1169 G1 and G2 screens (no Tip Rate history and no floor focus KPI card for G1, G2, the store tablet and office crew; G3, managers and G4 unchanged; the app's functions in a VM; synthetic data)
         run: node --test tests/g1g2-hide-v1169.test.mjs
       - name: Check v1171 upgrade rate breakdown (through yesterday, week over week, days, bowls and orders from the new read-only tables; the SQL on PGlite and the app module in a VM; synthetic data)
