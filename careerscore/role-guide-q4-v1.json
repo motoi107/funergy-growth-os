@@ -2,11 +2,19 @@
  "version": "ROLE_GUIDE_2026_Q4_V1",
  "basedOn": "CAREER_2026_Q4_V1",
  "note": "制度・役割ガイドと役割と責任マップ（業務の分担）の文。評価の項目・配点・基準点・最低条件は careerscore/cs-q4-v1.json（Excel から）を正本として画面がそこから読む。ここは文だけ。Claude が 11/24 に Excel の評価項目と配点から作った案（Moto さんの答え 2 A・6 A・7 A）。Moto さんが確かめるまで status は draft（GM・CEO だけが「案」として見る）。公開するときは status を published にして approval に確かめた人・日・メモを書く（PR で）。 等級の位置付け（position）は Excel「配点・基準点案」52〜57・81〜86 行の文をそのまま写したもの（Moto さん 11/24 の Excel・sha256 380884c8…）。notes も同じシートの文。",
- "status": "draft",
- "approval": null,
+ "status": "published",
+ "approval": {
+  "by": "Moto",
+  "at": "2026-12-01",
+  "note": "Q4 追補（2026-12-01 09:01 HST）「制度は会社確認済みです」。評価者・本人が開く Q4 の説明から「会社確認中」を外す"
+ },
  "en": {
-  "status": "draft",
-  "approval": null
+  "status": "published",
+  "approval": {
+   "by": "Moto",
+   "at": "2026-12-01",
+   "note": "Q4 addendum (2026-12-01 09:01 HST): the system is confirmed by the company"
+  }
  },
  "gradeRange": "G1〜G6（G7 は制度に入れない・Moto さん 11/24）",
  "marks": [
