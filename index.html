@@ -1240,6 +1240,9 @@ body.mr-wide .btn:disabled { opacity:.45; cursor:not-allowed; }
 .inv-table th { text-align: left; padding: 8px 10px; color: var(--muted); font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--border); }
 .inv-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
 .inv-table tr:last-child td { border-bottom: none; }
+/* v1246：棚卸しの任意順（スマホは「上へ／下へ」だけ・ドラッグのつまみは隠す） */
+#inv-flat tbody.inv-ord:last-of-type tr:last-child td { border-bottom: none; }
+@media (pointer:coarse){ #inv-flat .inv-grip{display:none !important} #inv-flat .inv-mv .btn{min-width:34px;min-height:34px} }
 .inv-input {
   width: 70px;
   background: var(--surface2);
@@ -19058,6 +19061,8 @@ var OP_MERGE_PREFIX = { 'office_attend_': { merge: mergeOfficeAttend, covers: _c
   'inv_count_':  { merge: mergeInvByKey, covers: _coversInvByKey },
   'inv_top_':    { merge: mergeInvByKey, covers: _coversInvByKey },
   'inv_templates': { merge: mergeInvByKey, covers: _coversInvByKey },
+  /* v1246：棚卸しの任意順（店ごと 1 件：{ order:[品目の番号], by, at, _at }）。新しいほうが勝つ */
+  'inv_order_':  { merge: mergeByTime, covers: _coversByTime },
   /* v1034: 日次売上は mergeDailyActuals に（イベントは1件ずつ・採った側に無い項目は補う）。以下は v825 の経緯。
      v825: 日次売上。合流ルールが無く「丸ごと上書き」だったため、
      直近14日ぶんしか持っていない端末が押し上げると、
@@ -45935,21 +45940,21 @@ function _invNoPriceSet(storeId){
 /* 元データを持つ品目（extId がある行＝LaLa）だけ、1品を2段にする（ほかの店の行は今のまま）。
    上の段：名前・原票の名前・規格・要確認（表の幅いっぱい）／下の段：区分・単価・数量・金額。
    携帯で名前の欄が細く、原票の名前と要確認を足すと1品が縦に長くなりすぎるため。 */
-function _invItemHeadRow(i, spl){
+function _invItemHeadRow(i, spl, extra){
   var en=String(i.nameEN||'').trim(), sub=[];
   if(en && en!==i.name) sub.push(escapeHtml(en));
   if(i.pack) sub.push(escapeHtml(i.pack));
   if(Number(i.qty)>1) sub.push('1'+escapeHtml(i.orderUnit||'')+'='+_invQtyFmt(i.qty)+escapeHtml(i.unit||''));   /* v1039: 1lb=453.6g・1ケース=6,803.9g */
   if(i.countNote) sub.push(escapeHtml(i.countNote));
   var clamp=function(n){ return 'display:-webkit-box;-webkit-line-clamp:'+n+';-webkit-box-orient:vertical;overflow:hidden'; };
-  return '<tr><td colspan="'+(spl?6:4)+'" style="text-align:left;border-bottom:none;padding:9px 10px 0">'
+  return '<tr><td colspan="'+((spl?6:4)+(extra||0))+'" style="text-align:left;border-bottom:none;padding:9px 10px 0">'
     +'<div style="font-weight:600">'+escapeHtml(i.name)+'</div>'
     +(sub.length?'<div style="font-size:9.5px;color:var(--muted);line-height:1.4;'+clamp(2)+'">'+sub.join(' · ')+'</div>':'')
     +((i.review&&i.review.length)?'<div style="font-size:9.5px;color:var(--yellow);line-height:1.4;'+clamp(3)+'"><i class="ti ti-alert-triangle"></i> '+escapeHtml(t('要確認','Check'))+'：'+escapeHtml(i.review.join(' / '))+'</div>':'')
     +'</td></tr>';
 }
-function _invItemSideCell(i, clsMeta){
-  return '<td style="text-align:left;vertical-align:middle;font-size:10px;white-space:nowrap"><span style="color:'+(clsMeta.color||'var(--muted)')+'">'+escapeHtml(clsMeta.name||'')+'</span></td>';
+function _invItemSideCell(i, clsMeta, vtag){
+  return '<td style="text-align:left;vertical-align:middle;font-size:10px;white-space:nowrap"><span style="color:'+(clsMeta.color||'var(--muted)')+'">'+escapeHtml(clsMeta.name||'')+'</span>'+(vtag||'')+'</td>';
 }
 
 /* ============================================================
@@ -46668,6 +46673,134 @@ function invConfirmMonthText(ym){
   var rel=_invMonthRel(typeof invMonthOffset!=='undefined'?invMonthOffset:0);
   return y+'年'+m+'月分（'+rel.label+'）';
 }
+/* ============================================================
+   v1246（Moto さん 12/1「棚卸しを、現場で棚を回る順に入力できるようにする」）
+   ・任意順：業者をまたいで品目を並べる（冷蔵庫の上から「業者Aの牛肉 → 業者Bの卵 → 業者Aのチーズ」）。店ごとに保存（inv_order_<店>）し、
+     同じ店の人は次の棚卸し・別の端末でも同じ並び。未設定の店は業者順から始める。新しい品目は保存した並びを崩さず末尾へ。
+   ・業者順・品名順：その場だけの並べ替え（保存しない）。「任意順」に戻すと保存した並び。
+   ・動かす：ドラッグ（PC）・「上へ／下へ」（スマホも）。
+   ・数量・単価・金額・業者は今のデータのまま（品目の番号で持つ）。帳票・出力・集計は今までどおり業者ごと。小計・総額は同じ計算（invComputeTotals）。
+============================================================ */
+var _invSortSel = {};   /* 店 → 'custom' | 'vendor' | 'name'（この端末の画面のあいだだけ） */
+function invSortMode(storeId){ var m=_invSortSel[storeId]; return (m==='vendor'||m==='name')?m:'custom'; }
+function invSetSort(storeId, mode){ _invSortSel[storeId]=(mode==='vendor'||mode==='name')?mode:'custom'; renderPage('inventory'); }
+function invOrderRaw(storeId){ var o=ls('inv_order_'+storeId, null); return (o && Array.isArray(o.order)) ? o : null; }
+/* 業者順（今の表示と同じ：業者名の順・業者の中は店の品目の順） */
+function _invVendorOrder(storeId, items){
+  var out=[];
+  _invVendorList(storeId).forEach(function(v){ items.forEach(function(i){ if((i.vendor||'未設定')===v) out.push(i); }); });
+  return out;
+}
+/* 任意順：保存した並び（今は無い品目は飛ばす）＋保存していない品目を業者順で末尾に */
+function invOrderedItems(storeId, items){
+  var o=invOrderRaw(storeId), base=_invVendorOrder(storeId, items);
+  if(!o) return base;
+  var by={}; items.forEach(function(i){ by[String(i.code)]=i; });
+  var seen={}, out=[];
+  o.order.forEach(function(c){ var k=String(c); if(by[k] && !seen[k]){ seen[k]=1; out.push(by[k]); } });
+  base.forEach(function(i){ var k=String(i.code); if(!seen[k]){ seen[k]=1; out.push(i); } });
+  return out;
+}
+function _invNameOrder(items){
+  return items.slice().sort(function(a,b){ var c=String(a.name||'').localeCompare(String(b.name||''), 'ja'); return c || (Number(a.code)-Number(b.code)); });
+}
+function _invVendorTag(i){
+  var v=i.vendor||'未設定';
+  return '<span class="inv-vtag" style="display:inline-block;margin-left:4px;padding:0 5px;border-radius:6px;background:var(--surface2);color:var(--tm);font-size:9px"><i class="ti ti-truck" style="font-size:9px"></i> '+escapeHtml(v==='未設定'?(curLang==='en'?'Unassigned':'未設定'):v)+'</span>';
+}
+function _invTheadCols(_spl, lead){
+  return (lead?'<th style="width:1%"></th>':'')+'<th style="text-align:left">'+(curLang==='en'?'Ingredient':'食材')+'</th><th>'+(curLang==='en'?'Unit price':'単価')+'</th>'
+    +(_spl ? INV_SPLIT_PARTS.map(function(P){ return '<th style="color:'+P.color+'"><i class="ti '+P.icon+'"></i> '+(curLang==='en'?P.en:P.ja)+'</th>'; }).join('')+'<th>'+(curLang==='en'?'Total':'合計')+'</th>'
+      : '<th>'+(curLang==='en'?'Qty':'数量')+'</th>')+'<th>'+(curLang==='en'?'Amount':'金額')+'</th>';
+}
+function _invSortBar(storeId, mode){
+  var b=function(m, ja, en, icon){ return '<button class="btn btn-sm '+(mode===m?'btn-primary':'btn-secondary')+'" onclick="invSetSort(\''+storeId+'\',\''+m+'\')"><i class="ti '+icon+'"></i> '+(curLang==='en'?en:ja)+'</button>'; };
+  var o=invOrderRaw(storeId);
+  var note = mode==='custom'
+    ? (o ? (curLang==='en'?('Your store order'+(o.by?' (last changed by '+escapeHtml(o.by)+(o.at?' '+escapeHtml(o.at):'')+')':'')):('この店の並び'+(o.by?'（最後に並べ替え：'+escapeHtml(o.by)+(o.at?' '+escapeHtml(o.at):'')+'）':'')))
+         : (curLang==='en'?'Not arranged yet — starts in vendor order. Move items to match your shelves.':'まだ並べ替えていません（業者順から始めます）。棚を回る順に動かしてください。'))
+    : (curLang==='en'?'Temporary view (not saved). “Custom order” brings back the saved order.':'その場だけの並べ替えです（保存しません）。「任意順」に戻すと保存した並びに戻ります。');
+  return '<div class="card" style="padding:8px 12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap" id="inv-sortbar">'
+    +'<span style="font-size:11px;color:var(--muted)">'+(curLang==='en'?'Order':'並び')+'</span>'
+    +b('custom','任意順','Custom order','ti-arrows-sort')+b('vendor','業者順','By vendor','ti-truck')+b('name','品名順','By name','ti-sort-ascending-letters')
+    +'<span id="inv-ord-note" style="font-size:10.5px;color:var(--muted);flex-basis:100%">'+note+'</span>'
+    +'<span id="inv-ord-saved" style="font-size:10px;color:var(--green);display:none"></span></div>';
+}
+function _invOrdCtlCell(storeId, i, flat){
+  if(flat!=='custom') return '<td></td>';
+  var c=i.code;
+  return '<td class="inv-mv" style="white-space:nowrap;text-align:center;padding:2px 4px">'
+    +'<span class="inv-grip" title="'+(curLang==='en'?'Drag to move':'ドラッグで動かす')+'" onmousedown="invOrdGrip(this,true)" onmouseup="invOrdGrip(this,false)" style="cursor:grab;color:var(--muted);display:inline-block;padding:2px"><i class="ti ti-grip-vertical"></i></span>'
+    +'<button type="button" class="btn btn-secondary btn-sm inv-up" style="padding:2px 6px" onclick="invOrdMove(\''+storeId+'\','+c+',-1)" aria-label="'+(curLang==='en'?'Up':'上へ')+'"><i class="ti ti-chevron-up"></i></button>'
+    +'<button type="button" class="btn btn-secondary btn-sm inv-down" style="padding:2px 6px;margin-left:2px" onclick="invOrdMove(\''+storeId+'\','+c+',1)" aria-label="'+(curLang==='en'?'Down':'下へ')+'"><i class="ti ti-chevron-down"></i></button></td>';
+}
+/* 任意順・品名順の 1 つの表＋業者ごとの小計（小計の欄は業者順と同じ id なので、入力のたびに invRecalcTotals が書き替える） */
+function _invFlatHtml(storeId, items, counts, t, _spl, mode){
+  var list = mode==='name' ? _invNameOrder(items) : invOrderedItems(storeId, items);
+  var h='<div class="card" style="padding:0;overflow:hidden"><table class="inv-table" id="inv-flat" style="width:100%;font-size:12px"><thead><tr>'+_invTheadCols(_spl, true)+'</tr></thead>';
+  list.forEach(function(i){
+    h+='<tbody class="inv-ord" data-code="'+i.code+'"'+(mode==='custom'?' ondragstart="invOrdDragStart(event)" ondragover="invOrdDragOver(event)" ondrop="invOrdDrop(event,\''+storeId+'\')" ondragend="invOrdDragEnd(event)"':'')+'>'
+      +_invItemRowHtml(i, storeId, counts, _spl, mode)+'</tbody>';
+  });
+  h+='</table></div>';
+  h+='<div class="card" style="padding:10px 12px"><div class="card-title" style="font-size:12px;margin-bottom:6px"><i class="ti ti-truck" style="color:var(--accent)"></i> '+(curLang==='en'?'Subtotals by vendor':'業者別の小計')+'<span style="margin-left:auto;font-size:10px;color:var(--muted);font-weight:400">'+(curLang==='en'?'Reports and exports stay by vendor':'帳票・出力・集計は今までどおり業者ごと')+'</span></div>'
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 12px">';
+  _invVendorList(storeId).forEach(function(v, idx){
+    var n=items.filter(function(i){ return (i.vendor||'未設定')===v; }).length;
+    h+='<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border)"><span>'+escapeHtml(v==='未設定'?(curLang==='en'?'Unassigned':'未設定'):v)+' <span style="color:var(--muted);font-size:10px">'+n+(curLang==='en'?'':'品目')+'</span></span><b id="inv-vsub-'+idx+'">'+invFmtMoney(t.perVendor[v]||0)+'</b></div>';
+  });
+  return h+'</div></div>';
+}
+/* 今の画面の並び（任意順の表の順） */
+function _invOrdDom(){ return Array.prototype.map.call(document.querySelectorAll('#inv-flat tbody.inv-ord'), function(tb){ return Number(tb.getAttribute('data-code')); }); }
+function invOrdSave(storeId, order){
+  var o={ order:order.slice(), by:(typeof myName==='function'?myName():''), at:(typeof nowJP==='function'?nowJP():''), _at:Date.now() };
+  var _pv=invPvBlocks(); var ok=lsSet('inv_order_'+storeId, o);
+  if(invPvBlocks()!==_pv || ok===false){ showToast(curLang==='en'?'The order was not saved.':'並び順を保存できませんでした。','warning'); renderPage('inventory'); return false; }
+  var el=document.getElementById('inv-ord-saved'); if(el){ el.style.display='inline'; el.textContent=(curLang==='en'?'Order saved ':'並び順を保存しました ')+o.at; }
+  var nt=document.getElementById('inv-ord-note'); if(nt) nt.textContent=(curLang==='en'?('Your store order (last changed by '+o.by+' '+o.at+')'):('この店の並び（最後に並べ替え：'+o.by+' '+o.at+'）'));
+  return true;
+}
+/* 上へ／下へ（画面は作り直さず行だけ動かす：入力中の欄・位置をそのままに） */
+function invOrdMove(storeId, code, d){
+  var tb=document.querySelector('#inv-flat tbody.inv-ord[data-code="'+code+'"]'); if(!tb) return;
+  var to = d<0 ? tb.previousElementSibling : tb.nextElementSibling;
+  if(!to || !to.classList || !to.classList.contains('inv-ord')) return;
+  if(d<0) tb.parentNode.insertBefore(tb, to); else tb.parentNode.insertBefore(to, tb);
+  invOrdSave(storeId, _invOrdDom());
+  try{ var bt=tb.querySelector(d<0?'.inv-up':'.inv-down'); if(bt) bt.focus(); }catch(e){}
+}
+var _invDrag=null;
+function invOrdGrip(el, on){ var tb=el.closest('tbody.inv-ord'); if(tb) tb.setAttribute('draggable', on?'true':'false'); }
+function invOrdDragStart(ev){ var tb=ev.target.closest && ev.target.closest('tbody.inv-ord'); if(!tb || tb.getAttribute('draggable')!=='true'){ return; } _invDrag=tb; try{ ev.dataTransfer.effectAllowed='move'; ev.dataTransfer.setData('text/plain', tb.getAttribute('data-code')); }catch(e){} tb.style.opacity='0.5'; }
+function invOrdDragOver(ev){ if(!_invDrag) return; ev.preventDefault(); var tb=ev.target.closest && ev.target.closest('tbody.inv-ord'); if(!tb || tb===_invDrag) return; var r=tb.getBoundingClientRect(); var after=(ev.clientY - r.top) > r.height/2; tb.parentNode.insertBefore(_invDrag, after ? tb.nextSibling : tb); }
+function invOrdDrop(ev, storeId){ if(!_invDrag) return; ev.preventDefault(); var d=_invDrag; d.style.opacity=''; d.setAttribute('draggable','false'); _invDrag=null; invOrdSave(storeId, _invOrdDom()); }
+function invOrdDragEnd(ev){ if(_invDrag){ _invDrag.style.opacity=''; _invDrag.setAttribute('draggable','false'); _invDrag=null; } }
+/* v1246：1 品目の行（業者ごとの表と、任意順・品名順の 1 つの表で同じもの）。flat＝'custom'（任意順：動かすボタン）・'name'（品名順）・''（業者順） */
+function _invItemRowHtml(i, storeId, counts, _spl, flat){
+  var uv=invUnitValue(i,storeId), cnt=counts[i.code];
+  var _pe=invPriceEditable(storeId), _bp=invBasePrice(i,storeId);   /* v783 */
+  var clsMeta=CLASSES.find(function(c){return c.id===storeIngredientClass(i,storeId);})||{};
+  var _vn=flat?_invVendorTag(i):'';
+  return `${i.extId?_invItemHeadRow(i, _spl, flat?1:0):''}<tr>${flat?_invOrdCtlCell(storeId, i, flat):''}
+    ${i.extId?_invItemSideCell(i, clsMeta, _vn):`<td style="text-align:left"><div style="font-weight:600">${escapeHtml(i.name)}</div><div style="font-size:9px;color:var(--muted)"><span style="color:${clsMeta.color||'var(--muted)'}">${clsMeta.name||''}</span> · ${escapeHtml(i.unit||'')}${_vn}</div></td>`}
+    <td style="text-align:right">${_pe
+      ? `<input id="inv-price-${i.code}" type="number" inputmode="decimal" step="0.01" min="0" value="${_bp}" onchange="setInvPrice('${storeId}',${i.code},this.value)" style="width:74px;padding:5px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12px"><div id="inv-ptag-${i.code}" style="font-size:9px;color:var(--muted);margin-top:2px">${_invPriceTagHtml(i,storeId)}</div>`
+      : (_invNoPrice(i)?`<span style="color:var(--yellow);font-weight:700;font-size:11px">${curLang==='en'?'No price':'単価未設定'}</span>`:`<span style="color:var(--muted)">$${uv.toFixed(uv<1?4:2)}</span>`)+`<div id="inv-ptag-${i.code}" style="font-size:9px;color:var(--muted)">${_invPriceTagHtml(i,storeId)}</div>`}</td>
+    ${_spl
+      ? INV_SPLIT_PARTS.map(function(P){
+          var pv=invSplitVal(storeId, i.code, P.k);
+          return '<td style="text-align:center"><input type="number" inputmode="decimal" step="0.01" value="'+(pv!=null?pv:'')+'" oninput="setInvSplit(\'' + storeId + '\',' + i.code + ',\'' + P.k + '\',this.value)" style="width:52px;padding:6px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px"></td>';
+        }).join('')
+        /* ★分ける前に入っていた数は、内訳を入れると消える。先に見せておく。 */
+        + '<td id="inv-qty-'+i.code+'" style="text-align:center;font-weight:600">'
+        + (cnt!=null?cnt:'—')
+        + ((cnt!=null && !invHasSplit(storeId,i.code)) ? '<div style="font-size:9px;color:var(--muted);font-weight:400">'+(curLang==='en'?'before split':'分ける前の数')+'</div>' : '')
+        + '</td>'
+      : `<td style="text-align:center"><input type="number" inputmode="decimal" step="0.01" inputmode="decimal" value="${cnt!=null?cnt:''}" oninput="setInvCount('${storeId}',${i.code},this.value)" style="width:62px;padding:6px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px">${i.extId?`<div style="font-size:9.5px;color:var(--muted);margin-top:2px">${escapeHtml(i.unit||'')}</div>`:''}</td>`}
+    <td id="inv-amt-${i.code}" style="text-align:right;font-weight:600">${(cnt!=null&&!_invNoPrice(i))?invFmtMoney(uv*cnt):'—'}</td>
+  </tr>`;
+}
 function renderInventory(){
   var storeId = (curStore && curStore!=='ALL' && curStore!=='OFFICE' && !STORES.find(function(s){return s.id===curStore;})) ? ((STORES[0]||{}).id) : soloStoreId('inventory');   /* v1129 ③ */
   var store = STORES.find(function(s){return s.id===storeId;})||STORES[0];
@@ -46709,39 +46842,19 @@ function renderInventory(){
   html += `<div id="inv-toppage">${renderInvToppageInner(storeId)}</div>`;
   // 業者別
   var _spl = invSplitOn(storeId);   /* ★v1001: 冷凍/冷蔵に分けて入力する店か */
-  _invVendorList(storeId).forEach(function(v,idx){
+  /* v1246：入力の並び（任意順＝店ごとに保存・業者順・品名順はその場だけ）。数量は品目の番号で持つので並びを変えても同じ品目に残る */
+  var _sort = invSortMode(storeId);
+  html += _invSortBar(storeId, _sort);
+  if (_sort !== 'vendor') html += _invFlatHtml(storeId, items, counts, t, _spl, _sort);
+  if (_sort === 'vendor') _invVendorList(storeId).forEach(function(v,idx){
     var vItems=items.filter(function(i){return (i.vendor||'未設定')===v;});
     html += `<div class="card" style="padding:0;overflow:hidden"><div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--surface2);border-bottom:1px solid var(--border)">
       <span style="width:26px;height:26px;border-radius:8px;background:var(--surface);color:var(--accent);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ti-truck" style="font-size:15px"></i></span>
       <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:700">${escapeHtml(v==='未設定'?(curLang==='en'?'Unassigned':'未設定'):v)}</div><div style="font-size:10px;color:var(--muted)">${vItems.length}${curLang==='en'?' items':'品目'}</div></div>
       <div style="text-align:right"><div style="font-size:9px;color:var(--muted)">${curLang==='en'?'Subtotal':'小計'}</div><div id="inv-vsub-${idx}" style="font-size:14px;font-weight:700">${invFmtMoney(t.perVendor[v]||0)}</div></div>
     </div>
-    <table class="inv-table" style="width:100%;font-size:12px"><thead><tr><th style="text-align:left">${curLang==='en'?'Ingredient':'食材'}</th><th>${curLang==='en'?'Unit price':'単価'}</th>${_spl
-      ? INV_SPLIT_PARTS.map(function(P){ return '<th style="color:'+P.color+'"><i class="ti '+P.icon+'"></i> '+(curLang==='en'?P.en:P.ja)+'</th>'; }).join('')+`<th>${curLang==='en'?'Total':'合計'}</th>`
-      : `<th>${curLang==='en'?'Qty':'数量'}</th>`}<th>${curLang==='en'?'Amount':'金額'}</th></tr></thead><tbody>`;
-    vItems.forEach(function(i){
-      var uv=invUnitValue(i,storeId), cnt=counts[i.code];
-      var _pe=invPriceEditable(storeId), _bp=invBasePrice(i,storeId);   /* v783 */
-      var clsMeta=CLASSES.find(function(c){return c.id===storeIngredientClass(i,storeId);})||{};
-      html += `${i.extId?_invItemHeadRow(i, _spl):''}<tr>
-        ${i.extId?_invItemSideCell(i, clsMeta):`<td style="text-align:left"><div style="font-weight:600">${escapeHtml(i.name)}</div><div style="font-size:9px;color:var(--muted)"><span style="color:${clsMeta.color||'var(--muted)'}">${clsMeta.name||''}</span> · ${escapeHtml(i.unit||'')}</div></td>`}
-        <td style="text-align:right">${_pe
-          ? `<input id="inv-price-${i.code}" type="number" inputmode="decimal" step="0.01" min="0" value="${_bp}" onchange="setInvPrice('${storeId}',${i.code},this.value)" style="width:74px;padding:5px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12px"><div id="inv-ptag-${i.code}" style="font-size:9px;color:var(--muted);margin-top:2px">${_invPriceTagHtml(i,storeId)}</div>`
-          : (_invNoPrice(i)?`<span style="color:var(--yellow);font-weight:700;font-size:11px">${curLang==='en'?'No price':'単価未設定'}</span>`:`<span style="color:var(--muted)">$${uv.toFixed(uv<1?4:2)}</span>`)+`<div id="inv-ptag-${i.code}" style="font-size:9px;color:var(--muted)">${_invPriceTagHtml(i,storeId)}</div>`}</td>
-        ${_spl
-          ? INV_SPLIT_PARTS.map(function(P){
-              var pv=invSplitVal(storeId, i.code, P.k);
-              return '<td style="text-align:center"><input type="number" inputmode="decimal" step="0.01" value="'+(pv!=null?pv:'')+'" oninput="setInvSplit(\'' + storeId + '\',' + i.code + ',\'' + P.k + '\',this.value)" style="width:52px;padding:6px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px"></td>';
-            }).join('')
-            /* ★分ける前に入っていた数は、内訳を入れると消える。先に見せておく。 */
-            + '<td id="inv-qty-'+i.code+'" style="text-align:center;font-weight:600">'
-            + (cnt!=null?cnt:'—')
-            + ((cnt!=null && !invHasSplit(storeId,i.code)) ? '<div style="font-size:9px;color:var(--muted);font-weight:400">'+(curLang==='en'?'before split':'分ける前の数')+'</div>' : '')
-            + '</td>'
-          : `<td style="text-align:center"><input type="number" inputmode="decimal" step="0.01" inputmode="decimal" value="${cnt!=null?cnt:''}" oninput="setInvCount('${storeId}',${i.code},this.value)" style="width:62px;padding:6px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px">${i.extId?`<div style="font-size:9.5px;color:var(--muted);margin-top:2px">${escapeHtml(i.unit||'')}</div>`:''}</td>`}
-        <td id="inv-amt-${i.code}" style="text-align:right;font-weight:600">${(cnt!=null&&!_invNoPrice(i))?invFmtMoney(uv*cnt):'—'}</td>
-      </tr>`;
-    });
+    <table class="inv-table" style="width:100%;font-size:12px"><thead><tr>${_invTheadCols(_spl)}</tr></thead><tbody>`;
+    vItems.forEach(function(i){ html += _invItemRowHtml(i, storeId, counts, _spl, ''); });
     html += `</tbody></table></div>`;
   });
   html += `<div style="font-size:10.5px;color:var(--muted);margin-top:4px;line-height:1.6"><i class="ti ti-info-circle"></i> ${curLang==='en'?'Entries auto-save. Finalize to record the monthly inventory and reflect it in Food Cost ending inventory. Unit price = price / pack size when pack size exists, else purchase price.':'入力すると自動保存されます。「確定」で当月の棚卸として記録し、Food Costの期末在庫額に反映します。単価は内容量があれば「価格÷内容量」、なければ仕入価格を使用します。<b>仕入価格は当月のみ手入力で直せます（食材マスターは変更されません）。</b>'}</div>`;
@@ -51960,7 +52073,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1245';
+const APP_VERSION = '1246';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
