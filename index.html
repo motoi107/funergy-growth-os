@@ -17582,9 +17582,12 @@ async function ssCall(payload, retried){
   /* v1208：Career Score 2026 Q4（cs4_*）を扱う関数か（cs4fn:1）。前の版の関数は「知らない頼み」と断るだけ（何も書かない）＝前の版として扱い、新しい評価の画面を出さない */
   if(j.cs4fn!==1 && typeof payload.action==='string' && payload.action.indexOf('cs4_')===0) return { legacy:true };
   if(j.gpfn!==1 && typeof payload.action==='string' && payload.action.indexOf('gp_')===0) return { legacy:true };   /* v1214（A-2）：育成計画・OJT（gp_*）を扱わない前の版の関数 */
+  if(j.cs4self!==1 && typeof payload.action==='string' && payload.action.indexOf('cs4_self_')===0) return { legacy:true };   /* v1246：本人評価を扱わない前の版の関数 */
+  if(j.csset!==1 && typeof payload.action==='string' && payload.action.indexOf('cs_set_')===0) return { legacy:true };   /* v1246：キャリア設定を扱わない前の版の関数 */
   if(!r.ok){
     var _ro={ status:r.status, error:(typeof j.error==='string') ? j.error : '' };
     if(Array.isArray(j.ids)) _ro.ids=j.ids.slice(0, 200).map(String);   /* v1195：aff_save の conflict は、ほかで先に変わった人を返す */
+    if(Array.isArray(j.overlap)) _ro.overlap=j.overlap.slice(0, 200);   /* v1246：キャリア設定の重なり */
     return _ro;
   }
   return { ok:true, j:j };
@@ -129596,6 +129599,33 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   var SYS_EN = { G:'G (store)', S_CHEF:'S Chef', S_OFFICE:'S Office / Accounting / HR', PREP:'Prep' };
   var ST_EN = { not_started:'Not started', draft:'In progress', submitted:'Waiting for check', returned:'Sent back', published:'Confirmed and published', superseded:'Earlier version', cancelled:'Cancelled' };
   var ST_CLS = { not_started:'todo', draft:'work', submitted:'wait', returned:'back', published:'done', superseded:'todo', cancelled:'todo' };
+  /* v1246：進み具合（関数の cs4Stage と同じ）。本人評価 → 管理者評価 → 最終承認 → 確定 */
+  var STG = { none:'未開始', self:'本人入力中', returned_self:'差し戻し（本人）', manager:'管理者評価待ち', returned:'差し戻し（管理者）', approval:'最終承認待ち', published:'確定' };
+  var STG_EN = { none:'Not started', self:'Self-review in progress', returned_self:'Sent back to you', manager:'Waiting for the manager', returned:'Sent back to the manager', approval:'Waiting for final approval', published:'Confirmed' };
+  var STG_CLS = { none:'todo', self:'work', returned_self:'back', manager:'work', returned:'back', approval:'wait', published:'done' };
+  var STG_NEXT = { none:['本人', 'You'], self:['本人', 'You'], returned_self:['本人', 'You'], manager:['担当管理者（G3 以上）', 'Your manager (G3 or above)'], returned:['担当管理者（G3 以上）', 'Your manager (G3 or above)'], approval:['GM か CEO（どちらか 1 人）', 'GM or CEO (one of them)'], published:['—', '—'] };
+  function selfNeed(sys, g){ return sys === 'S_CHEF' || sys === 'S_OFFICE' || (sys === 'G' && /^G[2-6]$/.test(String(g || ''))); }
+  function stgOf(r){
+    if (!r) return 'none';
+    if (r.stage) return r.stage;
+    if (r.status === 'published') return 'published';
+    if (selfNeed(r.system, r.grade) && r.self_state !== 'submitted') return r.status === 'returned' && r.return_to === 'self' ? 'returned_self' : 'self';
+    return r.status === 'submitted' ? 'approval' : r.status === 'returned' ? 'returned' : 'manager';
+  }
+  function stgChip(sg, tr){ return '<span class="cs4-chip cs4-' + (STG_CLS[sg] || 'todo') + '">' + esc(tr ? T(STG[sg] || sg, STG_EN[sg] || sg) : (STG[sg] || sg)) + '</span>'; }
+  /* 3 つの画面で同じ帯：今どこか・次の担当・あなたができること */
+  function flowHtml(sg, need, tr, mine){
+    var steps = need ? [['本人評価', 'Self-review'], ['管理者評価', 'Manager review'], ['最終承認', 'Final approval'], ['確定', 'Confirmed']] : [['管理者評価', 'Manager review'], ['最終承認', 'Final approval'], ['確定', 'Confirmed']];
+    var at = sg === 'published' ? steps.length - 1 : sg === 'approval' ? steps.length - 2 : (sg === 'manager' || sg === 'returned') ? steps.length - 3 : 0;
+    var h = '<div class="cs4-flow">' + steps.map(function(x, i){
+      var c = i < at || sg === 'published' ? 'done' : i === at ? ((sg === 'returned' || sg === 'returned_self') ? 'back' : 'now') : '';
+      return '<span class="' + c + '">' + (i < at || sg === 'published' ? '✓ ' : '') + esc(tl(tr, x[0], x[1])) + '</span>';
+    }).join('') + '</div>';
+    var nx = STG_NEXT[sg] || STG_NEXT.none;
+    h += '<div class="cs4-note">' + esc(tl(tr, '今：', 'Now: ')) + stgChip(sg, tr) + ' ' + esc(tl(tr, '次の担当：', 'Next: ')) + '<b>' + esc(tl(tr, nx[0], nx[1])) + '</b>'
+      + (mine ? ' · ' + esc(tl(tr, 'あなたができること：', 'You can: ')) + '<b>' + esc(mine) + '</b>' : '') + '</div>';
+    return h;
+  }
   function today(){
     try{ if (typeof bizToday === 'function') { var b = String(bizToday() || ''); if (DAY.test(b)) return b; } }catch(e){}
     try{ return new Intl.DateTimeFormat('en-CA', { timeZone:'Pacific/Honolulu', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date()); }catch(e){ return new Date().toISOString().slice(0, 10); }
@@ -129814,6 +129844,15 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     + '@media (max-width:1100px){.cs4-grid{grid-template-columns:180px minmax(0,1fr)}.cs4-side{grid-column:1 / -1;position:static}}'
     + '@media (max-width:767px){.cs4-grid{display:block}.cs4-nav{position:static;flex-direction:row;overflow-x:auto;padding-bottom:6px}.cs4-nb{flex:0 0 auto}'
     + '.cs4-side{position:static;margin-bottom:10px}.cs4-desc.cs4-pc{display:none}.cs4-sb{min-width:44px;min-height:42px}}'
+    /* v1246：本人評価 → 管理者評価 → 最終承認 → 確定（3 つの画面で同じ言葉） */
+    + '.cs4-flow{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}.cs4-flow span{flex:1;min-width:72px;text-align:center;font-size:11px;padding:5px 4px;border-radius:8px;background:var(--surface2);color:var(--muted)}'
+    + '.cs4-flow span.done{background:#e8f5ee;color:#16794a}.cs4-flow span.now{background:var(--accent);color:#fff;font-weight:700}.cs4-flow span.back{background:#fdecea;color:#b42318;font-weight:700}'
+    + '.cs4-self{margin:6px 0;padding:6px 8px;border-radius:8px;background:#f4f7fb;font-size:12px}.cs4-self.gap{background:#fff6e5}'
+    + '.cs4-sf-it{border:1px solid var(--border);border-radius:10px;padding:10px;margin:8px 0;background:var(--surface)}.cs4-sf-it.miss{border-color:#d97706;box-shadow:0 0 0 2px #fde7c2}'
+    + '.cs4-sf-sc{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.cs4-sf-sc button{flex:1;min-width:58px;min-height:44px;border:1px solid var(--border);border-radius:9px;background:var(--surface);font-size:12px;cursor:pointer;padding:4px}'
+    + '.cs4-sf-sc button b{display:block;font-size:16px}.cs4-sf-sc button.on{background:var(--accent);color:#fff;border-color:var(--accent)}.cs4-sf-sc button:disabled{opacity:.6;cursor:default}'
+    + '.cs4-sf-bar{position:sticky;bottom:0;z-index:2;background:var(--surface);border-top:1px solid var(--border);padding:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}'
+    + '.cs4-sf-it textarea{width:100%;box-sizing:border-box;margin-top:6px}'
     + '</style>';
 
   /* ---------------------------------------------------------------- ページ */
@@ -129880,6 +129919,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     return pr;
   }
   function rowSt(r){ return r.open ? r.open.status : (r.published ? 'published' : 'not_started'); }
+  function rowStg(r){ return r.open ? stgOf(r.open) : (r.published ? 'published' : 'none'); }
   function briefTxt(b){
     if (!b) return '';
     if (b.system === 'PREP') return 'Prep ' + (b.score != null ? esc(b.score) : '—') + (b.pay && b.pay.step ? ' · ' + esc(b.pay.step) : '');
@@ -129941,7 +129981,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     if (!L.length) return '<div class="cs4-note">当てはまる人はいません。</div>';
     if (phone()) return L.map(function(r){
       var b = r.open || r.published;
-      return '<div class="cs4-row-card"><div class="cs4-ih"><b style="flex:1">' + esc(r.name) + '</b>' + chip(rowSt(r)) + (r.out ? ' <span class="cs4-chip cs4-back">退職</span>' : '') + '</div>'
+      return '<div class="cs4-row-card"><div class="cs4-ih"><b style="flex:1">' + esc(r.name) + '</b>' + stgChip(rowStg(r)) + (r.out ? ' <span class="cs4-chip cs4-back">退職</span>' : '') + '</div>'
         + '<div class="cs4-note">' + esc(r.store || '') + ' · ' + rowSys(r) + (b ? ' · ' + briefTxt(b) : '') + (r.reqs ? ' · <b style="color:#b42318">申し出 ' + r.reqs + '</b>' : '') + '</div>'
         + '<div class="cs4-acts" style="margin-top:6px">' + rowActs(r) + '</div></div>';
     }).join('');
@@ -129949,7 +129989,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       + L.map(function(r){
         var b = r.open || r.published;
         return '<tr><td><b>' + esc(r.name) + '</b>' + (r.out ? ' <span class="cs4-chip cs4-back">退職</span>' : '') + (r.reqs ? ' <span class="cs4-chip cs4-back">申し出 ' + r.reqs + '</span>' : '') + '</td>'
-          + '<td>' + esc(r.store || '') + '</td><td>' + rowSys(r) + '</td><td>' + chip(rowSt(r), b && b.shared && rowSt(r) !== 'published' ? '· 本人に共有中' : '') + '</td>'
+          + '<td>' + esc(r.store || '') + '</td><td>' + rowSys(r) + '</td><td>' + stgChip(rowStg(r)) + (b && b.shared && rowSt(r) !== 'published' ? ' <span class="cs4-note">本人に共有中</span>' : '') + '</td>'
           + '<td>' + (b ? briefTxt(b) : '—') + '</td><td class="cs4-note">' + (b ? esc(hst(b.at)) + (b.by_name ? ' ' + esc(b.by_name) : '') : '') + '</td>'
           + '<td><div class="cs4-acts">' + rowActs(r) + '</div></td></tr>';
       }).join('') + '</tbody></table>';
@@ -130379,6 +130419,14 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     if (it.domain) { var dm = ((sysOf(ev.system) || {}).domains || []).find(function(x){ return x.key === it.domain; }); sub += (sub ? ' · ' : '') + (dm ? dm.name : it.domain); }
     if (sub) h += '<div class="cs4-note">' + esc(sub) + '</div>';
     if (it.desc) h += '<div class="cs4-desc cs4-pc">' + esc(firstLine(it.desc)) + '</div>';
+    /* v1246：本人の回答（提出したあとだけ・本人の原回答のまま）。管理者の点と違えば印 */
+    var se = ev.self_entries && ev.self_entries[it.id];
+    if (se) {
+      var sTxt = se.status === ST.SCORED ? se.score + ' 点' : se.status === ST.UNASSIGNED ? '担当していない' : se.status === ST.NOT_APPLICABLE ? '該当しない' : '—';
+      var gap = se.status === ST.SCORED && s === ST.SCORED && e.score !== se.score;
+      h += '<div class="cs4-self' + (gap ? ' gap' : '') + '"><b>本人：' + esc(sTxt) + '</b>' + (gap ? ' <span class="cs4-chip cs4-back">点差 ' + (e.score - se.score > 0 ? '+' : '') + (e.score - se.score) + '</span>' : '')
+        + (se.evidence ? '<div>' + esc(se.evidence) + '</div>' : '') + (se.unassignedReason || se.naReason ? '<div>' + esc(se.unassignedReason || se.naReason) + '</div>' : '') + '</div>';
+    } else if (selfNeed(ev.system, ev.grade) && ev.self_state !== 'submitted') h += '<div class="cs4-self">本人：まだ提出していません</div>';
     h += '<div class="cs4-btns">';
     [0, 1, 2, 3].forEach(function(k){ h += '<button class="cs4-sb' + (s === ST.SCORED && e.score === k ? ' on' : '') + '" title="' + esc(k + '：' + (scale[k] || '')) + '" onclick="FUNERGY_CS4.h.st(' + n + ',\'S' + k + '\')"' + dis + '>' + k + '</button>'; });
     if (isG) {
@@ -130526,22 +130574,33 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     /* 状態を変える答えを待つあいだは、どのボタンも押せない・入力も止める（Codex #215 P2-1） */
     if (cu.lock) return '<div class="cs4-warn">状態を変えています（' + esc(ACT_LABEL[cu.lock] || cu.lock) + (cu.lockRd ? '・読み直し中' : '') + '）。終わるまで点・コメントは変えられません。</div>';
     if (cu.edit) a.push('<button class="btn btn-secondary btn-sm"' + (pendCount() && cu.st !== 'saving' ? '' : ' disabled') + ' onclick="FUNERGY_CS4.h.save()">保存する</button>');
+    var need = selfNeed(ev.system, ev.grade), sDone = !need || ev.self_state === 'submitted';
     if ((ev.status === 'draft' || ev.status === 'returned') && can.score) {
       a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.act(\'share\')">本人に共有（見直し中）</button>');
-      a.push('<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.act(\'submit\')">確認待ちに出す</button>');
+      a.push('<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.act(\'submit\')"' + (sDone ? '' : ' disabled title="本人評価の提出のあとに押せます"') + '>GM・CEO に承認を依頼</button>');
     }
     if (ev.status === 'submitted' && can.confirm) {
-      a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.act(\'return\')">差し戻す</button>');
-      a.push('<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.act(\'confirm\')">確定・公開する</button>');
+      a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.act(\'return\')">理由を添えて管理者に差し戻す</button>');
+      if (need) a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.act(\'return_self\')">理由を添えて本人に差し戻す</button>');
+      a.push('<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.act(\'confirm\')"' + (sDone ? '' : ' disabled title="本人評価の提出のあとに押せます"') + '>承認してスコアを確定</button>');
     }
     if (OPEN.indexOf(ev.status) >= 0 && can.cancel) a.push('<button class="btn btn-secondary btn-sm" style="color:#b42318" onclick="FUNERGY_CS4.h.act(\'cancel\')">この評価を取り消す</button>');
     if (ev.status === 'published' && !(cu.d.evals || []).some(function(x){ return OPEN.indexOf(x.status) >= 0; }) && can.score && cu.d.assign && !(cu.d.person && cu.d.person.out))
       a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.reeval(' + ref(cu.emp) + ')">再評価を作成</button>');
-    var h = '<div class="cs4-acts">' + a.join('') + '</div>';
+    var sg = stgOf(ev), mine = '';
+    if (OPEN.indexOf(ev.status) >= 0) {
+      if ((ev.status === 'draft' || ev.status === 'returned') && can.score) mine = sDone ? '管理者の点・根拠を入れて承認を依頼' : '下書きの保存（承認の依頼は本人の提出のあと）';
+      else if (ev.status === 'submitted' && can.confirm) mine = sDone ? '承認してスコアを確定・理由を添えて差し戻す' : '本人に差し戻す（本人の提出がまだ）';
+      else mine = '読むだけ';
+    }
+    var h = flowHtml(sg, need, false, mine);
+    if (need && ev.self_state === 'submitted') h += '<div class="cs4-note">本人評価：提出 ' + esc(hst(ev.self_submitted_at)) + (ev.self_result && ev.self_result.total ? '・本人の点（参考・平均しません） ' + esc(ev.self_result.total) : '') + '</div>';
+    if (sg === 'returned_self') h += '<div class="cs4-warn">本人に差し戻しました（' + esc(ev.note || '') + '）。本人が直して提出するのを待っています。</div>';
+    h += '<div class="cs4-acts">' + a.join('') + '</div>';
     var oq = (cu.d.reqs || []).filter(function(q){ return q.status === 'open' && (q.eval_id == null || String(q.eval_id) === String(ev.id)); });
     if (oq.length) h += '<div style="margin-top:8px"><b style="font-size:13px">答えていない申し出（' + oq.length + '）</b>' + oq.map(function(q){ return reqLine(q, ev.system, can.score || can.confirm ? cu.emp : ''); }).join('') + '</div>';
     if (ev.status === 'published') h += '<div class="cs4-note" style="margin-top:6px">確定・公開：' + esc(hst(ev.confirmed_at)) + ' ' + esc(ev.confirmed_by_name || '') + '</div>';
-    if (ev.status === 'submitted') h += '<div class="cs4-note" style="margin-top:6px">確認待ちに出した：' + esc(hst(ev.submitted_at)) + ' ' + esc(ev.submitted_by_name || '') + '</div>';
+    if (ev.status === 'submitted') h += '<div class="cs4-note" style="margin-top:6px">承認を依頼した：' + esc(hst(ev.submitted_at)) + ' ' + esc(ev.submitted_by_name || '') + '</div>';
     return h;
   }
   /* 部分の描き直し（入力欄を消さない） */
@@ -130580,19 +130639,25 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     }
     return true;
   }
-  var ACT_LABEL = { share:'本人に共有', submit:'確認待ちに出す', return:'差し戻す', confirm:'確定・公開する', cancel:'取り消す' };
+  var ACT_LABEL = { share:'本人に共有', submit:'GM・CEO に承認を依頼', return:'管理者に差し戻す', return_self:'本人に差し戻す', confirm:'承認してスコアを確定', cancel:'取り消す' };
   async function act(kind){
     var cu = E.cu; if (!cu || !cu.ev || E.busy || cu.lock) return;
     if (!(await settleEdits(cu))) return;
     var ev = cu.ev, R = preview(), note;
+    if ((kind === 'submit' || kind === 'confirm') && selfNeed(ev.system, ev.grade) && ev.self_state !== 'submitted') { toast('本人評価の提出のあとに押せます', 'warning'); return; }
     if (kind === 'submit' || kind === 'confirm') {
       if (!R || !R.confirmable) { toast(ERR.not_complete, 'warning'); return; }
       if (openReqs()) { toast(ERR.open_requests, 'warning'); return; }
     }
     var tot = R ? (ev.system === 'PREP' ? 'Prep ' + vd(R.score) : '総合点 ' + vd(R.total) + ' / 100・基準点 ' + R.base + (R.baseMet ? ' 達成' : ' 未達') + '・最低条件 ' + (MINST[R.minimum && R.minimum.overall] || '—')) : '';
     if (kind === 'share' && !confirm('今の内容を本人に見せます（見直し中・確定前）。本人は「任されていないため見直しを希望」などの申し出ができます。よいですか？')) return;
-    if (kind === 'submit' && !confirm('確認待ちに出します（' + tot + '）。出したあとは確定する人が確認します。よいですか？')) return;
-    if (kind === 'confirm' && !confirm('確定・公開します（' + tot + '）。本人に見え、2026 Q4 の賞与の ① に使います。よいですか？')) return;
+    if (kind === 'submit' && !confirm('GM・CEO に承認を依頼します（' + tot + '）。GM か CEO のどちらか 1 人が承認するとスコアが確定します。よいですか？')) return;
+    if (kind === 'confirm' && !confirm('承認してスコアを確定します（' + tot + '・管理者の点から計算。本人の点とは平均しません）。本人に公開され、2026 Q4 の賞与の査定に使います（賞与の支給額はここでは決まりません）。よいですか？')) return;
+    if (kind === 'return_self') {
+      note = await askInput({ title:'本人に差し戻す', label:'差し戻す理由（本人に見えます）', required:true, okLabel:'本人に差し戻す' });
+      if (note == null) return;
+      note = String(note).trim().slice(0, 1000);
+    }
     if (kind === 'return' || kind === 'cancel') {
       note = await askInput({ title:kind === 'return' ? '差し戻す' : 'この評価を取り消す', label:kind === 'return' ? '差し戻す理由（評価する人に見えます）' : '取り消す理由（記録に残ります）', required:true, okLabel:kind === 'return' ? '差し戻す' : '取り消す', okClass:kind === 'cancel' ? 'btn-danger' : 'btn-primary' });
       if (note == null) return;
@@ -130613,7 +130678,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     try{
       r = await call({ action:'cs4_act', id:ev.id, expect:ev.ver, act:kind, note:note }, 30000);
       if (stale(t0)) return;
-      if (r.ok && r.j) toast({ share:'本人に共有しました', submit:'確認待ちに出しました', return:'差し戻しました', confirm:'確定・公開しました', cancel:'取り消しました' }[kind], 'success');
+      if (r.ok && r.j) toast({ share:'本人に共有しました', submit:'GM・CEO に承認を依頼しました', return:'管理者に差し戻しました', return_self:'本人に差し戻しました', confirm:'承認しました。スコアが確定しました', cancel:'取り消しました' }[kind], 'success');
       else toast(errTxt(r), 'warning');
       E.rosAt = 0; E.hist = {}; E.fbc = {};
       if (E.cu !== cu) return;
@@ -130701,7 +130766,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   }
   function myBody(me, withReq){
     if (!me) return '';
-    var h = '', sysNow = (me.open && me.open.system) || (me.published && me.published.system) || (me.assign && me.assign.system) || 'G';
+    var h = selfSecHtml(me), sysNow = (me.open && me.open.system) || (me.published && me.published.system) || (me.assign && me.assign.system) || 'G';
     if (me.state === 'none') h += '<div class="cs4-note">' + T('2026 Q4 の評価はまだ始まっていません。', 'Your 2026 Q4 assessment has not started yet.') + (me.assign ? T('（評価表：', ' (Form: ') + sysLine(me.assign, true) + T('）', ')') : '') + '</div>';
     if (me.state === 'in_progress') h += '<div class="cs4-note">' + T('評価する人が入力しています。共有されると、ここで見られます。', 'Your assessor is filling it in. You can see it here once it is shared with you.') + '</div>';
     if (me.state === 'shared' && me.open) {
@@ -130729,7 +130794,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     var s = srv();
     if (s === 'old' || E.probe === 'noemp') return '';
     probe();
-    return CSS + '<div id="cs4-my" class="cs4-card">' + myInner() + '</div>';
+    return CSS + '<div id="cs4-my" class="cs4-card">' + (E.sf && E.sf.open && E.me ? sfHtml() : myInner()) + '</div>';
   }
   async function sendReq(body){
     if (E.busy) return;
@@ -130742,6 +130807,163 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     await probe(true);
     if (byId('cs4-root') && (E.tab === 'fb' || E.tab === 'hist')) paint();
   }
+
+  /* ---------------------------------------------------------------- v1246：本人評価（今期の自己評価） */
+  /* 本人の画面：自分の評価表の項目ごとに 0〜3 点（正式な基準の短い説明つき）とコメント。下書き保存・再開・提出。
+     提出できない項目があれば、その項目へ戻る。提出のあとは担当管理者（G3 以上）が評価し、GM か CEO の 1 人が承認して確定 */
+  var SELF_ERR = { self_done:['もう提出しています', 'You have already submitted'], not_target:['この評価表は本人評価がありません（G1・Prep）', 'This form has no self-review (G1 / Prep)'],
+    not_complete:['入っていない項目があります（下の一覧から戻れます）', 'Some items are not filled in (use the list below)'] };
+  function selfErr(r){ var x = r && SELF_ERR[r.error]; return x ? T(x[0], x[1]) : errTxt(r); }
+  function sfFresh(me){
+    var o = me.self && me.self.open, x = me.assign || {};
+    return { open:true, id:o ? o.id : null, ver:o ? o.self_ver : 0, state:o ? o.state : 'none', sys:x.system || (o && o.system) || '', grade:x.grade || '', type:x.type || '',
+      srv:clone((o && o.entries) || {}), pend:{}, st:'', at:o && o.saved_at ? o.saved_at : null, missing:(o && o.missing) || [], tried:false, timer:null, saving:null };
+  }
+  function sfEnt(id){ var f = E.sf; return own(f.pend, id) ? f.pend[id] : (f.srv[id] || null); }
+  function sfDirty(){ var f = E.sf; return !!(f && f.open && Object.keys(f.pend).length); }
+  function sfRo(){ var f = E.sf; return !f || f.state === 'submitted' || !f.id; }
+  function sfItems(){ var f = E.sf; return f ? itemsOf(f.sys) : []; }
+  function sfDone(e){ return !!(e && e.status && e.status !== ST.UNASSESSED && (e.status !== ST.UNASSIGNED || e.unassignedReason) && (e.status !== ST.NOT_APPLICABLE || e.naReason)); }
+  function selfSecHtml(me){
+    var S = me.self; if (!S || !S.need) return '';
+    var o = S.open, sg = me.stage || 'none', tr = true, h = '<div class="cs4-card" style="margin:8px 0" id="cs4-selfsec"><b>' + T('今期の自己評価', 'Self-review for this period') + '</b>';
+    var mine = '';
+    if (!o && !me.published) mine = T('自己評価を始める', 'Start your self-review');
+    else if (o && o.state !== 'submitted') mine = T('続きから入力・本人評価を提出', 'Continue and submit your self-review');
+    else if (o) mine = T('提出した内容を見る', 'See what you submitted');
+    h += flowHtml(o || !me.published ? (o ? sg : 'none') : 'published', true, tr, mine);
+    if (o && o.returned) h += '<div class="cs4-warn">' + T('差し戻されました：', 'Sent back: ') + esc(o.returned.note) + ' <span class="cs4-note">' + esc(o.returned.by_name) + ' ' + esc(hst(o.returned.at)) + '</span></div>';
+    var n = itemsOf(me.assign ? me.assign.system : (o && o.system) || 'G').length;
+    if (o) {
+      var done = n - ((o.missing || []).length);
+      h += '<div class="cs4-note">' + T('回答済み ', 'Answered ') + done + ' / ' + n + (o.saved_at ? T('・最終保存 ', ' · Last saved ') + esc(hst(o.saved_at)) : '') + (o.submitted_at ? T('・提出 ', ' · Submitted ') + esc(hst(o.submitted_at)) : '') + '</div>';
+    }
+    var lbl = !o ? T('自己評価を始める', 'Start self-review') : o.state === 'submitted' ? T('提出した内容を見る', 'See what you submitted') : T('続きから入力', 'Continue');
+    if (o || !me.published) h += '<div class="cs4-acts" style="margin-top:6px"><button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.selfOpen()">' + lbl + '</button></div>';
+    else if (me.published && S.published && S.published.state === 'submitted') h += '<div class="cs4-note">' + T('提出した自己評価：', 'Your submitted self-review: ') + esc(hst(S.published.submitted_at)) + '</div>';
+    return h + '</div>';
+  }
+  function sfItemHtml(it, n){
+    var f = E.sf, e = sfEnt(it.id) || {}, s = e.status || ST.UNASSESSED, ro = sfRo(), dis = ro || f.saving ? ' disabled' : '', scale = M.scale || {};
+    var miss = f.tried && f.missing.indexOf(it.id) >= 0;
+    var h = '<div class="cs4-sf-it' + (miss ? ' miss' : '') + '" id="cs4s-' + n + '"><div class="cs4-ih"><span class="cs4-iid">' + esc(it.id) + '</span><span class="cs4-in">' + esc(it.name) + '</span>'
+      + (sfDone(e) ? ' <span class="cs4-chip cs4-done">' + T('回答済み', 'Answered') + '</span>' : '') + '</div>';
+    if (it.desc) h += '<div class="cs4-desc">' + esc(firstLine(it.desc)) + '</div>';
+    h += '<div class="cs4-sf-sc">' + [0, 1, 2, 3].map(function(k){
+      return '<button type="button" class="' + (s === ST.SCORED && e.score === k ? 'on' : '') + '" onclick="FUNERGY_CS4.h.selfSt(' + n + ',' + k + ')"' + dis + '><b>' + k + '</b>' + esc(scale[k] || '') + '</button>';
+    }).join('');
+    var isG = f.sys === 'G', alt = isG ? ST.UNASSIGNED : ST.NOT_APPLICABLE;
+    h += '<button type="button" class="' + (s === alt ? 'on' : '') + '" onclick="FUNERGY_CS4.h.selfSt(' + n + ',-1)"' + dis + '><b>—</b>' + T('今期は担当していない', 'Not my task this period') + '</button></div>';
+    if (s === alt) h += '<label class="cs4-note" style="display:block;margin-top:6px">' + T('担当していない理由（必須）', 'Why (required)') + '</label><textarea rows="2" maxlength="1000" oninput="FUNERGY_CS4.h.selfTx(' + n + ',this.value,1)"' + dis + '>' + esc(e.unassignedReason || e.naReason || '') + '</textarea>';
+    h += '<label class="cs4-note" style="display:block;margin-top:6px">' + T('コメント・根拠（任意）', 'Comment / evidence (optional)') + '</label><textarea rows="2" maxlength="1000" placeholder="' + esc(T('できた場面・工夫したことなど', 'Situations, what you did')) + '" oninput="FUNERGY_CS4.h.selfTx(' + n + ',this.value,0)"' + dis + '>' + esc(e.evidence || '') + '</textarea>';
+    if (it.detail || it.desc) h += '<details><summary class="cs4-note">' + T('正式な基準・説明', 'Official standard') + '</summary>' + (it.desc ? '<div class="cs4-desc">' + esc(it.desc) + '</div>' : '') + (it.detail ? '<div class="cs4-desc">' + esc(it.detail) + '</div>' : '') + '</details>';
+    if (miss) h += '<div class="cs4-note" style="color:#b45309">' + T('まだ入っていません（点か「担当していない」と理由）', 'Not filled in yet (choose a point, or “not my task” with a reason)') + '</div>';
+    return h + '</div>';
+  }
+  function sfHtml(){
+    var f = E.sf, me = E.me; if (!f || !me) return '';
+    var its = sfItems(), cats = catsOf(f.sys), ro = sfRo();
+    var h = '<div id="cs4-sf"><div class="cs4-acts" style="align-items:center"><b style="flex:1">' + T('今期の自己評価', 'Self-review for this period') + '・' + esc(Q) + '</b><button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.selfClose()">' + T('閉じる', 'Close') + '</button></div>';
+    h += '<div class="cs4-note">' + T('評価表：', 'Form: ') + sysLine({ system:f.sys, grade:f.grade, type:f.type }, true) + '</div>';
+    h += flowHtml(me.stage || 'self', true, true, ro ? T('読むだけ（提出済み）', 'View only (submitted)') : T('入力・下書き保存・提出', 'Enter, save a draft, submit'));
+    if (!ro) h += '<div class="cs4-note" style="margin:6px 0">' + T('各項目で、今期の仕事ぶりに最も近い基準を選んでください（0〜3 点）。', 'For each item, choose the standard closest to your work this period (0–3).') + '</div>';
+    var o = me.self && me.self.open;
+    if (o && o.returned) h += '<div class="cs4-warn">' + T('差し戻されました：', 'Sent back: ') + esc(o.returned.note) + '</div>';
+    if (f.tried && f.missing.length) {
+      h += '<div class="cs4-warn"><b>' + T('入っていない項目 ', 'Items not filled in: ') + f.missing.length + '</b><div class="cs4-acts" style="margin-top:4px">'
+        + f.missing.slice(0, 30).map(function(id){ var k = -1; its.forEach(function(x, i){ if (x.id === id) k = i; }); return '<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.selfGo(' + k + ')">' + esc(id) + '</button>'; }).join('') + '</div></div>';
+    }
+    cats.forEach(function(c){
+      var list = []; its.forEach(function(it, i){ if (it.cat === c.key) list.push([it, i]); });
+      if (!list.length) return;
+      var done = list.filter(function(p){ return sfDone(sfEnt(p[0].id)); }).length;
+      h += '<details open><summary><b>' + esc(c.name || c.key) + '</b> <span class="cs4-note">' + T('回答済み ', 'Answered ') + done + ' / ' + list.length + '</span></summary>' + list.map(function(p){ return sfItemHtml(p[0], p[1]); }).join('') + '</details>';
+    });
+    h += '<div class="cs4-sf-bar" id="cs4-sf-bar">' + sfBarHtml() + '</div></div>';
+    return h;
+  }
+  function sfBarHtml(){
+    var f = E.sf; if (!f) return '';
+    if (sfRo()) return '<span class="cs4-note">' + (f.state === 'submitted' ? T('提出済みです（担当管理者が評価します）', 'Submitted (your manager will review it)') : '') + '</span>';
+    var n = Object.keys(f.pend).length, total = sfItems().length, done = sfItems().filter(function(it){ return sfDone(sfEnt(it.id)); }).length;
+    var st = f.st === 'saving' ? T('保存中…', 'Saving…') : f.st === 'err' ? T('保存できませんでした', 'Could not save') : n ? T('未保存 ', 'Unsaved ') + n : f.at ? T('最終保存 ', 'Last saved ') + hst(f.at) : '';
+    return '<span class="cs4-note" style="flex:1">' + esc(st) + ' · ' + T('回答済み ', 'Answered ') + done + ' / ' + total + '</span>'
+      + '<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.selfSave()"' + (n && f.st !== 'saving' ? '' : ' disabled') + '>' + T('下書き保存', 'Save draft') + '</button>'
+      + '<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.selfSubmit()"' + (f.st === 'saving' ? ' disabled' : '') + '>' + T('本人評価を提出', 'Submit self-review') + '</button>';
+  }
+  function sfPaint(){ var el = byId('cs4-my'); if (el) el.innerHTML = E.sf && E.sf.open ? sfHtml() : myInner(); }
+  function sfPaintBar(){ setHtml('cs4-sf-bar', sfBarHtml()); }
+  function sfPaintItem(n){ var it = sfItems()[n], el = byId('cs4s-' + n); if (it && el) el.outerHTML = sfItemHtml(it, n); }
+  function sfSet(id, e){ var f = E.sf; if (canon(e) === canon(f.srv[id] || null)) delete f.pend[id]; else f.pend[id] = e; }
+  function sfSched(){ var f = E.sf; if (!f) return; if (f.timer) clearTimeout(f.timer); f.timer = setTimeout(function(){ f.timer = null; if (E.sf === f && sfDirty()) sfSave(true); }, 1500); }
+  async function sfSave(auto){
+    var f = E.sf; if (!f || sfRo()) return false;
+    if (f.saving) { try{ await f.saving; }catch(e){} if (E.sf !== f) return false; }
+    var ids = Object.keys(f.pend); if (!ids.length) return true;
+    var send = {}; ids.forEach(function(id){ var e = f.pend[id]; send[id] = e && e.status ? e : null; });
+    var t0 = tok(); f.st = 'saving'; sfPaintBar();
+    var p = call({ action:'cs4_self_save', id:f.id, expect:f.ver, entries:send }, 30000);
+    f.saving = p;
+    var r = await p; f.saving = null;
+    if (stale(t0) || E.sf !== f) return false;
+    if (r.ok && r.j) {
+      ids.forEach(function(id){ if (canon(f.pend[id]) === canon(send[id] === null ? null : send[id])) { if (send[id]) f.srv[id] = send[id]; else delete f.srv[id]; delete f.pend[id]; } });
+      f.ver = r.j.self_ver; f.at = r.j.at || f.at; f.missing = r.j.missing || f.missing; f.st = 'saved';
+      if (E.me && E.me.self && E.me.self.open) { E.me.self.open.self_ver = f.ver; E.me.self.open.missing = f.missing; E.me.self.open.saved_at = f.at; }
+      sfPaintBar(); return true;
+    }
+    f.st = 'err'; sfPaintBar();
+    if (!auto) toast(selfErr(r), 'warning');
+    if (r.error === 'conflict' || r.error === 'self_done' || r.error === 'state') { toast(T('ほかの画面で変わりました。読み直します（入れた内容は残します）', 'Changed elsewhere. Reloading (your input is kept)'), 'warning'); await sfReload(); }
+    return false;
+  }
+  async function sfReload(){
+    var f = E.sf; if (!f) return;
+    var keep = clone(f.pend);
+    await probe(true);
+    if (E.sf !== f || !E.me) return;
+    var nf = sfFresh(E.me); nf.pend = keep || {}; nf.tried = f.tried; E.sf = nf; sfPaint();
+  }
+  async function sfOpen(){
+    sync(); if (!E.me) { await probe(true); if (!E.me) return; }
+    var me = E.me;
+    if (!me.self || !me.self.need) { toast(SELF_ERR.not_target[0], 'warning'); return; }
+    if (!me.self.open && !me.published) {
+      if (E.busy) return;
+      var t0 = tok(); E.busy = 'self';
+      var r = await call({ action:'cs4_self_start', assign:me.assign ? me.assign.ver : null }, 30000);
+      if (stale(t0)) return;
+      E.busy = '';
+      if (!(r.ok && r.j)) { toast(selfErr(r), 'warning'); return; }
+      await probe(true);
+      if (stale(t0) || !E.me) return;
+      me = E.me;
+    }
+    E.sf = sfFresh(me); sfPaint();
+    try{ byId('cs4-my').scrollIntoView({ block:'start', behavior:'smooth' }); }catch(e){}
+  }
+  async function sfClose(){
+    var f = E.sf; if (!f) return;
+    if (sfDirty()) { await sfSave(true); if (sfDirty() && !confirm(T('保存していない入力があります。閉じますか？（入力は消えます）', 'Some input is not saved. Close anyway? (it will be lost)'))) return; }
+    E.sf = null; sfPaint();
+  }
+  async function sfSubmit(){
+    var f = E.sf; if (!f || sfRo()) return;
+    if (sfDirty() && !(await sfSave(false))) return;
+    if (E.sf !== f) return;
+    var miss = sfItems().filter(function(it){ return !sfDone(sfEnt(it.id)); }).map(function(it){ return it.id; });
+    f.tried = true;
+    if (miss.length) { f.missing = miss; sfPaint(); toast(SELF_ERR.not_complete[0], 'warning'); sfGo(sfItems().findIndex(function(it){ return it.id === miss[0]; })); return; }
+    if (!confirm(T('本人評価を提出します。提出したあとは直せません（直すときは差し戻しのあと）。担当管理者が評価し、GM か CEO の 1 人が承認して確定します。よいですか？', 'Submit your self-review? You cannot change it after submitting (only after it is sent back). Your manager reviews it, then the GM or CEO approves it.'))) return;
+    var t0 = tok(); f.st = 'saving'; sfPaintBar();
+    var r = await call({ action:'cs4_self_submit', id:f.id, expect:f.ver }, 30000);
+    if (stale(t0) || E.sf !== f) return;
+    f.st = '';
+    if (r.ok && r.j) { toast(T('提出しました。担当管理者の評価を待っています', 'Submitted. Waiting for your manager'), 'success'); await probe(true); if (E.sf === f && E.me) { E.sf = sfFresh(E.me); sfPaint(); } return; }
+    if (r.error === 'not_complete' && r.ids) { f.missing = r.ids; sfPaint(); sfGo(sfItems().findIndex(function(it){ return it.id === r.ids[0]; })); }
+    toast(selfErr(r), 'warning'); sfPaintBar();
+  }
+  function sfGo(n){ var el = byId('cs4s-' + n); if (!el) return; try{ var d = el.closest('details'); if (d) d.open = true; el.scrollIntoView({ block:'center', behavior:'smooth' }); var b = el.querySelector('button'); if (b) b.focus({ preventScroll:true }); }catch(e){} }
 
   /* ---------------------------------------------------------------- 評価履歴 */
   function histPeople(){
@@ -131078,7 +131300,25 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     },
     rsn:function(v){ var cu = E.cu; if (!cu || lockedNow()) return; cu.reason = String(v == null ? '' : v).slice(0, 1000); paintChip(); },
     save:function(){ save(true); },
-    act:function(k){ if (['share', 'submit', 'return', 'confirm', 'cancel'].indexOf(k) >= 0) act(k); },
+    act:function(k){ if (['share', 'submit', 'return', 'return_self', 'confirm', 'cancel'].indexOf(k) >= 0) act(k); },
+    /* v1246：本人評価 */
+    selfOpen:function(){ sfOpen(); }, selfClose:function(){ sfClose(); }, selfSave:function(){ sfSave(false); }, selfSubmit:function(){ sfSubmit(); }, selfGo:function(n){ sfGo(Number(n)); },
+    selfSt:function(n, k){
+      var f = E.sf; if (!f || sfRo() || f.saving) return; var it = sfItems()[Number(n)]; if (!it) return;
+      var e = clone(sfEnt(it.id)) || {}, alt = f.sys === 'G' ? ST.UNASSIGNED : ST.NOT_APPLICABLE;
+      if (Number(k) < 0) { var why = e.unassignedReason || e.naReason || ''; e = { status:alt, evidence:e.evidence }; if (alt === ST.UNASSIGNED) { e.score = 0; e.unassignedReason = why; } else e.naReason = why; }
+      else { e = { status:ST.SCORED, score:Number(k), evidence:e.evidence }; }
+      Object.keys(e).forEach(function(x){ if (e[x] === undefined || e[x] === '') delete e[x]; });
+      sfSet(it.id, e); f.missing = f.missing.filter(function(id){ return id !== it.id || !sfDone(e); }); sfPaintItem(Number(n)); sfPaintBar(); sfSched();
+    },
+    selfTx:function(n, v, why){
+      var f = E.sf; if (!f || sfRo()) return; var it = sfItems()[Number(n)]; if (!it) return;
+      var e = clone(sfEnt(it.id)) || { status:ST.UNASSESSED }; v = String(v || '').slice(0, 1000);
+      if (Number(why)) { if (e.status === ST.UNASSIGNED) e.unassignedReason = v; else e.naReason = v; } else e.evidence = v;
+      Object.keys(e).forEach(function(x){ if (e[x] === '') delete e[x]; });
+      if (e.status === ST.UNASSESSED && !e.evidence) e = null;
+      sfSet(it.id, e); sfPaintBar(); sfSched();
+    },
     pq:function(i, s){
       var cu = E.cu; if (!cu || !cu.edit || lockedNow() || !cu.prep) return;
       var q = idAt(i); if (!q) return;
@@ -131691,7 +131931,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   /* ---------------------------------------------------------------- 外に出すもの */
   W.FUNERGY_CS4 = {
     on:on, oldView:oldView, oldBlocked:oldBlocked, pageHtml:pageHtml, myCardHtml:myCardHtml, onLogout:onLogout, eb:eb, _titleSuggest:titleSuggest,   /* v1243 */
-    bonusQ:bonusQ, bonusRow:bonusRow, bonusRefresh:bonusRefresh, unsaved:function(){ return !!E.cu && unsaved(); }, h:h,
+    bonusQ:bonusQ, bonusRow:bonusRow, bonusRefresh:bonusRefresh, unsaved:function(){ return (!!E.cu && unsaved()) || sfDirty(); }, h:h,
     karteQ:karteQ, periodClass:periodClass, karteCardHtml:karteCardHtml, sysOf:sysOfEmp,   /* v1244 */   /* v1239：成長カルテ × 2026 Q4 */
     _t:{ E:function(){ return E; }, srv:srv, setMe:setMe, preview:function(){ return E.cu ? preview() : null; }, buildSave:function(m){ return E.cu ? buildSave(m) : null; },
       shape:shape, guardLeave:guardLeave, ocsBlocked:ocsBlocked, ocsPer:ocsPer, fromPub:fromPub, fromRow:fromRow, exactTxt:exactTxt, resHtml:resHtml, Q:Q }
