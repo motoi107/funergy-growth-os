@@ -954,6 +954,164 @@ export function cs4Suggest(p, track) {
   return { system: 'G', grade: 'G' + g, type: null, from: 'none' };
 }
 
+
+// ---- v1246：2026 Q4 の正式フロー（本人評価 → 担当管理者 → GM か CEO の 1 人が承認）とキャリア設定（docs/CAREER_SETTINGS_Q4_V1246_JA.md）
+// 本人評価が要るのは正式な Career Score（G2〜G6・S Chef S1〜S6・S Office S1〜S6）だけ。G1（育成）と Prep（専用評価）は今までどおり（SQL の csq4_self_need と同じ）
+export function cs4SelfNeed(sys, grade) { return sys === 'S_CHEF' || sys === 'S_OFFICE' || (sys === 'G' && /^G[2-6]$/.test(String(grade || ''))); }
+// 進み具合（3 つの画面で同じ言葉）：self（本人入力中）・returned_self（差し戻し＝本人）・manager（管理者評価待ち）・returned（差し戻し＝管理者）・
+// approval（最終承認待ち）・published（確定）・none（まだ）。G1・Prep は本人の段が無い（manager から）
+export function cs4Stage(r) {
+  if (!r) return 'none';
+  if (r.status === 'published') return 'published';
+  if (!CS4_OPEN.includes(r.status)) return r.status;
+  if (cs4SelfNeed(r.system, r.grade) && r.self_state !== 'submitted') return r.status === 'returned' && r.return_to === 'self' ? 'returned_self' : 'self';
+  if (r.status === 'submitted') return 'approval';
+  if (r.status === 'returned') return 'returned';
+  return 'manager';
+}
+// 本人の 1 項目（点 0〜3 と根拠のコメント・担当していない理由）。管理者の欄（本人への説明・会社都合の今回非該当・期間）は書けない
+const CS4_SELF_EDIT = ['status', 'score', 'naReason', 'unassignedReason', 'evidence'];
+export function cs4CleanSelfEntry(sys, id, e) {
+  if (e !== null && obj(e)) {
+    for (const k of Object.keys(e)) if (!CS4_SELF_EDIT.includes(k)) return { error: 'bad_field' };
+    if (e.status === CSQ4.STATUS.NOT_APPLICABLE) e = { ...e, naReasonType: CS4_NA.ROLE };
+  }
+  return cs4CleanEntry(sys, id, e);
+}
+// 本人評価で入っていない・直す所のある項目（マスターの順）
+export function cs4SelfMissing(sys, entries) {
+  const out = [];
+  for (const id of (CS4_ITEMS[sys] || [])) {
+    const e = entries && entries[id];
+    if (!e || !e.status || e.status === CSQ4.STATUS.UNASSESSED || CSQ4.csq4CheckEntry(CSQ4_MASTER, sys, id, e).length) out.push(id);
+  }
+  return out;
+}
+// キャリア設定の 1 行（本部が送る形）を確かめる。G の担当軸は Grade ごとの型（マスター）。2026 Q4 より前で終わる期間は担当軸なしでよい（前の制度）
+const CAREER_DAY = /^\d{4}-\d{2}-\d{2}$/;
+function careerDay(v) {
+  if (typeof v !== 'string' || !CAREER_DAY.test(v)) return null;
+  const d = new Date(v + 'T00:00:00Z');
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : v;
+}
+export const CAREER_Q4_START = CSQ4_MASTER.period.start;
+export function careerAxes(grade) { const w = CSQ4.csq4System(CSQ4_MASTER, 'G').weights[grade]; return w ? Object.keys(w) : []; }
+export function careerCleanItem(x) {
+  if (!obj(x) || !['add', 'edit', 'delete', 'check'].includes(x.op)) return null;
+  if (x.op === 'delete' || x.op === 'check') {
+    if (!Number.isSafeInteger(x.id) || x.id < 1 || !Number.isSafeInteger(x.expect) || x.expect < 1) return null;
+    return { op: x.op, id: x.id, expect: x.expect };
+  }
+  if (x.op === 'edit' && (!Number.isSafeInteger(x.id) || x.id < 1 || !Number.isSafeInteger(x.expect) || x.expect < 1)) return null;
+  const starts = careerDay(x.starts), ends = x.ends === undefined || x.ends === null || x.ends === '' ? null : careerDay(x.ends);
+  if (!starts || (x.ends && !ends) || (ends && ends < starts)) return null;
+  const sys = x.system;
+  if (!['G', 'S_CHEF', 'S_OFFICE', 'PREP'].includes(sys)) return null;
+  const re = sys === 'G' ? /^G[1-6]$/ : sys === 'PREP' ? /^P[1-6]$/ : /^S[1-6]$/;
+  if (typeof x.grade !== 'string' || !re.test(x.grade)) return null;
+  let axis = null;
+  if (sys === 'G') {
+    const old = ends && ends < CAREER_Q4_START;
+    if (x.axis === undefined || x.axis === null || x.axis === '') { if (!old) return null; }
+    else if (typeof x.axis !== 'string' || !careerAxes(x.grade).includes(x.axis)) return null;
+    else axis = x.axis;
+  } else if (x.axis !== undefined && x.axis !== null && x.axis !== '') return null;
+  const note = x.note === undefined || x.note === null ? '' : (typeof x.note === 'string' && x.note.trim().length <= 500 ? x.note.trim() : null);
+  if (note === null) return null;
+  const o = { op: x.op, starts, ends, system: sys, grade: x.grade, axis, note };
+  if (x.op === 'add') { if (typeof x.emp !== 'string' || x.emp.length < 1 || x.emp.length > 64) return null; o.emp = x.emp; }
+  else { o.id = x.id; o.expect = x.expect; }
+  return o;
+}
+function careerAddDay(d, n) { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+function careerGNum(g) { const m = /^G?([1-6])$/.exec(String(g == null ? '' : g).toUpperCase().replace(/[\s　]/g, '').replace(/^G1-?P$/, 'G1')); return m ? Number(m[1]) : 0; }
+function careerDate(v) {
+  if (v == null) return null;
+  const t = String(v).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[／．]/g, '/').replace(/[－−]/g, '-').replace(/年|月/g, '/').replace(/日/g, '').trim();
+  let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(t);
+  if (m) return careerDay(m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0'));
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+  return m ? careerDay(m[3] + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0')) : null;
+}
+// グレード履歴の区間（アプリの ghTimeline と同じ：start の記録はその日から・ほかは確定日の翌日から。最初の記録の from は「前から」）
+export function careerGhTimeline(recs) {
+  const rs = (Array.isArray(recs) ? recs : []).filter(r => obj(r) && careerDate(r.d) && careerGNum(r.g))
+    .map(r => ({ ...r, d: careerDate(r.d), n: careerGNum(r.g), fn: careerGNum(r.from), start: !!r.start }))
+    .sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : ((b.start ? 1 : 0) - (a.start ? 1 : 0)) || String(a.at || '').localeCompare(String(b.at || '')));
+  const out = [];
+  for (const r of rs) {
+    const from = r.start ? r.d : careerAddDay(r.d, 1);
+    if (!out.length && !r.start && r.fn) out.push({ n: r.fn, from: null, to: null });
+    if (out.length) out[out.length - 1].to = careerAddDay(from, -1);
+    out.push({ n: r.n, from, to: null });
+  }
+  return out.filter(t => !(t.from && t.to && t.from > t.to));
+}
+// 今の記録からキャリア設定の行を作る（人ごと）。p：{ id, name, out, gS, hire, resign }・recs：grade_hist の記録・asg：2026 Q4 の評価表（無ければ null）。
+// ・グレード履歴の区間を G の期間に。2026-10-01 からは Q4 の評価表の系統（S Chef・S Office は同じ数字の S の等級・Prep は等級を本部が確認）と担当軸。
+// ・開始日が履歴から決まらない（最初の区間が「前から」で入社日も無い・履歴も入社日も無い）人だけ、確認の印（needs_check）。
+export function careerMigrateRows(p, recs, asg, today) {
+  const Q0 = CAREER_Q4_START, rows = [];
+  const hire = careerDate(p.hire), resign = careerDate(p.resign);
+  let tl = careerGhTimeline(recs);
+  const noHist = !tl.length;
+  if (noHist) { const n = careerGNum(p.gS); if (n) tl = [{ n, from: null, to: null }]; }
+  if (!tl.length && !asg) return [];
+  if (!tl.length) tl = [{ n: 0, from: null, to: null }];
+  const lastTo = resign || null;
+  const seg = [];
+  for (const t of tl) {
+    let from = t.from, check = '';
+    if (!from) { if (hire) from = hire; else { from = Q0; check = noHist ? '履歴がありません（開始日を確かめる）' : '最初のグレードの開始日が履歴にありません（開始日を確かめる）'; } }
+    if (hire && from < hire && t.from === null) from = hire;
+    let to = t.to;
+    if (lastTo && (!to || to > lastTo)) to = lastTo;
+    if (to && to < from) continue;
+    // 2026 Q4 をまたぐ区間は 9/30 までと 10/01 からに分ける（Q4 からは新しい評価表）
+    if (from < Q0 && (!to || to >= Q0)) { seg.push({ n: t.n, from, to: careerAddDay(Q0, -1), check }); seg.push({ n: t.n, from: Q0, to, check: '' }); }
+    else seg.push({ n: t.n, from, to, check });
+  }
+  for (const s of seg) {
+    const q4 = s.from >= Q0;
+    let system = 'G', grade = s.n ? 'G' + s.n : null, axis = null, check = s.check;
+    if (q4 && asg) {
+      system = asg.system;
+      if (system === 'G') { grade = s.n ? 'G' + s.n : asg.grade; axis = grade === asg.grade ? asg.type : (careerAxes(grade).length === 1 ? careerAxes(grade)[0] : null); }
+      else if (system === 'PREP') { grade = null; check = (check ? check + ' ' : '') + 'Prep の段（P1〜P6）を確かめる'; }
+      else grade = s.n ? 'S' + s.n : asg.grade;
+    } else if (q4 && system === 'G' && grade) {
+      axis = careerAxes(grade).length === 1 ? careerAxes(grade)[0] : null;
+    }
+    if (!grade && system !== 'PREP') check = (check ? check + ' ' : '') + '等級を確かめる';
+    if (q4 && system === 'G' && grade && !axis) check = (check ? check + ' ' : '') + '担当軸を確かめる';
+    rows.push({ emp: p.id, name: String(p.name || '').slice(0, 120), starts: s.from, ends: s.to || null, system, grade, axis, needs_check: !!check, check_note: check.slice(0, 500) });
+  }
+  return rows;
+}
+// キャリア設定からグレード履歴（grade_hist）の 1 人分を作り直す。2026 Q4 より前に効く記録は当時のまま（Q3 以前の賞与・区間を変えない）。
+// 2026-10-01 から効く記録は、キャリア設定の等級の数字が変わるところ（S・G とも数字）。同じ日・同じ等級の今の記録はそのまま使う（ほかの欄を残す）
+export function careerGhEntry(cur, settings, name, by, atIso) {
+  const Q0 = CAREER_Q4_START;
+  const recs0 = cur && Array.isArray(cur.recs) ? cur.recs : [];
+  const effFrom = r => { const d = careerDate(r && r.d); return d ? (r.start ? d : careerAddDay(d, 1)) : null; };
+  const legacy = recs0.filter(r => { const f = effFrom(r); return f && f < Q0; });
+  const later = recs0.filter(r => { const f = effFrom(r); return f && f >= Q0; });
+  const tl = careerGhTimeline(legacy);
+  let prev = tl.length ? tl[tl.length - 1].n : 0;
+  const ss = (settings || []).filter(x => x && x.grade && /^[GS][1-6]$/.test(x.grade) && x.starts >= Q0).sort((a, b) => a.starts < b.starts ? -1 : a.starts > b.starts ? 1 : 0);
+  const derived = [];
+  for (const x of ss) {
+    const n = Number(x.grade.slice(1));
+    if (n === prev) continue;
+    const d = careerAddDay(x.starts, -1), g = 'G' + n;
+    const keep = later.find(r => careerDate(r.d) === d && careerGNum(r.g) === n && !r.start);
+    derived.push(keep || { id: 'cs' + x.id, d, g, from: prev ? 'G' + prev : '', start: false, src: 'career', by: by || '', at: atIso, note: 'キャリア設定' });
+    prev = n;
+  }
+  const recs = [...legacy, ...derived];
+  return { ...(obj(cur) || {}), recs, name: (cur && cur.name) || name || '' };
+}
+
 export function createHandler(deps) {
   const env = deps.env;
   const fetch = deps.fetch || globalThis.fetch.bind(globalThis);
@@ -2680,7 +2838,7 @@ export function createHandler(deps) {
     if (r.open === true) { const e = err('open', 409); e.ids = Array.isArray(r.ids) ? r.ids : []; return e; }
     const c = String(r.error || '');
     if (c === 'not_found') return err('not_found', 404);
-    if (['state', 'not_complete', 'open_requests', 'no_assign', 'published', 'open', 'too_many'].includes(c)) {
+    if (['state', 'not_complete', 'open_requests', 'no_assign', 'published', 'open', 'too_many', 'self_missing', 'self_done', 'not_target'].includes(c)) {
       const e = err(c, 409);
       if (c === 'published' && Number.isSafeInteger(r.id)) e.ids = [String(r.id)];
       return e;
@@ -2765,7 +2923,8 @@ export function createHandler(deps) {
     const asg = await cs4Read('csq4_assign?emp_id=eq.' + id + per + '&select=system,grade,type,ver,updated_at,by_name');
     if (asg === null) return { ...base, nosql: true };
     const [evs, reqs, hist] = await Promise.all([
-      rest('csq4_evals?emp_id=eq.' + id + per + '&select=id,rev,status,system,grade,type,version,shared,shared_at,confirmed_at,confirmed_by_name,closed_at&order=rev.desc&limit=50'),
+      cs4RestSelf('csq4_evals?emp_id=eq.' + id + per + '&select=id,rev,status,system,grade,type,version,shared,shared_at,confirmed_at,confirmed_by_name,closed_at,note,returned_at,returned_by_name,submitted_at,submitted_by_name,' + CS4_SELF_COLS + '&order=rev.desc&limit=50',
+        'csq4_evals?emp_id=eq.' + id + per + '&select=id,rev,status,system,grade,type,version,shared,shared_at,confirmed_at,confirmed_by_name,closed_at&order=rev.desc&limit=50'),
       rest('csq4_reqs?emp_id=eq.' + id + per + '&select=id,eval_id,item_id,kind,note,status,answer,created_at,answered_at,answered_by_name&order=id.desc&limit=500'),
       rest('csq4_hist?emp_id=eq.' + id + '&kind=in.(lss_emp,lss_history,lss_requests)&select=' + CS4_HIST_COLS + '&order=id.desc&limit=200'),
     ]);
@@ -2774,7 +2933,15 @@ export function createHandler(deps) {
     const op = E.find(r => CS4_OPEN.includes(r.status)) || null;
     const shown = r => ({ id: r.id, rev: r.rev, system: r.system, grade: r.grade || null, type: r.type || null, version: r.version });
     const state = pub && !op ? 'published' : op ? (op.shared_at ? 'shared' : 'in_progress') : 'none';
-    return { ...base, state, assign: cs4AssignOut(Array.isArray(asg) ? asg[0] : null),
+    // v1246：本人評価（自分の点・コメントだけ。管理者の明細は入れない）と進み具合・キャリア設定の適用期間
+    const a0 = Array.isArray(asg) ? asg[0] : null, need = !!a0 && cs4SelfNeed(a0.system, a0.grade);
+    const selfOf = r => r ? { id: r.id, rev: r.rev, state: r.self_state || 'none', self_ver: r.self_ver || 0, entries: obj(r.self_entries) || {}, saved_at: r.self_saved_at || null,
+      submitted_at: r.self_submitted_at || null, result: cs4SelfBrief(r.self_result), missing: cs4SelfMissing(r.system, obj(r.self_entries) || {}),
+      returned: r.status === 'returned' && r.return_to === 'self' ? { note: r.note || '', at: r.returned_at || null, by_name: r.returned_by_name || '' } : null,
+      submitted_by_name: r.submitted_by_name || '', manager_submitted_at: r.submitted_at || null } : null;
+    const self = { need, open: op ? selfOf(op) : null, published: pub ? selfOf(pub) : null };
+    let applied = null; try { applied = await cs4Applied(String(a.emp)); } catch { applied = null; }
+    return { ...base, state, stage: cs4Stage(op || pub), self, applied, assign: cs4AssignOut(a0),
       published: pub ? { ...shown(pub), confirmed_at: pub.confirmed_at, confirmed_by_name: pub.confirmed_by_name || '', shared: pub.shared || null } : null,
       open: op ? { ...shown(op), shared_at: op.shared_at || null, shared: op.shared_at ? (op.shared || null) : null } : null,
       past: E.filter(r => r.status === 'superseded' && r.confirmed_at).map(r => ({ ...shown(r), confirmed_at: r.confirmed_at, closed_at: r.closed_at, shared: r.shared || null })),
@@ -2799,25 +2966,28 @@ export function createHandler(deps) {
     const ids = ppl.map(p => p.id), E = new Map(), R = new Map();
     for (let i = 0; i < ids.length; i += 150) {
       const part = ids.slice(i, i + 150);
-      const evs = await rest('csq4_evals?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&status=in.(draft,submitted,returned,published)&emp_id=' + encodeURIComponent(IN(part))
-        + '&select=id,emp_id,rev,status,system,grade,type,result,ver,shared_at,updated_at,updated_by_name,confirmed_at&limit=2000');
+      const q0 = 'csq4_evals?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&status=in.(draft,submitted,returned,published)&emp_id=' + encodeURIComponent(IN(part))
+        + '&select=id,emp_id,rev,status,system,grade,type,result,ver,shared_at,updated_at,updated_by_name,confirmed_at';
+      const evs = await cs4RestSelf(q0 + ',self_state,self_submitted_at,return_to,submitted_at,submitted_by_name&limit=2000', q0 + '&limit=2000');
       for (const r of (Array.isArray(evs) ? evs : [])) { const k = String(r.emp_id); if (!E.has(k)) E.set(k, []); E.get(k).push(r); }
       const rq = await rest('csq4_reqs?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&status=eq.open&emp_id=' + encodeURIComponent(IN(part)) + '&select=emp_id&limit=5000');
       for (const r of (Array.isArray(rq) ? rq : [])) R.set(String(r.emp_id), (R.get(String(r.emp_id)) || 0) + 1);
     }
-    const counts = { not_started: 0, draft: 0, submitted: 0, returned: 0, published: 0 };
+    const counts = { not_started: 0, draft: 0, submitted: 0, returned: 0, published: 0 }, stages = {};
     const sum = r => r ? { id: r.id, rev: r.rev, status: r.status, ver: r.ver, system: r.system, grade: r.grade || null, type: r.type || null,
-      shared: !!r.shared_at, at: r.updated_at, by_name: r.updated_by_name || '', confirmed_at: r.confirmed_at || null, ...cs4Brief(r) } : null;
+      shared: !!r.shared_at, at: r.updated_at, by_name: r.updated_by_name || '', confirmed_at: r.confirmed_at || null, ...cs4Brief(r),
+      stage: cs4Stage(r), self_state: r.self_state || 'none', self_submitted_at: r.self_submitted_at || null, submitted_at: r.submitted_at || null, submitted_by_name: r.submitted_by_name || '' } : null;
     const rows = ppl.map(p => {
       const es = E.get(p.id) || [];
       const op = es.find(r => CS4_OPEN.includes(r.status)) || null, pub = es.find(r => r.status === 'published') || null;
       counts[op ? op.status : pub ? 'published' : 'not_started']++;
+      const sg = op ? cs4Stage(op) : pub ? 'published' : 'none'; stages[sg] = (stages[sg] || 0) + 1;
       return { emp: p.id, name: p.name, store: p.store, title: p.title, role: p.role, grade: p.gS, out: !!p.out,
         suggest: cs4Suggest(p, tracks.get(p.id)), assign: cs4AssignOut(C.A.get(p.id)), open: sum(op), published: sum(pub), reqs: R.get(p.id) || 0,
         can: cs4Can(a, C, p) };
     });
     rows.sort((x, y) => String(x.store).localeCompare(String(y.store)) || String(x.name).localeCompare(String(y.name)));
-    return { ...base, rows, counts };
+    return { ...base, rows, counts, stages };
   }
   // 1 人の評価（全部の改訂・申し出・記録）
   async function cs4Get(a, b) {
@@ -2826,13 +2996,21 @@ export function createHandler(deps) {
     const p = cs4Person(C, b.emp);
     const id = encodeURIComponent(p.id), per = '&period=eq.' + encodeURIComponent(CS4_PERIOD);
     const [evs, reqs, log] = await Promise.all([
-      rest('csq4_evals?emp_id=eq.' + id + per + '&select=' + CS4_EV_COLS + '&order=rev.desc&limit=50'),
+      cs4RestSelf('csq4_evals?emp_id=eq.' + id + per + '&select=' + CS4_EV_COLS + ',' + CS4_SELF_COLS + '&order=rev.desc&limit=50', 'csq4_evals?emp_id=eq.' + id + per + '&select=' + CS4_EV_COLS + '&order=rev.desc&limit=50'),
       rest('csq4_reqs?emp_id=eq.' + id + per + '&select=id,eval_id,item_id,kind,note,status,answer,created_at,created_by_name,answered_at,answered_by_name&order=id.desc&limit=500'),
       rest('csq4_log?emp_id=eq.' + id + per + '&select=id,at,eval_id,action,by_name,by_role,detail&order=id.desc&limit=200'),
     ]);
+    // v1246：本人の回答は、本人が提出したあとだけ評価する人に見せる（下書きは本人だけ）。進み具合・キャリア設定の適用期間も
+    const E2 = (Array.isArray(evs) ? evs : []).map(r => {
+      const o = { ...r, stage: cs4Stage(r), self_need: cs4SelfNeed(r.system, r.grade) };
+      if (r.self_state !== 'submitted') { o.self_entries = {}; o.self_result = null; }
+      else o.self_result = cs4SelfBrief(r.self_result);
+      return o;
+    });
+    let applied = null; try { applied = await cs4Applied(p.id); } catch { applied = null; }
     return { period: CS4_PERIOD, version: CS4_VERSION, person: { emp: p.id, name: p.name, store: p.store, title: p.title, role: p.role, grade: p.gS, out: !!p.out },
-      assign: cs4AssignOut(C.A.get(p.id)), evals: Array.isArray(evs) ? evs : [], reqs: Array.isArray(reqs) ? reqs : [], log: Array.isArray(log) ? log : [],
-      can: cs4Can(a, C, p) };
+      assign: cs4AssignOut(C.A.get(p.id)), evals: E2, reqs: Array.isArray(reqs) ? reqs : [], log: Array.isArray(log) ? log : [],
+      can: cs4Can(a, C, p), applied };
   }
   // 評価表を決める（GM・CEO。答え 1 A・2 A）
   async function cs4Assign(a, b) {
@@ -2945,10 +3123,10 @@ export function createHandler(deps) {
   // 状態を進める：share（本人に共有）・submit（確認待ちへ）＝採点する人／return・confirm・cancel＝確定する人
   async function cs4Act(a, b) {
     const C = await cs4Ctx(a);
-    if (!['share', 'submit', 'return', 'confirm', 'cancel'].includes(b.act) || !cs4Int(b.expect, 1)) throw bad();
+    if (!['share', 'submit', 'return', 'return_self', 'confirm', 'cancel'].includes(b.act) || !cs4Int(b.expect, 1)) throw bad();
     const note = b.note === undefined || b.note === null ? '' : (typeof b.note === 'string' ? b.note.trim() : null);
     if (note === null || note.length > 1000) throw bad();
-    if ((b.act === 'return' || b.act === 'cancel') && !note) throw bad();
+    if ((b.act === 'return' || b.act === 'return_self' || b.act === 'cancel') && !note) throw bad();
     const row = await cs4Row(b.id);
     const p = C.byId.get(String(row.emp_id)) || C.all.get(String(row.emp_id));
     const may = b.act === 'share' || b.act === 'submit' ? (p && C.canScore(p, row.system)) : b.act === 'cancel' ? (p && (C.canConfirm(p) || C.canCancelOut(p))) : (p && C.canConfirm(p));
@@ -3010,6 +3188,182 @@ export function createHandler(deps) {
     const p = cs4Person(C, b.emp);
     const rows = await rest('csq4_hist?emp_id=eq.' + encodeURIComponent(p.id) + '&select=' + CS4_HIST_COLS + '&order=id.desc&limit=500');
     return { rows: (Array.isArray(rows) ? rows : []).map(h => ({ ...h, oldSystem: h.period === CS4_PERIOD })) };
+  }
+
+  // ================================================================ v1246：本人評価（2026 Q4 の正式フロー）
+  const CS4_SELF_COLS = 'self_entries,self_state,self_ver,self_result,self_saved_at,self_submitted_at,self_submitted_by_name,return_to';
+  // 本人評価の列（v1246 の SQL）がまだ無い DB では、前の列だけで読む（どの順で入れても壊れない）
+  async function cs4RestSelf(withSelf, without) {
+    try { return await rest(withSelf); }
+    catch (e) { if (e && (e.status === 400 || e.status === 404) && without) return rest(without); throw e; }
+  }
+  const cs4SelfBrief = r => { const x = obj(r) || {}; return { state: x.state || null, total: x.total ? x.total.display : null, counts: obj(x.counts) || null }; };
+  async function cs4Applied(emp) {
+    const rows = await cs4Read('career_settings?emp_id=eq.' + encodeURIComponent(emp) + '&status=eq.active&select=starts,ends,system,grade,axis,needs_check&order=starts.asc&limit=200');
+    return Array.isArray(rows) ? rows : null;
+  }
+  async function cs4SelfMe(a) {
+    if (!a.emp) throw err('no_emp', 403);
+    const P = await csPeople();
+    const me = P.find(p => p.id === String(a.emp) && !p.out);
+    if (!me) throw err('forbidden', 403);
+    return me;
+  }
+  // 本人が自分の評価を始める・再開する（管理者の下書き・承認待ちがあればその行のまま）
+  async function cs4SelfStart(a, b) {
+    const me = await cs4SelfMe(a);
+    const asg = await cs4Read('csq4_assign?emp_id=eq.' + encodeURIComponent(me.id) + '&period=eq.' + encodeURIComponent(CS4_PERIOD) + '&select=system,grade,type,ver');
+    if (asg === null) throw err('not_installed', 503);
+    const x = Array.isArray(asg) ? asg[0] : null;
+    if (!x) throw err('no_assign', 409);
+    if (!cs4SelfNeed(x.system, x.grade)) throw err('not_target', 409);
+    if (b.assign !== undefined && b.assign !== null && b.assign !== x.ver) throw err('conflict', 409);
+    const r = await cs4Rpc(a, 'csq4_self_start', { p_emp: me.id, p_name: String(me.name || '').slice(0, 120), p_period: CS4_PERIOD, p_assign_ver: x.ver,
+      p_result: cs4Compute(x, {}, null), p_by_emp: me.id, p_by_name: a.name || me.name || null });
+    if (r.ok !== true) throw cs4Fail(r);
+    return { ok: true, id: r.id, rev: r.rev, self_ver: r.self_ver, status: r.status, self_state: r.self_state, resumed: r.resumed === true };
+  }
+  async function cs4SelfRow(a, id) {
+    const me = await cs4SelfMe(a);
+    const row = await cs4Row(id, 'id,emp_id,period,rev,status,system,grade,type,ver,' + CS4_SELF_COLS);
+    if (String(row.emp_id) !== me.id) throw err('not_found', 404);
+    if (!CS4_OPEN.includes(row.status)) throw err('state', 409);
+    if (!cs4SelfNeed(row.system, row.grade)) throw err('not_target', 409);
+    if (row.self_state === 'submitted') throw err('self_done', 409);
+    return { me, row };
+  }
+  // 本人の下書きを保存（変わった項目だけ送る。null＝未入力に戻す）
+  async function cs4SelfSave(a, b) {
+    if (!cs4Int(b.id, 1) || !cs4Int(b.expect)) throw bad();
+    const { me, row } = await cs4SelfRow(a, b.id);
+    if (b.expect !== row.self_ver) throw err('conflict', 409);
+    if (!obj(b.entries) || Object.keys(b.entries).length > 200) throw bad();
+    const old = obj(row.self_entries) || {}, entries = { ...old }, changes = {};
+    for (const [id, v] of Object.entries(b.entries)) {
+      const c = cs4CleanSelfEntry(row.system, id, v);
+      if (c.error) { const e = bad(); e.ids = [id]; throw e; }
+      if (cs4BodyOf(old[id] || null) === cs4BodyOf(c.entry)) continue;
+      if (c.entry === null) delete entries[id]; else entries[id] = { ...c.entry, at: cs4Iso() };
+      changes[id] = c.entry ? (c.entry.status === 'SCORED' ? c.entry.score : c.entry.status) : null;
+    }
+    const missing = cs4SelfMissing(row.system, entries);
+    if (!Object.keys(changes).length) return { ok: true, same: true, id: row.id, self_ver: row.self_ver, missing, result: cs4SelfBrief(row.self_result) };
+    const result = cs4Compute(row, entries, null);
+    const r = await cs4Rpc(a, 'csq4_self_save', { p_id: row.id, p_expect: b.expect, p_entries: entries, p_result: result, p_changes: changes, p_by_emp: me.id, p_by_name: a.name || me.name || null });
+    if (r.ok !== true) throw cs4Fail(r);
+    return { ok: true, id: row.id, self_ver: r.self_ver, at: r.at || null, missing, result: cs4SelfBrief(result) };
+  }
+  // 本人評価を提出（全項目そろっていないときは not_complete と、入っていない項目＝その項目へ戻る）
+  async function cs4SelfSubmit(a, b) {
+    if (!cs4Int(b.id, 1) || !cs4Int(b.expect)) throw bad();
+    const { me, row } = await cs4SelfRow(a, b.id);
+    if (b.expect !== row.self_ver) throw err('conflict', 409);
+    const missing = cs4SelfMissing(row.system, obj(row.self_entries) || {});
+    if (missing.length) { const e = err('not_complete', 409); e.ids = missing.slice(0, 200); throw e; }
+    const r = await cs4Rpc(a, 'csq4_self_submit', { p_id: row.id, p_expect: b.expect, p_ok: true, p_by_emp: me.id, p_by_name: a.name || me.name || null });
+    if (r.ok !== true) throw cs4Fail(r);
+    return { ok: true, id: row.id, self_ver: r.self_ver, ver: r.ver, status: r.status, at: r.at || null };
+  }
+
+  // ================================================================ v1246：キャリア設定（本部＝CEO・GM だけ。画面もデータの読み書きもこの関数だけ）
+  const CS_SET_COLS = 'id,emp_id,emp_name,starts,ends,system,grade,axis,note,status,src,needs_check,check_note,ver,created_at,created_by_name,updated_at,updated_by_name';
+  async function csSetList(a) {
+    await pvMgr(a);
+    const rows = await cs4Read('career_settings?status=eq.active&select=' + CS_SET_COLS + '&order=emp_id.asc&limit=20000');
+    const base = { period: { quarter: CS4_PERIOD, start: CSQ4_MASTER.period.start, endExclusive: CSQ4_MASTER.period.endExclusive }, q4Start: CAREER_Q4_START };
+    if (rows === null) return { ...base, nosql: true, people: [], rows: [] };
+    const [P, mig, asg, evs] = await Promise.all([csPeople(),
+      rest('career_settings_migrated?select=emp_id,at&limit=20000'),
+      rest('csq4_assign?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&select=emp_id,system,grade,type,ver&limit=20000'),
+      rest('csq4_evals?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&status=in.(draft,submitted,returned,published)&select=emp_id,status,system,grade,type,self_state,return_to&limit=20000')]);
+    const has = new Set(rows.map(r => String(r.emp_id)));
+    const people = P.filter(p => p.name && (!p.out || has.has(p.id))).map(p => ({ id: p.id, name: p.name, store: p.store, title: p.title, role: p.role, out: !!p.out, grade: p.gS }));
+    const ev = {};
+    for (const r of (Array.isArray(evs) ? evs : [])) { const k = String(r.emp_id); (ev[k] = ev[k] || []).push({ status: r.status, stage: cs4Stage(r), system: r.system, grade: r.grade, type: r.type }); }
+    return { ...base, people, rows, migrated: (Array.isArray(mig) ? mig : []).map(m => String(m.emp_id)), assign: Array.isArray(asg) ? asg : [], evals: ev };
+  }
+  async function csSetGet(a, b) {
+    await pvMgr(a);
+    if (!cs4Id(b.emp)) throw bad();
+    const id = encodeURIComponent(b.emp);
+    const [rows, log] = await Promise.all([
+      cs4Read('career_settings?emp_id=eq.' + id + '&select=' + CS_SET_COLS + '&order=starts.asc&limit=500'),
+      cs4Read('career_settings_log?emp_id=eq.' + id + '&select=id,at,setting_id,action,by_name,by_role,before,after,reason&order=id.desc&limit=300')]);
+    if (rows === null || log === null) return { nosql: true, rows: [], log: [] };
+    return { rows, log };
+  }
+  async function careerGhSync(a, emps) {
+    if (!emps.length) return { changed: [] };
+    for (let tries = 0; tries < 2; tries++) {
+      const cr = await rest('app_state?select=key,value,updated_at&key=eq.grade_hist');
+      const c = Array.isArray(cr) && cr[0] ? cr[0] : null;
+      const val = c ? c.value : {};
+      if (obj(val) && val.__st === 1) return { changed: [], skipped: 'wrapped' };
+      const map = obj(val) || {};
+      const S = await rest('career_settings?status=eq.active&emp_id=' + encodeURIComponent(IN(emps)) + '&select=id,emp_id,emp_name,starts,ends,system,grade&order=starts.asc&limit=20000');
+      const by = new Map();
+      for (const x of (Array.isArray(S) ? S : [])) { const k = String(x.emp_id); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+      const out = { ...map }, changed = [], at = cs4Iso();
+      for (const e of emps) {
+        const cur = obj(map[e]) ? map[e] : null;
+        const list = by.get(e) || [];
+        const nx = careerGhEntry(cur, list, (list[0] && list[0].emp_name) || '', a.name || '', at);
+        if (cur && canon(cur.recs || []) === canon(nx.recs)) continue;
+        if (!cur && !nx.recs.length) continue;
+        out[e] = { ...nx, _at: now() };
+        changed.push(e);
+      }
+      if (!changed.length) return { changed: [] };
+      try {
+        await writeRow('grade_hist', out, c ? { exists: true, updated_at: c.updated_at } : { exists: false }, a);
+        return { changed };
+      } catch (x) { if (!(x && (x.code === 'conflict' || x.status === 409)) || tries) throw x; }
+    }
+    return { changed: [] };
+  }
+  async function csSetSave(a, b) {
+    await pvMgr(a);
+    if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 50) throw bad();
+    const reason = b.reason === undefined || b.reason === null ? '' : (typeof b.reason === 'string' && b.reason.trim().length <= 1000 ? b.reason.trim() : null);
+    if (reason === null) throw bad();
+    const P = await csPeople(), byId = new Map(P.map(p => [p.id, p]));
+    const items = [];
+    for (const x of b.items) {
+      const v = careerCleanItem(x);
+      if (!v) throw bad();
+      if (v.op === 'add') { const p = byId.get(v.emp); if (!p) throw err('not_found', 404); v.name = String(p.name || '').slice(0, 120); }
+      items.push(v);
+    }
+    const r = await cs4Rpc(a, 'career_settings_save', { p_items: items, p_reason: reason, ...cs4By(a) });
+    if (r.ok !== true) {
+      if (r.error === 'overlap') { const e = err('overlap', 409); e.overlap = Array.isArray(r.overlap) ? r.overlap : []; throw e; }
+      throw cs4Fail(r);
+    }
+    const emps = Array.isArray(r.emps) ? r.emps.map(String) : [];
+    let gh;
+    try { gh = await careerGhSync(a, emps); } catch (e) { console.error('secure-state', 'career gh', safeErr(e)); gh = { changed: [], error: true }; }
+    return { ok: true, rows: r.rows, emps, sync: r.sync || {}, gh, at: r.at || null };
+  }
+  // 今の記録（グレード履歴・2026 Q4 の評価表）から写す。人ごとに 1 回だけ（何度押しても同じ）
+  async function csSetMigrate(a) {
+    await pvMgr(a);
+    const [P, emps, ghRows, asg] = await Promise.all([csPeople(),
+      rest('employees?select=id,data&limit=5000'),
+      rest('app_state?select=value&key=eq.grade_hist'),
+      cs4Read('csq4_assign?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&select=emp_id,system,grade,type&limit=20000')]);
+    const ghv = obj(kbPlain(Array.isArray(ghRows) && ghRows[0] ? ghRows[0].value : null)) || {};
+    const dmap = new Map((Array.isArray(emps) ? emps : []).map(e => [String(e.id), obj(e.data) || {}]));
+    const A = new Map((Array.isArray(asg) ? asg : []).map(x => [String(x.emp_id), x]));
+    const rows = [];
+    for (const p of P) {
+      if (p.out || !p.name || !dmap.has(p.id)) continue;
+      const d = dmap.get(p.id);
+      const g = obj(ghv[p.id]);
+      rows.push(...careerMigrateRows({ id: p.id, name: p.name, gS: p.gS, hire: d.hireDate, resign: d.resignDate }, g && Array.isArray(g.recs) ? g.recs : [], A.get(p.id) || null));
+    }
+    const r = await cs4Rpc(a, 'career_settings_import', { p_rows: rows, ...cs4By(a) });
+    if (r.ok !== true) throw cs4Fail(r);
+    return { ok: true, added: r.added, emps: r.emps || [], skipped: r.skipped || [], sync: r.sync || {}, checks: rows.filter(x => x.needs_check).length };
   }
   // 今までの記録を写す（GM・CEO。元は変えない・何度でも同じ）
   async function cs4Copy(a) {
@@ -3333,10 +3687,13 @@ export function createHandler(deps) {
   const ACTIONS = { pull, get, put, hist: csHist, pin_check: pinCheck, pin_set: pinSet, hr_get: hrGet, hr_op: hrOp, hr_match: hrMatch, pii_get: piiGet, pii_op: piiOp, card_match: cardMatch, tcf_status: tcfStatus, change_log: clGet, labor: ltGet, pv_get: pvGet, pv_full: pvFull, pv_save: pvSave, pv_log: pvLog, aff_get: affGet, aff_full: affFull, aff_save: affSave,
     cs4_me: cs4Me, cs4_roster: cs4Roster, cs4_get: cs4Get, cs4_assign: cs4Assign, cs4_start: cs4Start, cs4_reeval: cs4Reeval, cs4_save: cs4Save, cs4_act: cs4Act,
     cs4_req: cs4Req, cs4_answer: cs4Answer, cs4_hist: cs4Hist, cs4_copy: cs4Copy,
+    cs4_self_start: cs4SelfStart, cs4_self_save: cs4SelfSave, cs4_self_submit: cs4SelfSubmit,   // v1246：本人評価（cs4self:1）
+    cs_set_list: csSetList, cs_set_get: csSetGet, cs_set_save: csSetSave, cs_set_migrate: csSetMigrate,   // v1246：キャリア設定（csset:1・CEO・GM だけ）
     gp_me: gpMe, gp_roster: gpRoster, gp_get: gpGet, gp_plan_save: gpPlanSave, gp_close: gpClose, gp_task_save: gpTaskSave, gp_task_act: gpTaskAct,
     gp_note: gpNote, gp_legacy: gpLegacy, gp_copy: gpCopy };   // キャリア・育成 A-2（gpfn:1）
   const CODES = { forbidden: 403, bad_value: 400, conflict: 409, locked: 429, gone: 410, not_found: 404, not_installed: 503,
-    no_emp: 403, state: 409, not_complete: 409, open_requests: 409, reason_required: 400, no_assign: 409, published: 409, open: 409, too_many: 409, checker_cannot_confirm: 400 };   // no_emp 以降は Career Score Q4（段階 3-1）
+    no_emp: 403, state: 409, not_complete: 409, open_requests: 409, reason_required: 400, no_assign: 409, published: 409, open: 409, too_many: 409, checker_cannot_confirm: 400,
+    self_missing: 409, self_done: 409, not_target: 409, overlap: 409 };   // v1246：本人評価・キャリア設定   // no_emp 以降は Career Score Q4（段階 3-1）
 
   return async function handle(req) {
     const origin = req.headers.get('origin');
@@ -3360,7 +3717,8 @@ export function createHandler(deps) {
     // pvfn:1＝画面の表示の設定（v1193・pv_get など）を扱う。アプリは pvfn の無い答え（unknown_action）を前の版とみなし、画面を今までの決まりで出す
     // gpfn:1＝キャリア・育成 A-2（育成計画・OJT・旧の記録の写し・gp_*）を扱う。アプリは gpfn の無い答え（unknown_action）を前の版とみなし、育成計画のタブで「関数がまだ」と出す
     // cs4fn:1＝Career Score 2026 Q4（新制度・cs4_*）を扱う（段階 3-1）。アプリは cs4fn の無い答え（unknown_action）を前の版とみなし、新しい評価の画面を出さない
-    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
+    // cs4self:1＝本人評価（v1246・cs4_self_*）・csset:1＝キャリア設定（v1246・cs_set_*）を扱う。アプリはそれの無い答えを前の版とみなし、本人評価・キャリア設定の画面で「関数がまだ」と出す
+    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     let body;
@@ -3402,7 +3760,7 @@ export function createHandler(deps) {
       return json(await fn(a, body));
     } catch (e) {
       const code = e && e.code && CODES[e.code] ? e.code : '';
-      if (code) return json(Array.isArray(e.ids) ? { error: code, ids: e.ids } : { error: code }, CODES[code]);   // v1195：aff_save の conflict は違った人を返す
+      if (code) return json({ error: code, ...(Array.isArray(e.ids) ? { ids: e.ids } : {}), ...(Array.isArray(e.overlap) ? { overlap: e.overlap } : {}) }, CODES[code]);   // v1246：キャリア設定の重なり   // v1195：aff_save の conflict は違った人を返す
       console.error('secure-state', body.action, safeErr(e));
       return json({ error: 'error' }, 500);
     }

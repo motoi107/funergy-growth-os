@@ -50,9 +50,10 @@ function load(opts = {}) {
 }
 const run = (c, code) => vm.runInContext(code, c.ctx);
 
-test('release markers are 1245', () => {
-  assert.match(html, /const APP_VERSION = '1245';/);
-  assert.match(sw, /const SW_BUILD = '1245';/);
+test('release markers are 1245 or later and aligned', () => {
+  const av = (html.match(/const APP_VERSION = '(\d+)';/) || [])[1];
+  assert.ok(Number(av) >= 1245, av);
+  assert.match(sw, new RegExp("const SW_BUILD = '" + av + "';"));
 });
 
 test('27: the month selector offers this year and next year (2027-01..12); on the 30th a +3 offset is February, not March', () => {

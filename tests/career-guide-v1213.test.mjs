@@ -38,17 +38,20 @@ function world({ role = 'crew', lang = 'ja', status, enStatus, allow = () => tru
   vm.runInContext(RG, c);
   if (status) c.FUNERGY_ROLE_GUIDE.status = status;
   if (status === 'published') c.FUNERGY_ROLE_GUIDE.approval = { by: 'X', at: '2026-12-01' };
+  if (status === 'draft') delete c.FUNERGY_ROLE_GUIDE.approval;   // v1246 から本物のマスターは公開済み。案のときの見え方は案に戻して確かめる
   if (enStatus) c.FUNERGY_ROLE_GUIDE.en.status = enStatus;
+  if (enStatus === 'draft') delete c.FUNERGY_ROLE_GUIDE.en.approval;
   vm.runInContext(MOD, c);
   c.mount = () => { const h = c.FUNERGY_CAREER.pageHtml(); els['cr-root'] = { innerHTML: '' }; return h; };
   c.root = () => els['cr-root'].innerHTML;
   return c;
 }
 
-test('マスター：形・項目の ID・G1〜G6（G7 は無い）・案のまま', () => {
+test('マスター：形・項目の ID・G1〜G6（G7 は無い）・公開済み（v1246：Moto さん 12/1「制度は会社確認済み」）', () => {
   assert.equal(check(guide, master), true);
-  assert.equal(guide.status, 'draft', 'Moto さんが確かめるまで案');
-  assert.equal(guide.en.status, 'draft');
+  assert.equal(guide.status, 'published', 'v1246：会社確認済み');
+  assert.equal(guide.approval.by, 'Moto'); assert.equal(guide.approval.at, '2026-12-01');
+  assert.equal(guide.en.status, 'published'); assert.ok(guide.en.approval && guide.en.approval.by && guide.en.approval.at);
   assert.deepEqual(guide.systems.map(s => s.key), ['G', 'S_CHEF', 'S_OFFICE', 'PREP']);
   assert.deepEqual(guide.systems[0].grades.map(g => g.grade), GRADES.G);
   assert.doesNotMatch(JSON.stringify(guide.systems), /G7/, "制度は G1〜G6（G7 は文の中にも出さない）");
@@ -58,7 +61,8 @@ test('マスター：形・項目の ID・G1〜G6（G7 は無い）・案のま�
   const bad = [
     g => { g.systems[0].grades[0].tasks[0].items = ['99-99']; },
     g => { g.systems[0].grades.push(Object.assign(clone(g.systems[0].grades[5]), { grade: 'G7' })); },
-    g => { g.status = 'published'; },
+    g => { delete g.approval; },   // 公開には承認（だれが・いつ）が要る
+    g => { delete g.en.approval; },
     g => { g.systems[1].duties[0].marks.S9 = 'do'; },
     g => { g.systems[2].duties[0].marks.S1 = 'owner'; },
     g => { g.systems[0].grades[5].next = { ja: 'x', en: 'y' }; },
@@ -90,8 +94,9 @@ test('index.html：マスターの写しが今のファイルと同じ・版 121
   assert.match(html, /var canEdit=\(\['gm','ceo'\]\.indexOf\(curRole\)>=0\) && !respLocked\(\);/);
 });
 
-test('案のあいだ：スタッフ・候補者には役割の文を出さない／GM・CEO には「案」で出す', () => {
-  const crew = world({ role: 'crew' });
+test('案のあいだ（案に戻したとき）：スタッフ・候補者には役割の文を出さない／GM・CEO には「案」で出す', () => {
+  const D = { status: 'draft', enStatus: 'draft' };   // v1246 から本物のマスターは公開済み。案の見え方は案に戻して確かめる
+  const crew = world({ role: 'crew', ...D });
   let h = crew.mount();
   assert.match(h, /キャリア・育成/); assert.match(h, /役割の説明は会社が確認中です/);
   assert.doesNotMatch(h, /Opening・Closing を手順どおりに終え/);
@@ -105,7 +110,7 @@ test('案のあいだ：スタッフ・候補者には役割の文を出さな�
   crew.crSet('view', 'matrix'); assert.match(crew.root(), /業務の分担（責任マトリクス）は会社が確認中です/); assert.doesNotMatch(crew.root(), /Opening・Closing と各種リスト/);
   crew.crSet('view', 'cand'); assert.match(crew.root(), /等級ごとの役割の説明は準備中です/); assert.doesNotMatch(crew.root(), /手順とルールを守って基本の仕事/);
   for (const r of ['gm', 'ceo']) {
-    const m = world({ role: r }); h = m.mount();
+    const m = world({ role: r, ...D }); h = m.mount();
     assert.match(h, /文は案・会社の確認待ち/); assert.match(h, /GM・CEO だけに見えています/); assert.match(h, new RegExp(sum('S_CHEF', 0)), '段に要約（案）');
     m.crOpen('G', 'G1'); const d = m.root();
     assert.match(d, /Opening・Closing を手順どおりに終え/);
@@ -115,23 +120,29 @@ test('案のあいだ：スタッフ・候補者には役割の文を出さな�
     m.crSet('view', 'cand'); assert.doesNotMatch(m.root(), new RegExp(sum('S_CHEF', 0) + '|' + sum('G', 0)), '候補者向けは公開まで GM・CEO の画面でも出さない');
     m.crOpen('G', 'G1', 1); assert.doesNotMatch(m.root(), /Opening・Closing を手順どおりに終え|担当作業を学び/, '候補者向けのカードも公開まで出さない');
   }
-  const store = world({ role: 'gm' }); store.curStoreLogin = { store: 'S1' }; h = store.mount();
+  const store = world({ role: 'gm', ...D }); store.curStoreLogin = { store: 'S1' }; h = store.mount();
   assert.match(h, /役割の説明は会社が確認中です/, '店のタブレット（共有ログイン）は GM の役割でも案を出さない');
-  for (const r of ['am', 'sl', 'office', 'office_crew', 'chef', 'g2', 'g4']) assert.match(world({ role: r }).mount(), /役割の説明は会社が確認中です/, r);
+  for (const r of ['am', 'sl', 'office', 'office_crew', 'chef', 'g2', 'g4']) assert.match(world({ role: r, ...D }).mount(), /役割の説明は会社が確認中です/, r);
 });
 
 test('公開したら全員に出す・候補者向けにも要約・英語は確かめるまで日本語＋英訳確認中', () => {
-  const p = world({ role: 'crew', status: 'published' });
+  // v1246：本物のマスター（そのまま）で「会社確認中」「案」がどの役割にも出ない
+  for (const r of ['crew', 'gm', 'ceo', 'am', 'sl', 'office', 'office_crew', 'chef', 'g2', 'g4']) {
+    const w0 = world({ role: r }); const h0 = w0.mount();
+    assert.doesNotMatch(h0, /会社が確認中|会社の確認待ち|文は案/, r); w0.crOpen('G', 'G2'); assert.doesNotMatch(w0.root(), /会社が確認中|文は案/, r);
+  }
+  { const en0 = world({ role: 'crew', lang: 'en' }); assert.doesNotMatch(en0.mount(), /under review/, 'v1246：英語の画面も（英訳も公開）'); }
+  const p = world({ role: 'crew', status: 'published', enStatus: 'draft' });
   let h = p.mount();
   assert.match(h, new RegExp(sum('S_CHEF', 0))); assert.doesNotMatch(h, /文は案/); assert.doesNotMatch(h, /会社が確認中/);
   p.crOpen('G', 'G1'); assert.match(p.root(), /Opening・Closing を手順どおりに終え/); assert.doesNotMatch(p.root(), /文は案|会社が確認中/);
   p.crSet('view', 'cand'); assert.match(p.root(), /部門Leader/, '候補者向けのカードは公開したら Excel の等級の位置付けの名前（G2・G3 など）');
   p.crOpen('G', 'G1', 1); assert.match(p.root(), /担当作業を学び、手順・品質・スピードの基準へ近づく/, '候補者向けは Excel の等級の位置付け');
   assert.doesNotMatch(p.root(), /02-02|育成計画/, '候補者向けに項目の ID・育成計画は出さない');
-  const e = world({ role: 'crew', status: 'published', lang: 'en' }); h = e.mount();
+  const e = world({ role: 'crew', status: 'published', enStatus: 'draft', lang: 'en' }); h = e.mount();
   assert.match(h, /English translation under review/); e.crOpen('G', 'G1'); assert.match(e.root(), /Opening・Closing を手順どおりに終え/, '英訳の案はスタッフに出さない');
-  const ed = world({ role: 'crew', lang: 'en' }); assert.doesNotMatch(ed.mount(), /English translation under review/, '役割の文が出ないあいだは英訳の知らせも出さない');
-  const eg = world({ role: 'gm', lang: 'en' }); h = eg.mount();
+  const ed = world({ role: 'crew', lang: 'en', status: 'draft', enStatus: 'draft' }); assert.doesNotMatch(ed.mount(), /English translation under review/, '役割の文が出ないあいだは英訳の知らせも出さない');
+  const eg = world({ role: 'gm', lang: 'en', status: 'draft', enStatus: 'draft' }); h = eg.mount();
   assert.match(h, /English draft, under review/); eg.crOpen('G', 'G1'); assert.match(eg.root(), /Finish Opening and Closing by the procedure/);
   const ep = world({ role: 'crew', status: 'published', enStatus: 'published', lang: 'en' }); h = ep.mount();
   assert.doesNotMatch(h, /under review/); ep.crOpen('G', 'G1'); assert.match(ep.root(), /Finish Opening and Closing by the procedure/);
@@ -212,7 +223,7 @@ test('v1215（A-3）：マイページ・Handbook（Grade・評価の章）・�
 
 test('v1222（Moto さん 11/26）：キャリアマップの職名（G1 Crew・G4 Store Manager・G5 Area Manager・G6 General Manager）と配属のラベルは案のあいだも全員に出す', () => {
   const card = (h, label) => { const i = h.indexOf('<span class="cr-card-g">' + label); assert.ok(i >= 0, label); return h.slice(i, h.indexOf('</button>', i)); };
-  for (const [role, opts] of [['crew', {}], ['gm', {}], ['crew', { status: 'published' }]]) {
+  for (const [role, opts] of [['crew', { status: 'draft', enStatus: 'draft' }], ['gm', { status: 'draft', enStatus: 'draft' }], ['crew', {}]]) {
     const w = world({ role, ...opts }); const h = w.mount();
     assert.match(card(h, 'G1'), /cr-card-t">Crew</); assert.match(card(h, 'G4'), /cr-card-t">Store Manager</);
     assert.match(card(h, 'G5'), /cr-card-t">Area Manager<\/span><span class="cr-card-s">複数店舗・管轄責任</);
@@ -224,7 +235,7 @@ test('v1222（Moto さん 11/26）：キャリアマップの職名（G1 Crew・
     const col = g => { const i = h.indexOf('<span class="cr-card-g">' + g); return h.slice(h.lastIndexOf('<div class="cr-col', i), i); };
     for (const g of store) { assert.match(card(h, g), /<span class="cr-sr">店舗配属・/, g); assert.doesNotMatch(card(h, g), /本部配属/, g); assert.match(col(g), /cr-col-store/, g); }
     for (const g of hq) { assert.match(card(h, g), /<span class="cr-sr">本部配属・/, g); assert.doesNotMatch(card(h, g), /店舗配属/, g); assert.match(col(g), /cr-col-hq/, g); }
-    if (role === 'crew' && !opts.status) { assert.doesNotMatch(card(h, 'G2'), /cr-card-t/, 'ほかの職名（案）は公開まで出さない'); assert.doesNotMatch(card(h, 'Chef S3'), /Head Chef/); }
+    if (role === 'crew' && opts.status === 'draft') { assert.doesNotMatch(card(h, 'G2'), /cr-card-t/, 'ほかの職名（案）は公開まで出さない'); assert.doesNotMatch(card(h, 'Chef S3'), /Head Chef/); }
   }
   const c = world({ role: 'crew' }); c.mount(); c.crSet('view', 'cand'); const ch = c.root();
   assert.match(card(ch, 'G5'), /Area Manager/); assert.match(card(ch, 'G5'), /本部配属/, '候補者向けにも職名と配属');

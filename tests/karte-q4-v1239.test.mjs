@@ -307,12 +307,12 @@ test('karte card (manager): the confirmed version and the in-progress version ar
   await settle();
   assert.ok(c._rer >= 1, 'karte re-rendered after loading');
   const h = F.karteCardHtml(e, '2026-Q4');
-  assert.ok(h.includes('確定・公開（正式）') && h.includes('入力中（参考）'));
+  assert.ok(h.includes('正式スコア（承認済み）') && h.includes('評価中（'), 'v1246: the approved score and the in-progress (評価中) version are separate');
   assert.ok(h.includes('丸める前 84.9600'), 'unrounded');
   assert.ok(h.includes('85 点：未達'), 'base not met even though 85.0 is shown');
   assert.ok(h.includes('最低条件（基準点とは別に判定）') && h.includes('未達'));
   assert.ok(h.includes('賞与の ① に使います'));
-  assert.ok(h.includes('90.0') && h.includes('賞与と査定には使いません'), 'draft shown as reference only');
+  assert.ok(h.includes('管理者点（評価中）') && h.includes('90.0') && h.includes('GM か CEO が承認した正式スコアだけを使います'), 'draft shown as 評価中 only (v1246)');
   assert.ok(h.includes('キッチン') && h.includes('25.5'), 'category table');
   assert.ok(h.includes('段取りが良い') && h.includes('在庫の管理'));
   // 2026 Q3 には出さない
@@ -344,5 +344,5 @@ test('karte card: Prep shows the evaluation and "対象外"; a mismatched confir
   const m = F.karteCardHtml({ id: 'M1', name: 'M1' }, '2026-Q4');
   assert.ok(m.includes('今期の評価表と違うため') && !m.includes('賞与の ① に使います'));
   const n = F.karteCardHtml({ id: 'N1', name: 'N1' }, '2026-Q4');
-  assert.ok(n.includes('確定・公開した評価はまだありません') && n.includes('「不足」'));
+  assert.ok(n.includes('正式スコア（承認済み）はまだありません') && n.includes('「不足」'));   // v1246 の言葉
 });

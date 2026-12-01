@@ -130,7 +130,7 @@ test('pv_tab before the SQL is nosql; a database failure is a 500 without detail
   const A = await setup({ sql: false });
   const t = await A.call({ action: 'pv_tab' }); assert.equal(t.status, 200); assert.equal(t.j.nosql, true); assert.equal(t.j.pv, null);
   const B = await setup({ dbFail: true });
-  const e = await B.call({ action: 'pv_tab' }); assert.equal(e.status, 500); assert.deepEqual(Object.keys(e.j).filter(k => !/fn$|^sw2$/.test(k)), ['error']);
+  const e = await B.call({ action: 'pv_tab' }); assert.equal(e.status, 500); assert.deepEqual(Object.keys(e.j).filter(k => !/fn$|^sw2$|^cs4self$|^csset$/.test(k)), ['error']);   // v1246 から cs4self・csset も（関数の印）
   const C = await setup();
   const s = await C.email({ action: 'pv_save', doc: { v: 1, cols: { tab: { 'c:times': 'h' } } }, expect: 0, reason: 'x' });
   assert.equal(s.status, 400);

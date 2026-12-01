@@ -3,8 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { setup, M, STAGE, G } from './approval-rules-world.mjs';
-import { build, OUT } from '../scripts/build-secure-state-one.mjs';
+import { OUT } from '../scripts/build-secure-state-one.mjs';
 
 const rd = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const D = 'deploy/s-grade-perm-v1243/';
@@ -16,13 +17,14 @@ const CSQ4 = `create table if not exists public.csq4_periods (period text primar
   insert into public.csq4_assign(emp_id, period, system, grade) values ('E4', '2026-Q4', 'S_OFFICE', 'S3');`;
 
 test('the deploy folder: copies equal their sources; the one-file function is up to date; the steps name every file in order', () => {
-  assert.equal(OUT, D + '3_関数_secure-state_index.ts');
+  // v1246 から build() は deploy/career-q4-v1246/ に書く。v1243 の 1 ファイルは渡したときのまま（sha256 で固定）
+  assert.notEqual(OUT, D + '3_関数_secure-state_index.ts');
   assert.equal(rd(D + '1_最初に確認_読むだけ.sql'), rd('db/ar-s-grade-precheck.sql'));
   assert.equal(rd(D + '2_SQL_S の等級の役割.sql'), rd('supabase/migrations/20261221090000_ar_s_grade_roles.sql'));
   assert.equal(rd(D + '4_確認_読むだけ.sql'), rd('db/ar-s-grade-postcheck.sql'));
   assert.equal(rd(D + '戻す_SQL.sql'), rd('db/ar-s-grade-rollback.sql'));
-  const one = rd(OUT);
-  assert.equal(one, build(), 'run node scripts/build-secure-state-one.mjs');
+  const one = rd(D + '3_関数_secure-state_index.ts');
+  assert.equal(crypto.createHash('sha256').update(one).digest('hex'), 'cc2307359fbcc8ef7a1273e67c59f7d0d35e840fb04a90553b628cbeb348fc27', 'the v1243 one file is as handed over');
   assert.match(one, /scol/); assert.match(one, /sok: 1/); assert.ok(!/verifyPin/.test(one));
   const h = rd(D + '手順.md');
   const order = ['1_最初に確認_読むだけ.sql', '2_SQL_S の等級の役割.sql', '3_関数_secure-state_index.ts', '4_確認_読むだけ.sql'].map(f => h.indexOf(f));

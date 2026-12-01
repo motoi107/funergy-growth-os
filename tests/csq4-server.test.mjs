@@ -317,7 +317,7 @@ async function setup({ sql = true, extra = [] } = {}) {
       return J(r.rows[0].j);
     } catch (e) {
       const c = String(e.code || ''); if (process.env.CSQ4_DEBUG) console.error('rpc error', c, e.message);
-      return J({ code: c, message: String(e.message || e) }, c.startsWith('22') || c === 'P0001' ? 400 : c === '23505' ? 409 : 500);
+      return J({ code: c, message: String(e.message || e) }, c.startsWith('22') || c === 'P0001' || c === '42703' ? 400 : c === '23505' ? 409 : 500);
     }
   };
   const env = k => ({ SUPABASE_URL: URL0, SUPABASE_SERVICE_ROLE_KEY: SERVICE, SUPABASE_ANON_KEY: ANON }[k]);
