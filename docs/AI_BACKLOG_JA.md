@@ -1,6 +1,14 @@
 # 改修・自動化の作業記録
 
 
+## 2026-11-30 2027 年の月別予算と Q の重点項目の提出（UI案107・v1245）
+
+1. 済（Claude）：今の作りの調べと UI案107（https://claude.ai/artifact/VMBmK6YPBo3FiY7hrQbSHH ）。答え 11/30 13:22 HST「1A 2A 3A 4A 5A」＋曜日ごとの客数・客単価。
+2. 済（Claude・ブランチ `claude/budget-2027-1245`）：v1245 の実装と受入確認 27〜32（`docs/BUDGET_2027_Q_V1245_JA.md`・VM 10/10・Chromium 53/53）。
+3. 次：PR #249 → Codex → Moto さんがマージ → 端末を 1245 に（SQL・関数なし）→ 実機で 2027 Q1 を 1 店入れてみる。
+3b. 済（Claude・#249 に入れた）：`tests/wr-approve-v1165-app.test.mjs` の `bizNow` の代わりが端末の時刻のままで、UTC の実行では月の変わり目（UTC 0:00〜10:00）に落ちていた → アプリと同じハワイの壁時計に（試験だけ・UTC／ハワイ／東京で 24/24）。
+4. 決める（Moto さん・任意）：会議の中間レビューを 2026 Q4 にも出すか／Q の画面の月のカードに Labor・Food Cost を出すか（曜日設定の予算に率を持たせる必要あり）。
+
 ## 2026-11-30 Q4 ③ 賞与の表の S1〜S6（v1244）
 
 1. 済（Claude・ブランチ `claude/bonus-s-1244`・#247 の上）：UI案106 の答え（1A・2B・3B・4A・5B）の実装（`docs/BONUS_S_V1244_JA.md`）。

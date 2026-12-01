@@ -46,6 +46,10 @@ function app() {
     'effectiveTipRate', 'isTipEligibleRole', 'tipBaseRole', 'isTipExcludedTitle', 'getTipLeaderSplit', 'tipPeriodRates', 'tipPeriodRateLabel', 'tipRateLabel',
     'tipPeriodMatrix', 'calcHalfMonthSettlement', 'halfMonthRange', 'halfMonthDates', 'confirmTip', 'renderTipDaily', 'isoOf', '_tipHstDay'].map(fnSrc).join('\n')
     + '\n' + ['_tipDayOk', '_tipDecDayExact', '_tipFromOk', '_tipDecDayRaw', '_tipUsedRate', 'tipPeriodRateFrom', '_tipRateSlotUsed'].map(n => { try { return fnSrc(n); } catch (e) { return ''; } }).join('\n') + `
+    /* 端末の時計を試験の時期（2026-11-02 ハワイ 10:00）に止める。前は本物の今の時刻のままで、2026-12-01 を過ぎると
+       2026-09-01 に初めて働いた人が「3 か月を過ぎた（100%）」になり落ちていた。あとの試験で Date.now を変えるときも同じ時計になる */
+    Date.now = function(){ return ${Date.UTC(2026, 10, 2, 20)}; };
+    Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); } D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);
     var TIP_RATE_WEIGHT_START = ${JSON.stringify(START || '2026-10-16')};
     var TIP_SL_SPLIT_END = '2026-08-01';
     var TIP_EXCLUDED_TITLES = ['Prep','Prep Specialist','Store Manager','Area Manager','General Manager','CEO','Office Crew','Accountant'];
@@ -264,7 +268,7 @@ test('Codex（dc96c7e）: approving a pending request later does not change what
   const c = app();
   vm.runInContext(decideFns() + `
     var curUserName = 'Moto', curPage = 'tip'; function confirm(){ return true; }
-    Date.now = function(){ return ${Date.UTC(2026, 9, 23, 20)}; };   // approved on 10/23 (Hawaii 10:00)`, c);
+    Date.now = function(){ return ${Date.UTC(2026, 9, 23, 20)}; }; Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); } D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);   /* 引数なしの new Date() も同じ時刻に（isThreeMonths が本物の今日で見ていた） */   // approved on 10/23 (Hawaii 10:00)`, c);
   c.EMPS = [EMP({ name: 'A', firstWork: '2026-09-01' }), EMP({ name: 'B', firstWork: '2026-09-01' })];
   const hst = (y, m, d, h) => Date.UTC(y, m - 1, d, h + 10);
   c.STORE.tip_requests = [
@@ -290,7 +294,7 @@ test('独立レビュー（e59f3f9）P1・P3: rejecting an old request changes n
   const c = app();
   vm.runInContext(decideFns() + `
     var curUserName = 'Moto', curPage = 'tip'; var ASKED = [], ANSWER = true; function confirm(m){ ASKED.push(m); return ANSWER; } var NOW = 0;
-    Date.now = function(){ return NOW; };`, c);
+    Date.now = function(){ return NOW; }; Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); } D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);   /* 引数なしの new Date() も同じ時刻に（isThreeMonths が本物の今日で見ていた） */`, c);
   const clock = () => c.ASKED.filter(m => /端末の日付/.test(m));
   const hst = (y, m, d, h) => Date.UTC(y, m - 1, d, h + 10);
   c.EMPS = [EMP({ name: 'A', firstWork: '2026-09-01' }), EMP({ name: 'B', firstWork: '2026-05-01' })];   // B: past 3 months → 100%
@@ -365,7 +369,7 @@ test('Codex（2ad1047）: an approval with only the old date (approvedDate, v109
   vm.runInContext(decideFns(['fmtJP', 'applyTipRaise']) + `
     var curUserName = 'Moto', curPage = 'tip'; var ASKED = [], ANSWER = true; function confirm(m){ ASKED.push(m); return ANSWER; }
     var NOW = 0, JPDAY = '', RAISE = '100', LANG = 'ja'; function t(ja, en){ return LANG === 'en' ? en : ja; }
-    Date.now = function(){ return NOW; }; function todayJP(){ return JPDAY; }   // the device's own date (a Japan device is a day ahead)
+    Date.now = function(){ return NOW; }; Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); } D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);   /* 引数なしの new Date() も同じ時刻に（isThreeMonths が本物の今日で見ていた） */ function todayJP(){ return JPDAY; }   // the device's own date (a Japan device is a day ahead)
     var document = { getElementById: function(id){ return id === 'tipraise-name' ? { value: 'A' } : (id === 'tipraise-rate' ? { value: RAISE } : null); } };
     function closeModalDirect(){} function addNotif(){}`, c);
   const clock = () => c.ASKED.filter(m => /端末の日付|this device/.test(m));
@@ -429,7 +433,7 @@ test('独立レビュー（0a35425）P2・P3-2: another person’s decision date
   const c = app();
   vm.runInContext(decideFns() + `
     var curUserName = 'Moto', curPage = 'tip'; var ASKED = [], ANSWER = true, LANG = 'ja'; function confirm(m){ ASKED.push(m); return ANSWER; } var NOW = 0;
-    Date.now = function(){ return NOW; }; function t(ja, en){ return LANG === 'en' ? en : ja; }`, c);
+    Date.now = function(){ return NOW; }; Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); } D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);   /* 引数なしの new Date() も同じ時刻に（isThreeMonths が本物の今日で見ていた） */ function t(ja, en){ return LANG === 'en' ? en : ja; }`, c);
   const clock = () => c.ASKED.filter(m => /端末の日付|this device/.test(m));
   const hst = (y, m, d, h) => Date.UTC(y, m - 1, d, h + 10);
   c.EMPS = [EMP({ name: 'A', firstWork: '2026-09-01' }), EMP({ name: 'B', firstWork: '2026-09-01' })];
@@ -483,7 +487,7 @@ test('独立レビュー（19eb415）P2-1・P3-1: the request’s own time keeps
   const c = app();
   vm.runInContext(decideFns() + `
     var curUserName = 'Moto', curPage = 'tip'; var ASKED = [], ANSWER = true; function confirm(m){ ASKED.push(m); return ANSWER; } var NOW = 0;
-    Date.now = function(){ return NOW; };`, c);
+    Date.now = function(){ return NOW; }; Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); } D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);   /* 引数なしの new Date() も同じ時刻に（isThreeMonths が本物の今日で見ていた） */`, c);
   const clock = () => c.ASKED.filter(m => /端末の日付/.test(m));
   const hst = (y, m, d, h, mi = 0) => Date.UTC(y, m - 1, d, h + 10, mi);
   c.EMPS = [EMP({ name: 'A', firstWork: '2026-09-01' }), EMP({ name: 'B', firstWork: '2026-09-01' })];
@@ -570,7 +574,7 @@ test('独立レビュー（9c08984）P2-1・P3-1・P3-2: a staff phone whose clo
   const c = app();
   vm.runInContext(decideFns() + `
     var curUserName = 'Moto', curPage = 'tip'; var ASKED = [], ANSWER = true; function confirm(m){ ASKED.push(m); return ANSWER; } var NOW = 0;
-    Date.now = function(){ return NOW; };`, c);
+    Date.now = function(){ return NOW; }; Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); } D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);   /* 引数なしの new Date() も同じ時刻に（isThreeMonths が本物の今日で見ていた） */`, c);
   const clock = () => c.ASKED.filter(m => /端末の日付/.test(m));
   const hst = (y, m, d, h) => Date.UTC(y, m - 1, d, h + 10);
   const day = id => plain(c.STORE.tip_requests).find(r => r.id === id).decDay;
@@ -616,7 +620,7 @@ test('Codex（04ce8a4・82e7954）P2: approving the same person again does not m
   const c = app();
   vm.runInContext(decideFns() + `
     var curUserName = 'Moto', curPage = 'tip'; var ASKED = [], ANSWER = true; function confirm(m){ ASKED.push(m); return ANSWER; } var NOW = 0;
-    Date.now = function(){ return NOW; };`, c);
+    Date.now = function(){ return NOW; }; Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); } D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);   /* 引数なしの new Date() も同じ時刻に（isThreeMonths が本物の今日で見ていた） */`, c);
   const clock = () => c.ASKED.filter(m => /端末の日付/.test(m));
   const hst = (y, m, d, h, mi = 0) => Date.UTC(y, m - 1, d, h + 10, mi);
   c.EMPS = [EMP({ name: 'A', firstWork: '2026-09-01' }), EMP({ name: 'B', firstWork: '2026-09-01' })];

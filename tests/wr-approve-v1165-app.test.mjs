@@ -95,7 +95,7 @@ async function app(srv, emp, { role = 'gm', page = 'tasks', width = 1024, approv
     console, Promise, Date, Math, JSON, Object, Array, String, Number, Uint8Array, setTimeout: (f) => { f(); return 0; }, encodeURI,
     crypto: webcrypto, SUPABASE_URL: 'https://db.test', SUPABASE_ANON: 'anon-key', _hwSession: 'pin-' + emp, innerWidth: width,
     curPage: page, workTab: 'wr', _arTab: 'req', curRole: role, curRealRole: '', STORES: [{ id: 'S1', name: 'Store One' }],
-    t: (ja) => ja, bizNow: () => new Date(), kpi: (l, v) => `[${l}:${v}]`, mrAuthKey: () => 'p|' + emp,
+    t: (ja) => ja, bizNow: () => { const u = new Date(Date.now() - 10 * 3600 * 1000); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds()); },   /* アプリの bizNow と同じ（ハワイの壁時計）。前は端末の時刻のままで、UTC の実行では月の変わり目（UTC 0:00〜10:00）に「今月」がずれて落ちていた */ kpi: (l, v) => `[${l}:${v}]`, mrAuthKey: () => 'p|' + emp,
     renderPage: p => { pages.push(p); if (p === 'acct_review' && ctx.curPage === 'acct_review') ctx.renderWrAcct(); else if (p === 'tasks' && ctx.curPage === 'tasks') ctx.renderWrTab(); }, go: p => pages.push('go:' + p), showToast: (m, k) => toasts.push([k, m]), addNotif: n => notifs.push(JSON.parse(JSON.stringify(n))), getNotifs: () => notifs,
     openModal: h => { modal = h; dom.parse(h); }, closeModalDirect: () => { modal = ''; },
     confirm: m => { asked.push(m); return answer; }, prompt: (_m, d) => d, groupsForRole: () => [{ children: ['dashboard', 'tasks'] }],

@@ -2661,7 +2661,7 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
   const WRITERS = ['syncStoreActualsFromToast', 'fetchToastRange', 'fetchWeatherForView',
     'saveEvent', 'deleteEvent', 'saveDailyActual', 'saveDayMemo', 'bbSave', 'saveDow', 'saveSeg',
     'saveDayBudget', 'saveBasis', 'deleteBasis', '_reviewBeforeSubmit', '_saveRationaleDraft',
-    '_doSubmitBudget', 'approveBudgetSeg', 'rejectBudgetSeg', 'reopenBudget',
+    '_doSubmitBudget', 'approveBudgetSeg', 'rejectBudgetSeg', 'reopenBudget', 'bq27SubmitMonths',
     'migrateBudgetStatusYmFix', 'migrateBudgetStatusYm', 'normalizeBudgetsDemo'];
   // v1107：人が入力していない自動の保存（Toast の売上の取り込み・期間の取り込み・天気・予算の印の移し替え）。
   // 答えが確かめられない・ほかの端末の保存と重なったときは、その保存を放して、ほかの店・予算の読み込みと保存を止めない。
@@ -6308,7 +6308,7 @@ function totoyaKpiNote(key, sid, period){
 }
 /* 指定月の period文字列（offset=0今月, -1先月） */
 function periodForOffset(offset){
-  var d=new Date(); d.setMonth(d.getMonth()+(offset||0));
+  var d=new Date(); d=new Date(d.getFullYear(), d.getMonth()+(offset||0), 1);   /* v1245：月末の日の繰り上がりをしない */
   return d.getFullYear()+'.'+(d.getMonth()+1);
 }
 /* KPI実績を算出（自動＋手入力）。offset=0今月/-1先月 */
@@ -6417,7 +6417,7 @@ function ppaTripleCard(storeId, offset, label){
 /* 指定月の集計（ローカルのdailyActualsから）。集客L/D・客単価・テイクアウト比率・人件費 */
 function safeMonthStats(storeId, offset){
   try {
-    var d=new Date(); d.setMonth(d.getMonth()+(offset||0));
+    var d=new Date(); d=new Date(d.getFullYear(), d.getMonth()+(offset||0), 1);   /* v1245：月末の日の繰り上がりをしない */
     var ym = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); // YYYY-MM
     var actuals = (typeof getDailyActuals==='function') ? getDailyActuals(storeId) : {};
     var sales=0, guests=0, lunchG=0, dinnerG=0, lunchS=0, dinnerS=0, takeout=0, orders=0, days=0, toLS=0, toDS=0, toLC=0, toDC=0;
@@ -12148,6 +12148,8 @@ function mergeMapByTime(cloud, local){
     var ad=!!(a&&a._deleted), bd=!!(b&&b._deleted);
     if(ad!==bd){ out[k]= ad?a:b; return; }
     out[k] = (_recAt(b)>=_recAt(a)) ? b : a;
+    /* v1245：2027 年からの Qコミット（q_budgets の q27 の記録）は、提出した版・書きかけ・メモを 1 つずつ合流する */
+    if(a && b && typeof a==='object' && typeof b==='object' && (a.q27 || b.q27) && typeof bq27QbMerge==='function') out[k] = bq27QbMerge(a, b, out[k]);
     /* v1067（Codex レビュー R1）：成長カルテの給与・ボーナス履歴（payLog）は 1 件ずつ合流する。
        レコードの新しいほうに丸ごと合わせると、記録をまだ受け取っていない端末が別の欄（面談など）を保存しただけで履歴が消えていた。
        payLog を持つのは成長カルテ（growth_karte）の記録だけ。ほかのキーの合流は今までと同じ。 */
@@ -18465,6 +18467,8 @@ function _mergeBudMonths(cm, lm){
     var cw=(c&&c.dow?1:0)+((c&&c.days)?1:0), lw=(l&&l.dow?1:0)+((l&&l.days)?1:0);
     out[ym]=(lw>=cw)?l:c;
   });
+  /* v1245：2027 年からの下書き（months[年月].draft）は、上で選んだ月とは別に新しいほうを残す（最後の提出より古いものは捨てる） */
+  Object.keys(lm).forEach(function(ym){ var c=cm[ym], l=lm[ym]; if(c && l && (c.draft || l.draft) && typeof _bq27MonMerge==='function') out[ym]=_bq27MonMerge(c, l, out[ym]); });
   return out;
 }
 /* budgets_v2 のマージ：店舗単位の和集合（消えた店を復活させる） */
@@ -20748,7 +20752,7 @@ function renderSecureBody(){
 ============================================================ */
 function getHqBudget(){ return ls('hq_budget', {})||{}; }
 function storeBudgetTotalForYm(sid, ym){
-  if (ym === curYm()){
+  if (ym === curYm() && !(typeof bq27On==='function'&&bq27On(ym))){   /* v1245（2A）：2027 年からは当月も提出した額（getBudgetForMonth） */
     var b = getBudgets().find(function(x){return x.storeId===sid;});
     if (!b || !budgetHasRealData(b)) return null;
     return Math.round(daysOfYm(ym).reduce(function(a,dd){ return a + dayBudgetFor(b, dd.date); },0));
@@ -20911,7 +20915,7 @@ function hqPlanForYm(sid, ym){
 /* 店舗予算層（現場の承認予算）: 売上＋予算原価率/人件費率＋客数予算から展開 */
 function hqStoreForYm(sid, ym){
   var sales=storeBudgetTotalForYm(sid, ym); if(sales==null||!(sales>0)) return null;
-  var b=(ym===curYm())?getBudgets().find(function(x){return x.storeId===sid;}):((typeof getBudgetForMonth==='function')?getBudgetForMonth(sid,ym):null);
+  var b=(ym===curYm() && !(typeof bq27On==='function'&&bq27On(ym)))?getBudgets().find(function(x){return x.storeId===sid;}):((typeof getBudgetForMonth==='function')?getBudgetForMonth(sid,ym):null);   /* v1245 */
   var segs=(b&&typeof getSegments==='function')?getSegments(b):null;
   var segT=segs?segmentsTotal(segs):0;
   var cogs=(segs&&segT>0)?segmentsFcBudget(segs)/segT*sales:null;
@@ -24989,7 +24993,7 @@ function mrLiveSnap(sid, ym){
     var days = daysOfYm(ym), last = days.length ? days[days.length - 1].date : ym + '-28', d = Number(today.slice(8,10));
     var to = isCur ? (d > 1 ? ym + '-' + mrPad(d - 1) : '') : (ym < today.slice(0,7) ? last : '');
     var y = +ym.slice(0,4), q = Math.ceil(+ym.slice(5,7) / 3), qb = null, qr = [];
-    try { qb = getQBudget(sid, y, q); } catch(e) {}
+    try { qb = (typeof getQBudgetView==='function'?getQBudgetView:getQBudget)(sid, y, q); } catch(e) {}   /* v1245（2A）：2027 年からは提出した重点項目だけ */
     try { qr = mrArr(qcFocusRows(sid, y, q)); } catch(e) {}
     var keys = []; mrArr(qb && qb.focusItems).forEach(function(k2){ if (typeof k2 === 'string' && MR_FKEY.test(k2) && keys.indexOf(k2) < 0 && keys.length < 12) keys.push(k2); });
     var fr = {};
@@ -28127,6 +28131,682 @@ function weeksInMonth() { return 4.3; }
 const BUDGET_MONTHLY = {"2026-01":{"F03":{"d":[[115.0,15.0],[115.0,15.0],[115.0,15.0],[115.0,15.0],[115.0,15.0],[115.0,15.0],[115.0,15.0]]},"F03-G":{"d":[[100.0,16.0],[100.0,16.0],[100.0,16.0],[100.0,16.0],[100.0,16.0],[100.0,16.0],[100.0,16.0]]},"F04-K":{"l":[[50.0,35.0],[50.0,35.0],[50.0,35.0],[50.0,35.0],[67.0,35.0],[67.0,35.0],[67.0,35.0]],"d":[[53.0,35.0],[53.0,35.0],[53.0,35.0],[53.0,35.0],[72.0,35.0],[72.0,35.0],[72.0,35.0]]},"F04-P":{"l":[[50.0,35.0],[50.0,35.0],[50.0,35.0],[50.0,35.0],[55.0,35.0],[55.0,35.0],[55.0,35.0]],"d":[[41.2,35.04],[55.0,35.0],[55.0,35.0],[55.0,35.0],[60.0,35.0],[60.0,35.0],[60.0,35.0]]},"F05":{"l":[[0.0,0],[90.0,28.0],[90.0,28.0],[90.0,28.0],[90.0,28.0],[90.0,28.0],[90.0,28.0]],"d":[[0.0,0],[100.0,30.0],[100.0,30.0],[100.0,30.0],[100.0,30.0],[100.0,30.0],[100.0,30.0]]},"F01":{"d":[[85.0,50.0],[81.2,50.03],[81.2,50.03],[78.8,49.97],[92.0,50.0],[92.0,50.0],[85.0,50.0]]},"F02":{"l":[[0.0,0],[0.0,0],[40.0,27.95],[40.0,27.95],[40.0,27.95],[40.0,27.95],[40.0,27.95]],"d":[[83.7,47.98],[85.5,48.0],[85.5,48.0],[85.5,48.0],[90.4,48.0],[90.4,48.0],[88.0,48.0]]}},"2026-02":{"F03":{"d":[[115.0,15.0],[115.0,15.0],[115.0,15.0],[115.0,15.0],[115.0,15.0],[115.0,15.0],[115.0,15.0]]},"F03-G":{"d":[[110.0,16.0],[110.0,16.0],[110.0,16.0],[110.0,16.0],[110.0,16.0],[110.0,16.0],[110.0,16.0]]},"F04-K":{"l":[[53.0,35.0],[53.0,35.0],[53.0,35.0],[53.0,35.0],[50.0,35.0],[50.0,35.0],[50.0,35.0]],"d":[[55.0,35.0],[55.0,35.0],[55.0,35.0],[55.0,35.0],[58.0,35.0],[58.0,35.0],[58.0,35.0]]},"F04-P":{"l":[[55.0,35.0],[55.0,35.0],[55.0,35.0],[55.0,35.0],[50.0,35.0],[50.0,35.0],[50.0,35.0]],"d":[[60.0,35.0],[60.0,35.0],[60.0,35.0],[60.0,35.0],[55.0,35.0],[55.0,35.0],[55.0,35.0]]},"F04-A":{"l":[[57.0,35.0],[0.0,0],[0.0,0],[54.0,35.0],[54.0,35.0],[57.0,35.0],[57.0,35.0]],"d":[[59.0,35.0],[0.0,0],[0.0,0],[62.0,35.0],[62.0,35.0],[59.0,35.0],[59.0,35.0]]},"F05":{"l":[[0.0,0],[60.0,29.5],[60.0,29.5],[60.0,29.5],[60.0,29.5],[60.0,29.5],[60.0,29.5]],"d":[[0.0,0],[75.0,30.0],[75.0,30.0],[75.0,30.0],[75.0,30.0],[75.0,30.0],[75.0,30.0]]},"F01":{"d":[[72.5,50.0],[78.8,49.97],[81.2,50.03],[75.0,50.0],[90.0,50.0],[91.2,50.03],[76.2,50.03]]},"F02":{"l":[[0.0,0],[0.0,0],[50.0,30.0],[50.0,30.0],[50.0,30.0],[50.0,30.0],[50.0,30.0]],"d":[[80.0,48.0],[80.0,48.0],[80.0,48.0],[80.0,48.0],[95.0,48.0],[95.0,48.0],[90.0,48.0]]}},"2026-03":{"F03":{"d":[[140.0,13.5],[140.0,13.5],[140.0,13.5],[140.0,13.5],[140.0,13.5],[140.0,13.5],[140.0,13.5]]},"F03-G":{"d":[[140.0,13.5],[140.0,13.5],[140.0,13.5],[140.0,13.5],[140.0,13.5],[140.0,13.5],[140.0,13.5]]},"F04-K":{"d":[[100.0,34.0],[100.0,34.0],[100.0,34.0],[100.0,34.0],[100.0,34.0],[100.0,34.0],[100.0,34.0]]},"F04-P":{"d":[[115.0,35.0],[115.0,35.0],[115.0,35.0],[115.0,35.0],[115.0,35.0],[115.0,35.0],[115.0,35.0]]},"F04-A":{"d":[[105.0,36.0],[105.0,36.0],[0.0,0],[105.0,36.0],[105.0,36.0],[105.0,36.0],[105.0,36.0]]},"F05":{"l":[[0.0,0],[55.0,28.5],[55.0,28.5],[55.0,28.5],[55.0,28.5],[55.0,28.5],[55.0,28.5]],"d":[[0.0,0],[70.0,31.0],[70.0,31.0],[70.0,31.0],[70.0,31.0],[70.0,31.0],[70.0,31.0]]},"F01":{"d":[[80.0,51.0],[80.0,51.0],[80.0,51.0],[80.0,51.0],[90.0,51.0],[90.0,51.0],[80.0,51.0]]},"F02":{"l":[[0.0,0],[0.0,0],[40.0,30.0],[40.0,30.0],[40.0,30.0],[40.0,30.0],[40.0,30.0]],"d":[[68.0,49.5],[68.0,49.5],[70.0,49.5],[70.0,49.5],[100.0,49.5],[100.0,49.5],[80.0,49.5]]}},"2026-04":{"F03":{"d":[[130.0,13.5],[130.0,13.5],[130.0,13.5],[130.0,13.5],[130.0,13.5],[130.0,13.5],[130.0,13.5]]},"F03-G":{"d":[[130.0,13.5],[130.0,13.5],[130.0,13.5],[130.0,13.5],[130.0,13.5],[130.0,13.5],[130.0,13.5]]},"F04-K":{"d":[[100.0,35.0],[100.0,35.0],[100.0,35.0],[100.0,35.0],[100.0,35.0],[100.0,35.0],[100.0,35.0]]},"F04-P":{"d":[[105.0,35.0],[105.0,35.0],[105.0,35.0],[105.0,35.0],[105.0,35.0],[105.0,35.0],[105.0,35.0]]},"F04-A":{"d":[[105.0,35.0],[65.0,35.0],[65.0,35.0],[105.0,35.0],[105.0,35.0],[105.0,35.0],[105.0,35.0]]},"F05":{"l":[[0.0,0],[55.0,28.5],[55.0,28.5],[55.0,28.5],[55.0,28.5],[55.0,28.5],[55.0,28.5]],"d":[[0.0,0],[75.0,31.0],[75.0,31.0],[75.0,31.0],[75.0,31.0],[75.0,31.0],[75.0,31.0]]},"F01":{"d":[[70.0,51.0],[70.0,51.0],[78.0,51.0],[80.0,51.0],[92.5,51.0],[90.0,51.0],[80.0,51.0]]},"F02":{"l":[[0.0,0],[0.0,0],[37.4,30.0],[40.0,30.0],[40.0,30.0],[40.0,30.0],[40.0,30.0]],"d":[[68.0,49.5],[68.0,49.5],[70.0,49.5],[70.0,49.5],[100.0,49.5],[100.0,49.5],[80.0,49.5]]}},"2026-05":{"F03":{"d":[[130.0,13.0],[130.0,13.0],[130.0,13.0],[130.0,13.0],[138.0,13.0],[142.0,13.0],[142.0,13.0]]},"F03-G":{"d":[[170.0,13.0],[170.0,13.0],[170.0,13.0],[170.0,13.0],[182.0,13.0],[188.0,13.0],[188.0,13.0]]},"F04-K":{"d":[[105.0,35.0],[100.0,35.0],[100.0,35.0],[100.0,35.0],[100.0,35.0],[100.0,35.0],[105.0,35.0]]},"F04-P":{"d":[[108.8,34.98],[105.0,35.0],[105.0,35.0],[105.0,35.0],[105.0,35.0],[105.0,35.0],[113.0,35.0]]},"F04-A":{"d":[[110.2,35.02],[65.0,35.0],[65.0,35.0],[96.8,34.98],[107.0,35.0],[107.0,35.0],[110.6,35.19]]},"F05":{"l":[[0.0,0],[30.0,28.5],[45.0,28.5],[45.0,28.5],[45.0,28.5],[65.0,28.5],[65.0,28.5]],"d":[[0.0,0],[40.0,31.0],[60.0,31.0],[60.0,31.0],[80.0,31.0],[80.0,31.0],[70.0,31.0]]},"F01":{"d":[[75.0,51.0],[78.3,51.02],[85.0,51.0],[85.0,51.0],[90.0,51.0],[96.0,51.0],[88.0,51.0]]},"F02":{"l":[[0.0,0],[0.0,0],[38.0,30.0],[40.0,30.0],[40.0,30.0],[40.0,30.0],[40.0,30.0]],"d":[[77.3,49.52],[65.0,49.5],[65.0,49.5],[65.0,49.5],[102.0,49.5],[102.0,49.5],[83.8,49.5]]}},"2026-06":{"F03":{"d":[[75.0,20.0],[75.0,20.0],[75.0,20.0],[75.0,20.0],[100.0,20.0],[100.0,20.0],[100.0,20.0]]},"F03-G":{"d":[[115.0,21.0],[115.0,21.0],[115.0,21.0],[115.0,21.0],[135.0,21.0],[135.0,21.0],[135.0,21.0]]},"F04-K":{"d":[[100.0,35.0],[100.0,35.0],[100.0,35.0],[100.0,35.0],[130.0,35.0],[130.0,35.0],[130.0,35.0]]},"F04-P":{"d":[[115.0,35.0],[115.0,35.0],[115.0,35.0],[115.0,35.0],[140.0,35.0],[140.0,35.0],[140.0,35.0]]},"F04-A":{"d":[[115.0,35.0],[115.0,35.0],[115.0,35.0],[115.0,35.0],[140.0,35.0],[140.0,35.0],[140.0,35.0]]},"F05":{"l":[[0.0,0],[40.0,28.5],[45.0,28.5],[47.5,28.5],[50.0,28.5],[65.0,28.5],[61.2,28.52]],"d":[[0.0,0],[55.0,31.0],[60.0,31.0],[67.5,31.0],[85.0,31.0],[90.0,31.0],[96.2,31.02]]},"F01":{"d":[[78.0,51.0],[76.0,51.0],[76.2,51.03],[85.0,51.0],[92.5,51.0],[96.2,51.03],[91.2,51.03]]},"F02":{"l":[[0.0,0],[0.0,0],[40.0,30.0],[40.0,30.0],[40.0,30.0],[40.0,30.0],[40.0,30.0]],"d":[[65.0,49.5],[65.0,49.5],[65.0,49.5],[65.0,49.5],[100.0,49.5],[100.0,49.5],[90.0,49.5]]}}};
 
 /* 月別予算の取得: 1〜6月はファイル取込(BUDGET_MONTHLY)、それ以外(7月〜)は予算設定タブ(budgets_v2) */
+/* ============================================================
+   v1245（UI案107・Moto さん 11/30「1A 2A 3A 4A 5A」）：2027 年からの月別予算と、Q ごとの重点項目（Qコミット）の提出
+   ------------------------------------------------------------
+   ・1A：2027 年 1 月からの月は、予実 › 予算設定の Q の画面で作る（月別予算 → 重点項目 → このQを提出）。2026 年以前は今のまま。
+   ・2A：日次進捗・会議・ダッシュボード・中間レビューが読む 2027 年の予算は「提出した額」だけ（getBudgetForMonth の _bq27BudgetView）。
+         下書きは months[年月].draft に別に持つ。提出したあとに直しているあいだも、再提出までは前に提出した額。
+   ・3A：GM の承認は月ごとのまま。Q を出すと、出した月ごとに承認依頼（同じ店・同じ月の未処理の依頼は作り直さず更新）。
+   ・4A：重点項目（q_budgets）は draft と提出した版（sub・subHist）に分ける。直して「重点項目を再提出」で次の版。前の版は残す。
+   ・5A：会議の重点カードに、その月の中間レビューの最新の提出版をサーバーから読んで出す（中間レビューを見られる人だけ・共通データに書かない）。
+   ・下書き保存では知らせを出さない。足りないかは「このQを提出」のとき（画面と、提出の保存の関数 bq27SubmitMonths の両方）。
+============================================================ */
+var BQ27_FROM = '2027-01';
+var BQ27_SUB_ST = ['GM承認待ち','承認済み','差し戻し','再提出済み'];
+var BQ27_SUBMIT_ROLES = ['sl','am','gm','ceo'];   /* 予算の提出と同じ（店長・AM・GM・CEO） */
+var _bq27 = { step:'months', f:{}, busy:false, done:{}, mr:{}, needArm:false };
+function bq27On(ym){ return typeof ym === 'string' && /^\d{4}-\d{2}$/.test(ym) && ym >= BQ27_FROM; }
+function bq27OnY(y){ return Number(y) >= 2027; }
+/* その月が提出済みか（Q の提出の印、または今の承認の流れの状態） */
+function bq27IsSub(m){ return !!(m && (m.sub || BQ27_SUB_ST.indexOf(m.status) >= 0)); }
+function _bq27Clone(v){ return v == null ? v : JSON.parse(JSON.stringify(v)); }
+function _bq27YmQ(ym){ return { y:+String(ym).slice(0,4), q:Math.ceil(+String(ym).slice(5,7) / 3) }; }
+function _bq27MonL(ym){ return curLang === 'en' ? ym : (+String(ym).slice(5,7)) + ' 月'; }
+function _bq27YmL(ym){ return curLang === 'en' ? ym : (+String(ym).slice(0,4)) + ' 年 ' + (+String(ym).slice(5,7)) + ' 月'; }
+/* 2A：2027 年の月の予算（読む側）。提出済みの月だけ中身を返す。まだ出していない月は予算なし（店の曜日設定の共通の値にも落ちない） */
+function _bq27BudgetView(_b, storeId, ym){
+  var _mo = (_b && _b.months) ? _b.months[ym] : null;
+  var v = Object.assign({}, _b || { storeId:storeId, months:{} }, { segments:null, bases:[], _ym:ym });
+  if (_mo && bq27IsSub(_mo)) {
+    v.dow = _mo.dow || null; v.days = (_mo.days != null ? _mo.days : null);
+    v.daysBy = _mo.daysBy || null; v.daysAt = _mo.daysAt || null;
+    if (!budgetAuthorLabel(v)) v.submittedBy = _mo.submittedBy || _mo.approvedBy || '—';
+    return v;
+  }
+  v.dow = null; v.days = null; v.daysBy = null; v.daysAt = null; v._q27none = true;
+  v.approvedBy = null; v.submittedBy = null; v.editedBy = null; v.createdBy = null;
+  return v;
+}
+/* 作業中の中身：下書きがあれば下書き、無ければ保存済みの中身（提出前の 2027 年の既入力もここから始める・開いただけでは書かない） */
+function bq27Work(b, ym){
+  var m = (b && b.months) ? b.months[ym] : null;
+  if (m && m.draft) return { src:'draft', dow:m.draft.dow || null, days:(m.draft.days != null ? m.draft.days : null), rationale:m.draft.rationale || {}, at:m.draft.at || '', by:m.draft.by || '', ts:Number(m.draft.ts) || 0 };
+  if (m && (m.dow || m.days != null || m.rationale)) return { src:'live', dow:m.dow || null, days:(m.days != null ? m.days : null), rationale:m.rationale || {}, at:'', by:'', ts:0 };
+  return { src:'none', dow:null, days:null, rationale:{}, at:'', by:'', ts:0 };
+}
+function _bq27DowHas(dow){
+  return !!dow && ['lunch','dinner','takeout'].some(function(s){ return (dow[s] || []).some(function(c){ return c && ((parseFloat(c.guests) || 0) > 0 || (parseFloat(c.orders) || 0) > 0 || (parseFloat(c.spend) || 0) > 0); }); });
+}
+function _bq27DaysN(days){ return days ? Object.keys(days).filter(function(k){ return days[k] != null && days[k] !== ''; }).length : 0; }
+function _bq27DaysZero(days){ return days ? Object.keys(days).filter(function(k){ return days[k] !== '' && days[k] != null && Number(days[k]) === 0; }).length : 0; }
+/* 月の「入力済み」＝今の提出の条件と同じ（予算額＋考え方 ① 根拠・② 今月の重点・変化点）。日別の 0 は入力済み、空欄は曜日設定どおり */
+function bq27Missing(w){
+  var out = [];
+  if (!w || (!_bq27DowHas(w.dow) && !_bq27DaysN(w.days))) out.push('budget');
+  if (!String(((w && w.rationale) || {}).basis || '').trim()) out.push('basis');
+  if (!String(((w && w.rationale) || {}).focus || '').trim()) out.push('focus');
+  return out;
+}
+/* 月の予算額（monthSalesBudget と同じ数え方：日次実績の予算欄 → 日別 → 曜日設定） */
+function bq27Amount(sid, ym, w){
+  if (!w || (!_bq27DowHas(w.dow) && !_bq27DaysN(w.days))) return null;
+  var bt = { storeId:sid, dow:w.dow, days:w.days, segments:null, bases:[], submittedBy:'_' };
+  var ovs = {}; try { ovs = (typeof getDailyActuals === 'function') ? (getDailyActuals(sid) || {}) : {}; } catch(e) { ovs = {}; }
+  var sum = 0;
+  (daysOfYm(ym) || []).forEach(function(d){ var ov = (ovs[d.date] || {}).budget; sum += Number(ov != null ? ov : dayBudgetFor(bt, d.date, d.dow)) || 0; });
+  return sum;
+}
+/* 月の客数（ランチ＋ディナーの客数＋TO の注文数。monthGuestBudget と同じ） */
+function bq27Guests(ym, w){
+  if (!w || !w.dow) return null;
+  var p = String(ym).split('-'), counts = weekdayCountsForMonth(+p[0], +p[1]), tot = 0, has = false;
+  [['lunch','guests'],['dinner','guests'],['takeout','orders']].forEach(function(sf){
+    var s = 0, h = false;
+    for (var i = 0; i < 7; i++) { var v = parseFloat((((w.dow[sf[0]] || [])[i]) || {})[sf[1]]) || 0; if (v > 0) h = true; s += v * (counts[i] || 0); }
+    if (h) { has = true; tot += Math.round(s); }
+  });
+  return has ? tot : null;
+}
+function bq27MonthState(b, sid, ym){
+  var m = (b && b.months) ? b.months[ym] : null, w = bq27Work(b, ym);
+  return { ym:ym, m:m, w:w, miss:bq27Missing(w), sub:bq27IsSub(m), draft:!!(m && m.draft), status:budStatusFor(b, ym) };
+}
+/* 重点項目（q_budgets）：提出した版は上の段（status:'committed'・focusItems・basis・focus）と sub、書きかけは draft */
+function bq27FocusSubmitted(rec){ return !!(rec && rec.status === 'committed'); }
+function bq27FocusNo(rec){ return (rec && rec.sub) ? (Number(rec.sub.no) || 1) : (bq27FocusSubmitted(rec) ? 1 : 0); }
+function bq27FocusWork(rec){
+  if (rec && rec.draft) return { src:'draft', focusItems:(rec.draft.focusItems || []).slice(), basis:rec.draft.basis || '', focus:rec.draft.focus || '', at:rec.draft.at || '', by:rec.draft.by || '', ts:Number(rec.draft.ts) || 0 };
+  if (rec && (rec.status === 'committed' || rec.basis || (rec.focusItems || []).length)) return { src:(rec.status === 'committed' ? 'sub' : 'legacy'), focusItems:(rec.focusItems || []).slice(), basis:rec.basis || '', focus:rec.focus || '', at:'', by:'', ts:0 };
+  return { src:'none', focusItems:[], basis:'', focus:'', at:'', by:'', ts:0 };
+}
+/* 読む側（会議・中間レビュー・Quarterly・ダッシュボード）の Qコミット。2027 年からは提出した版だけ */
+function getQBudgetView(storeId, y, q){
+  var r = getQBudget(storeId, y, q);
+  if (!r || !bq27OnY(y)) return r;
+  if (r.status === 'committed') return r;
+  return { focusNotes:r.focusNotes || {}, _unsub:true };
+}
+function bq27QState(storeId, y, q){
+  var r = getQBudget(storeId, y, q) || {};
+  if (!bq27OnY(y)) return r.status === 'committed' ? 'committed' : (r.basis ? 'draft' : 'none');
+  if (r.status === 'committed') return 'committed';
+  return (r.draft || r.basis || (r.focusItems || []).length) ? 'draft' : 'none';
+}
+/* 提出の中身を決める（画面と保存の関数で同じ決まり）。保存済みの中身から数える（画面の入力欄は見ない） */
+function bq27Plan(b, sid, y, q, rec){
+  var months = _quarterMonths(y, q), miss = [], send = [], keep = [];
+  months.forEach(function(ym){
+    var s = bq27MonthState(b, sid, ym);
+    if (s.sub && !s.draft) {
+      if (s.status === '差し戻し') miss.push({ ym:ym, what:'rejected' }); else keep.push(ym);
+      return;
+    }
+    if (s.miss.length) { s.miss.forEach(function(k){ miss.push({ ym:ym, what:k }); }); return; }
+    if (!canEditBudget(b, ym)) { miss.push({ ym:ym, what:'locked' }); return; }
+    send.push(ym);
+  });
+  var fw = bq27FocusWork(rec), fNeed = !!(rec && rec.draft) || !bq27FocusSubmitted(rec);
+  if (fNeed && !String(fw.basis || '').trim()) miss.push({ ym:null, what:'fbasis' });
+  return { months:months, miss:miss, send:send, keep:keep, fNeed:fNeed, nothing:(!send.length && !fNeed) };
+}
+function bq27MissText(x){
+  var M = { budget:t('予算額（曜日設定か日別）が未入力','Budget (weekday setup or daily) not entered'),
+    basis:t('考え方 ① 根拠 が空欄','Rationale ① basis is blank'), focus:t('考え方 ② 今月の重点・変化点 が空欄','Rationale ② focus/changes is blank'),
+    locked:t('この月は今は直せません（承認待ち・承認済み）','This month cannot be changed now (pending or approved)'),
+    rejected:t('差し戻されました。直して下書き保存してから出してください','Returned. Fix it and save a draft, then submit'),
+    fbasis:t('重点項目の「達成の軸・根拠」が空欄','Focus items: “axis and basis” is blank') };
+  return M[x.what] || x.what;
+}
+/* ---------- 重点項目の入力（画面のあいだは覚えておく。下書き保存で q_budgets の draft へ） ---------- */
+function _bq27Key(sid, y, q){ return sid + '|' + y + '|' + q; }
+function _bq27FState(sid, y, q){
+  var k = _bq27Key(sid, y, q), fw = bq27FocusWork(getQBudget(sid, y, q));
+  var sig = JSON.stringify([fw.focusItems, fw.basis, fw.focus, fw.ts]);
+  var f = _bq27.f[k];
+  if (!f || (!f.dirty && f.sig !== sig)) f = _bq27.f[k] = { items:fw.focusItems.slice(), basis:fw.basis, focus:fw.focus, dirty:false, sig:sig };
+  return f;
+}
+function bq27FToggle(sid, y, q, key, on){
+  var f = _bq27FState(sid, y, q), i = f.items.indexOf(key);
+  if (on && i < 0) f.items.push(key); if (!on && i >= 0) f.items.splice(i, 1);
+  f.dirty = true; renderPage('budget');
+}
+function bq27FIn(sid, y, q, field, val){ var f = _bq27FState(sid, y, q); f[field] = String(val || ''); f.dirty = true; var el = document.getElementById('bq27-fdirty'); if (el) el.style.display = 'inline-block'; }
+function bq27SaveFocusDraft(sid, y, q, quiet){
+  if (!bq27OnY(y)) return false;
+  if (!qbCanEdit()) { showToast(t('重点項目を入れる権限がありません','You cannot edit focus items'), 'warning'); return false; }
+  var f = _bq27FState(sid, y, q);
+  var rec = _bq27Clone(getQBudget(sid, y, q) || {}), ts = Date.now();
+  rec.draft = { focusItems:f.items.filter(function(k){ return QB_FOCUS_ITEMS.some(function(x){ return x.key === k; }); }), basis:f.basis.trim(), focus:f.focus.trim(), at:nowJP(), by:myName(), ts:ts };
+  rec.q27 = 1;
+  try { setQBudgetObj(sid, y, q, rec); } catch(e) {}
+  var chk = getQBudget(sid, y, q), ok = !!(chk && chk.draft && chk.draft.ts === ts);
+  if (!ok) { showToast(t('重点項目の下書きを保存できませんでした。入力は画面に残っています。もう一度「下書き保存」を押してください。','Could not save the focus draft. Your input is still on screen. Press “Save draft” again.'), 'danger'); return false; }
+  f.dirty = false; f.sig = JSON.stringify([rec.draft.focusItems, rec.draft.basis, rec.draft.focus, ts]);
+  if (!quiet) showToast(t('重点項目の下書きを保存しました（提出はまだです）','Focus draft saved (not submitted yet)'), 'success');
+  return true;
+}
+/* 4A：重点項目を出す（初めては第 1 版。直して出すと次の版。前の版は subHist に残す） */
+function bq27WriteFocus(sid, y, q){
+  var rec = _bq27Clone(getQBudget(sid, y, q) || {}), fw = bq27FocusWork(rec);
+  if (!String(fw.basis || '').trim()) return { ok:false, why:'fbasis' };
+  if (!(rec.draft || !bq27FocusSubmitted(rec))) return { ok:true, same:true, no:bq27FocusNo(rec) };
+  var who = myName(), at = nowJP(), ts = Date.now(), prevNo = bq27FocusNo(rec);
+  if (rec.sub) rec.subHist = (rec.subHist || []).concat([rec.sub]).slice(-20);
+  else if (bq27FocusSubmitted(rec)) rec.subHist = (rec.subHist || []).concat([{ no:1, focusItems:(rec.focusItems || []).slice(), basis:rec.basis || '', focus:rec.focus || '', at:rec.committedAt || '', by:rec.committedBy || '', ts:0 }]).slice(-20);
+  var items = (fw.focusItems || []).filter(function(k){ return QB_FOCUS_ITEMS.some(function(x){ return x.key === k; }); });
+  rec.sub = { no:prevNo + 1, focusItems:items, basis:String(fw.basis).trim(), focus:String(fw.focus || '').trim(), at:at, by:who, ts:ts };
+  rec.status = 'committed'; rec.focusItems = items.slice(); rec.basis = rec.sub.basis; rec.focus = rec.sub.focus;
+  rec.committedAt = at; rec.committedBy = who; rec.by = who; rec.savedAt = at; rec.q27 = 1;
+  delete rec.draft;
+  try { setQBudgetObj(sid, y, q, rec); } catch(e) {}
+  var chk = getQBudget(sid, y, q);
+  return { ok:!!(chk && chk.sub && chk.sub.ts === ts), no:rec.sub.no };
+}
+/* ---------- 3A：月別予算の提出（v1101 の守りを通る保存。WRITERS に入れてある） ----------
+   保存済みの下書き（無ければ提出前の保存済みの中身）を提出した額へ写し、出した月ごとに GM へ承認依頼。
+   足りないかはここでも数える（画面を通らずに呼んでも、足りなければ出さない）。出す月が無ければ何も書かない。 */
+function bq27SubmitMonths(storeId, y, q){
+  if (!bq27OnY(y) || !(q >= 1 && q <= 4)) return false;
+  if (BQ27_SUBMIT_ROLES.indexOf(curRole) < 0) { showToast(t('予算の提出は店長・AM・GM・CEO です','Budgets are submitted by store managers, AMs, GMs and the CEO'), 'warning'); return false; }
+  var budgets = getBudgets(), b = budgets.find(function(x){ return x.storeId === storeId; });
+  if (!b) return false;
+  var plan = bq27Plan(b, storeId, y, q, getQBudget(storeId, y, q));
+  if (plan.miss.length) { showToast(t('足りない所が ','') + plan.miss.length + t(' か所あります。提出していません。',' items are missing. Nothing was submitted.'), 'warning'); return false; }
+  if (!plan.send.length) return true;
+  var who = myName(), at = nowJP(), ts = Date.now();
+  b.months = b.months || {};
+  plan.send.forEach(function(ym){
+    var m = Object.assign({}, b.months[ym] || {}), w = bq27Work(b, ym), prevR = m.rationale;
+    m.dow = _bq27Clone(w.dow || emptyDow());
+    m.days = _bq27DaysN(w.days) ? _bq27Clone(w.days) : null;
+    m.daysBy = m.days ? (w.by || who) : null; m.daysAt = m.days ? (w.at || at) : null;
+    var nr = { basis:String(w.rationale.basis || '').trim(), focus:String(w.rationale.focus || '').trim(), by:w.by || who, at:w.at || at };
+    if (prevR && String(prevR.basis || '').trim() && (prevR.basis !== nr.basis || prevR.focus !== nr.focus)) m.rationaleHistory = (m.rationaleHistory || []).concat([prevR]).slice(-6);
+    m.rationale = nr;
+    delete m.draft; delete m._pinned;
+    m.sub = { ts:ts, at:at, by:who, q:y + 'Q' + q };
+    b.months[ym] = m;
+    budSetStatus(b, ym, 'GM承認待ち', { submittedBy:who, submittedAt:at });
+  });
+  b.submittedBy = who; b.submittedAt = at;
+  var _sv = saveBudgets(budgets);
+  var _vf = verifyBudgetSaved(storeId, function(x){ return plan.send.every(function(ym){ var mm = x && x.months && x.months[ym]; return !!(mm && mm.sub && mm.sub.ts === ts && !mm.draft && mm.status === 'GM承認待ち'); }); });
+  if (_sv === false || !_vf.ok) { showToast(t('提出できませんでした（','Could not submit (') + (_vf.reason || t('保存に失敗','save failed')) + t('）。下書きは残っています。',') . Your drafts are kept.'), 'danger'); return false; }
+  var sName = (STORES.find(function(s){ return s.id === storeId; }) || {}).name || storeId;
+  var aps = ls('approvals', []) || [], upd = {}, any = false;
+  plan.send.forEach(function(ym){
+    var dup = aps.filter(function(a){ return a && a.type === '予算' && a.ref === storeId && a.status === 'pending' && (a.ym || '') === ym; });
+    if (!dup.length) return;
+    upd[ym] = true; any = true;
+    dup.forEach(function(a){ a.from = who; a.date = todayJP(); a._mut = Date.now(); a.title = '予算承認依頼 — ' + sName + '（' + ym + '）'; });
+    try { if (window.wrS2Take) window.wrS2Take(dup[dup.length - 1]); } catch(e) {}
+  });
+  if (any) lsSet('approvals', aps);
+  plan.send.forEach(function(ym){
+    if (upd[ym]) return;
+    addApproval({ id:'ap' + ts + '_' + ym.replace('-', ''), title:'予算承認依頼 — ' + sName + '（' + ym + '）', type:'予算', from:who, store:sName, ref:storeId, ym:ym });
+  });
+  return true;
+}
+/* 「このQを提出」：月別予算（守りを通る）→ 重点項目の順。押し直しても、出した月・出した版は増えない */
+async function bq27Submit(sid, y, q){
+  var k = _bq27Key(sid, y, q);
+  if (_bq27.busy) return;
+  var f = _bq27.f[k];
+  if (f && f.dirty && !bq27SaveFocusDraft(sid, y, q, true)) return;
+  var b0 = getBudgets().find(function(x){ return x.storeId === sid; });
+  var plan = bq27Plan(b0, sid, y, q, getQBudget(sid, y, q));
+  if (plan.miss.length) { _bq27.step = 'review'; renderPage('budget'); showToast(t('足りない所を入れてから出してください','Fill in the missing items first'), 'warning'); return; }
+  if (plan.nothing) { showToast(t('提出済みです（変わったところはありません）','Already submitted (no changes)'), 'info'); return; }
+  if (plan.send.length && BQ27_SUBMIT_ROLES.indexOf(curRole) < 0) { showToast(t('予算の提出は店長・AM・GM・CEO です','Budgets are submitted by store managers, AMs, GMs and the CEO'), 'warning'); return; }
+  if (!plan.send.length && !qbCanEdit()) { showToast(t('重点項目を出す権限がありません','You cannot submit focus items'), 'warning'); return; }
+  try { closeModalDirect(); } catch(e) {}   /* 月の画面の守りの入力画面を閉じてから（提出したあとの表示を最新に） */
+  _bq27.busy = true; renderPage('budget');
+  var sent = [], fr = null;
+  try {
+    if (plan.send.length) {
+      if (typeof window !== 'undefined' && window.FUNERGY_FINANCIAL_SAVE && typeof FUNERGY_FINANCIAL_SAVE.refresh === 'function') {
+        try { await FUNERGY_FINANCIAL_SAVE.refresh(['spl_budgets_v2_' + sid]); }
+        catch(e) { showToast(t('最新の予算を確かめられないため、提出していません。通信を確かめて、もう一度押してください。','Could not check the latest budget, so nothing was submitted. Check the connection and press again.'), 'warning'); return; }
+      }
+      var r = await bq27SubmitMonths(sid, y, q);
+      if (r !== true) { showToast(t('月別予算を提出できませんでした。下書きは残っています。もう一度押してください。','Could not submit the monthly budgets. Your drafts are kept. Press again.'), 'warning'); return; }
+      sent = plan.send.slice();
+    }
+    var rec = getQBudget(sid, y, q);
+    if (rec && rec.draft || !bq27FocusSubmitted(rec)) {
+      fr = bq27WriteFocus(sid, y, q);
+      if (!fr.ok) { showToast(t('重点項目を出せませんでした。もう一度「このQを提出」を押してください（月別予算は提出済み・増えません）。','Could not submit the focus items. Press “Submit this quarter” again (the budgets are already submitted and will not be duplicated).'), 'danger'); return; }
+    }
+    _bq27.done[k] = { at:nowJP(), by:myName(), months:sent, no:(fr && fr.no) || bq27FocusNo(getQBudget(sid, y, q)), focus:!!(fr && !fr.same) };
+    _bq27.step = 'review';
+    showToast(sent.length ? (t('提出しました。GM に ','Submitted. ') + sent.length + t(' か月分の承認依頼を出しました',' monthly approval requests sent to the GM')) : t('重点項目を再提出しました（第 ','Focus items resubmitted (version ') + _bq27.done[k].no + t(' 版）',')'), 'success');
+    try { if (typeof flushOutbox === 'function') Promise.resolve(flushOutbox()).catch(function(){}); } catch(e) {}
+  } finally { _bq27.busy = false; renderPage('budget'); }
+}
+/* ---------- 画面の行き来 ---------- */
+function bq27Go(sid, y, q, step){
+  if (typeof _bbStore !== 'undefined' && _bbStore && _bbDirty && !confirm(t('保存していない変更があります。保存せずに移りますか？','You have unsaved changes. Leave without saving?'))) return;
+  if (_bbStore) { try { closeModalDirect(); } catch(e) {} }   /* 守りの入力画面を閉じる（表示が開いたときの中身のままにならないように） */
+  _bbStore = null; _bbDow = null; _bbDirty = false; _bbYmLoaded = null; _bbR = null;
+  if (sid) _budgetStore = sid;
+  dailyMonthOffset = _ymToOffset(_quarterMonths(y, q)[0]);
+  _bq27.step = step || 'months';
+  budgetTab = 'setup';
+  if (typeof curPage !== 'undefined' && curPage !== 'budget') { go('budget'); return; }
+  renderPage('budget'); try { window.scrollTo(0,0); } catch(e) {}
+}
+function bq27GoYear(y){
+  if (bq27OnY(y)) { var c = bizYm(); var ym = bq27On(c) ? c : BQ27_FROM; var Q = _bq27YmQ(ym); bq27Go(_budgetStore && _budgetStore !== 'ALL' ? _budgetStore : null, Q.y, Q.q, 'months'); return; }
+  var cur = bizYm(), to = (cur.slice(0,4) === String(y)) ? cur : (y + '-12');
+  dailyMonthOffset = _ymToOffset(to); _bbStore = null; renderPage('budget');
+}
+function bq27Step(step){ if (['months','focus','review'].indexOf(step) < 0) return; _bq27.step = step; renderPage('budget'); try { window.scrollTo(0,0); } catch(e) {} }
+function bq27OpenMonth(sid, ym){
+  if (typeof _bbStore !== 'undefined' && _bbStore && _bbDirty && !confirm(t('保存していない変更があります。保存せずに移りますか？','You have unsaved changes. Leave without saving?'))) return;
+  _bbDirty = false; _bbDow = null; _bbYmLoaded = null; _bbR = null;
+  dailyMonthOffset = _ymToOffset(ym);
+  return bbOpen(sid);
+}
+/* 1 か月の下書き保存（bbSave の 2027 年の道）。保存できたら同じ月を開き直す（守りの入力画面を続けて使えるように） */
+/* 守りの入力画面が閉じたあと（前の保存がうまくいかなかった・あとで済んだ）に押されたとき：画面の入力をそのまま残して開き直す */
+function _bq27EdCapture(){ var d = {}; document.querySelectorAll('.bb-day').forEach(function(i){ d[i.getAttribute('data-date')] = i.value; }); return { dow:_bq27Clone(_bbDow), r:_bq27Clone(_bbR), days:d }; }
+function _bq27EdRestore(c){
+  _bbDow = c.dow; _bbR = c.r; renderPage('budget');
+  document.querySelectorAll('.bb-day').forEach(function(i){ var k = i.getAttribute('data-date'); if (Object.prototype.hasOwnProperty.call(c.days, k)) i.value = c.days[k]; });
+  try { bbRecalcDow(); bbDayTotal(); } catch(e) {}
+  bbMarkDirty();
+}
+async function _bq27GuardWait(){
+  if (typeof fstGuardPendingNow !== 'function') return true;
+  for (var i = 0; i < 30 && fstGuardPendingNow(); i++) await new Promise(function(res){ setTimeout(res, 500); });
+  return !fstGuardPendingNow();
+}
+async function bq27SaveMonth(){
+  var sid = _bbStore; if (!sid || _bq27.busy) return false;
+  _bq27.busy = true; var r = false;
+  try {
+    if (_bq27.needArm) {
+      if (!(await _bq27GuardWait())) { showToast(t('前の保存の結果を確かめています。画面の下の帯を確かめてから、もう一度押してください（入力は画面に残っています）。','Still checking the previous save. Check the bar at the bottom, then press again (your input is kept).'), 'warning'); return false; }
+      var cap = _bq27EdCapture(); await bbOpen(sid, true); _bq27EdRestore(cap); _bq27.needArm = false;
+    }
+    r = await bbSave();
+  } catch(e) { r = false; } finally { _bq27.busy = false; }
+  if (r !== true) { _bq27.needArm = true; return false; }
+  var ym = budYmStr(), Q = _bq27YmQ(ym), f = _bq27.f[_bq27Key(sid, Q.y, Q.q)];
+  if (f && f.dirty) bq27SaveFocusDraft(sid, Q.y, Q.q, true);
+  try { await bbOpen(sid, true); } catch(e) {}
+  return true;
+}
+/* 承認済みの月の再オープン（今の reopenBudget をその月で。GM・CEO だけ・守りを通る） */
+function bq27Reopen(sid, ym){ if (['gm','ceo'].indexOf(curRole) < 0) return; dailyMonthOffset = _ymToOffset(ym); var r = reopenBudget(sid); var Q = _bq27YmQ(ym); dailyMonthOffset = _ymToOffset(_quarterMonths(Q.y, Q.q)[0]); return r; }
+function bq27NextMonth(){
+  var sid = _bbStore, ym = budYmStr(), Q = _bq27YmQ(ym), ms = _quarterMonths(Q.y, Q.q), i = ms.indexOf(ym);
+  if (i >= 0 && i < 2) return bq27OpenMonth(sid, ms[i + 1]);
+  if (_bbDirty && !confirm(t('保存していない変更があります。保存せずに移りますか？','You have unsaved changes. Leave without saving?'))) return;
+  _bbDirty = false; bq27Go(sid, Q.y, Q.q, 'focus');
+}
+var _bbR = null;   /* 2027 年の月の考え方（① 根拠・② 今月の重点・変化点）の書きかけ */
+function bq27RIn(field, val){ if (!_bbR) _bbR = { basis:'', focus:'' }; _bbR[field] = String(val || ''); bbMarkDirty(); }
+function bq27CopyPrevDow(){
+  var sid = _bbStore, ym = budYmStr(); if (!sid) return;
+  var p = ym.split('-'), pd = new Date(+p[0], +p[1] - 2, 1), pym = pd.getFullYear() + '-' + String(pd.getMonth() + 1).padStart(2, '0');
+  var b = getBudgets().find(function(x){ return x.storeId === sid; }), src = null;
+  if (bq27On(pym)) src = bq27Work(b, pym).dow; else { var pb = getBudgetForMonth(sid, pym); src = pb ? getDow(pb) : null; }
+  if (!_bq27DowHas(src)) { showToast(_bq27YmL(pym) + t(' の曜日設定がありません',' has no weekday setup'), 'info'); return; }
+  _bbDow = _bq27Clone(src); bbMarkDirty(); renderPage('budget');
+  setTimeout(function(){ try { bbRecalcDow(); bbDayTotal(); bbMarkDirty(); } catch(e) {} }, 60);
+  showToast(_bq27YmL(pym) + t(' の曜日設定を写しました。まだ保存されていません。',' weekday setup copied. Not saved yet.'), 'info');
+}
+/* ---------- 画面：予算設定 › 2027 年の Q ---------- */
+function _bq27Tag(txt, kind){
+  var c = { ok:'tag-green', warn:'tag-yellow', miss:'tag-red', info:'tag-blue', gray:'tag-gray' }[kind] || 'tag-gray';
+  return '<span class="tag ' + c + '" style="font-size:9.5px">' + escapeHtml(txt) + '</span>';
+}
+function _bq27Money(v){ return v == null ? '—' : '$' + Math.round(v).toLocaleString('en-US'); }
+function _bq27LastSaved(b, sid, y, q){
+  var best = null;
+  _quarterMonths(y, q).forEach(function(ym){ var m = (b && b.months) ? b.months[ym] : null; if (m && m.draft && (!best || (Number(m.draft.ts) || 0) > best.ts)) best = { ts:Number(m.draft.ts) || 0, at:m.draft.at, by:m.draft.by }; });
+  var r = getQBudget(sid, y, q); if (r && r.draft && (!best || (Number(r.draft.ts) || 0) > best.ts)) best = { ts:Number(r.draft.ts) || 0, at:r.draft.at, by:r.draft.by };
+  return best;
+}
+function renderBq27(sid){
+  var ym = budYmStr(), Q = _bq27YmQ(ym), y = Q.y, q = Q.q;
+  var st = STORES.find(function(s){ return s.id === sid; }) || { name:sid };
+  var b = getBudgets().find(function(x){ return x.storeId === sid; });
+  if (!b) return '<div class="card" style="color:var(--muted);text-align:center;padding:24px">' + t('この店舗の予算がまだありません','No budget record for this store yet') + '</div>';
+  var rec = getQBudget(sid, y, q), plan = bq27Plan(b, sid, y, q, rec), k = _bq27Key(sid, y, q);
+  var step = ['months','focus','review'].indexOf(_bq27.step) >= 0 ? _bq27.step : 'months';
+  var qst = { none:[t('未作成','Not started'),'gray'], draft:[t('下書き','Draft'),'warn'], submitted:[t('提出済み','Submitted'),'ok'], changed:[t('提出済み・変更あり','Submitted · changed'),'info'] };
+  var h = '<div class="card" style="padding:10px 12px">'
+    + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+    + '<b style="font-size:14px">' + escapeHtml(st.name) + '</b>'
+    + '<span style="font-size:11px;color:var(--muted)">' + t('年','Year') + '</span>'
+    + [2026, 2027].map(function(yy){ return '<button class="btn btn-sm ' + (yy === y ? 'btn-primary' : 'btn-secondary') + '" onclick="bq27GoYear(' + yy + ')">' + yy + (curLang === 'en' ? '' : ' 年') + '</button>'; }).join('')
+    + '</div><div class="bq27-qtabs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin-top:8px">';
+  [1,2,3,4].forEach(function(qq){
+    var s = bq27QStatus(b, sid, y, qq), lab = qst[s] || qst.none;
+    h += '<button class="btn btn-sm ' + (qq === q ? 'btn-primary' : 'btn-secondary') + '" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left" onclick="bq27Go(\'' + sid + '\',' + y + ',' + qq + ',\'months\')">'
+      + '<b>Q' + qq + ' <span style="font-weight:400;font-size:10px">' + (curLang === 'en' ? ('M' + (qq * 3 - 2) + '–' + (qq * 3)) : ((qq * 3 - 2) + '〜' + (qq * 3) + ' 月')) + '</span></b>'
+      + '<span style="font-size:9.5px;opacity:.85">' + escapeHtml(lab[0]) + '</span></button>';
+  });
+  h += '</div>';
+  var ls1 = _bq27LastSaved(b, sid, y, q);
+  h += '<div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;font-size:11px;color:var(--muted)">'
+    + (ls1 ? ('<i class="ti ti-device-floppy"></i> ' + t('下書き保存済み','Draft saved') + ' · ' + escapeHtml(ls1.at || '') + ' · ' + escapeHtml(ls1.by || '')) : t('まだ下書きはありません','No draft yet'))
+    + '</div></div>';
+  /* 手順 ①②③ */
+  var nDone = plan.months.filter(function(m){ var s = bq27MonthState(b, sid, m); return (s.sub && !s.draft && s.status !== '差し戻し') || (!s.miss.length && (s.draft || !s.sub)); }).length;
+  var fw = bq27FocusWork(rec), fState;
+  if (bq27FocusSubmitted(rec) && !(rec && rec.draft)) fState = t('提出済み 第 ','Submitted v') + bq27FocusNo(rec) + t(' 版','');
+  else if (bq27FocusSubmitted(rec)) fState = t('変更あり（第 ','Changed (v') + bq27FocusNo(rec) + t(' 版を提出済み）',' submitted)');
+  else if (fw.src === 'none') fState = t('未入力','Not entered');
+  else fState = String(fw.basis || '').trim() ? t('入力済み','Entered') : t('記入途中','In progress');
+  var sState = plan.miss.length ? (t('まだ出せません（足りない ','Not ready (') + plan.miss.length + t(' か所）',' missing)')) : (plan.nothing ? t('提出済み','Submitted') : t('出せます','Ready'));
+  var stepBtn = function(id, no, label, sub, warn){
+    return '<button class="btn ' + (step === id ? 'btn-primary' : 'btn-secondary') + '" style="flex:1;min-width:150px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left" onclick="bq27Step(\'' + id + '\')">'
+      + '<b style="font-size:12px">' + no + ' ' + label + '</b><span style="font-size:10px;' + (warn ? 'color:' + (step === id ? '#fff' : 'var(--red)') : 'opacity:.85') + '">' + escapeHtml(sub) + '</span></button>';
+  };
+  h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px">'
+    + stepBtn('months', '①', t('月別予算','Monthly budgets'), (curLang === 'en' ? (nDone + ' of 3 months ready') : ('3 か月中 ' + nDone + ' か月 入力済み')), false)
+    + stepBtn('focus', '②', t('重点項目（Qコミット）','Focus items (Q commit)'), fState, false)
+    + stepBtn('review', '③', t('このQを提出','Submit this quarter'), sState, plan.miss.length > 0)
+    + '</div>';
+  if (step === 'focus') h += renderBq27Focus(sid, y, q, rec);
+  else if (step === 'review') h += renderBq27Review(sid, y, q, b, rec, plan);
+  else h += renderBq27Months(sid, y, q, b);
+  return h + '<div style="height:84px"></div>';   /* 右下のチャットのボタンが、いちばん下の「次へ」に重ならないように */
+}
+function bq27QStatus(b, sid, y, q){
+  var rec = getQBudget(sid, y, q), anyWork = false, allSub = true, anyDraft = !!(rec && rec.draft);
+  _quarterMonths(y, q).forEach(function(ym){ var m = (b && b.months) ? b.months[ym] : null; if (bq27Work(b, ym).src !== 'none') anyWork = true; if (!bq27IsSub(m)) allSub = false; if (m && m.draft) anyDraft = true; });
+  if (allSub && bq27FocusSubmitted(rec)) return anyDraft ? 'changed' : 'submitted';
+  if (!anyWork && bq27FocusWork(rec).src === 'none') return 'none';
+  return 'draft';
+}
+function renderBq27Months(sid, y, q, b){
+  var h = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px">';
+  var row = function(label, val, warn){ return '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px solid var(--border);font-size:11px"><span style="color:var(--muted)">' + label + '</span><span style="font-weight:600;' + (warn ? 'color:var(--red)' : '') + '">' + val + '</span></div>'; };
+  _quarterMonths(y, q).forEach(function(ym, i){
+    var s = bq27MonthState(b, sid, ym), w = s.w, amt = bq27Amount(sid, ym, w), gst = bq27Guests(ym, w);
+    var tag;
+    if (s.sub && !s.draft) tag = (s.status === '下書き') ? _bq27Tag(t('再オープン（提出済みの額のまま）','Reopened (submitted amount kept)'), 'info') : _bq27Tag(tStatus(s.status), s.status === '承認済み' ? 'ok' : (s.status === '差し戻し' ? 'miss' : 'warn'));
+    else if (w.src === 'none') tag = _bq27Tag(t('未入力','Not entered'), 'gray');
+    else if (s.miss.length) tag = _bq27Tag(t('入力中','In progress'), 'warn');
+    else tag = _bq27Tag(t('入力済み','Ready'), 'ok');
+    var dn = _bq27DaysN(w.days), dz = _bq27DaysZero(w.days), r = w.rationale || {};
+    h += '<div class="card" style="margin:0;padding:10px 12px">'
+      + '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><b style="font-size:13px">' + escapeHtml(_bq27YmL(ym)) + '</b><span style="margin-left:auto;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">' + tag
+      + (s.sub && s.draft ? _bq27Tag(t('下書きの変更あり','Draft changes'), 'info') : '') + '</span></div>'
+      + '<div style="font-size:10px;color:var(--muted)">' + t('月間売上予算','Monthly sales budget') + (s.draft || !s.sub ? t('（入力した額）',' (entered)') : '') + '</div>'
+      + '<div style="font-size:20px;font-weight:800;margin-bottom:4px">' + _bq27Money(amt) + '</div>'
+      + row(t('客数（L・D・TO）','Guests (L·D·TO)'), gst == null ? '—' : gst.toLocaleString('en-US'))
+      + row(t('曜日設定（客数 × 客単価）','Weekday setup (guests × avg check)'), _bq27DowHas(w.dow) ? t('入力済み','Entered') : t('未入力','Not entered'), !_bq27DowHas(w.dow) && !dn)
+      + row(t('日別の調整','Daily adjustments'), dn ? (dn + t(' 日',' days') + (dz ? '（' + t('0＝休み ','0 = closed ') + dz + t(' 日',' days') + '）' : '')) : t('なし（曜日設定どおり）','None (weekday setup)'))
+      + row(t('考え方 ① 根拠','Rationale ① basis'), String(r.basis || '').trim() ? t('入力済み','Entered') : t('空欄','Blank'), !String(r.basis || '').trim())
+      + row(t('考え方 ② 今月の重点・変化点','Rationale ② focus/changes'), String(r.focus || '').trim() ? t('入力済み','Entered') : t('空欄','Blank'), !String(r.focus || '').trim());
+    if (s.sub && s.draft) h += '<div style="font-size:10px;color:var(--muted);margin-top:5px;line-height:1.6">' + t('提出済みの額 ','Submitted amount ') + _bq27Money(monthSalesBudget(sid, ym)) + t('。再提出するまで、日次進捗・会議・中間レビューはこの額です。','. Until you resubmit, daily progress, meetings and mid-month reviews use this amount.') + '</div>';
+    var m = s.m || {};
+    if (s.status === '差し戻し' && (m.rejectReason || b.rejectReason)) h += '<div style="font-size:10.5px;color:var(--red);margin-top:5px">' + t('差し戻し理由: ','Return reason: ') + escapeHtml(m.rejectReason || b.rejectReason || '') + '</div>';
+    if (!_bq27DowHas(w.dow) && !dn && i > 0) h += '<div style="font-size:10px;color:var(--muted);margin-top:5px">' + t('開いたあと、前の月の曜日設定を写して始めることもできます','After opening, you can start by copying the previous month’s weekday setup') + '</div>';
+    var ed = canEditBudget(b, ym);
+    h += '<button class="btn ' + (w.src === 'none' ? 'btn-primary' : 'btn-secondary') + ' btn-sm" style="width:100%;margin-top:8px" onclick="bq27OpenMonth(\'' + sid + '\',\'' + ym + '\')">'
+      + (ed ? (w.src === 'none' ? (_bq27MonL(ym) + t(' の入力を始める',': start')) : (_bq27MonL(ym) + t(' を開く',': open'))) : (_bq27MonL(ym) + t(' を見る',': view'))) + '</button>';
+    if (s.status === '承認済み' && ['gm','ceo'].indexOf(curRole) >= 0) h += '<button class="btn btn-secondary btn-sm" style="width:100%;margin-top:5px" onclick="bq27Reopen(\'' + sid + '\',\'' + ym + '\')"><i class="ti ti-lock-open"></i> ' + t('再オープン（店長が直せるように）','Reopen (so the store can edit)') + '</button>'
+      + '<div style="font-size:9.5px;color:var(--muted);margin-top:4px">' + t('承認済みの月は、GM・CEO が直すか再オープンします。直したら Q をもう一度出します（再提出までは承認した額のまま）。','An approved month is changed by the GM or CEO, or reopened. After changes, submit the quarter again (the approved amount stays until then).') + '</div>';
+    h += '</div>';
+  });
+  h += '</div>';
+  h += renderBq27YearStrip(sid, y, b);
+  h += '<div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px">'
+    + (qbCanEdit() ? '<button class="btn btn-secondary" onclick="bq27SaveAllDraft(\'' + sid + '\',' + y + ',' + q + ')"><i class="ti ti-device-floppy"></i> ' + t('下書き保存','Save draft') + '</button>' : '')
+    + '<button class="btn btn-primary" onclick="bq27Step(\'focus\')">' + t('次へ：② 重点項目','Next: ② Focus items') + ' <i class="ti ti-arrow-right"></i></button></div>';
+  return h;
+}
+/* 一覧の「下書き保存」：月の入力は月の画面で保存済み。ここでは覚えている重点項目の書きかけを保存する */
+function bq27SaveAllDraft(sid, y, q){
+  var f = _bq27.f[_bq27Key(sid, y, q)];
+  if (f && f.dirty) { if (bq27SaveFocusDraft(sid, y, q)) renderPage('budget'); return; }
+  var b = getBudgets().find(function(x){ return x.storeId === sid; }), ls1 = _bq27LastSaved(b, sid, y, q);
+  showToast(t('保存していない変更はありません','No unsaved changes') + (ls1 ? (t('（最後の下書き保存 ',' (last draft saved ') + (ls1.at || '') + '）') : ''), 'info');
+}
+function renderBq27YearStrip(sid, y, b){
+  var cells = [], yWork = 0, yWorkN = 0, ySub = 0;
+  [1,2,3,4].forEach(function(qq){
+    var w = 0, n = 0, sb = 0, sbn = 0;
+    _quarterMonths(y, qq).forEach(function(ym){
+      var a = bq27Amount(sid, ym, bq27Work(b, ym)); if (a != null) { w += a; n++; }
+      var m = (b && b.months) ? b.months[ym] : null; if (bq27IsSub(m)) { sb += monthSalesBudget(sid, ym) || 0; sbn++; }
+    });
+    yWork += w; yWorkN += n; ySub += sb;
+    cells.push('<div style="padding:6px 8px;border-radius:8px;background:var(--surface2)"><div style="font-size:10px;color:var(--muted)">Q' + qq + (n && n < 3 ? (curLang === 'en' ? (' (' + n + ' mo)') : ('（' + n + ' か月分）')) : '') + '</div>'
+      + '<div style="font-size:14px;font-weight:800">' + (n ? _bq27Money(w) : '—') + '</div>'
+      + (sbn && Math.round(sb) !== Math.round(w) ? '<div style="font-size:9.5px;color:var(--muted)">' + t('提出済み ','Submitted ') + _bq27Money(sb) + '</div>' : (sbn ? '<div style="font-size:9.5px;color:var(--green)">' + t('提出済み','Submitted') + '</div>' : (n ? '' : '<div style="font-size:9.5px;color:var(--muted)">' + t('未作成','Not started') + '</div>')))
+      + '</div>');
+  });
+  return '<div class="card" style="margin-top:8px;padding:10px 12px"><div class="card-title" style="font-size:12px;margin-bottom:6px"><i class="ti ti-sum" style="color:var(--accent)"></i> ' + y + t(' 年の予算（入れた月の合計）',' budget (sum of entered months)') + '</div>'
+    + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px">' + cells.join('')
+    + '<div style="padding:6px 8px;border-radius:8px;border:1px solid var(--accent)"><div style="font-size:10px;color:var(--muted)">' + t('年','Year') + (curLang === 'en' ? (' (' + yWorkN + ' of 12 mo)') : ('（12 か月中 ' + yWorkN + ' か月）')) + '</div><div style="font-size:14px;font-weight:800;color:var(--accent)">' + (yWorkN ? _bq27Money(yWork) : '—') + '</div>'
+    + (ySub ? '<div style="font-size:9.5px;color:var(--muted)">' + t('提出済み ','Submitted ') + _bq27Money(ySub) + '</div>' : '') + '</div></div>'
+    + '<div style="font-size:10px;color:var(--muted);margin-top:6px;line-height:1.6">' + t('Q 合計と年合計は、その月の額を足したものです。日次進捗・会議・ダッシュボード・中間レビューは、提出した額だけを読みます（下書きは出しません）。','Quarter and year totals add up the months. Daily progress, meetings, the dashboard and mid-month reviews read only submitted amounts (drafts are not shown).') + '</div></div>';
+}
+function renderBq27Focus(sid, y, q, rec){
+  var f = _bq27FState(sid, y, q), can = qbCanEdit(), dis = can ? '' : ' disabled';
+  var h = '<div class="card"><div class="card-title" style="font-size:13px"><i class="ti ti-flag" style="color:var(--accent2)"></i> ' + y + ' Q' + q + t(' の重点項目（Qコミット）',' focus items (Q commit)')
+    + '<span style="margin-left:auto;font-size:10px;color:var(--muted);font-weight:400">' + t('3 か月で 1 回','Once for the 3 months') + '</span></div>';
+  if (bq27FocusSubmitted(rec)) {
+    var sb = rec.sub || { no:1, at:rec.committedAt, by:rec.committedBy };
+    h += '<div class="alert alert-info" style="padding:7px 10px;font-size:11px;margin-bottom:8px"><i class="ti ti-circle-check"></i><div>' + t('提出済み 第 ','Submitted v') + bq27FocusNo(rec) + t(' 版','') + '（' + escapeHtml(sb.at || '') + ' · ' + escapeHtml(sb.by || '') + '）。'
+      + t('直して ③ で「重点項目を再提出」すると次の版になります。再提出するまで、会議・中間レビューはこの版です。','Edit and use “Resubmit focus items” in ③ to make the next version. Until then, meetings and reviews use this version.') + '</div></div>';
+  }
+  h += '<div style="font-size:11px;color:var(--muted);margin-bottom:6px">' + t('重点項目（この四半期で力を入れること・複数可）。数字で追う項目は前の Q と比べて自動、そのほかは会議・中間レビューで記録します。','Focus items (what to prioritize this quarter · multiple). Number items are compared with the previous quarter automatically; others are recorded in meetings and reviews.') + '</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">';
+  QB_FOCUS_ITEMS.forEach(function(fi){
+    var on = f.items.indexOf(fi.key) >= 0, auto = !!(typeof QC_FOCUS_KPI !== 'undefined' && QC_FOCUS_KPI[fi.key]);
+    h += '<label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:5px 10px;border-radius:16px;border:1.5px solid ' + (on ? 'var(--accent)' : 'var(--border)') + ';background:var(--surface2);cursor:' + (can ? 'pointer' : 'default') + '">'
+      + '<input type="checkbox" id="bq27f-' + fi.key + '"' + (on ? ' checked' : '') + dis + ' onchange="bq27FToggle(\'' + sid + '\',' + y + ',' + q + ',\'' + fi.key + '\',this.checked)">' + escapeHtml(fi.label)
+      + '<span style="font-size:9px;color:var(--muted)">' + (auto ? t('数字','Number') : t('記録','Record')) + '</span></label>';
+  });
+  h += '</div>'
+    + '<div class="form-group"><label class="form-label" style="font-size:11px">' + t('達成の軸・根拠','Axis & basis') + ' <span style="color:var(--red)">' + t('提出に必須','required to submit') + '</span></label>'
+    + '<textarea class="form-input" id="bq27-basis" rows="3"' + dis + ' oninput="bq27FIn(\'' + sid + '\',' + y + ',' + q + ',\'basis\',this.value)" placeholder="' + t('例：リピートは常連カードの声かけを全員で','e.g. Everyone asks regulars about the member card') + '">' + escapeHtml(f.basis) + '</textarea></div>'
+    + '<div class="form-group"><label class="form-label" style="font-size:11px">' + t('具体施策','Actions') + ' <span style="color:var(--muted)">' + t('任意','optional') + '</span></label>'
+    + '<textarea class="form-input" id="bq27-focus" rows="2"' + dis + ' oninput="bq27FIn(\'' + sid + '\',' + y + ',' + q + ',\'focus\',this.value)">' + escapeHtml(f.focus) + '</textarea></div>'
+    + '<div style="font-size:10.5px;background:var(--surface2);border-radius:8px;padding:8px 10px;line-height:1.7;color:var(--tm)"><b>' + t('この項目が使われるところ（提出したあと）','Where these are used (after submitting)') + '</b><br>'
+    + t('・中間レビュー：','· Mid-month review: ') + (curLang === 'en' ? ('months ' + (q * 3 - 2) + '–' + (q * 3) + ' use these items.') : ((q * 3 - 2) + '・' + (q * 3 - 1) + '・' + (q * 3) + ' 月はこの項目。')) + '<br>'
+    + t('・会議の重点カード・Quarterly の約束：提出した版を出します。','· Meeting focus card and Quarterly promise: the submitted version.') + '<br>'
+    + t('・下書きの間はどこにも出ません（前に提出した版があればそれを出します）。','· Drafts are not shown anywhere (the last submitted version is shown, if any).') + '</div>'
+    + '<span id="bq27-fdirty" style="display:' + (f.dirty ? 'inline-block' : 'none') + ';margin-top:6px;font-size:10px;padding:2px 8px;border-radius:9px;border:1px solid var(--red);color:var(--red)">' + t('未保存の変更','Unsaved changes') + '</span>'
+    + '</div>';
+  h += '<div style="display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap">'
+    + '<button class="btn btn-secondary" onclick="bq27Step(\'months\')"><i class="ti ti-arrow-left"></i> ' + t('月別予算','Monthly budgets') + '</button>'
+    + '<span style="display:flex;gap:6px;flex-wrap:wrap">'
+    + (can ? '<button class="btn btn-secondary" onclick="if(bq27SaveFocusDraft(\'' + sid + '\',' + y + ',' + q + '))renderPage(\'budget\')"><i class="ti ti-device-floppy"></i> ' + t('下書き保存','Save draft') + '</button>' : '')
+    + '<button class="btn btn-primary" onclick="bq27FocusNext(\'' + sid + '\',' + y + ',' + q + ')">' + t('次へ：③ 確認して提出','Next: ③ Review and submit') + ' <i class="ti ti-arrow-right"></i></button></span></div>';
+  return h;
+}
+function bq27FocusNext(sid, y, q){
+  var f = _bq27.f[_bq27Key(sid, y, q)];
+  if (f && f.dirty && qbCanEdit() && !bq27SaveFocusDraft(sid, y, q, true)) return;
+  bq27Step('review');
+}
+function renderBq27Review(sid, y, q, b, rec, plan){
+  var st = STORES.find(function(s){ return s.id === sid; }) || { name:sid }, k = _bq27Key(sid, y, q), done = _bq27.done[k];
+  var h = '';
+  if (done) {
+    h += '<div class="alert alert-success" style="padding:9px 12px;margin-bottom:8px"><i class="ti ti-circle-check"></i><div style="font-size:12px;line-height:1.7"><b>'
+      + (done.months.length ? t('提出しました','Submitted') : t('重点項目を再提出しました','Focus items resubmitted')) + '</b>（' + t('重点項目 第 ','focus v') + done.no + t(' 版','') + ' · ' + escapeHtml(done.at) + ' · ' + escapeHtml(done.by) + '）<br>'
+      + plan.months.map(function(ym){ return _bq27MonL(ym) + ' ' + escapeHtml(tStatus(budStatusFor(b, ym))); }).join('　')
+      + (done.months.length ? ('<br>' + t('GM に ','Sent ') + done.months.length + t(' か月分の承認依頼を出しました（ワークセンターでまとめて承認できます）。',' monthly approval requests to the GM (they can approve them together in the Work Center).')) : '')
+      + '<br>' + t('押し直しても、通信が切れて送り直しても、出した月と版は増えません。','Pressing again or retrying after a lost connection does not add months or versions.') + '</div></div>';
+  }
+  h += '<div class="card"><div class="card-title" style="font-size:13px"><i class="ti ti-clipboard-check" style="color:var(--accent)"></i> ' + escapeHtml(st.name) + ' ・ ' + y + ' Q' + q + (curLang === 'en' ? (' (months ' + (q * 3 - 2) + '–' + (q * 3) + ')') : ('（' + (q * 3 - 2) + '〜' + (q * 3) + ' 月）')) + t(' を提出',' — submit') + '</div>';
+  if (plan.miss.length) h += '<div style="font-size:11.5px;color:var(--red);margin-bottom:6px">' + t('足りない所が ','') + plan.miss.length + t(' か所あります。押すとその欄を開きます。',' items are missing. Tap one to open it.') + '</div>';
+  var cell = 'padding:6px 4px;border-top:1px solid var(--border);vertical-align:top';
+  h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11.5px"><thead><tr style="color:var(--muted);font-size:10px"><th style="text-align:left;padding:4px">' + t('項目','Item') + '</th><th style="text-align:left;padding:4px">' + t('内容','Content') + '</th><th style="text-align:right;padding:4px">' + t('状態','Status') + '</th></tr></thead><tbody>';
+  h += '<tr><td style="' + cell + ';color:var(--muted)">' + t('対象店舗','Store') + '</td><td style="' + cell + '">' + escapeHtml(st.name) + '</td><td style="' + cell + ';text-align:right">' + _bq27Tag('OK','ok') + '</td></tr>';
+  h += '<tr><td style="' + cell + ';color:var(--muted)">' + t('年・Q','Year · Q') + '</td><td style="' + cell + '">' + y + ' Q' + q + '</td><td style="' + cell + ';text-align:right">' + _bq27Tag('OK','ok') + '</td></tr>';
+  var tot = 0;
+  plan.months.forEach(function(ym){
+    var s = bq27MonthState(b, sid, ym), amt = bq27Amount(sid, ym, s.w), mm = plan.miss.filter(function(x){ return x.ym === ym; });
+    if (amt != null) tot += amt;
+    var gst = bq27Guests(ym, s.w);
+    var content = _bq27Money(amt) + (gst != null ? ' · ' + t('客数 ','guests ') + gst.toLocaleString('en-US') : '') + (mm.length ? '' : (String((s.w.rationale || {}).basis || '').trim() ? ' · ' + t('考え方 ①②','rationale ①②') : ''));
+    mm.forEach(function(x){ content += '<div><a style="color:var(--red);cursor:pointer;text-decoration:underline" onclick="bq27OpenMonth(\'' + sid + '\',\'' + ym + '\')">' + escapeHtml(bq27MissText(x)) + '</a></div>'; });
+    var stt = mm.length ? _bq27Tag(mm.length + t(' か所',' missing'), 'miss') : (plan.send.indexOf(ym) >= 0 ? _bq27Tag(t('出します','Will submit'), 'info') : _bq27Tag(t('提出済み（変更なし）','Submitted (no change)') + ' · ' + tStatus(s.status), 'ok'));
+    h += '<tr><td style="' + cell + ';color:var(--muted);white-space:nowrap">' + escapeHtml(_bq27MonL(ym)) + t('の予算',' budget') + '</td><td style="' + cell + '">' + content + '</td><td style="' + cell + ';text-align:right">' + stt + '</td></tr>';
+  });
+  h += '<tr><td style="' + cell + ';color:var(--muted)">Q' + q + t(' 合計',' total') + '</td><td style="' + cell + ';font-weight:800">' + _bq27Money(tot) + '</td><td style="' + cell + '"></td></tr>';
+  var fw = bq27FocusWork(rec), fm = plan.miss.filter(function(x){ return x.what === 'fbasis'; });
+  var labs = (fw.focusItems || []).map(function(k2){ var fi = QB_FOCUS_ITEMS.find(function(x){ return x.key === k2; }); return fi ? fi.label : k2; });
+  var fc = (labs.length ? escapeHtml(labs.join('・')) : '<span style="color:var(--muted)">' + t('（項目の選択なし）','(no items selected)') + '</span>')
+    + (String(fw.basis || '').trim() ? '<div style="font-size:10.5px;color:var(--tm)">' + t('達成の軸：','Axis: ') + escapeHtml(fw.basis) + '</div>' : '');
+  fm.forEach(function(x){ fc += '<div><a style="color:var(--red);cursor:pointer;text-decoration:underline" onclick="bq27Step(\'focus\')">' + escapeHtml(bq27MissText(x)) + '</a></div>'; });
+  var fst = fm.length ? _bq27Tag(t('1 か所','1 missing'), 'miss') : (plan.fNeed ? _bq27Tag(bq27FocusSubmitted(rec) ? (t('第 ','v') + (bq27FocusNo(rec) + 1) + t(' 版として出します',' will be submitted')) : t('出します','Will submit'), 'info') : _bq27Tag(t('提出済み 第 ','Submitted v') + bq27FocusNo(rec) + t(' 版',''), 'ok'));
+  h += '<tr><td style="' + cell + ';color:var(--muted)">' + t('重点項目','Focus items') + '</td><td style="' + cell + '">' + fc + '</td><td style="' + cell + ';text-align:right">' + fst + '</td></tr>';
+  h += '</tbody></table></div>';
+  var canSub = plan.send.length ? BQ27_SUBMIT_ROLES.indexOf(curRole) >= 0 : qbCanEdit();
+  var label = plan.send.length ? t('このQを提出','Submit this quarter') : (plan.fNeed ? t('重点項目を再提出','Resubmit focus items') : t('提出済み（変わったところはありません）','Submitted (no changes)'));
+  var off = plan.miss.length || plan.nothing || !canSub || _bq27.busy;
+  h += '<button class="btn btn-primary" style="width:100%;margin-top:10px;font-size:14px;padding:11px"' + (off ? ' disabled' : '') + ' onclick="bq27Submit(\'' + sid + '\',' + y + ',' + q + ')"><i class="ti ti-send"></i> ' + (_bq27.busy ? t('提出しています…','Submitting…') : label)
+    + (plan.miss.length ? (curLang === 'en' ? ' (fill in the missing items first)' : '（足りない ' + plan.miss.length + ' か所を入れると押せます）') : '') + '</button>';
+  if (!canSub && !plan.nothing) h += '<div style="font-size:10.5px;color:var(--muted);margin-top:5px">' + (plan.send.length ? t('予算の提出は店長・AM・GM・CEO です。','Budgets are submitted by store managers, AMs, GMs and the CEO.') : t('重点項目を出せるのは、今の Qコミットと同じ人です。','Focus items are submitted by the same people as the current Q commit.')) + '</div>';
+  h += '<div style="font-size:10px;color:var(--muted);margin-top:6px;line-height:1.7">'
+    + t('足りないかは、この画面と提出の処理の両方で、保存した下書きから確かめます。','Missing items are checked both on this screen and in the submit step, from the saved drafts.')
+    + (q > 1 ? '' : t(' Q2〜Q4 が空でも、Q1 は出せます。',' You can submit Q1 even if Q2–Q4 are empty.'))
+    + '<br>' + t('出したあと：予算は今の手順（承認待ちのあいだは直せない・承認済みは GM が再オープン）。重点項目は ② で直して「重点項目を再提出」で次の版（前の版は残ります）。','After submitting: budgets follow the current steps (no edits while pending; the GM reopens an approved month). Edit focus items in ② and “Resubmit focus items” for the next version (earlier versions are kept).')
+    + '</div></div>';
+  h += '<div style="display:flex;gap:6px;justify-content:flex-start"><button class="btn btn-secondary" onclick="bq27Step(\'focus\')"><i class="ti ti-arrow-left"></i> ' + t('② 重点項目','② Focus items') + '</button></div>';
+  return h;
+}
+/* ---------- Quarterly の約束（2027 年から：提出した版を読むだけ。登録・直すのは予算設定） ---------- */
+function _bq27QuarterlyPromise(st, y, q){
+  var raw = getQBudget(st.id, y, q) || {}, v = getQBudgetView(st.id, y, q) || {};
+  var h = '<div class="card"><div class="card-title" style="font-size:13px"><i class="ti ti-flag" style="color:var(--accent2)"></i> ' + t('四半期の達成方針','Quarter plan');
+  if (v.status === 'committed') {
+    var sb = raw.sub || { at:raw.committedAt, by:raw.committedBy };
+    h += ' <span class="tag tag-green" style="font-size:9px">' + t('提出済み 第 ','Submitted v') + bq27FocusNo(raw) + t(' 版','') + '</span><span style="margin-left:auto;font-size:10px;color:var(--muted);font-weight:400">' + escapeHtml(sb.at || '') + ' · ' + escapeHtml(sb.by || '') + '</span></div>';
+    var chips = (v.focusItems || []).map(function(k){ var fi = QB_FOCUS_ITEMS.find(function(x){ return x.key === k; }); return fi ? ('<span class="tag" style="font-size:10px;background:var(--accent);color:#fff;margin:2px">' + escapeHtml(fi.label) + '</span>') : ''; }).join('');
+    h += (chips ? '<div style="margin-bottom:6px">' + chips + '</div>' : '')
+      + '<div style="font-size:11px;color:var(--tm);line-height:1.7"><b>' + t('達成の軸','Axis') + ':</b> ' + escapeHtml(v.basis || '—') + '<br><b>' + t('具体施策','Actions') + ':</b> ' + escapeHtml(v.focus || '—') + '</div>';
+    if (raw.draft) h += '<div class="alert alert-info" style="padding:6px 9px;font-size:10.5px;margin-top:6px"><i class="ti ti-info-circle"></i><div>' + t('予算設定に下書きの変更があります（まだ再提出していません）。ここと会議・中間レビューは第 ','There are draft changes in Budget Setup (not resubmitted). This page, meetings and reviews still use v') + bq27FocusNo(raw) + t(' 版のままです。','.') + '</div></div>';
+    var hist = (raw.subHist || []).slice().reverse();
+    if (hist.length) h += '<details style="margin-top:6px"><summary style="font-size:10.5px;color:var(--muted);cursor:pointer">' + t('前の版（','Earlier versions (') + hist.length + '）</summary>'
+      + hist.map(function(s){ return '<div style="font-size:10.5px;border-top:1px solid var(--border);padding:4px 0;line-height:1.6"><b>' + t('第 ','v') + (s.no || '?') + t(' 版','') + '</b> ' + escapeHtml(s.at || '') + ' · ' + escapeHtml(s.by || '') + '<br>'
+        + escapeHtml((s.focusItems || []).map(function(k){ var fi = QB_FOCUS_ITEMS.find(function(x){ return x.key === k; }); return fi ? fi.label : k; }).join('・') || '—') + ' ／ ' + escapeHtml(s.basis || '') + '</div>'; }).join('') + '</details>';
+    h += '<button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="bq27Go(\'' + st.id + '\',' + y + ',' + q + ',\'focus\')"><i class="ti ti-pencil"></i> ' + t('予算設定で直す','Edit in Budget Setup') + '（' + y + ' Q' + q + '）</button>';
+  } else {
+    h += ' <span class="tag tag-yellow" style="font-size:9px">' + t('未提出','Not submitted') + '</span></div>'
+      + '<div style="font-size:11.5px;color:var(--muted);line-height:1.7">' + t('この四半期の約束はまだ提出されていません。2027 年からは、予算設定で月別予算と一緒に登録して「このQを提出」します。','This quarter’s promise has not been submitted. From 2027, register it in Budget Setup together with the monthly budgets and “Submit this quarter”.') + '</div>'
+      + '<button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="bq27Go(\'' + st.id + '\',' + y + ',' + q + ',\'months\')"><i class="ti ti-arrow-right"></i> ' + t('予算設定で登録する','Register in Budget Setup') + '（' + y + ' Q' + q + '）</button>';
+  }
+  h += '<div style="font-size:10px;color:var(--muted);margin-top:6px">' + t('進捗のメモを足しても、提出した予算額と重点項目の宣言は変わりません。','Adding progress notes does not change the submitted budgets or the focus declaration.') + '</div></div>';
+  return h;
+}
+/* ---------- 5A：会議の重点カードに、その月の中間レビューの最新の提出版（見られる人だけ・読むだけ） ---------- */
+var _bq27Mr = {};
+function _bq27MrKey(sid, ym){ return (typeof mrAuthKey === 'function' ? mrAuthKey() : '') + '|' + ym + '|' + sid; }
+function bq27MrGet(sid, ym){
+  var k = _bq27MrKey(sid, ym), c = _bq27Mr[k];
+  if (c) return c;
+  c = _bq27Mr[k] = { st:'loading' };
+  Promise.resolve().then(function(){ return mrAPI({ action:'get', env:'live', ym:ym, store_id:sid }); }).then(function(R){
+    var subs = mrArr(R && R.submissions), last = subs.length ? subs[subs.length - 1] : null;
+    _bq27Mr[k] = { st:'ok', last:last ? { no:last.no, at:last.at, by:last.by, focus:mrObj(mrObj(last.body).focus) } : null };
+  }, function(e){ _bq27Mr[k] = { st:'err', msg:String((e && e.message) || e || ''), code:(e && e.code) || '' }; })
+  .then(function(){ try { if (typeof curPage !== 'undefined' && (curPage === 'meeting' || curPage === 'budget')) renderPage(curPage); } catch(e) {} });
+  return c;
+}
+function bq27MrReload(sid, ym){ delete _bq27Mr[_bq27MrKey(sid, ym)]; renderPage(curPage); }
+function bq27MrPrev(sid, ym){ var Q = _bq27YmQ(ym); return _quarterMonths(Q.y, Q.q).filter(function(m){ return m < ym; }); }
+function bq27MrShowPrev(sid, ym){ _bq27.mr[sid + '|' + ym] = true; renderPage(curPage); }
+function _bq27MrFst(code){ var x = (typeof MR_FST !== 'undefined' ? MR_FST : []).filter(function(r){ return r[0] === code; })[0]; return x ? [t(x[1], x[2]), x[3]] : null; }
+function _bq27MrLine(fx){
+  if (!fx) return '';
+  var parts = [];
+  if (String(fx.done || '').trim()) parts.push(t('実施：','Done: ') + escapeHtml(fx.done));
+  if (String(fx.remaining || '').trim()) parts.push(t('課題：','Issue: ') + escapeHtml(fx.remaining));
+  if (String(fx.next || '').trim()) parts.push(t('次：','Next: ') + escapeHtml(fx.next));
+  if (String(fx.owner || '').trim()) parts.push(t('担当：','Owner: ') + escapeHtml(fx.owner));
+  return parts.join('／');
+}
+/* 項目ごとの 1 行（renderQcFocus から） */
+function bq27MrItemHtml(sid, ym, key){
+  if (!(typeof mrCanSee === 'function' && mrCanSee())) return '';
+  var c = bq27MrGet(sid, ym);
+  if (c.st !== 'ok' || !c.last) return '';
+  var fx = c.last.focus[key];
+  var head = _bq27MonL(ym) + t(' の中間レビュー（提出版 ',' mid-month review (submission ') + escapeHtml(String(c.last.no || '')) + t('）',')');
+  if (!fx) return '<div style="font-size:10px;color:var(--muted);margin-top:3px">' + head + '：' + t('この項目の記録なし','no record for this item') + '</div>';
+  var fs = _bq27MrFst(fx.status), line = _bq27MrLine(fx);
+  return '<div style="font-size:10.5px;margin-top:4px;padding:5px 8px;border-radius:7px;background:var(--surface2);line-height:1.6">'
+    + (fs ? '<span class="tag ' + ({ ok:'tag-green', warn:'tag-yellow', miss:'tag-red', info:'tag-blue' }[fs[1]] || 'tag-gray') + '" style="font-size:9px;margin-right:5px">' + escapeHtml(fs[0]) + '</span>' : '')
+    + '<span style="color:var(--muted)">' + head + '</span>' + (line ? '<div>' + line + '</div>' : '') + '</div>';
+}
+/* カードの下の段：読み込みの状態・見られない人への文・前の月 */
+function bq27MrFooterHtml(sid, ym, keys){
+  if (!(typeof mrCanSee === 'function' && mrCanSee())) return '<div style="font-size:10px;color:var(--muted);margin-top:6px;padding-top:5px;border-top:1px dashed var(--border)">' + t('中間レビューの記録は、中間レビューを見られる人にだけ出ます。','Mid-month review records are shown only to people who can see mid-month reviews.') + '</div>';
+  var c = bq27MrGet(sid, ym), h = '<div style="font-size:10px;color:var(--muted);margin-top:6px;padding-top:5px;border-top:1px dashed var(--border);line-height:1.6">';
+  if (c.st === 'loading') h += t('中間レビューを読み込み中…','Loading the mid-month review…');
+  else if (c.st === 'err') h += (c.code === 'not_found' ? t('この店・この月の中間レビューは見られません。','You cannot see the mid-month review for this store and month. ') : (t('中間レビューを読めませんでした：','Could not load the mid-month review: ') + escapeHtml(c.msg) + ' '))
+    + '<a style="color:var(--accent);cursor:pointer" onclick="bq27MrReload(\'' + sid + '\',\'' + ym + '\')">' + t('読み直す','Reload') + '</a>';
+  else if (!c.last) h += _bq27MonL(ym) + t(' の中間レビューはまだ提出されていません。',' mid-month review has not been submitted yet. ') + '<a style="color:var(--accent);cursor:pointer" onclick="bq27MrReload(\'' + sid + '\',\'' + ym + '\')">' + t('読み直す','Reload') + '</a>';
+  else h += t('中間レビューの記録は読むだけです（会議の共通データには書きません）。','Mid-month review records are read only (not written to shared meeting data). ') + '<a style="color:var(--accent);cursor:pointer" onclick="bq27MrReload(\'' + sid + '\',\'' + ym + '\')">' + t('読み直す','Reload') + '</a>';
+  var prev = bq27MrPrev(sid, ym);
+  if (prev.length) {
+    if (!_bq27.mr[sid + '|' + ym]) h += '<br><a style="color:var(--accent);cursor:pointer" onclick="bq27MrShowPrev(\'' + sid + '\',\'' + ym + '\')">' + t('前の月の中間レビューを見る','See earlier months’ reviews') + '（' + prev.map(_bq27MonL).join('・') + '）</a>';
+    else prev.forEach(function(pm){
+      var pc = bq27MrGet(sid, pm);
+      h += '<div style="margin-top:4px"><b>' + escapeHtml(_bq27MonL(pm)) + '</b>：';
+      if (pc.st === 'loading') h += t('読み込み中…','Loading…');
+      else if (pc.st === 'err') h += escapeHtml(pc.code === 'not_found' ? t('見られません','Not visible') : pc.msg);
+      else if (!pc.last) h += t('提出なし','No submission');
+      else h += t('提出版 ','submission ') + escapeHtml(String(pc.last.no || '')) + ' — ' + (keys || []).map(function(k2){ var fx = pc.last.focus[k2], fs = fx ? _bq27MrFst(fx.status) : null, fi = QB_FOCUS_ITEMS.find(function(x){ return x.key === k2; }); return escapeHtml((fi ? fi.label : k2) + ' ' + (fs ? fs[0] : '—')); }).join('／');
+      h += '</div>';
+    });
+  }
+  return h + '</div>';
+}
+/* ---------- q_budgets の合流（2027 年からの記録：提出した版は番号の大きいほう、書きかけは新しいほう、メモは両方） ---------- */
+function bq27QbMerge(a, b, win){
+  try {
+    var o = Object.assign({}, win);
+    var subs = [a && a.sub, b && b.sub].filter(Boolean).sort(function(x, z){ return ((Number(z.no) || 0) - (Number(x.no) || 0)) || ((Number(z.ts) || 0) - (Number(x.ts) || 0)); });
+    var sub = subs[0] || null, hist = {};
+    [a && a.subHist, b && b.subHist].forEach(function(hh){ (hh || []).forEach(function(s){ if (s) hist[(s.no || 0) + '|' + (s.ts || 0)] = s; }); });
+    subs.slice(1).forEach(function(s){ if (sub && !(s.no === sub.no && s.ts === sub.ts)) hist[(s.no || 0) + '|' + (s.ts || 0)] = s; });
+    if (sub) delete hist[(sub.no || 0) + '|' + (sub.ts || 0)];
+    var hl = Object.keys(hist).map(function(x){ return hist[x]; }).sort(function(x, z){ return ((x.no || 0) - (z.no || 0)) || ((x.ts || 0) - (z.ts || 0)); }).slice(-20);
+    if (hl.length) o.subHist = hl; else delete o.subHist;
+    if (sub) { o.sub = sub; o.status = 'committed'; o.focusItems = (sub.focusItems || []).slice(); o.basis = sub.basis || ''; o.focus = sub.focus || ''; o.committedAt = sub.at || o.committedAt; o.committedBy = sub.by || o.committedBy; }
+    var cut = sub ? (Number(sub.ts) || 0) : 0;
+    var ds = [a && a.draft, b && b.draft].filter(function(d){ return d && (Number(d.ts) || 0) > cut; }).sort(function(x, z){ return (Number(z.ts) || 0) - (Number(x.ts) || 0); });
+    if (ds[0]) o.draft = ds[0]; else delete o.draft;
+    var notes = {}, seen = {};
+    [win && win.focusNotes, a && a.focusNotes, b && b.focusNotes].forEach(function(n){
+      if (!n) return;
+      Object.keys(n).forEach(function(k){ (n[k] || []).forEach(function(x){ if (!x) return; var id = k + '\u0001' + [x.ym, x.text, x.by, x.at].join('\u0001'); if (seen[id]) return; seen[id] = 1; (notes[k] = notes[k] || []).push(x); }); });
+    });
+    Object.keys(notes).forEach(function(k){ notes[k].sort(function(x, z){ var p = String(x.at || ''), r = String(z.at || ''); return p < r ? -1 : (p > r ? 1 : 0); }); });
+    if (Object.keys(notes).length) o.focusNotes = notes;
+    o.q27 = 1; o._at = Math.max(_recAt(a), _recAt(b));
+    return o;
+  } catch(e) { return win; }
+}
+/* 月の合流：下書きは新しいほう。最後の提出より古い下書きは捨てる（提出で消した下書きを古い端末が戻さない） */
+function _bq27MonMerge(c, l, win){
+  try {
+    var sTs = Math.max(Number(c && c.sub && c.sub.ts) || 0, Number(l && l.sub && l.sub.ts) || 0);
+    var ds = [c && c.draft, l && l.draft].filter(function(d){ return d && (Number(d.ts) || 0) > sTs; }).sort(function(x, z){ return (Number(z.ts) || 0) - (Number(x.ts) || 0); });
+    var d = ds[0] || null;
+    if (((win && win.draft) || null) === d) return win;
+    var o = Object.assign({}, win); if (d) o.draft = d; else delete o.draft;
+    return o;
+  } catch(e) { return win; }
+}
+
 function getBudgetForMonth(storeId, ym){
   var m = BUDGET_MONTHLY[ym];
   if (m && m[storeId]) {
@@ -28137,6 +28817,7 @@ function getBudgetForMonth(storeId, ym){
     return { storeId:storeId, period:ym, dow:dow, status:'承認済', _fromFile:true };
   }
   var _b = getBudgets().find(function(x){ return x.storeId===storeId; });
+  if ((typeof bq27On==='function'&&bq27On(ym))) return _bq27BudgetView(_b, storeId, ym);   /* v1245（2A）：2027 年からは提出した月だけ（下書き・店の共通の曜日設定は読まない） */
   if(_b && _b.months && _b.months[ym]){
     var _mo=_b.months[ym]; var _bv=Object.assign({}, _b);
     _bv.dow = _mo.dow || _b.dow; _bv.days = (_mo.days!=null?_mo.days:null);
@@ -28381,7 +29062,7 @@ function getDow(b) {
 /* 予算対象月（getPeriod の "YYYY.M" を年月に） */
 function budgetYM() {
   var off = (typeof dailyMonthOffset!=='undefined' ? (dailyMonthOffset||0) : 0);
-  var d = bizNow(); d.setMonth(d.getMonth()+off);
+  var n = bizNow(); var d = new Date(n.getFullYear(), n.getMonth()+off, 1);   /* v1245：1 日に寄せる（30 日に +3 か月が 2 月を飛ばして 3 月になっていた） */
   return { y: d.getFullYear(), m: d.getMonth()+1 };
 }
 /* その月に各曜日（月→日）が何回あるか。返り値は長さ7の配列 */
@@ -28445,7 +29126,7 @@ function monthTakeoutSalesBudget(storeId, ym){
   }catch(e){ return 0; }
 }
 function budgetTakeoutMonthly(storeId, offset){
-  var d=new Date(); d.setMonth(d.getMonth()+(offset||0));
+  var d=new Date(); d=new Date(d.getFullYear(), d.getMonth()+(offset||0), 1);   /* v1245：月末の日の繰り上がりをしない */
   var ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
   var b=getBudgetForMonth(storeId, ym); if(!b) return null;
   var dow=getDow(b); if(!dow||!dow.takeout) return null;
@@ -28632,7 +29313,7 @@ function _kpiDetailWrap(desc, chips){
     +((chips&&chips!=='')? chips : '<div style="color:var(--muted);font-size:12px;padding:8px 0">'+t('データがまだありません（同期・入力後に表示）','No data yet (shows after sync/entry)')+'</div>');
 }
 function budgetGuestsMonthly(storeId, seg, offset){
-  var d=new Date(); d.setMonth(d.getMonth()+(offset||0));
+  var d=new Date(); d=new Date(d.getFullYear(), d.getMonth()+(offset||0), 1);   /* v1245：月末の日の繰り上がりをしない */
   var ym = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
   var b = getBudgetForMonth(storeId, ym);
   if (!b) return null;
@@ -28981,6 +29662,7 @@ function budRationale(b, ym){
   if(!b) return null;
   ym = ym || budYmStr();
   var m=budMon(b, ym);
+  if((typeof bq27On==='function'&&bq27On(ym))) return (m && bq27IsSub(m) && m.rationale && ((m.rationale.basis||'').trim() || (m.rationale.focus||'').trim())) ? m.rationale : null;   /* v1245（2A）：提出した月の考え方だけ */
   if(m && m.rationale && ((m.rationale.basis||'').trim() || (m.rationale.focus||'').trim())) return m.rationale;
   if(b.rationale && _budLegacyYm(b)===ym) return b.rationale;   /* 旧データはその月にだけ */
   return null;
@@ -30828,10 +31510,11 @@ function budgetMonthOptions(){
   var now=bizNow(); var cy=now.getFullYear(), cm=now.getMonth();
   var cur=(typeof dailyMonthOffset!=='undefined'?(dailyMonthOffset||0):0);
   var opts='';
-  for(var mo=0; mo<12; mo++){          // 年内全12月を設定可能に
-    var off=mo-cm;
+  /* v1245（UI案107）：今年の 1 月から来年の 12 月まで（2027 年 1〜12 月の予算を今から作れるように） */
+  for(var yy=cy; yy<=cy+1; yy++) for(var mo=0; mo<12; mo++){
+    var off=(yy-cy)*12+mo-cm;
     var tag = off===0?'（今月）':off===1?'（来月）':off===-1?'（先月）':'';
-    opts += '<option value="'+off+'"'+(off===cur?' selected':'')+'>'+cy+'年'+(mo+1)+'月'+tag+'</option>';
+    opts += '<option value="'+off+'"'+(off===cur?' selected':'')+'>'+yy+'年'+(mo+1)+'月'+tag+'</option>';
   }
   return opts;
 }
@@ -31258,6 +31941,7 @@ function renderBudget() {
   if (budgetTab==='setup') {
     var _bss = (_budgetStore && _budgetStore!=='ALL') ? _budgetStore : soloStoreId('budget_setup');
     html += bStoreChips(_bss, 'setBudgetStore', {showAll:false});
+    if ((typeof bq27On==='function'&&bq27On(budYmStr()))) return html + (_bbStore ? renderBudgetBuilder(_bbStore) : renderBq27(_bss));   /* v1245（1A）：2027 年からは Q の画面 */
     return html + (_bbStore ? renderBudgetBuilder(_bbStore) : renderBudgetSetup(_bss));
   }
   html += bStoreChips(_budgetStore, 'setBudgetStore', {showAll: true});
@@ -33377,6 +34061,7 @@ function quarterTargets(storeId,y,q){
 function qbCanEdit(){ return ['ceo','gm','office','am','sl','g4'].indexOf(curRole)>=0; }
 function saveQBudget(storeId, commit){
   _qEnsure();
+  if((typeof bq27OnY==='function'&&bq27OnY(_qbY))){ showToast(t('2027 年からの重点項目は予算設定で登録します','From 2027, focus items are registered in Budget Setup'),'info'); bq27Go(storeId,_qbY,_qbQ,'focus'); return; }   /* v1245 */
   var g=function(id){ var el=document.getElementById('qb-'+storeId+'-'+id); return el?el.value:''; };
   var obj = getQBudget(storeId,_qbY,_qbQ)||{};
   obj.basis=(g('basis')||'').trim(); obj.focus=(g('focus')||'').trim();
@@ -33464,6 +34149,7 @@ function _qbMonthRationale(b, ym){
   if(!b) return null;
   var r=(typeof budRationale==='function')?budRationale(b, ym):null;
   if(r) return r;
+  if((typeof bq27On==='function'&&bq27On(ym))) return null;   /* v1245 */
   if(!b.rationale) return null;
   return _qbBudgetIsForMonth(b, ym) ? b.rationale : null;
 }
@@ -35159,7 +35845,7 @@ function _meetPlanHtml(store, ym, landing){
   } else {
     h += '<div style="font-size:10.5px;color:var(--muted);line-height:1.7">'
       +  t('根拠・重点が未入力です。','No basis/focus entered yet. ')
-      +  '<span onclick="openBudgetReview(\''+store.id+'\',false,\''+ym+'\')" style="color:var(--accent);cursor:pointer;text-decoration:underline">'
+      +  '<span onclick="'+((typeof bq27On==='function'&&bq27On(ym))?('bq27Go(\''+store.id+'\','+(+ym.slice(0,4))+','+Math.ceil(+ym.slice(5,7)/3)+',\'months\')'):('openBudgetReview(\''+store.id+'\',false,\''+ym+'\')'))+'" style="color:var(--accent);cursor:pointer;text-decoration:underline">'
       +  t('入力する','Enter')+'</span></div>';
   }
 
@@ -35902,7 +36588,8 @@ function renderMeetingReview(){
       var _mqQn=Math.floor((ym0.m-1)/3)+1;
       html += renderQcFocus(_mqSt[0].id, ym0.y, _mqQn,
         { canWrite:(typeof qbCanEdit==='function')?qbCanEdit():false,
-          ser:_qcFocusSer(_mqSt[0].id, ym0.y, _mqQn) });   /* ★v969: 会議タブにも推移 */
+          ser:_qcFocusSer(_mqSt[0].id, ym0.y, _mqQn),
+          mrYm:ym0.y+'-'+String(ym0.m).padStart(2,'0') });   /* v1245（5A）：その月の中間レビューの最新の提出版 */   /* ★v969: 会議タブにも推移 */
     } else {
       html += qcCommitStatusCard(ym0.y, Math.floor((ym0.m-1)/3)+1);
     }
@@ -36940,7 +37627,7 @@ function qcKpiItems(R){
 }
 /* 重点項目の進捗。前Q実績 → 今Q実績。保存しない。 */
 function qcFocusRows(storeId, y, q){
-  var qb=getQBudget(storeId,y,q)||{};
+  var qb=(typeof getQBudgetView==='function'?getQBudgetView:getQBudget)(storeId,y,q)||{};   /* v1245（2A）：2027 年からは提出した版だけ */
   var keys=qb.focusItems||[];
   if(!keys.length) return [];
   var pv=_qcPrevQ(y,q);
@@ -37848,7 +38535,8 @@ function _qcFocusSer(storeId, y, q){
 var QC_FOCUS_CHART = { repeat:'repeat', ppa:'ppa', foodcost:'fc', labor:'labor' };
 function renderQcFocus(storeId, y, q, opts){
   opts=opts||{};
-  var qb=getQBudget(storeId,y,q)||{};
+  var qb=(typeof getQBudgetView==='function'?getQBudgetView:getQBudget)(storeId,y,q)||{};   /* v1245（2A） */
+  var _q27=(typeof bq27OnY==='function'&&bq27OnY(y)), _mrYm=(_q27 && opts.mrYm && (typeof bq27On==='function'&&bq27On(opts.mrYm)))?opts.mrYm:null;   /* v1245（5A）：会議だけ中間レビューの記録を出す */
   var rows=qcFocusRows(storeId,y,q);
   var part=opts.part||'all';
   if(part==='memo') rows=rows.filter(function(r){ return r.mode!=='auto'; });
@@ -37856,13 +38544,14 @@ function renderQcFocus(storeId, y, q, opts){
   var h='<div class="card"><div class="card-title" style="font-size:13px">'
     +'<i class="ti ti-flag" style="color:var(--accent2)"></i> '+y+' Q'+q+' '+t('の重点項目','focus items')
     +(qb.status==='committed'
-      ?' <span class="tag tag-green" style="font-size:9px">'+t('コミット済','Committed')+'</span>'
-      :' <span class="tag tag-yellow" style="font-size:9px">'+t('未コミット','Not committed')+'</span>')+'</div>';
+      ?' <span class="tag tag-green" style="font-size:9px">'+(_q27?(t('提出済み 第 ','Submitted v')+bq27FocusNo(getQBudget(storeId,y,q))+t(' 版','')):t('コミット済','Committed'))+'</span>'
+      :' <span class="tag tag-yellow" style="font-size:9px">'+(_q27?t('未提出','Not submitted'):t('未コミット','Not committed'))+'</span>')
+    +(_q27&&_mrYm&&qb.status==='committed'&&(getQBudget(storeId,y,q)||{}).draft?'<span style="font-size:9.5px;color:var(--muted);font-weight:400;margin-left:6px">'+t('（下書きの変更は出しません）','(draft changes are not shown)')+'</span>':'')+'</div>';
   if(!rows.length){
     var emptyMsg=(part==='memo'||part==='result')
       ? t('記録なし','No record')
       : (t('この四半期の重点項目がまだ選ばれていません。','No focus items selected for this quarter.')
-         +(opts.link!==false?' <a onclick="setBudgetTab(\'quarter\')" style="color:var(--accent);cursor:pointer">'+t('Qコミットで設定','Set in Q-commit')+'</a>':''));
+         +(opts.link!==false?(_q27?(' <a onclick="bq27Go(\''+storeId+'\','+y+','+q+',\'months\')" style="color:var(--accent);cursor:pointer">'+t('予算設定で登録','Register in Budget Setup')+'</a>'):(' <a onclick="setBudgetTab(\'quarter\')" style="color:var(--accent);cursor:pointer">'+t('Qコミットで設定','Set in Q-commit')+'</a>')):''));
     return h+'<div style="font-size:11.5px;color:var(--muted)">'+emptyMsg+'</div></div>';
   }
   rows.forEach(function(r, idx){
@@ -37880,6 +38569,7 @@ function renderQcFocus(storeId, y, q, opts){
         +'</div>'
         +'<div style="font-size:9.5px;color:var(--muted);margin-top:2px">'+t('自動','Auto')+' · '
         +escapeHtml(r.kpiLabel)+t('で追跡（前','tracked (vs ')+r.prevLabel+t('比）',')')+'</div>';
+      if(_mrYm) h+=bq27MrItemHtml(storeId, _mrYm, r.key);   /* v1245（5A） */
       /* ★v969: 2点比較では「推移」にならないので6ヶ月の折れ線を出す（Motoさん指摘）。 */
       /* ★v970: 重点項目は前Qを外したので3点しか無い。折れ線をやめ、
          月ごとの実数を並べるだけにする（無理にグラフにしない）。 */
@@ -37907,6 +38597,7 @@ function renderQcFocus(storeId, y, q, opts){
       } else {
         h+='<div style="font-size:10.5px;color:var(--muted);margin-top:2px">'+t('記録なし','No record')+'</div>';
       }
+      if(_mrYm) h+=bq27MrItemHtml(storeId, _mrYm, r.key);   /* v1245（5A） */
       if(opts.canWrite){
         h+='<div style="display:flex;gap:5px;margin-top:5px">'
           +'<input class="form-input" id="qcn-'+storeId+'-'+r.key+'" style="flex:1;font-size:11.5px;padding:6px 8px" placeholder="'+t('今月の進捗・結果','Progress this month')+'">'
@@ -37917,6 +38608,7 @@ function renderQcFocus(storeId, y, q, opts){
   });
   if(part==='all' && qb.basis) h+='<div style="margin-top:7px;padding-top:6px;border-top:1px dashed var(--border);font-size:10.5px;line-height:1.6">'
     +'<b>'+t('達成の軸','Axis')+'</b>: '+escapeHtml(qb.basis)+'</div>';
+  if(_mrYm) h+=bq27MrFooterHtml(storeId, _mrYm, rows.map(function(r){ return r.key; }));   /* v1245（5A） */
   return h+'</div>';
 }
 /* ★全店のコミット状態だけを出すカード。管理ダッシュボードと全社会議ビュー用。
@@ -37928,8 +38620,8 @@ function qcCommitStatusCard(y, q){
   var stores=(typeof getVisibleStores==='function')?getVisibleStores():STORES;
   var done=0, miss=0, rows=[];
   stores.forEach(function(st){
-    var qb=getQBudget(st.id,y,q)||{};
-    var state=(qb.status==='committed')?'committed':(qb.basis?'draft':'none');
+    var qb=(typeof getQBudgetView==='function'?getQBudgetView:getQBudget)(st.id,y,q)||{};   /* v1245（2A） */
+    var state=(typeof bq27QState==='function')?bq27QState(st.id,y,q):((qb.status==='committed')?'committed':(qb.basis?'draft':'none'));
     if(state==='committed') done++;
     var bad=0;
     try{
@@ -38121,7 +38813,7 @@ function renderQuarterBudget(){
     html+='<div class="card" style="overflow-x:auto"><div class="card-title" style="font-size:13px"><i class="ti ti-building-store" style="color:var(--accent)"></i> '+t('店舗別サマリー','By-store summary')+'</div>'
       +'<table style="border-collapse:collapse;width:100%;font-size:11px"><thead><tr style="color:var(--muted);font-size:10px"><th style="text-align:left;padding:4px">'+t('店舗','Store')+'</th><th style="text-align:right;padding:4px">'+t('売上 実/目標','Sales A/T')+'</th><th style="text-align:center;padding:4px">'+t('達成','Hit')+'</th><th style="text-align:center;padding:4px">'+t('原価率','FC')+'</th><th style="text-align:center;padding:4px">'+t('人件費率','Labor')+'</th><th style="text-align:center;padding:4px">'+t('方針','Plan')+'</th></tr></thead><tbody>';
     stores.forEach(function(st){
-      var qt=quarterTargets(st.id,y,q), a=quarterActuals(st.id,y,q), qb=getQBudget(st.id,y,q)||{};
+      var qt=quarterTargets(st.id,y,q), a=quarterActuals(st.id,y,q), qb=(typeof getQBudgetView==='function'?getQBudgetView:getQBudget)(st.id,y,q)||{}, _qs=(typeof bq27QState==='function')?bq27QState(st.id,y,q):(qb.basis?'draft':'none');   /* v1245 */
       var okS=(qt.salesEl>0)?(a.sales>=qt.salesEl*0.995):null;
       var fcCol=(qt.fcRate&&a.fcRate)?(a.fcRate<=qt.fcRate?'var(--green)':'var(--red)'):'var(--muted)';
       var lbCol=(qt.laborRate&&a.laborRate)?(a.laborRate<=qt.laborRate?'var(--green)':'var(--red)'):'var(--muted)';
@@ -38130,7 +38822,7 @@ function renderQuarterBudget(){
         +'<td style="text-align:center;padding:5px 4px">'+(okS===null?'—':(okS?'<span style="color:var(--green);font-weight:700">✓</span>':'<span style="color:var(--red);font-weight:700">✗</span>'))+'</td>'
         +'<td style="text-align:center;padding:5px 4px;color:'+fcCol+'">'+(a.fcRate||'—')+(qt.fcRate?'<span style="font-size:9px;color:var(--muted)">/'+qt.fcRate+'</span>':'')+'</td>'
         +'<td style="text-align:center;padding:5px 4px;color:'+lbCol+'">'+(a.laborRate||'—')+(qt.laborRate?'<span style="font-size:9px;color:var(--muted)">/'+qt.laborRate+'</span>':'')+'</td>'
-        +'<td style="text-align:center;padding:5px 4px">'+(qb.status==='committed'?'<span class="tag tag-green" style="font-size:9px">'+t('コミット済','Committed')+'</span>':(qb.basis?'<span class="tag tag-yellow" style="font-size:9px">'+t('下書き','Draft')+'</span>':'<span class="tag" style="font-size:9px;background:var(--surface2);color:var(--muted)">'+t('未','—')+'</span>'))+'</td></tr>';
+        +'<td style="text-align:center;padding:5px 4px">'+(qb.status==='committed'?'<span class="tag tag-green" style="font-size:9px">'+((typeof bq27OnY==='function'&&bq27OnY(y))?t('提出済み','Submitted'):t('コミット済','Committed'))+'</span>':(_qs==='draft'?'<span class="tag tag-yellow" style="font-size:9px">'+t('下書き','Draft')+'</span>':'<span class="tag" style="font-size:9px;background:var(--surface2);color:var(--muted)">'+t('未','—')+'</span>'))+'</td></tr>';
     });
     html+='</tbody></table></div>';
     /* ★v976: 全店はここで抜ける。上の対は try の中で閉じてあるので、
@@ -38190,6 +38882,7 @@ function renderQuarterBudget(){
   return html;
 }
 function renderQcPromise(st, y, q){
+  if((typeof bq27OnY==='function'&&bq27OnY(y))) return _bq27QuarterlyPromise(st, y, q);   /* v1245（UI案107）：2027 年からの登録・直しは予算設定 */
   var qb=getQBudget(st.id,y,q)||{};
   var h='';
   // 四半期の達成方針（重点項目チェック＋補足）
@@ -38334,6 +39027,14 @@ function renderBudgetSetup(onlySid) {
     +'<i class="ti ti-calendar-event" style="font-size:22px;color:var(--accent)"></i>'
     +'<div><div style="font-size:10px;color:var(--muted)">'+t('この画面で設定する対象月','Target month set on this screen')+'</div><div style="font-size:19px;font-weight:800">'+(curLang==='en'?(_bsYm.y+'-'+String(_bsYm.m).padStart(2,'0')):(_bsYm.y+'年 '+_bsYm.m+'月'))+'</div></div>'
     +'<span style="margin-left:auto;font-size:10px;color:var(--muted);text-align:right">'+t('月を変える→<br>上部の月セレクタ','Change month →<br>use the top month selector')+'</span></div>';
+  /* v1245（UI案107）：2027 年からは Q ごとに作る（月別予算 → 重点項目 → このQを提出） */
+  if (typeof bq27On==='function' && !bq27On(_bsYmStr) && typeof bizYm==='function' && String(bizYm()) < '2028') {
+    var _q27sid = (onlySid || ((stores[0]||{}).id) || '');
+    html += '<div class="card" style="padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:4px solid var(--accent2)">'
+      +'<i class="ti ti-calendar-plus" style="font-size:20px;color:var(--accent2)"></i>'
+      +'<div style="flex:1;min-width:180px;font-size:11.5px;line-height:1.6"><b>'+t('2027 年の予算は Q ごとに作ります','2027 budgets are made per quarter')+'</b><br><span style="color:var(--muted)">'+t('月別予算 → 重点項目（Qコミット）→ このQを提出。下書き保存して続きから再開できます。','Monthly budgets → focus items (Q commit) → submit the quarter. Save drafts and continue later.')+'</span></div>'
+      +'<button class="btn btn-primary btn-sm" onclick="bq27Go(\''+_q27sid+'\',2027,1,\'months\')"><i class="ti ti-arrow-right"></i> '+t('2027 Q1 を開く','Open 2027 Q1')+'</button></div>';
+  }
   /* v728: 保存されたか不安なときに、店舗端末からも自分で確認できる入口 */
   html += '<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px">'
     +'<button class="btn btn-secondary btn-sm" onclick="openBudgetSaveDiag()"><i class="ti ti-stethoscope"></i> '+t('保存状況の確認','Check save status')+'</button></div>';
@@ -38473,33 +39174,49 @@ function renderPrevMonthCompare(storeId, budTotal, laborB, fcB, ymStr) {
 /* ===== 予算ビルダー（ページ内）: 上部＝曜日設定（L/D/TO 客数×客単価）→反映→下部＝日別一覧（日毎手動修正可） ===== */
 var _bbStore=null, _bbDow=null, _bbDirty=false, _bbYmLoaded=null;
 function bbMarkDirty(){ _bbDirty=true; var el=document.getElementById('bb-dirty'); if(el){ el.style.display='inline-block'; el.style.color='var(--red)'; el.style.borderColor='var(--red)'; el.textContent='未保存の変更'; } }
-function bbOpen(storeId){
+function bbOpen(storeId, keepScroll){
   var b=getBudgets().find(function(x){return x.storeId===storeId;});
   if(!b){ showToast('この店舗の予算がまだありません','warning'); return; }
   _bbStore=storeId;
-  _bbDow=null; _bbYmLoaded=null;
+  _bbDow=null; _bbYmLoaded=null; _bbR=null; try{ if(typeof _bq27!=='undefined') _bq27.needArm=false; }catch(e){}
   budgetTab='setup';
-  renderPage('budget'); window.scrollTo(0,0);
+  renderPage('budget'); if(!keepScroll) window.scrollTo(0,0);   /* v1245：下書き保存のあとに開き直すときは位置を保つ */
   setTimeout(function(){ bbRecalcDow(); bbDayTotal(); }, 80);
 }
-function bbClose(){ _bbStore=null; _bbDow=null; _bbDirty=false; _bbYmLoaded=null; renderPage('budget'); }
+function bbClose(){
+  /* v1245：2027 年の月の画面を出るときは、守り（v1101）の入力画面を閉じる（開いたままだと、その店の予算の表示が開いたときの中身のままになる） */
+  try{ if(typeof bq27On==='function' && bq27On(budYmStr()) && typeof closeModalDirect==='function') closeModalDirect(); }catch(e){}
+  _bbStore=null; _bbDow=null; _bbDirty=false; _bbYmLoaded=null; renderPage('budget');
+}
 function bbCloseGuarded(){ if(_bbDirty && !confirm('保存していない変更があります。保存せずに閉じますか？\\n（「キャンセル」を押してから「保存」ボタンを押すと保存できます）')) return; bbClose(); }
 function renderBudgetBuilder(storeId){
   var b=getBudgets().find(function(x){return x.storeId===storeId;});
   if(!b){ _bbStore=null; return renderBudgetSetup(); }
   var ym=budgetYM(); var ymStr=ym.y+'-'+String(ym.m).padStart(2,'0'); var counts=weekdayCountsForMonth(ym.y, ym.m);
   var _mo=(b.months&&b.months[ymStr])||null;
-  if(!_bbDow || _bbYmLoaded!==ymStr){ _bbDow=JSON.parse(JSON.stringify((_mo&&_mo.dow)||getDow(b))); _bbYmLoaded=ymStr; _bbDirty=false; }
-  var _monDays=(_mo&&_mo.days!=null)?_mo.days:(b.days||{});
+  var _q27=(typeof bq27On==='function'&&bq27On(ymStr)), _q27w=_q27?bq27Work(b, ymStr):null, _q27Q=_q27?_bq27YmQ(ymStr):null;   /* v1245（1A）：2027 年からは下書き（作業中の中身）を開く */
+  if(!_bbDow || _bbYmLoaded!==ymStr){
+    if(_q27){ _bbDow=JSON.parse(JSON.stringify(_q27w.dow||emptyDow())); _bbR={ basis:String((_q27w.rationale||{}).basis||''), focus:String((_q27w.rationale||{}).focus||'') }; }
+    else _bbDow=JSON.parse(JSON.stringify((_mo&&_mo.dow)||getDow(b)));
+    _bbYmLoaded=ymStr; _bbDirty=false;
+  }
+  if(_q27 && !_bbR) _bbR={ basis:String((_q27w.rationale||{}).basis||''), focus:String((_q27w.rationale||{}).focus||'') };
+  var _monDays=_q27?(_q27w.days||{}):((_mo&&_mo.days!=null)?_mo.days:(b.days||{}));
   var st=STORES.find(function(x){return x.id===storeId;})||{name:storeId};
   var editable=canEditBudget(b, ymStr);
   var h='<div class="card" style="padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;position:sticky;top:0;z-index:20;box-shadow:0 2px 8px rgba(0,0,0,0.06)">'
-    +'<button class="btn btn-secondary btn-sm" onclick="bbCloseGuarded()"><i class="ti ti-arrow-left"></i> '+t('店舗一覧へ','Store list')+'</button>'
-    +'<b style="flex:1;font-size:13px;min-width:120px">'+escapeHtml(st.name)+(curLang==='en'?(' — Budget editor ('+ym.y+'-'+String(ym.m).padStart(2,'0')+')</b>'):(' — 予算エディタ（'+ym.y+'年'+ym.m+'月）</b>'))
+    +'<button class="btn btn-secondary btn-sm" onclick="bbCloseGuarded()"><i class="ti ti-arrow-left"></i> '+(_q27?(curLang==='en'?('Q'+_q27Q.q+' list'):('Q'+_q27Q.q+' の一覧へ')):t('店舗一覧へ','Store list'))+'</button>'
+    +'<b style="flex:1;font-size:13px;min-width:120px">'+escapeHtml(st.name)+(curLang==='en'?(' — Budget editor ('+ym.y+'-'+String(ym.m).padStart(2,'0')+')'+(_q27?' · draft':'')+'</b>'):(' — '+(_q27?'予算の下書き':'予算エディタ')+'（'+ym.y+'年'+ym.m+'月）</b>'))
     +'<span id="bb-dirty" style="font-size:10px;padding:2px 8px;border-radius:9px;border:1px solid var(--border);color:var(--muted);display:none">'+t('未保存','Unsaved')+'</span>'
     /* v733: 保存ボタンは下部の固定バー1つに統一（同じ動作のボタンが2つあり分かりにくかった） */
     +'<span style="font-size:10px;padding:2px 8px;border-radius:9px;border:1px solid var(--border);color:var(--muted)">'+escapeHtml(tStatus(budStatusFor(b, ymStr)))+'</span></div>';
   if(!editable) h+='<div class="alert alert-warning" style="padding:8px 10px;font-size:11.5px;margin-bottom:8px"><i class="ti ti-lock"></i> '+t('この月の予算は現在編集できません（','Not editable this month (')+escapeHtml(ymStr)+' / '+escapeHtml(tStatus(budStatusFor(b, ymStr)))+t('）。閲覧のみ可能です。','). View only.')+'</div>';
+  if(_q27){   /* v1245：下書きの保存の状態と、提出済みの額 */
+    h+='<div class="card" style="padding:8px 12px;font-size:11px;line-height:1.7">'
+      +(_q27w.src==='draft'?('<i class="ti ti-device-floppy" style="color:var(--green)"></i> '+t('下書き保存済み','Draft saved')+' · '+escapeHtml(_q27w.at||'')+' · '+escapeHtml(_q27w.by||'')):('<span style="color:var(--muted)">'+(_q27w.src==='live'?t('前に保存した中身から始めています（まだ下書き保存していません）','Starting from what was saved before (no draft yet)'):t('まだ下書きはありません','No draft yet'))+'</span>'))
+      +(bq27IsSub(_mo)?('<br><span style="color:var(--muted)">'+t('提出済みの額 ','Submitted amount ')+_bq27Money(monthSalesBudget(storeId, ymStr))+t('（再提出するまで、日次進捗・会議・中間レビューはこの額）',' (used by daily progress, meetings and reviews until you resubmit)')+'</span>'):'')
+      +'<br><span style="color:var(--muted)">'+t('下書き保存では GM への知らせも中間レビューへの反映もしません。出すのは Q の「このQを提出」です。','Saving a draft does not notify the GM or update reviews. Submit with “Submit this quarter”.')+'</span></div>';
+  }
   var dis=editable?'':' disabled';
   // ===== ① 曜日設定パネル =====
   var segs=[['lunch','ランチ','客数','Lunch','Guests'],['dinner','ディナー','客数','Dinner','Guests'],['takeout','TO','注文数','TO','Orders']];
@@ -38527,6 +39244,16 @@ function renderBudgetBuilder(storeId){
     +'<span style="margin-left:auto;font-size:11px;color:var(--muted);align-self:center">'+t('曜日設定の月間合計: ','Weekday setup monthly total: ')+'<b id="bb-dowtotal" style="color:var(--accent);font-size:14px">—</b></span></div>'
     +(editable?'<button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="bbApplyDow()"><i class="ti ti-arrow-big-down-lines"></i> '+t('↓ 日別一覧へ反映（全日を曜日設定の値で上書き）','↓ Apply to daily list (overwrite all days)')+'</button><div style="font-size:10px;color:var(--muted);text-align:center;margin-top:4px">'+t('※これは下の一覧へ流し込むだけです。','※ This only fills the list below. ')+'<b style="color:var(--accent)">'+t('最後に「保存」を押すまで確定しません。','Nothing is committed until you press Save.')+'</b></div>':'')
     +'</div>';
+  if(_q27 && editable){
+    h=h.replace('<span style="margin-left:auto;font-size:11px;color:var(--muted);align-self:center">'+t('曜日設定の月間合計: ','Weekday setup monthly total: '), '<button class="btn btn-secondary btn-sm" onclick="bq27CopyPrevDow()"><i class="ti ti-clipboard-copy"></i> '+t('前の月の曜日設定を写す','Copy previous month')+'</button><span style="margin-left:auto;font-size:11px;color:var(--muted);align-self:center">'+t('曜日設定の月間合計: ','Weekday setup monthly total: '));
+  }
+  if(_q27){   /* v1245：考え方（月ごと・提出のときに要る）。下書きと一緒に保存する */
+    h+='<div class="card"><div class="card-title"><i class="ti ti-bulb" style="color:var(--accent)"></i>'+t('考え方（月ごと・提出のときに要ります）','Rationale (per month · needed to submit)')+'</div>'
+      +'<div class="form-group"><label class="form-label">'+t('① 予算の根拠','① Basis of the budget')+' <span style="font-size:9px;color:var(--muted)">'+t('何を基準に組んだか','What it is based on')+'</span></label>'
+      +'<textarea class="form-input" id="bb-r-basis" rows="2"'+dis+' oninput="bq27RIn(\'basis\',this.value)" placeholder="'+t('例: 前年同月の実績×104%。土曜ディナーの客数を 5% 増の見込み','e.g. Same month last year ×104%')+'">'+escapeHtml(_bbR.basis)+'</textarea></div>'
+      +'<div class="form-group"><label class="form-label">'+t('② 今月の重点・変化点','② Focus and changes this month')+' <span style="font-size:9px;color:var(--muted)">'+t('イベント・施策・休業・価格改定など','Events, actions, closures, price changes')+'</span></label>'
+      +'<textarea class="form-input" id="bb-r-focus" rows="2"'+dis+' oninput="bq27RIn(\'focus\',this.value)" placeholder="'+t('例: 1/1 は休み（日別 0）。1/2 は初売りで増','e.g. Closed on 1/1 (daily 0)')+'">'+escapeHtml(_bbR.focus)+'</textarea></div></div>';
+  }
   // ===== ② 日別一覧（選択中の月） =====
   var days=daysOfYm(ymStr);
   h+='<div class="card"><div class="card-title"><i class="ti ti-calendar-dollar" style="color:var(--accent)"></i>'+t('② 日別一覧（日毎に手動修正可）','② Daily list (edit any day)')+''
@@ -38548,9 +39275,14 @@ function renderBudgetBuilder(storeId){
   h+='</tbody></table></div>'
     +'<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 2px 0"><span style="font-size:12px;color:var(--muted)">'+t('月間予算 合計','Monthly budget total')+'</span><b id="bb-total" style="font-size:18px;color:var(--accent)">—</b></div>'
     +(b.daysBy?'<div style="font-size:10px;color:var(--muted)"><i class="ti ti-user-check"></i> '+t('前回の日別調整: ','Last per-day adj: ')+escapeHtml(b.daysBy)+' '+escapeHtml(b.daysAt||'')+'</div>':'')
-    +(editable?('<div style="position:sticky;bottom:0;z-index:20;background:var(--surface);padding:10px 0 6px;margin-top:10px;box-shadow:0 -2px 8px rgba(0,0,0,0.06)">'
+    +(_q27?('<div style="position:sticky;bottom:0;z-index:20;background:var(--surface);padding:10px 0 6px;margin-top:10px;box-shadow:0 -2px 8px rgba(0,0,0,0.06);display:flex;gap:6px;flex-wrap:wrap">'   /* v1245 */
+      +'<button class="btn btn-secondary" style="flex:1;min-width:110px" onclick="bbCloseGuarded()"><i class="ti ti-arrow-left"></i> '+(curLang==='en'?('Q'+_q27Q.q+' list'):('Q'+_q27Q.q+' の一覧へ'))+'</button>'
+      +(editable?'<button id="bb-save-bottom" class="btn btn-primary" style="flex:2;min-width:150px;font-size:15px;padding:12px" onclick="bq27SaveMonth()"><i class="ti ti-device-floppy"></i> '+t('下書き保存','Save draft')+'</button>':'')
+      +'<button class="btn btn-secondary" style="flex:1;min-width:130px" onclick="bq27NextMonth()">'+(_quarterMonths(_q27Q.y,_q27Q.q).indexOf(ymStr)<2?(curLang==='en'?'Next month':('次の月（'+(ym.m+1)+' 月）へ')):t('② 重点項目へ','To ② focus items'))+' <i class="ti ti-arrow-right"></i></button>'
+      +'<div style="flex-basis:100%;font-size:10px;color:var(--muted);text-align:center">'+t('押すまで入力は保存されません。空欄＝曜日設定どおり、0＝その日の予算 0（休み）。','Nothing is saved until pressed. Blank = weekday setup, 0 = no budget that day (closed).')+'</div></div>')
+    :(editable?('<div style="position:sticky;bottom:0;z-index:20;background:var(--surface);padding:10px 0 6px;margin-top:10px;box-shadow:0 -2px 8px rgba(0,0,0,0.06)">'
       +'<button id="bb-save-bottom" class="btn btn-primary" style="width:100%;font-size:15px;padding:12px" onclick="bbSave()"><i class="ti ti-device-floppy"></i> '+t(ym.y+'年'+ym.m+'月の予算を保存','Save '+ym.y+'-'+ym.m+' budget')+'</button>'
-      +'<div style="font-size:10px;color:var(--muted);text-align:center;margin-top:4px">'+t('押すまで入力は保存されません。','Nothing is saved until pressed.')+'</div></div>'):'')
+      +'<div style="font-size:10px;color:var(--muted);text-align:center;margin-top:4px">'+t('押すまで入力は保存されません。','Nothing is saved until pressed.')+'</div></div>'):''))
     +'</div>';
   return h;
 }
@@ -38630,6 +39362,7 @@ function bbSave(){
   var b=budgets.find(function(x){return x.storeId===_bbStore;}); if(!b) return;
   var _ymStr=(function(){ var y=budgetYM(); return y.y+'-'+String(y.m).padStart(2,'0'); })();
   if(!canEditBudget(b, _ymStr)){ alert(_ymStr+' の予算は現在編集できません（ステータス: '+budStatusFor(b, _ymStr)+'）'); return; }
+  if((typeof bq27On==='function'&&bq27On(_ymStr))) return _bq27SaveDraftIn(budgets, b, _ymStr);   /* v1245（1A・2A）：2027 年からは下書きへ（提出した額・店の共通の曜日設定は変えない） */
   budPinLegacyMonth(b, _ymStr);   /* v730: 月データを持たない過去月を、上書き前にその月へ固定 */
   budPinCurrentMonth(b, _ymStr);  /* v759: 当月の表示値を確実に退避 */
   b.dow=_bbDow; // 直近の曜日設定を既定テンプレートとして更新
@@ -38667,6 +39400,32 @@ function bbSave(){
   var _mtot=Math.round(daysOfYm(_ymStr).reduce(function(a,dd){return a+dayBudgetFor(_bv,dd.date);},0));
   showToast(_ymStr.replace('-','年')+'月の予算を保存しました（月間 $'+_mtot.toLocaleString()+'）','success');
   renderPage('budget'); setTimeout(function(){ bbRecalcDow(); bbDayTotal(); }, 60);
+}
+/* v1245：2027 年からの月の下書き保存（bbSave の中・v1101 の守りの入力画面のまま）。下書きは months[年月].draft だけに書く */
+function _bq27SaveDraftIn(budgets, b, ym){
+  var days={}, any=false;
+  document.querySelectorAll('.bb-day').forEach(function(inp){
+    var v=inp.value;
+    if(v!==''&&!isNaN(parseFloat(v))&&parseFloat(v)>=0){ days[inp.getAttribute('data-date')]=parseFloat(v); any=true; }
+  });
+  var g=function(id){ var el=document.getElementById(id); return el?String(el.value||''):((_bbR&&_bbR[id==='bb-r-basis'?'basis':'focus'])||''); };
+  var ts=Date.now();
+  var dr={ dow:JSON.parse(JSON.stringify(_bbDow||emptyDow())), days:(any?days:null), rationale:{ basis:g('bb-r-basis').trim(), focus:g('bb-r-focus').trim() }, at:nowJP(), by:myName(), ts:ts };
+  b.months=b.months||{};
+  var m=Object.assign({}, b.months[ym]||{}); m.draft=dr; delete m._pinned; b.months[ym]=m;
+  var _sv=saveBudgets(budgets);
+  var _vf=verifyBudgetSaved(_bbStore, function(x){ var mm=x&&x.months&&x.months[ym]; return !!(mm&&mm.draft&&mm.draft.ts===ts); });
+  if(_sv===false || !_vf.ok){
+    _bbDirty=true;
+    try{ if(typeof _lsNoteSaveFailure==='function') _lsNoteSaveFailure('budgets_v2'); }catch(e){}
+    showToast(t('下書きを保存できませんでした（','Could not save the draft (')+(_vf.reason||t('保存に失敗','save failed'))+t('）。入力は画面に残っています。もう一度「下書き保存」を押してください。','). Your input is still on screen. Press “Save draft” again.'),'danger');
+    return false;
+  }
+  bbClearDirty();
+  var _amt=bq27Amount(_bbStore, ym, bq27Work(b, ym));
+  showToast(_bq27YmL(ym)+t(' の下書きを保存しました',' draft saved')+(_amt!=null?('（'+_bq27Money(_amt)+'）'):'')+t('。まだ提出していません（GM への知らせはありません）。','. Not submitted (the GM is not notified).'),'success');
+  renderPage('budget'); setTimeout(function(){ try{ bbRecalcDow(); bbDayTotal(); }catch(e){} }, 60);
+  return true;
 }
 /* ===== 曜日別予算エディタ ===== */
 var dowEditState = null; // {storeId, dow, seg}
@@ -42245,7 +43004,7 @@ function monthGuestBudget(storeId, offset){
   var gd=budgetGuestsMonthly(storeId,'dinner',offset);
   var gt=budgetTakeoutMonthly(storeId,offset);
   if(gl!=null || gd!=null || gt!=null) return (gl||0)+(gd||0)+(gt||0);
-  var d=new Date(); d.setMonth(d.getMonth()+(offset||0));
+  var d=new Date(); d=new Date(d.getFullYear(), d.getMonth()+(offset||0), 1);   /* v1245：月末の日の繰り上がりをしない */
   var ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
   var segs=getSegments(getBudgetForMonth(storeId, ym));
   /* v932: 区分別モードの側も揃える。テイクアウトは orders で持つ（segSales と同じ）。 */
@@ -51201,7 +51960,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1244';
+const APP_VERSION = '1245';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -76116,7 +76875,7 @@ function bqStageState(q, cfg){
   var st={};
   /* ① 予算コミット */
   var cm=0, tot=sids.length;
-  sids.forEach(function(sid){ try{ var b=getQBudget(sid,qq&&qq.y,qq&&qq.q); if(b&&b.status==='committed') cm++; }catch(e){} });
+  sids.forEach(function(sid){ try{ var b=(typeof getQBudgetView==='function'?getQBudgetView:getQBudget)(sid,qq&&qq.y,qq&&qq.q); if(b&&b.status==='committed') cm++; }catch(e){} });   /* v1245 */
   st.budget={ done:tot>0&&cm===tot, n:cm, tot:tot,
     msg: tot? (cm+' / '+tot+' 店がコミット済み') : '対象店舗がありません' };
   /* ② 実績（四半期の月が経過しているか） */
@@ -119858,7 +120617,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
      自動の保存（AUTO_SOURCES：Toast・期間の取り込み・天気・予算の印の移し替え）は止めない */
   function roNow(){ try{ return gestureOn(); }catch(e){ return false; } }
   var RO_WRAP = ['saveDailyActual','saveDayMemo','bbSave','saveEvent','deleteEvent','saveDow','saveSeg','saveDayBudget','saveBasis','deleteBasis',
-    'submitBudget','_reviewBeforeSubmit','_saveRationaleDraft','_doSubmitBudget','approveBudgetSeg','rejectBudgetSeg','reopenBudget'];
+    'submitBudget','_reviewBeforeSubmit','_saveRationaleDraft','_doSubmitBudget','approveBudgetSeg','rejectBudgetSeg','reopenBudget','bq27SubmitMonths'];
   RO_WRAP.forEach(function(n){
     try{
       var o = W[n]; if (typeof o !== 'function') return;

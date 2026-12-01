@@ -57,6 +57,10 @@ function app(now) {
   vm.createContext(c);
   vm.runInContext(FNS.map(fnSrc).join('\n') + '\n' + ['_tipRateSlotUsed'].map(n => { try { return fnSrc(n); } catch (e) { return ''; } }).join('\n') + `
     Date.now = function(){ return ${now}; };
+    /* 端末の時計は 1 つ：引数なしの new Date() も同じ時刻に（前は本物の今の時刻のままで、isThreeMonths が初回勤務から 3 か月を本物の今日で見ていた。
+       2026-12-01 UTC を過ぎると、2026-09-01 に初めて働いた人が 3 か月を過ぎたことになり 100% で落ちていた） */
+    Date = (function (R) { function D() { if (!(this instanceof D)) return new R(D.now()).toString(); return arguments.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(arguments))))() : new R(D.now()); }
+      D.prototype = R.prototype; D.now = R.now; D.UTC = R.UTC; D.parse = R.parse; return D; })(Date);
     var TIP_RATE_WEIGHT_START = ${JSON.stringify(START || '2026-10-16')};
     var TIP_SL_SPLIT_END = '2026-08-01';
     var TIP_DEC_DAY_AHEAD = ${AHEAD || 31}, TIP_DEC_CLOCK_DAYS = ${CLOCK || 400};
