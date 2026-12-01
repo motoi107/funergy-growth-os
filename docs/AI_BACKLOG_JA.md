@@ -5,7 +5,7 @@
 
 1. 済（Claude・ブランチ `claude/career-settings-1246`）：棚卸しの任意順・キャリア設定（CEO・GM）・Q4 の正式フロー（本人評価 → G3 以上 → GM か CEO）・成長カルテの適用期間と点の区別・役割ガイドの公開（`docs/CAREER_SETTINGS_Q4_V1246_JA.md`）。
 2. 済（Claude）：UI案108（https://claude.ai/artifact/CJBENUh98FAR2XxVyk8WF5 ）＝提案だけ。
-3. 次：PR → Codex → Moto さんがマージ → `deploy/career-q4-v1246/手順.md`（SQL → 関数 → アプリ 1246）→ 本部で「今の記録から写す」と「確認が必要」の人を直す。
+3. 次：PR #250 → Codex → Moto さんがマージ → `deploy/career-q4-v1246/手順.md`（SQL → 関数 → アプリ 1246）→ 本部で「今の記録から写す」と「確認が必要」の人を直す。
 3b. あとで：v1208 の e2e（`tests/e2e-cs4/`）を本人評価の流れに書き直すか外す・v1223 の e2e の OJT の課題の合成データ（main でも 4 つ NG）。
 4. 決める（Moto さん）：UI案108 の画面の構成（決まったら全面の作り直し）・G2 の本人評価も 122 項目でよいか（配点 0 のカテゴリーを外すか）・期中に系統が変わる人（G → S）の賞与の区間（今は期末の評価表の系統だけ）。
 
