@@ -2923,7 +2923,8 @@ export function createHandler(deps) {
     const asg = await cs4Read('csq4_assign?emp_id=eq.' + id + per + '&select=system,grade,type,ver,updated_at,by_name');
     if (asg === null) return { ...base, nosql: true };
     const [evs, reqs, hist] = await Promise.all([
-      rest('csq4_evals?emp_id=eq.' + id + per + '&select=id,rev,status,system,grade,type,version,shared,shared_at,confirmed_at,confirmed_by_name,closed_at,note,returned_at,returned_by_name,submitted_at,submitted_by_name,' + CS4_SELF_COLS + '&order=rev.desc&limit=50'),
+      cs4RestSelf('csq4_evals?emp_id=eq.' + id + per + '&select=id,rev,status,system,grade,type,version,shared,shared_at,confirmed_at,confirmed_by_name,closed_at,note,returned_at,returned_by_name,submitted_at,submitted_by_name,' + CS4_SELF_COLS + '&order=rev.desc&limit=50',
+        'csq4_evals?emp_id=eq.' + id + per + '&select=id,rev,status,system,grade,type,version,shared,shared_at,confirmed_at,confirmed_by_name,closed_at&order=rev.desc&limit=50'),
       rest('csq4_reqs?emp_id=eq.' + id + per + '&select=id,eval_id,item_id,kind,note,status,answer,created_at,answered_at,answered_by_name&order=id.desc&limit=500'),
       rest('csq4_hist?emp_id=eq.' + id + '&kind=in.(lss_emp,lss_history,lss_requests)&select=' + CS4_HIST_COLS + '&order=id.desc&limit=200'),
     ]);
@@ -2965,8 +2966,9 @@ export function createHandler(deps) {
     const ids = ppl.map(p => p.id), E = new Map(), R = new Map();
     for (let i = 0; i < ids.length; i += 150) {
       const part = ids.slice(i, i + 150);
-      const evs = await rest('csq4_evals?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&status=in.(draft,submitted,returned,published)&emp_id=' + encodeURIComponent(IN(part))
-        + '&select=id,emp_id,rev,status,system,grade,type,result,ver,shared_at,updated_at,updated_by_name,confirmed_at,self_state,self_submitted_at,return_to,submitted_at,submitted_by_name&limit=2000');
+      const q0 = 'csq4_evals?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&status=in.(draft,submitted,returned,published)&emp_id=' + encodeURIComponent(IN(part))
+        + '&select=id,emp_id,rev,status,system,grade,type,result,ver,shared_at,updated_at,updated_by_name,confirmed_at';
+      const evs = await cs4RestSelf(q0 + ',self_state,self_submitted_at,return_to,submitted_at,submitted_by_name&limit=2000', q0 + '&limit=2000');
       for (const r of (Array.isArray(evs) ? evs : [])) { const k = String(r.emp_id); if (!E.has(k)) E.set(k, []); E.get(k).push(r); }
       const rq = await rest('csq4_reqs?period=eq.' + encodeURIComponent(CS4_PERIOD) + '&status=eq.open&emp_id=' + encodeURIComponent(IN(part)) + '&select=emp_id&limit=5000');
       for (const r of (Array.isArray(rq) ? rq : [])) R.set(String(r.emp_id), (R.get(String(r.emp_id)) || 0) + 1);
@@ -2994,7 +2996,7 @@ export function createHandler(deps) {
     const p = cs4Person(C, b.emp);
     const id = encodeURIComponent(p.id), per = '&period=eq.' + encodeURIComponent(CS4_PERIOD);
     const [evs, reqs, log] = await Promise.all([
-      rest('csq4_evals?emp_id=eq.' + id + per + '&select=' + CS4_EV_COLS + ',' + CS4_SELF_COLS + '&order=rev.desc&limit=50'),
+      cs4RestSelf('csq4_evals?emp_id=eq.' + id + per + '&select=' + CS4_EV_COLS + ',' + CS4_SELF_COLS + '&order=rev.desc&limit=50', 'csq4_evals?emp_id=eq.' + id + per + '&select=' + CS4_EV_COLS + '&order=rev.desc&limit=50'),
       rest('csq4_reqs?emp_id=eq.' + id + per + '&select=id,eval_id,item_id,kind,note,status,answer,created_at,created_by_name,answered_at,answered_by_name&order=id.desc&limit=500'),
       rest('csq4_log?emp_id=eq.' + id + per + '&select=id,at,eval_id,action,by_name,by_role,detail&order=id.desc&limit=200'),
     ]);
@@ -3190,6 +3192,11 @@ export function createHandler(deps) {
 
   // ================================================================ v1246：本人評価（2026 Q4 の正式フロー）
   const CS4_SELF_COLS = 'self_entries,self_state,self_ver,self_result,self_saved_at,self_submitted_at,self_submitted_by_name,return_to';
+  // 本人評価の列（v1246 の SQL）がまだ無い DB では、前の列だけで読む（どの順で入れても壊れない）
+  async function cs4RestSelf(withSelf, without) {
+    try { return await rest(withSelf); }
+    catch (e) { if (e && (e.status === 400 || e.status === 404) && without) return rest(without); throw e; }
+  }
   const cs4SelfBrief = r => { const x = obj(r) || {}; return { state: x.state || null, total: x.total ? x.total.display : null, counts: obj(x.counts) || null }; };
   async function cs4Applied(emp) {
     const rows = await cs4Read('career_settings?emp_id=eq.' + encodeURIComponent(emp) + '&status=eq.active&select=starts,ends,system,grade,axis,needs_check&order=starts.asc&limit=200');

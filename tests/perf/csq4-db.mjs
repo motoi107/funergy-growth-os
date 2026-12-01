@@ -64,7 +64,7 @@ export async function createCsq4Db() {
       return J(r.rows[0].j);
     } catch (e) {
       const c = String(e.code || '');
-      return J({ code: c, message: String(e.message || e) }, c.startsWith('22') || c === 'P0001' ? 400 : c === '23505' ? 409 : 500);
+      return J({ code: c, message: String(e.message || e) }, c.startsWith('22') || c === 'P0001' || c === '42703' ? 400 : c === '23505' ? 409 : 500);
     }
   }
   return { db, handle, stats };
