@@ -258,17 +258,14 @@ function csApp(o = {}) {
 }
 const ROW = (emp, name, o = {}) => Object.assign({ emp, name, store: 'OFFICE', title: '', role: 'office', grade: 'G3', out: false, suggest: null, assign: null, open: null, published: null, reqs: 0, can: { assign: true } }, o);
 
-test('employee master Q4 box: shows today and the title suggestion; nothing changes until pressed; saves with the version; refuses while open', async () => {
+/* v1246（Moto さん 12/1「キャリア設定に一本化」）：従業員マスターの Q4 の欄は読むだけ。評価表・等級・担当軸は人材管理 › キャリア設定（CEO・GM）。
+   v1243 のこの欄の保存・肩書の候補の試験は v1246 の形（見るだけ・キャリア設定への入口）に書き直した */
+test('employee master Q4 box (v1246): read-only — today, the stage and the permission preview; no saving here; title changes call nothing', async () => {
   const S = csApp();
   let rows = [ROW('E-AL', 'Ada Lead', { suggest: { system: 'S_OFFICE', grade: 'S3', type: null, from: 'dept' } }),
     ROW('E-1', 'Kai One', { assign: { system: 'G', grade: 'G2', type: 'Server中心', ver: 4, at: '2026-11-20T00:00:00Z', by_name: 'Gina Manager' }, role: 'crew' })];
   S.c._reply = p => {
     if (p.action === 'cs4_roster') return { ok: true, j: { period: '2026-Q4', rows } };
-    if (p.action === 'cs4_assign') {
-      const it = p.items[0];
-      rows = rows.map(r => r.emp === it.emp ? Object.assign({}, r, { assign: { system: it.system, grade: it.grade, type: it.type, ver: (r.assign ? r.assign.ver : 0) + 1, at: '2026-11-30T00:00:00Z', by_name: 'Gina Manager' } }) : r);
-      return { ok: true, j: { ok: true, rows: [] } };
-    }
     if (p.action === 'cs4_me') return { ok: true, j: { state: 'none' } };
     return { status: 400, error: 'unknown_action' };
   };
@@ -281,65 +278,52 @@ test('employee master Q4 box: shows today and the title suggestion; nothing chan
 
   await F.eb.open('E-AL', 'Accounting Leader', '経理'); await settle(8);
   let h = S.box();
-  assert.match(h, /Career Score 2026 Q4/); assert.match(h, /今：<b>未設定<\/b>/);
-  assert.match(h, /肩書「Accounting Leader」の候補/);
+  assert.match(h, /Career Score 2026 Q4/); assert.match(h, /今の評価表：<b>未設定<\/b>/);
+  assert.match(h, /「人材管理 › キャリア設定」で決めます（CEO・GM）/);
   assert.match(h, /承認のルートでは「S Office S3 だけ」と「S Office S1〜S3 以上」/, 'permission preview from the suggestion');
-  F.eb.save(); await settle(8);
-  assert.deepEqual(S.calls.filter(x => x.action === 'cs4_assign').map(x => x.items), [[{ emp: 'E-AL', system: 'S_OFFICE', grade: 'S3', type: null, expect: 0 }]]);
-  h = S.box();
-  assert.match(h, /今：S Office・経理・人事 · S3/);
+  assert.doesNotMatch(h, /<select|Q4 の評価表を保存|の候補：/, 'no editing in the employee master');
 
-  // 肩書を変えても系統は変わらない（候補だけ）。押すと欄だけ変わる（保存はまだ）
+  // 肩書を変えても何も呼ばない・何も変わらない
   const n0 = S.calls.length;
   F.eb.title('Office Manager', '経理');
-  h = S.box();
-  assert.match(h, /肩書「Office Manager」の候補：<b>S Office・経理・人事 · S4<\/b>/);
-  assert.match(h, /S Office・経理・人事 S4 にする/);
   assert.equal(S.calls.length, n0, 'no call by a title change');
-  F.eb.useSug();
-  assert.match(S.box(), /<option value="S4" selected>/);
-  F.eb.save(); await settle(8);
-  assert.deepEqual(S.calls.filter(x => x.action === 'cs4_assign').at(-1).items, [{ emp: 'E-AL', system: 'S_OFFICE', grade: 'S4', type: null, expect: 1 }], 'the version from the row');
+  assert.match(S.box(), /今の評価表：<b>未設定<\/b>/);
 
-  // G の人：担当型が要る・グレード履歴（Q4）が見える
+  // G の人：今の評価表（だれが・いつ）
   await F.eb.open('E-1', 'Crew', ''); await settle(8);
   h = S.box();
-  assert.match(h, /今：G（店舗） · G2 · Server中心/);
-  assert.match(h, /2026-11-15/); assert.match(h, /G1 → G2/);
-  F.eb.set('grade', 'G3'); F.eb.set('type', ''); h = S.box();
-  assert.match(h, /等級と担当型を選んでください/);
-  // 評価中は変えない
+  assert.match(h, /今の評価表：<b>G（店舗） · G2 · Server中心<\/b>/);
+  assert.match(h, /Gina Manager/);
+  // 評価中は段階を出す
   rows = rows.map(r => r.emp === 'E-1' ? Object.assign({}, r, { open: { status: 'draft' } }) : r);
   F.eb.reload(); await settle(8);
-  h = S.box();
-  assert.match(h, /評価中（入力中）なので変えられません/);
-  assert.doesNotMatch(h, /Q4 の評価表を保存/);
-  // 関数が open で断ったとき
-  rows = rows.map(r => r.emp === 'E-1' ? Object.assign({}, r, { open: null }) : r);
-  S.c._reply = (p => { const f = S.c._reply; return q => q.action === 'cs4_assign' ? { status: 409, error: 'open' } : f(q); })();
-  F.eb.reload(); await settle(8);
-  F.eb.set('type', 'Kitchen中心'); F.eb.save(); await settle(8);
-  assert.ok(S.toasts.some(t => /評価中のため変えられません/.test(t[0])), JSON.stringify(S.toasts));
+  assert.match(S.box(), /評価：/);
+  assert.equal(S.calls.filter(x => x.action === 'cs4_assign').length, 0, 'nothing saved from the employee master');
 });
 
-test('employee master Q4 box: only the GM and CEO; read-only rows say so', async () => {
+test('employee master Q4 box (v1246): only the GM and CEO; the button goes to the career settings', async () => {
   const A = csApp({ role: 'am', user: 'Ami Area' });
   A.c._reply = () => ({ ok: true, j: { rows: [] } });
   await A.c.FUNERGY_CS4.eb.open('E-AL', 'Accounting Leader', ''); await settle(8);
   assert.equal(A.box(), '', 'an AM gets no box');
   assert.equal(A.calls.length, 0);
   const G = csApp();
+  const opened = [];
+  G.c.FUNERGY_CSET = { open: emp => opened.push(emp) };
   G.c._reply = p => p.action === 'cs4_roster' ? { ok: true, j: { rows: [ROW('E-AL', 'Ada Lead', { can: {} })] } } : { status: 400 };
   await G.c.FUNERGY_CS4.eb.open('E-AL', 'Accounting Leader', ''); await settle(8);
-  assert.match(G.box(), /見るだけ（変えられるのは GM・CEO）/);
+  assert.match(G.box(), /FUNERGY_CSET\.open\('E-AL'\)/);
+  assert.match(G.box(), /キャリア設定で変える/);
   assert.doesNotMatch(G.box(), /Q4 の評価表を保存/);
+  G.c.FUNERGY_CS4.eb.save(); await settle(8);
+  assert.equal(G.calls.filter(x => x.action === 'cs4_assign').length, 0, 'save does not write when the career settings exist');
 });
 
-test('the page wires the box into the employee master and the Career Score list points there', () => {
+test('the page wires the box into the employee master and the Career Score list points to the career settings', () => {
   assert.match(html, /id="e-cs4-box"/);
   assert.match(html, /FUNERGY_CS4\.eb\.open\(e\.id, e\.title\|\|'', e\.career\|\|''\)/);
-  assert.match(html, /FUNERGY_CS4\.eb\.title\(title,/);
-  assert.match(CS4, /（従業員マスター）<\/button>/);
+  assert.match(CS4, /（キャリア設定）<\/button>/);
+  assert.match(CS4, /if \(window\.FUNERGY_CSET\) \{ FUNERGY_CSET\.open\(String\(r\.emp\)\); return; \}/);
   assert.doesNotMatch(CS4, /提案のまま評価表を決める（' \+ bulk\.length/);
   const av = (html.match(/\nconst APP_VERSION = '(\d+)';/) || [])[1];
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');

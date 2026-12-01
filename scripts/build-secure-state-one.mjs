@@ -1,6 +1,6 @@
 // secure-state を Supabase の編集画面に 1 回で貼れる 1 ファイルにする（v1192 から：handler.mjs が labor.mjs・labor-core.gen.mjs を読むため。
 // Career Score Q4 の段階 3-1 から csq4.gen.mjs も）。
-//   node scripts/build-secure-state-one.mjs            → deploy/career-score-q4-server/4_関数_secure-state_index.ts を書く（段階 3-1 から。v1192・v1193・v1195・v1197・v1207 の 1 ファイルは渡したときのまま・試験が sha256 で固定）
+//   node scripts/build-secure-state-one.mjs            → OUT（今は deploy/career-q4-v1246/3_関数_secure-state_index.ts）を書く（前の版の 1 ファイルは渡したときのまま・試験が sha256 で固定）
 //   node scripts/build-secure-state-one.mjs --check    → 今のソースから作ったものとファイルが同じか（違えば 1 で終わる）
 // つなぎ方：labor-core.gen.mjs → labor.mjs → csq4.gen.mjs → handler.mjs の順に、相対の import の行だけを外して並べ、最後に起動の行（index.ts と同じ）。
 // ファイルの一番外の名前が重なれば止める（重なると Deno で読めない）：起動の行を外したものを node --check で確かめる
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = 'supabase/functions/secure-state/';
 export const PARTS = ['labor-core.gen.mjs', 'labor.mjs', 'csq4.gen.mjs', 'handler.mjs'];
-export const OUT = 'deploy/s-grade-perm-v1243/3_関数_secure-state_index.ts';   // v1243（S の等級の列・pv_get の scol）から（キャリア・育成 A-2 の 1 ファイルは渡したときのまま・sha256 で固定）
+export const OUT = 'deploy/career-q4-v1246/3_関数_secure-state_index.ts';   // v1246（キャリア設定 cs_set_*・Q4 の本人評価 cs4_self_*）から（v1243 と A-2 の 1 ファイルは渡したときのまま・sha256 で固定）
 export const TAIL = '\n// ---- 起動（supabase/functions/secure-state/index.ts と同じ）\nDeno.serve(createHandler({ env: (key: string) => Deno.env.get(key) }));\n';
 const IMPORT_RE = /^import \{[^}]*\} from '\.\/[a-z0-9.-]+\.mjs';\n/gm;
 
@@ -26,7 +26,7 @@ export function build(root = ROOT) {
     if (/^import\s/m.test(body)) throw new Error(f + ' has an import this script does not join');
     chunks.push('// ==== ' + DIR + f + ' ====\n' + body.replace(/\n*$/, '\n'));
   }
-  const head = '// secure-state の 1 ファイル（v1243：画面の表示の S の等級の列＝pv_get の scol・pv_full の sok と sasg。育成計画・OJT（gp_*）・Career Score Q4（cs4_*）とそれより前の頼みもそのまま）：Supabase › Edge Functions › secure-state に、このファイルの中身をそのまま貼って Deploy（Verify JWT は OFF のまま）。\n'
+  const head = '// secure-state の 1 ファイル（v1246：キャリア設定＝cs_set_*・2026 Q4 の本人評価と承認＝cs4_self_*・cs4_act の差し戻し。v1243 の S の等級の列・育成計画・OJT（gp_*）・Career Score Q4（cs4_*）とそれより前の頼みもそのまま）：Supabase › Edge Functions › secure-state に、このファイルの中身をそのまま貼って Deploy（Verify JWT は OFF のまま）。\n'
     + '// 作り方：node scripts/build-secure-state-one.mjs（' + PARTS.map(p => DIR + p).join(' → ') + ' を import の行だけ外して並べる）。手で直さない。\n';
   const out = head + chunks.join('\n') + TAIL;
   syntaxCheck(out);

@@ -60,6 +60,7 @@ test('the one-file answers like the module (gp_* before the SQL, and an older ac
     };
     for (const body of [{ action: 'gp_me' }, { action: 'gp_roster' }, { action: 'gp_copy' }, { action: 'gp_plan_save', emp: 'E-1', f: { system: 'G', grade: 'G1', type: 'Kitchen中心' } }, { action: 'cs4_me' }, { action: 'pull', keys: [] }]) {
       const a = await ask(mod.createHandler, body), b = await ask(createHandler, body);
+      delete b[1].cs4self; delete b[1].csset;   // v1246 から handler は cs4self:1・csset:1 も付ける（A-2 の 1 ファイルは付けない）
       assert.deepEqual(a, b, body.action);
       assert.equal(a[1].gpfn, 1, body.action);
     }

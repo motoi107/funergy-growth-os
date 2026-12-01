@@ -131749,7 +131749,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       if (!pub || !pub.shared) return h + '<div class="cs4-note">2026 Q4 の確定した評価はまだありません（確定・公開したあとに見られます）。</div></div>';
       return h + '<div class="cs4-note">確定・公開' + (pub.confirmed_at ? '（' + esc(hst(pub.confirmed_at).slice(0, 10)) + '）' : '') + '</div>' + sharedHtml(pub.shared, null, false, []) + '</div>';
     }
-    h += '<div class="cs4-note">今期の評価表：<b>' + (asg ? sysLine(asg) : 'まだ決めていません（「Career Score」→「今期の評価」で GM・CEO が決めます）') + '</b></div>';
+    h += '<div class="cs4-note">今期の評価表：<b>' + (asg ? sysLine(asg) : 'まだ決めていません（人材管理 › キャリア設定で CEO・GM が決めます）') + '</b></div>';
     if (asg && asg.system === 'G' && asg.grade === 'G1') h += '<div class="cs4-note">G1 は育成の目安（スキルレベル）です。G2 以上の正式な Career Score の査定には含めません。</div>';
     var x = fromRow(asg, pubSum(pub), op), code = x.ok ? 'ok' : x.code;
     if (pub) {
