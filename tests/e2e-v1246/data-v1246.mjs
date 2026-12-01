@@ -43,5 +43,22 @@ put('store_ingredients', { F02: [10001, 10002, 10003, 10004, 10005, 10006, 10007
 drop(/^(inv_count_|inv_top_|inv_order_|inv_price_)(F01|F02)_/);
 drop(/^(inv_hist_|spl_inv_hist_)(F01|F02)(_|$)/);
 
+// ---- キャリア設定・Q4 の正式フロー（本人評価 → 担当管理者 → GM か CEO）----
+// ・店長（Uma Doi・F02）を GM・CEO が確かめた G3（自分の店の G2 を採点する）。CEO・GM の manager_auth（関数がこれで本部を決める）。
+// ・F02 の 2 人を Crew Leader（G2）に：本人評価をする人（g2a）と、期中に G3 に上がる人（g2b）。
+const T = D.tables, L = D.login, emp = T.employees;
+const sl = emp.find(e => String(e.id) === L.slId);
+T.wr_people = (T.wr_people || []).filter(r => String(r.emp_id) !== L.slId);
+T.wr_people.push({ emp_id: L.slId, name: sl.name, role: 'staff', grade: 3, stores: [L.slStore], chef: false, confirmed_by: 'e2e', confirmed_at: '2026-11-20T00:00:00Z' });
+T.manager_auth = (T.manager_auth || []).filter(r => ![L.ceoId, L.gmId].includes(String(r.emp_id)));
+for (const [k, r] of [[L.ceoId, 'ceo'], [L.gmId, 'gm']]) T.manager_auth.push({ id: 'ma-' + k, emp_id: k, role: r, email: k + '@example.invalid', name: emp.find(e => String(e.id) === k).name });
+const f02 = emp.filter(e => e.data && e.data.store === 'F02' && String(e.id) !== L.slId && e.data.status !== '退職' && e.data.role === 'crew');
+if (f02.length < 2) throw new Error('need two crew in F02');
+const pick = (e, title) => { e.data.title = title; e.title = title; return e; };
+const a = pick(f02[0], 'Crew Leader'), b = pick(f02[1], 'Crew Leader');
+L.g2a = a.name; L.g2aId = String(a.id); L.g2b = b.name; L.g2bId = String(b.id);
+// 前の制度のグレード履歴（Q3 以前の記録。キャリア設定で直しても変えない）
+put('grade_hist', { [L.g2bId]: { recs: [{ id: 'q3rec', d: '2026-06-30', g: 'G2', from: 'G1', start: false, src: 'promo', by: 'e2e', at: '2026-06-30T00:00:00Z', note: 'Q3 の昇格' }], name: b.name, _at: 1 } });
+
 fs.writeFileSync(OUT, JSON.stringify(D));
 console.log('ok', OUT);

@@ -129869,6 +129869,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     + '.cs4-sf-sc button b{display:block;font-size:16px}.cs4-sf-sc button.on{background:var(--accent);color:#fff;border-color:var(--accent)}.cs4-sf-sc button:disabled{opacity:.6;cursor:default}'
     + '.cs4-sf-bar{position:sticky;bottom:0;z-index:2;background:var(--surface);border-top:1px solid var(--border);padding:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}'
     + '.cs4-sf-it textarea{width:100%;box-sizing:border-box;margin-top:6px}'
+    + '@media (min-width:768px){.cs4-sf-bar{padding-right:170px}}'   /* 右下のチャットのボタンに「提出」が隠れない */
     + '</style>';
 
   /* ---------------------------------------------------------------- ページ */
@@ -129979,7 +129980,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   function rowActs(r){
     var i = ref(r.emp), st = rowSt(r), can = r.can || {}, a = [];
     if (can.assign && !r.open) a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.asg(' + i + ')">' + (r.assign ? '評価表を変える' : '評価表を決める') + '（キャリア設定）</button>');   /* v1243 / v1246：キャリア設定へ */
-    if (r.open) a.push('<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.open(' + i + ')">' + (st === 'submitted' && can.confirm ? '確認する' : (can.score ? '再開' : '開く')) + '</button>');
+    if (r.open) a.push('<button class="btn btn-primary btn-sm" onclick="FUNERGY_CS4.h.open(' + i + ')">' + (st === 'submitted' && can.confirm ? '最終承認を確認する' : (can.score ? (stgOf(r.open) === 'self' || stgOf(r.open) === 'returned_self' ? '開く（本人入力中）' : '評価する') : '開く')) + '</button>');
     else if (r.published) {
       a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.open(' + i + ')">開く</button>');
       if (can.score && r.assign && !r.out) a.push('<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.reeval(' + i + ')">再評価を作成</button>');
@@ -130351,7 +130352,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     var d = cu.d, p = d.person || {}, ev = cu.ev;
     var top = '<div class="cs4-card" id="cs4-top"><div class="cs4-acts" style="align-items:center">' + back
       + '<b style="font-size:15px">' + esc(p.name || '') + '</b><span class="cs4-note">' + esc(p.store || '') + (p.title ? ' · ' + esc(p.title) : '') + '</span>'
-      + (ev ? '<span class="cs4-note">' + sysLine(ev) + '</span>' + chip(ev.status, ev.shared_at && ev.status !== 'published' ? '· 本人に共有中' : '') + '<span class="cs4-note">第 ' + esc(ev.rev) + ' 版</span>' : '')
+      + (ev ? '<span class="cs4-note">' + sysLine(ev) + '</span>' + stgChip(stgOf(ev)) + (ev.shared_at && ev.status !== 'published' ? ' <span class="cs4-note">本人に共有中</span>' : '') + '<span class="cs4-note">第 ' + esc(ev.rev) + ' 版</span>' : '')
       + '<span id="cs4-save" style="margin-left:auto">' + chipHtml() + '</span></div></div>';
     if (!ev) return top + startPanel();
     var ban = '';
@@ -132037,13 +132038,13 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     var L = S.list, mig = L.migrated || [], notMig = (L.people || []).filter(function(p){ return !p.out && mig.indexOf(p.id) < 0 && !rowsOf(p.id).length; }).length;
     var nCheck = (L.people || []).filter(function(p){ return flags(p.id).check; }).length;
     var h = '';
-    if (notMig) h += '<div class="alert alert-warning" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1">' + esc(T('まだ写していない人が ' + notMig + ' 人います（グレード履歴と 2026 Q4 の評価表から。人ごとに 1 回だけ・二重になりません）。', notMig + ' people are not copied yet (from grade history and the 2026 Q4 form; once per person).')) + '</span><button class="btn btn-primary btn-sm" onclick="FUNERGY_CSET.h.migrate()"' + (S.busy ? ' disabled' : '') + '>' + esc(T('今の記録から写す', 'Copy from current records')) + '</button></div>';
+    if (notMig && !mig.length) h += '<div class="alert alert-warning" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1">' + esc(T('まだ写していない人が ' + notMig + ' 人います（グレード履歴と 2026 Q4 の評価表から。人ごとに 1 回だけ・二重になりません）。', notMig + ' people are not copied yet (from grade history and the 2026 Q4 form; once per person).')) + '</span><button class="btn btn-primary btn-sm" onclick="FUNERGY_CSET.h.migrate()"' + (S.busy ? ' disabled' : '') + '>' + esc(T('今の記録から写す', 'Copy from current records')) + '</button></div>';
     if (nCheck) h += '<div class="alert alert-info" style="cursor:pointer" onclick="FUNERGY_CSET.h.f(\'check\')">' + esc(T('確認が必要な人：' + nCheck + ' 人（開始日・等級・担当軸が記録から決まらなかった人）', 'Needs a check: ' + nCheck + ' (start date, grade or axis could not be found in the records)')) + '</div>';
     if (S.msg) h += '<div class="alert alert-success">' + esc(S.msg) + '</div>';
     var stores = []; (L.people || []).forEach(function(p){ if (p.store && stores.indexOf(p.store) < 0) stores.push(p.store); }); stores.sort();
     var chip = function(k, ja, en){ return '<button class="btn btn-sm ' + (S.f === k ? 'btn-primary' : 'btn-secondary') + '" onclick="FUNERGY_CSET.h.f(\'' + k + '\')">' + esc(T(ja, en)) + '</button>'; };
-    h += '<div class="card" style="padding:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input id="cset-q" type="search" placeholder="' + esc(T('氏名で探す', 'Search by name')) + '" value="' + esc(S.q) + '" oninput="FUNERGY_CSET.h.q(this.value)" style="flex:1;min-width:160px">'
-      + '<select onchange="FUNERGY_CSET.h.store(this.value)"><option value="">' + esc(T('全店舗', 'All stores')) + '</option>' + stores.map(function(s){ return '<option' + (S.store === s ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select>'
+    h += '<div class="card" style="padding:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input id="cset-q" class="form-input" type="search" placeholder="' + esc(T('氏名で探す', 'Search by name')) + '" value="' + esc(S.q) + '" oninput="FUNERGY_CSET.h.q(this.value)" style="flex:1;min-width:160px;margin:0">'
+      + '<select class="form-select" style="width:auto;margin:0" onchange="FUNERGY_CSET.h.store(this.value)"><option value="">' + esc(T('全店舗', 'All stores')) + '</option>' + stores.map(function(s){ return '<option' + (S.store === s ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select>'
       + chip('', '全員', 'All') + chip('check', '確認が必要', 'Needs a check') + chip('none', '未設定がある', 'Has a gap') + chip('mid', '期中の変更', 'Mid-period change') + '</div>';
     var sp = phone(), showList = !sp || !S.sel;
     h += '<div class="cset-wrap">';
@@ -132105,12 +132106,12 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     var f = S.form, g = GRADES[f.system] || [], ax = f.system === 'G' ? axes(f.grade) : [];
     var prev = f.id ? null : rowsOf(p.id).filter(function(r){ return r.starts < f.starts && (!r.ends || r.ends >= f.starts); }).pop();
     var h = '<div class="card" style="margin-top:10px;background:var(--surface2)" id="cset-form"><b>' + esc(f.id ? T('期間を直す', 'Edit the period') : T('期間を追加', 'Add a period')) + '</b><div class="cset-f">'
-      + '<div><label>' + esc(T('開始日', 'Start')) + '</label><input type="date" id="cset-starts" value="' + esc(f.starts) + '" onchange="FUNERGY_CSET.h.fv(\'starts\',this.value)"></div>'
-      + '<div><label>' + esc(T('終了日（含む・空＝在任中）', 'End (inclusive; empty = current)')) + '</label><input type="date" id="cset-ends" value="' + esc(f.ends || '') + '" onchange="FUNERGY_CSET.h.fv(\'ends\',this.value)"></div>'
-      + '<div><label>' + esc(T('評価系統', 'System')) + '</label><select id="cset-system" onchange="FUNERGY_CSET.h.fv(\'system\',this.value)">' + Object.keys(SYS).map(function(k){ return '<option value="' + k + '"' + (f.system === k ? ' selected' : '') + '>' + esc(T(SYS[k], SYS_EN[k])) + '</option>'; }).join('') + '</select></div>'
-      + '<div><label>' + esc(T('等級', 'Grade')) + '</label><select id="cset-grade" onchange="FUNERGY_CSET.h.fv(\'grade\',this.value)">' + g.map(function(k){ return '<option' + (f.grade === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>'
-      + (f.system === 'G' ? '<div><label>' + esc(T('担当軸', 'Axis')) + (f.ends && f.ends < Q0 ? esc(T('（Q4 より前は無くてよい）', ' (optional before Q4)')) : '') + '</label><select id="cset-axis" onchange="FUNERGY_CSET.h.fv(\'axis\',this.value)"><option value="">—</option>' + ax.map(function(k){ return '<option' + (f.axis === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select></div>' : '')
-      + '<div style="grid-column:1/-1"><label>' + esc(T('理由・メモ（記録に残ります）', 'Reason / note (kept in the log)')) + '</label><input type="text" id="cset-reason" maxlength="500" value="' + esc(f.reason || '') + '" oninput="FUNERGY_CSET.h.fv(\'reason\',this.value,1)"></div></div>';
+      + '<div><label>' + esc(T('開始日', 'Start')) + '</label><input class="form-input" type="date" id="cset-starts" value="' + esc(f.starts) + '" onchange="FUNERGY_CSET.h.fv(\'starts\',this.value)"></div>'
+      + '<div><label>' + esc(T('終了日（含む・空＝在任中）', 'End (inclusive; empty = current)')) + '</label><input class="form-input" type="date" id="cset-ends" value="' + esc(f.ends || '') + '" onchange="FUNERGY_CSET.h.fv(\'ends\',this.value)"></div>'
+      + '<div><label>' + esc(T('評価系統', 'System')) + '</label><select class="form-select" id="cset-system" onchange="FUNERGY_CSET.h.fv(\'system\',this.value)">' + Object.keys(SYS).map(function(k){ return '<option value="' + k + '"' + (f.system === k ? ' selected' : '') + '>' + esc(T(SYS[k], SYS_EN[k])) + '</option>'; }).join('') + '</select></div>'
+      + '<div><label>' + esc(T('等級', 'Grade')) + '</label><select class="form-select" id="cset-grade" onchange="FUNERGY_CSET.h.fv(\'grade\',this.value)">' + g.map(function(k){ return '<option' + (f.grade === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>'
+      + (f.system === 'G' ? '<div><label>' + esc(T('担当軸', 'Axis')) + (f.ends && f.ends < Q0 ? esc(T('（Q4 より前は無くてよい）', ' (optional before Q4)')) : '') + '</label><select class="form-select" id="cset-axis" onchange="FUNERGY_CSET.h.fv(\'axis\',this.value)"><option value="">—</option>' + ax.map(function(k){ return '<option' + (f.axis === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select></div>' : '')
+      + '<div style="grid-column:1/-1"><label>' + esc(T('理由・メモ（記録に残ります）', 'Reason / note (kept in the log)')) + '</label><input class="form-input" type="text" id="cset-reason" maxlength="500" value="' + esc(f.reason || '') + '" oninput="FUNERGY_CSET.h.fv(\'reason\',this.value,1)"></div></div>';
     if (GNOTE[f.grade] || f.system === 'PREP') h += '<div class="cs4-note">' + esc(GNOTE[f.grade] || GNOTE.PREP) + '</div>';
     if (prev && !prev.ends) h += '<label class="cs4-note" style="display:block;margin-top:6px"><input type="checkbox" id="cset-endprev"' + (f.endPrev !== false ? ' checked' : '') + ' onchange="FUNERGY_CSET.h.fv(\'endPrev\',this.checked,1)"> ' + esc(T('いまの期間（' + prev.starts + '〜・' + (prev.grade || '') + '）を ' + addDay(f.starts, -1) + ' で終える', 'End the current period (' + prev.starts + '–) on ' + addDay(f.starts, -1))) + '</label>';
     if (f.starts && f.starts < today()) h += '<div class="cs4-note" style="color:#b45309">' + esc(T('過去の日付です。確定済みの評価・賞与は自動では直りません（再評価は今の手順で）。Q3 以前の記録は当時のままです。', 'This is a past date. Confirmed evaluations and bonuses are not changed automatically. Q3 and earlier records stay as they were.')) + '</div>';
