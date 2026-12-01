@@ -344,5 +344,5 @@ test('karte card: Prep shows the evaluation and "対象外"; a mismatched confir
   const m = F.karteCardHtml({ id: 'M1', name: 'M1' }, '2026-Q4');
   assert.ok(m.includes('今期の評価表と違うため') && !m.includes('賞与の ① に使います'));
   const n = F.karteCardHtml({ id: 'N1', name: 'N1' }, '2026-Q4');
-  assert.ok(n.includes('確定・公開した評価はまだありません') && n.includes('「不足」'));
+  assert.ok(n.includes('正式スコア（承認済み）はまだありません') && n.includes('「不足」'));   // v1246 の言葉
 });

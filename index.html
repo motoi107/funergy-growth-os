@@ -78669,7 +78669,7 @@ function kdCs4Tile(e, q){
   var X=null; try{ X=window.FUNERGY_CS4.bonusRow(e, q); }catch(err){ X=null; }
   X=X||{code:'off'};
   if(X.ok){ var st=kevCs4Step(X.exact, X.base); return _kTile('Career Score（2026 Q4）', escapeHtml(isFinite(Number(X.score)) ? Number(X.score).toFixed(1) : '—')+'<span style="font-size:12px;font-weight:600"> / 100</span>', escapeHtml('基準 '+X.base+' 点・'+(st==null ? '—' : (st>=0 ? '達成' : '未達'))+'・確定 第 '+X.rev+' 版'), 'var(--accent)'); }
-  var t={prep:['Prep','2026 Q4 の評価は下のカード（賞与は対象外）'], none:['確定前','確定・公開した評価はまだありません'], loading:['…','読み込んでいます'], mismatch:['要確認','確定版が今期の評価表と違います'], ver:['要確認','制度の版が違います'], g1:['G1','育成の目安（正式な査定に含めません）'], hidden:['—','見られません'], err:['—','読めませんでした'], nosess:['—','ログインの印がありません'], off:['—','使えません']}[X.code]||['—',''];
+  var t={prep:['Prep','2026 Q4 の評価は下のカード（賞与は対象外）'], none:['評価中','承認した正式スコアはまだありません'], loading:['…','読み込んでいます'], mismatch:['要確認','確定版が今期の評価表と違います'], ver:['要確認','制度の版が違います'], g1:['G1','育成の目安（正式な査定に含めません）'], hidden:['—','見られません'], err:['—','読めませんでした'], nosess:['—','ログインの印がありません'], off:['—','使えません']}[X.code]||['—',''];
   return _kTile('Career Score（2026 Q4）', escapeHtml(t[0]), escapeHtml(t[1]), 'var(--accent)');
 }
 function kdTilesHtml(e, k, b, cfg, sum, pct, lv, gcol, cur, q4){
@@ -131698,9 +131698,9 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     return x.length ? '<div style="margin-top:6px">' + x.map(function(z){ return '<div class="cs4-note"><b>' + z[1] + '</b>：' + esc(fb[z[0]]) + '</div>'; }).join('') + '</div>' : '';
   }
   var BTXT = {
-    ok:'賞与の ① に使います（確定・公開した版の総合点と基準点）',
+    ok:'賞与の ① に使います（GM か CEO が承認した正式スコアの総合点と基準点）',
     prep:'賞与：対象外（Prep は 2026 Q4 の賞与の対象外です。評価・育成の記録はここで見られます）',
-    none:'確定・公開した評価がまだないため、賞与の ① は「不足」です（入力中の点は使いません）',
+    none:'承認した正式スコアがまだないため、賞与の ① は「不足」です（評価中の本人点・管理者点は使いません）',
     mismatch:'確定した評価の評価表が今期の評価表と違うため、賞与の ① に使いません（再評価するか、評価表を確かめてください）',
     ver:'確定した評価の制度の版が今の版と違うため、賞与の ① に使いません',
     g1:'G1 は育成の目安です。G2 以上の正式な査定（賞与の ①）には使いません'
@@ -131759,7 +131759,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
         + (pub.confirmed_at ? '・確定 ' + esc(hst(pub.confirmed_at)) + (pub.confirmed_by_name ? ' ' + esc(pub.confirmed_by_name) : '') : '') + '・' + sysLine(pub) + (pub.version ? '・制度 ' + esc(pub.version) : '') + '</span></div>'
         + resHtml(pub.result || (pub.shared && pub.shared.result), pub.system) + fbLines(pub.feedback || (pub.shared && pub.shared.feedback))
         + (pub.self_result && pub.self_result.total ? kvRow('本人点（参考・平均しない）', esc(pub.self_result.total) + ' / 100') : '') + '</div>';
-    } else h += '<div class="kq4-box"><span class="kq4-tag kq4-off">確定・公開した評価はまだありません</span></div>';
+    } else h += '<div class="kq4-box"><span class="kq4-tag kq4-off">正式スコア（承認済み）はまだありません</span></div>';
     h += '<div class="cs4-note" style="margin-top:6px;' + (code === 'ok' ? 'color:#17663a' : (code === 'prep' ? '' : 'color:#7a4f05')) + '"><b>' + esc(BTXT[code] || '') + '</b>'
       + ((code === 'mismatch' || code === 'ver') && x.pub ? '（確定版：' + sysLine(x.pub) + (x.pub.version ? '・' + esc(x.pub.version) : '') + '／今期：' + (x.asg ? sysLine(x.asg) : '—') + '）' : '') + '</div>';
     if (op) {
@@ -131770,7 +131770,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
         + (op.self_state === 'submitted' && op.self_result && op.self_result.total ? kvRow('本人点（参考・平均しない）', esc(op.self_result.total) + ' / 100') : (selfNeed(op.system, op.grade) && op.self_state !== 'submitted' ? kvRow('本人評価', '未提出') : ''))
         + '<div class="cs4-note">承認前の点（本人点・管理者点）は「評価中」です。賞与・面談資料・査定には、GM か CEO が承認した正式スコアだけを使います（賞与の支給額はスコアの承認では決まりません）。</div></div>';
     }
-    return h + '<div class="cs4-note" style="margin-top:6px">採点・確定は「Career Score」→「今期の評価」で行います（ここでは変えられません）。</div></div>';
+    return h + '<div class="cs4-note" style="margin-top:6px">採点・承認は「Career Score」→「今期の評価」で行います（ここでは変えられません）。</div></div>';
   }
   /* 締め（仮締め・再確定・確定）の前に、期限の内でも一覧と本人の記録を読み直す（Codex #215 P2-2）。
      押したあとに始めた読み直しが両方とも読めたときだけ true。2026 Q4 より前は新しい Career Score を使わないので読み直さない。 */
