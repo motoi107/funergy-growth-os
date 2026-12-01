@@ -1,12 +1,15 @@
 # Claude / Codex 共通記録
 
 
-## 2026-11-30 2027 年の月別予算と Q の重点項目（Qコミット）の提出：UI案107（Claude・ブランチ `claude/budget-2027-1245`・#248 の上・提案だけ・コードの変更なし）
+## 2026-11-30 v1245：2027 年の月別予算と Q の重点項目（Qコミット）の提出（Claude・ブランチ `claude/budget-2027-1245`・main `a09c00a` の上・アプリだけ・本番未反映）
 
-- 依頼：Moto さん 11/30 13:05 HST の添付（2027 年 1〜12 月を予算設定で選べる・Q ごとに「月別予算 → 重点項目 → Q提出」・下書き保存と再開・Quarterly の登録は予算設定へ・提出した内容だけを中間レビューと会議で使う・受入確認 6 つ）。
-- 今の作り（調べた）：月の選択は今年の 12 か月だけ（`budgetMonthOptions`）。月別予算は `budgets_v2` の店ごとの `months[ym]`（考え方 ① 根拠・② 重点・変化点は月ごと・提出は月ごとに GM 承認・保存は FUNERGY_FINANCIAL_SAVE）。月データの無い月は店の共通の曜日設定（`b.dow`）を出す。Qコミットは `q_budgets[店_YYYYQn]` 1 つ（`focusItems`＝12 の固定キー・`basis` 必須・`focus` 任意・`status` draft／committed・`focusNotes`）で、会議・中間レビュー（`mrLiveSnap`）・Quarterly は下書きも読む。中間レビューの重点の進捗（status・done・remaining・next・owner）はサーバーだけにあり、本番では会議に出ていない（v2 の仕様で「店舗公開のとき」・デモは v1122 でやめた）。
-- UI案107（Design・Moto さんの非公開・8 枚）：https://claude.ai/artifact/VMBmK6YPBo3FiY7hrQbSHH 。決めてほしいこと 5（推奨はすべて A）：1 新しい流れは 2027 Q1 から／2 2027 年からは提出した額だけを日次進捗・会議・ダッシュボード・中間レビューで使う（下書きは別に持つ）／3 GM の承認は月ごとのまま（Q 提出で 3 件）／4 重点項目は直して「重点項目を再提出」（新しい版・前の版は残す）／5 会議の重点カードに中間レビューの最新の提出版をサーバーから読んで出す（見られる人だけ・共通データに書かない）。
-- 次：Moto さんの答え → 実装（v1245）→ 受入確認（合成データ）→ 完了報告（操作手順つき）。
+- 依頼：Moto さん 11/30 13:05 HST の添付（2027 年 1〜12 月を予算設定で選べる・Q ごとに「月別予算 → 重点項目 → Q提出」・下書き保存と再開・Quarterly の登録は予算設定へ・提出した内容だけを中間レビューと会議で使う・受入確認 27〜32）。UI案107（https://claude.ai/artifact/VMBmK6YPBo3FiY7hrQbSHH ）の答え 11/30 13:22 HST「1A 2A 3A 4A 5A」＋「予算設定の曜日設定は、客数と客単価を曜日ごとに」（今の予算エディタの 7 曜日 × L・D・TO をそのまま使う）。仕様・データの形・操作の手順：`docs/BUDGET_2027_Q_V1245_JA.md`。
+- 1A：2027 年の月は予算設定の Q の画面（`renderBq27`）。2026 年は今の画面のまま（「2027 Q1 を開く」だけ足した）。月の選択は今年の 1 月〜来年の 12 月。
+- 2A：2027 年の月の予算は提出した月だけを読む（`getBudgetForMonth` → `_bq27BudgetView`・`budRationale`・本部予算の当月の近道も）。下書きは `months[年月].draft`、提出の印は `months[年月].sub`。店の共通の曜日設定（`b.dow`）は 2027 年には使わない。Qコミットは `getQBudgetView`（2027 年からは `status:'committed'` だけ）を会議・中間レビュー（`mrLiveSnap`）・Quarterly・ダッシュボードで使う。
+- 3A：「このQを提出」（`bq27Submit` → 守りの `bq27SubmitMonths`・`WRITERS` と `RO_WRAP` に入れた）で、出した月ごとに今の `予算` の承認依頼（同じ月の未処理は更新）。4A：重点項目は `q_budgets` の `draft`／`sub`（版）／`subHist`・印 `q27`。合流は `bq27QbMerge`（`mergeMapByTime` の中）と `_bq27MonMerge`（`_mergeBudMonths` の中）。5A：会議の重点カードに mid-review の `get` で最新の提出版（`bq27MrItemHtml`・`bq27MrFooterHtml`・`mrCanSee` の人だけ・2027 年の月だけ）。
+- 直したこと：`budgetYM` などが月末に先の月を選ぶと 1 か月ずれていた（11/30 に 2027 年 2 月 → 3 月）。2027 年の月の画面を出るとき・Q を出す前に守りの入力画面を閉じる（開いたままだと表示が古い）。保存に失敗したあとは、画面の入力を残して開き直してから保存（`_bq27EdCapture`）。
+- 試験（合成データ）：`tests/budget27-v1245.test.mjs` 10/10（main では 10 とも失敗・CI に足した）。本物の Chromium `tests/e2e-budget27/budget27-v1245.mjs`（模擬サーバー `SS_REAL=1`・`data-budget27.mjs`・today 2026-11-30）53/53・pageerror 0。v1101 の守り 86/86・画面の表示 14/14・会議・中間レビュー・Quarterly・Annual・KPI は main と同じ結果。static pass/1245。独立レビュー・Codex のレビューはまだ。
+- 気づき（入れていない）：UI案107 の月のカードの Labor・Food Cost は出していない（曜日設定の予算に率が無い）。日次実績の「予算」欄の上書きは 2027 年も読む。会議の中間レビューは 2027 年の月だけ（2026 Q4 は 1A で変えない）。DB の側の「足りない」の確かめは無い（今の予算の提出と同じ）。
 
 ## 2026-11-30 v1244：Q4 ③ 賞与の表に S Chef・S Office の S1〜S6（Claude・ブランチ `claude/bonus-s-1244`・`claude/s-grade-perm-1243` の上・アプリだけ・本番未反映）
 
