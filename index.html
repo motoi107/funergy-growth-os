@@ -129610,7 +129610,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   var TEXTS = { naReason:1, unassignedReason:1, evidence:1, feedbackComment:1 };
   var DEC = /^\d{1,12}(\.\d{1,6})?$/, DAY = /^\d{4}-\d{2}-\d{2}$/;
   var SYS_LABEL = { G:'G（店舗）', S_CHEF:'S Chef', S_OFFICE:'S Office・経理・人事', PREP:'Prep' };
-  var ST_LABEL = { not_started:'未開始', draft:'入力中', submitted:'確認待ち', returned:'差戻し', published:'確定・公開済み', superseded:'前の版', cancelled:'取り消し' };
+  var ST_LABEL = { not_started:'未開始', draft:'入力中', submitted:'最終承認待ち', returned:'差し戻し', published:'確定（承認済み）', superseded:'前の版', cancelled:'取り消し' };   /* v1246：言葉を Q4 の正式フローに（確認待ち → 最終承認待ち・確定・公開 → 承認して確定） */
   /* 本人の画面の英語（Codex #215 item 6）：決まった文だけ。人が書いた文・マスターの名前（項目・カテゴリー・品質・型）は訳さない */
   var SYS_EN = { G:'G (store)', S_CHEF:'S Chef', S_OFFICE:'S Office / Accounting / HR', PREP:'Prep' };
   var ST_EN = { not_started:'Not started', draft:'In progress', submitted:'Waiting for check', returned:'Sent back', published:'Confirmed and published', superseded:'Earlier version', cancelled:'Cancelled' };
@@ -129950,8 +129950,8 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     if (!rows.length) return self + (self ? '' : '<div class="cs4-card cs4-note">' + T('評価する人はいません。自分の評価は「フィードバック・見直し」とマイページで見られます。', 'There is no one for you to assess. You can see your own assessment in "Feedback and review" and on My page.') + '</div>');
     var f = E.f, cnt = R.counts || {}, nReq = rows.filter(function(r){ return r.reqs > 0; }).length;
     var h = self + '<div class="cs4-cnts">';
-    [['', 'すべて', rows.length], ['not_started', '未開始', cnt.not_started], ['draft', '入力中', cnt.draft], ['submitted', '確認待ち', cnt.submitted],
-      ['returned', '差戻し', cnt.returned], ['published', '確定・公開済み', cnt.published], ['req', '申し出あり', nReq]].forEach(function(x){
+    [['', 'すべて', rows.length], ['not_started', '未開始', cnt.not_started], ['draft', '入力中', cnt.draft], ['submitted', '最終承認待ち', cnt.submitted],
+      ['returned', '差し戻し', cnt.returned], ['published', '確定（承認済み）', cnt.published], ['req', '申し出あり', nReq]].forEach(function(x){
       h += '<button class="cs4-cnt' + (f.st === x[0] ? ' on' : '') + '" onclick="FUNERGY_CS4.h.fst(\'' + x[0] + '\')">' + esc(x[1]) + '<b>' + (x[2] || 0) + '</b></button>';
     });
     h += '</div>';
@@ -129962,9 +129962,9 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       + '<button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.reload()">最新を読む</button>';
     /* v1243（UI案102・Moto さん 11/30）：評価表（系統・等級・担当型）は従業員マスターの 1 人の画面だけで入れる（まとめて決めるボタンは外した） */
     h += '</div><div id="cs4-list">' + listRows(rows) + '</div>';
-    h += '<div class="cs4-note" style="margin-top:8px">評価表（G・S Chef・S Office・Prep と等級・担当型）は、GM・CEO が従業員マスターの 1 人の画面（Career Score 2026 Q4 の欄）で決めます（候補は肩書きから）。'
-      + '確定・公開した評価だけが本人に見え、2026 Q4 の賞与の ① に使われます。時給・Tip Rate・Grade は自動では変えません。'
-      + (mgr() ? '' : '採点して「確認待ちに出す」と、CEO・GM が確認して確定・公開します。') + '</div>';
+    h += '<div class="cs4-note" style="margin-top:8px">評価表（G・S Chef・S Office・Prep と等級・担当軸）と適用期間は、CEO・GM が「人材管理 › キャリア設定」で決めます（v1246）。'
+      + 'G2〜G6・S Chef・S 経理は、本人の自己評価の提出 → 担当管理者の評価 → GM か CEO の 1 人の承認で確定します。承認した正式スコアだけが本人に見え、2026 Q4 の賞与の ① に使われます。時給・Tip Rate・Grade は自動では変えません。'
+      + (mgr() ? '' : '本人の提出のあとに採点して「GM・CEO に承認を依頼」すると、GM か CEO が承認して確定します。') + '</div>';
     return h;
   }
   function listFiltered(rows){
@@ -130360,7 +130360,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     if (cu.lost) ban += '<div class="cs4-bad">ほかの人が状態を変えたため、保存していない変更 ' + cu.lost + ' 件は保存できませんでした。</div>';
     if (cu.conflicts.length) ban += '<div class="cs4-warn">ほかの人が同じ所を先に保存しました。重なった ' + cu.conflicts.length + ' 項目（' + esc(cu.conflicts.slice(0, 8).map(function(id){ return id === '_feedback' ? 'フィードバック' : id === '_prep' ? '品質・段' : id; }).join('、')) + '）はほかの人の内容にしました。</div>';
     if (ev.status === 'published' && (cu.d.evals || []).some(function(x){ return OPEN.indexOf(x.status) >= 0; })) ban += '<div class="cs4-warn">再評価が始まっています。</div>';
-    if (!cu.edit && ev.status !== 'published') ban += '<div class="cs4-note" style="margin-bottom:8px">' + (ev.status === 'submitted' ? '確認待ちです（読むだけ）。' : '読むだけ（この人を採点できません）。') + '</div>';
+    if (!cu.edit && ev.status !== 'published') ban += '<div class="cs4-note" style="margin-bottom:8px">' + (ev.status === 'submitted' ? '最終承認待ちです（読むだけ）。' : '読むだけ（この人を採点できません）。') + '</div>';
     var nav = '<div class="cs4-nav" id="cs4-nav">' + navHtml() + '</div>';
     var main = '<div id="cs4-main">' + mainHtml() + '</div>';
     var side = '<div class="cs4-side"><div class="cs4-card" id="cs4-sum">' + sumHtml() + '</div><div id="cs4-rbox">' + rboxHtml() + '</div><div class="cs4-card" id="cs4-actb">' + actsHtml() + '</div></div>';
@@ -130564,7 +130564,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     var ne = Object.keys(R.entryErrors || {}).length;
     if (ne) h += '<div class="cs4-ie">直すところがある項目：' + ne + '</div>';
     var rq = openReqs();
-    if (rq) h += '<div class="cs4-ie">答えていない申し出：' + rq + ' 件（下で答えてから確認待ちに出せます）</div>';
+    if (rq) h += '<div class="cs4-ie">答えていない申し出：' + rq + ' 件（下で答えてから承認を依頼できます）</div>';
     return h + '<div class="cs4-note" style="margin-top:6px">画面の点は確かめ用です。保存・確定のときにサーバーが計算し直します。</div>';
   }
   function chipHtml(){
@@ -130793,7 +130793,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     if (me.published) {
       var ph = '<div class="cs4-note" style="margin-bottom:4px">' + T('確定・公開：', 'Confirmed and published: ') + esc(hst(me.published.confirmed_at)) + ' ' + esc(me.published.confirmed_by_name || '') + '</div>' + sharedHtml(me.published.shared, me.published.id, withReq && me.state === 'published', me.reqs);
       var pr = esc(me.published.rev);
-      h += me.state === 'published' ? ph : '<details style="margin-top:8px"><summary><b>' + T('確定・公開済みの評価（第 ' + pr + ' 版）', 'Confirmed and published assessment (version ' + pr + ')') + '</b></summary>' + ph + '</details>';
+      h += me.state === 'published' ? ph : '<details style="margin-top:8px"><summary><b>' + T('正式スコア（承認済み・第 ' + pr + ' 版）', 'Official score (approved, version ' + pr + ')') + '</b></summary>' + ph + '</details>';
     }
     return h + reqsHtml(me.reqs, sysNow);
   }
@@ -131037,7 +131037,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     if (rq.length) h += '<details class="cs4-card"><summary><b>見直しの申し出・コメント（' + rq.length + '）</b></summary>' + rq.map(function(q){ return reqLine(q, sys, emp); }).join('') + '</details>';
     return h + '<div class="cs4-card"><b>前の Career Score（2026 Q3 まで・420 点満点）</b>' + oldRowsHtml(c.h || []) + '</div>';
   }
-  var ACT_LABEL = { assign:'評価表を決めた', start:'評価を開始', reeval:'再評価を作成', save:'保存', share:'本人に共有', submit:'確認待ちに出した', return:'差し戻した', confirm:'確定・公開', cancel:'取り消した', request:'本人の申し出', answer:'申し出に答えた' };
+  var ACT_LABEL = { assign:'評価表を決めた', start:'評価を開始', reeval:'再評価を作成', save:'保存', share:'本人に共有', submit:'GM・CEO に承認を依頼した', return:'管理者に差し戻した', return_self:'本人に差し戻した', confirm:'承認して確定', cancel:'取り消した', request:'本人の申し出', answer:'申し出に答えた' };
   function logLine(l, sys){
     var d = l.detail || {}, h = '<div class="cs4-note" style="padding:4px 0;border-bottom:1px solid #f0ece6"><b>' + esc(hst(l.at)) + '</b> ' + esc(l.by_name || '') + '：' + esc(ACT_LABEL[l.action] || l.action);
     if (l.action === 'assign') h += '（' + (d.before ? sysLine(d.before) + ' → ' : '') + (d.after ? sysLine(d.after) : '') + '）';

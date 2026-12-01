@@ -608,20 +608,21 @@ test('Moto 11/23 b1: a G3 (sl) sees the own-store G2 people the server returns, 
   assert.ok(tr, 'the G2 row is listed');
   assert.match(tr, /評価を開始/);
   assert.doesNotMatch(tr, /評価表を決める|評価表を変える|見るだけ/);
-  assert.match(h, /CEO・GM が確認して確定・公開します/);
+  assert.match(h, /GM か CEO が承認して確定します/);   // v1246 の言葉
   assert.doesNotMatch(h, /見るだけ（GM・CEO の人）/);
 });
-test('Moto 11/23 06:59: a GM has every right for other GM・CEO people too (no view-only chip, filter or text); counted with the others; 確認する → 差し戻す・確定・公開する; bonus ① reads the published total', async () => {
+test('Moto 11/23 06:59: a GM has every right for other GM・CEO people too (no view-only chip, filter or text); counted with the others; 最終承認を確認する → 差し戻す・承認してスコアを確定 (v1246); bonus ① reads the published total', async () => {
   const c = app({ page: 'leadership' });
   const items = c.FUNERGY_CSQ4_MASTER.systems.G.items;
   const ALL = { score: true, confirm: true, cancel: true, assign: true };
   const mine = Object.assign(rosterRow('E1', 'Sue One', { exact: '1561/20', total: '78.05', base: 75 }), { assign: { system: 'G', grade: 'G3', type: 'Kitchen', ver: 1 }, can: ALL });
   const gm2 = Object.assign(rosterRow('E5', 'Gail Second', { system: 'G', grade: 'G5', type: '管轄責任', exact: '1601/20', total: '80.05', base: 78 }), {
     role: 'gm', grade: 'G5', assign: { system: 'G', grade: 'G5', type: '管轄責任', ver: 1 }, can: ALL,
-    open: { id: 91, rev: 3, status: 'submitted', ver: 'CAREER_2026_Q4_V1', system: 'G', grade: 'G5', type: '管轄責任', at: '2026-11-22T00:00:00Z', state: 'complete', confirmable: true, provisional: false, exact: '1621/20', total: '81.05', base: 78, baseMet: true } });
+    open: { id: 91, rev: 3, status: 'submitted', ver: 'CAREER_2026_Q4_V1', system: 'G', grade: 'G5', type: '管轄責任', at: '2026-11-22T00:00:00Z', state: 'complete', confirmable: true, provisional: false, exact: '1621/20', total: '81.05', base: 78, baseMet: true,
+      self_state: 'submitted' } });   // v1246：本人評価の提出のあとの確認待ち（最終承認待ち）
   const ceo = Object.assign(rosterRow('E6', 'Cal Chief', null), { role: 'ceo', grade: 'G6', assign: { system: 'G', grade: 'G6', type: '全社責任', ver: 1 }, can: ALL });
   const SUBEV = { id: 91, rev: 3, ver: 7, status: 'submitted', system: 'G', grade: 'G5', type: '管轄責任', version: 'CAREER_2026_Q4_V1', entries: { [items[0].id]: { status: 'SCORED', score: 3 } }, feedback: {},
-    submitted_at: '2026-11-22T00:00:00Z', submitted_by_name: 'Cal Chief' };
+    submitted_at: '2026-11-22T00:00:00Z', submitted_by_name: 'Cal Chief', self_state: 'submitted', self_ver: 2, self_entries: { [items[0].id]: { status: 'SCORED', score: 2 } }, self_submitted_at: '2026-11-21T20:00:00Z' };
   const PUBEV = { id: 90, rev: 2, ver: 5, status: 'published', system: 'G', grade: 'G5', type: '管轄責任', version: 'CAREER_2026_Q4_V1', entries: { [items[0].id]: { status: 'SCORED', score: 2 } }, feedback: {},
     confirmed_at: '2026-11-21T00:00:00Z', confirmed_by_name: 'Cal Chief' };
   c._reply = (p) => {
@@ -639,16 +640,17 @@ test('Moto 11/23 06:59: a GM has every right for other GM・CEO people too (no v
   assert.equal(b.ok, true); assert.equal(b.exact, '1601/20'); assert.equal(b.base, 78);
   let h = F.pageHtml();
   assert.ok(!h.includes('見るだけ'), 'no view-only chip, filter or note');
-  assert.match(h, /確認待ち<b>1<\/b>/);
+  assert.match(h, /最終承認待ち<b>1<\/b>/);   // v1246 の言葉
   assert.match(h, /すべて<b>3<\/b>/);
   const tr = rowHtml(h, 'Gail Second');
   assert.ok(tr, 'the other GM is listed');
-  assert.match(tr, />確認する</);
+  assert.match(tr, />最終承認を確認する</);   // v1246：確認待ち → 最終承認待ち
+  assert.match(tr, /最終承認待ち/);
   assert.match(tr, /G5/);
   const ctr = rowHtml(h, 'Cal Chief');
   assert.match(ctr, /評価を開始/, 'the GM can start the CEO person');
   assert.match(ctr, /評価表を変える/);
-  assert.doesNotMatch(h, /CEO・GM が確認して確定・公開します/, 'the G3 note is not for CEO・GM');
+  assert.doesNotMatch(h, /本人の提出のあとに採点して「GM・CEO に承認を依頼」すると/, 'the G3 note is not for CEO・GM');
   // 絞り込み：ほかの GM の人も状態で絞れる
   F.h.fst('submitted'); h = F.pageHtml();
   assert.ok(rowHtml(h, 'Gail Second')); assert.equal(rowHtml(h, 'Sue One'), '');
@@ -659,9 +661,9 @@ test('Moto 11/23 06:59: a GM has every right for other GM・CEO people too (no v
   const cu = F._t.E().cu;
   assert.equal(cu.ev.id, 91); assert.equal(cu.edit, false);
   h = F.pageHtml();
-  for (const s of ['差し戻す', '確定・公開する', 'この評価を取り消す']) assert.ok(h.includes(s), s);
+  for (const s of ['理由を添えて管理者に差し戻す', '理由を添えて本人に差し戻す', '承認してスコアを確定', 'この評価を取り消す']) assert.ok(h.includes(s), s);   // v1246 の言葉
   assert.ok(!h.includes('見るだけ'));
-  assert.match(h, /確認待ちに出した：.*Cal Chief/);
+  assert.match(h, /承認を依頼した：.*Cal Chief/);   // v1246 の言葉
   const acts = [...new Set(c._calls.map((x) => x.action))].sort();
   assert.deepEqual(acts, ['cs4_get', 'cs4_me', 'cs4_roster']);
 });

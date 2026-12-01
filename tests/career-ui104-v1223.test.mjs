@@ -44,7 +44,8 @@ function world({ role = 'crew', lang = 'ja', status, me, store = null, allow = (
   c.t = (ja, en) => (c.curLang === 'en' ? (en != null ? en : ja) : ja);
   vm.createContext(c);
   vm.runInContext(CSQ4, c); vm.runInContext(RG, c);
-  if (status) { c.FUNERGY_ROLE_GUIDE.status = status; c.FUNERGY_ROLE_GUIDE.approval = { by: 'X', at: '2026-12-01' }; }
+  if (status === 'draft') { c.FUNERGY_ROLE_GUIDE.status = 'draft'; delete c.FUNERGY_ROLE_GUIDE.approval; c.FUNERGY_ROLE_GUIDE.en.status = 'draft'; delete c.FUNERGY_ROLE_GUIDE.en.approval; }   // v1246 から本物は公開済み。案の見え方は案に戻して
+  else if (status) { c.FUNERGY_ROLE_GUIDE.status = status; c.FUNERGY_ROLE_GUIDE.approval = { by: 'X', at: '2026-12-01' }; }
   vm.runInContext(GT + ";function gradeOf(t){if(!t)return '';var k=Object.keys(GRADE_TITLES);for(var i=0;i<k.length;i++){if(GRADE_TITLES[k[i]].indexOf(t)>=0)return k[i];}return '';}"
     + "function empGrade(e){if(!e)return '';var g=gradeOf(e.title);if(g)return g;var r=e.role;if(r==='gm')return 'G6';if(r==='am')return 'G5';if(r==='g4'||r==='chef')return 'G4';if(r==='sl')return 'G3';if(r==='g2')return 'G2';if(r==='crew'||r==='office_crew')return 'G1';return '';}", c);
   vm.runInContext(MOD, c);
@@ -57,17 +58,17 @@ const col = (h, k, g) => { const i = h.indexOf("onclick=\"crOpen('" + k + "','" 
 
 test('v1223：G のメインの責任（Moto さんの文）は案のあいだもスタッフ・候補者に出す／ほかの役割の文（案）は GM・CEO だけ', () => {
   for (const r of ['crew', 'g2', 'g4', 'gm']) {
-    const w = world({ role: r }); const h = w.mount();
+    const w = world({ role: r, status: 'draft' }); const h = w.mount();
     RESP.concat(RESP_D).forEach(x => assert.ok(h.includes(x), r + ' ' + x));
     if (r === 'gm') assert.ok(h.includes(sum('S_CHEF', 0)), 'GM には S の段に要約（案）');
     else { assert.ok(!h.includes(sum('S_CHEF', 0)), r); assert.match(h, /役割の説明は会社が確認中/); }
   }
-  const c = world({ role: 'crew' }); c.mount(); c.crSet('view', 'cand'); const ch = c.root();
+  const c = world({ role: 'crew', status: 'draft' }); c.mount(); c.crSet('view', 'cand'); const ch = c.root();
   RESP.forEach(x => assert.ok(ch.includes(x), '候補者向け ' + x)); assert.ok(!ch.includes(sum('S_CHEF', 0)));
   c.crOpen('G', 'G5', 1); assert.match(c.root(), /メインの責任<\/div><div class="cr-off-t">管轄責任<\/div><div class="cr-p">店舗を円滑に支え、店長を育てる本部職/);
   assert.doesNotMatch(c.root(), /育成計画<\/button>|給与の仕組み<\/button>|スキルと OJT<\/button>/, '候補者向けのパネルは役割・評価・次の段階だけ');
   // 英語：Moto さんの文の英訳は案なので GM・CEO だけ（スタッフは日本語のまま）
-  const e = world({ role: 'crew', lang: 'en' }); assert.ok(e.mount().includes(RESP[0]));
+  const e = world({ role: 'crew', lang: 'en', status: 'draft' }); assert.ok(e.mount().includes(RESP[0]));
   const eg = world({ role: 'gm', lang: 'en' }); assert.ok(eg.mount().includes('Own your position and see it through'));
 });
 
@@ -164,8 +165,9 @@ test('v1223：責任マトリクス（系統ごと・分類と件数・業務で
   assert.doesNotMatch(h, /crSet\('cat','daily'\)/);
   w.crSet('mxmode', 'grade'); h = w.root(); assert.equal(w.st().col, 'S1'); assert.equal((h.match(/class="cr-mxgb"/g) || []).length, 4);
   w.crSet('mxsys', 'PREP'); w.crSet('mxmode', 'duty'); h = w.root(); assert.match(h, /PR-01|品質/);
-  // スタッフは案のあいだ見られない（今までどおり）
-  const c = world({ role: 'crew' }); c.mount(); c.crSet('view', 'matrix'); assert.match(c.root(), /業務の分担（責任マトリクス）は会社が確認中です/);
+  // スタッフは案のあいだ見られない（今までどおり・案に戻して確かめる）。v1246 の公開のあとは見られる
+  { const p = world({ role: 'crew' }); p.mount(); p.crSet('view', 'matrix'); assert.doesNotMatch(p.root(), /会社が確認中/); assert.match(p.root(), /cr-mxr|Opening/); }
+  const c = world({ role: 'crew', status: 'draft' }); c.mount(); c.crSet('view', 'matrix'); assert.match(c.root(), /業務の分担（責任マトリクス）は会社が確認中です/);
   assert.doesNotMatch(c.root(), /cr-mxr|cr-cnt|Opening/); c.crSet('duty', 'G-02'); assert.doesNotMatch(c.root(), /class="cr-panel"/);
 });
 
