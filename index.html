@@ -53,6 +53,7 @@
 body { font-family: var(--font); background: var(--bg); color: var(--tm); min-height: 100vh; }
 
 /* ====== LOGIN ====== */
+#ftm-talk-fab { position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom,0px)); z-index:140; display:inline-flex; align-items:center; text-decoration:none; font:600 14px/1.25 var(--font); gap:7px; min-height:44px; padding:8px 14px; border-radius:22px; color:#fff; background:#a63b13; box-shadow:0 2px 8px #0002; }
 #login-screen {
   min-height: 100vh;
   display: flex;
@@ -2524,6 +2525,7 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
         <div class="role-section-label" id="sec-store-label">所属を選択</div>
         <div class="store-grid" id="login-store-grid"><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div><div class="ux-ph-cell" aria-hidden="true"></div></div>
       </div>
+      <a id="ftm-personal-login" class="btn btn-secondary" href="/ftm-connect/" hidden style="display:none;margin:12px auto 0;width:fit-content"><i class="ti ti-user-check" aria-hidden="true"></i> <span>FTMでログイン</span></a>
       <div id="pk-entry" class="pk-entry" style="display:none"></div>   <!-- v1221：「または」の下に「パスキーでログイン」（FUNERGY_PK が入れる）。主の操作は上の所属 -->
     </div>
 
@@ -23531,6 +23533,8 @@ function applyLangToggle() {
 }
 /* 現在表示中のステップに応じてサブ見出し等を再翻訳 */
 function refreshLoginLabels() {
+  var ftmLabel = document.querySelector('#ftm-personal-login span');
+  if (ftmLabel) ftmLabel.textContent = t('FTMでログイン','Sign in with FTM');
   var sub=document.getElementById('login-step-sub');
   if (!sub) return;
   var locVis = document.getElementById('login-step-location').style.display!=='none';
@@ -24113,6 +24117,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   if (!window._forceLogout && typeof mrUnsaved === 'function' && mrUnsaved() && !confirm(t('中間レビューに保存されていない入力があります。ログアウトしますか？（入力は消えます）','The mid-month review has unsaved input. Log out anyway? (it will be lost)'))) return;   /* v1066 */
   try{ if(window.FUNERGY_DL) FUNERGY_DL.onLogout(); }catch(e){}   /* v1183：登録した端末は次に PIN が要る状態に（印を取り替えるタイマーも止める） */
   try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}   /* v1185：メールのログインを閉じる（サーバー側も・タイマーも止める） */
+  try{ if(window.FUNERGY_FTM) FUNERGY_FTM.onLogout(); }catch(e){}
   try{ if(window.FUNERGY_PK) FUNERGY_PK.onLogout(); }catch(e){}   /* v1189：パスキー・メールのコードのログインのあいだを終える（サーバー側も・タイマーも止める） */
   try{ notifRealtimeStop(); }catch(e){}
   try{ if(typeof ncOnLogout==='function') ncOnLogout(); }catch(e){}   /* v1235：通知センター・カード・知らせを閉じる */
@@ -24144,6 +24149,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   if (!window._forceLogout && typeof mrUnsaved === 'function' && mrUnsaved() && !confirm(t('中間レビューに保存されていない入力があります。ログアウトしますか？（入力は消えます）','The mid-month review has unsaved input. Log out anyway? (it will be lost)'))) return;   /* v1066 */
   try{ if(window.FUNERGY_DL) FUNERGY_DL.onLogout(); }catch(e){}   /* v1183：登録した端末は次に PIN が要る状態に（印を取り替えるタイマーも止める） */
   try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}   /* v1185：メールのログインを閉じる（サーバー側も・タイマーも止める） */
+  try{ if(window.FUNERGY_FTM) FUNERGY_FTM.onLogout(); }catch(e){}
   try{ if(window.FUNERGY_PK) FUNERGY_PK.onLogout(); }catch(e){}   /* v1189：パスキー・メールのコードのログインのあいだを終える（サーバー側も・タイマーも止める） */
   try{ notifRealtimeStop(); }catch(e){}
   try{ if(typeof ncOnLogout==='function') ncOnLogout(); }catch(e){}   /* v1235：通知センター・カード・知らせを閉じる */
@@ -24713,6 +24719,7 @@ function goGroup(groupId) {
 }
 
 function go(page) {
+  if (page === 'chat' && typeof window.ftmOpenTalk === 'function') { window.ftmOpenTalk(); return; }
 /* FUNERGY_WEB_OFFICE_SOURCE_V1 go */
 if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_WEB_OFFICE_NAVIGATE('go',Array.from(arguments),()=>(function go(page) {
   try{ page = navResolvePage(page); }catch(e){}   /* v1084: 廃止・移動した画面の古い行き先 */
@@ -52104,7 +52111,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1248';
+const APP_VERSION = '1249';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -99511,7 +99518,7 @@ function notifOutside(e){
   if(p && !p.contains(e.target) && btn && !btn.contains(e.target) && !(e.target.closest && e.target.closest('.modal-overlay'))) closeNotifPanel();
 }
 function closeNotifPanel(){ var p=document.getElementById('notif-panel'); if(p) p.style.display='none'; document.removeEventListener('click', notifOutside); var btn=document.getElementById('topbar-notif'); if (btn) btn.classList.remove('nc-on'); }
-function ncSetFlt(f){ if (['all','mr','chat','other'].indexOf(f) < 0) return; _ncFlt = f; renderNotifPanel(); }
+function ncSetFlt(f){ if (f === 'chat' && typeof window.ftmOpenTalk === 'function') { window.ftmOpenTalk(); return; } if (['all','mr','chat','other'].indexOf(f) < 0) return; _ncFlt = f; renderNotifPanel(); }
 function ncWhen(iso){
   var ms = Date.parse(iso || ''); if (!isFinite(ms)) return '';
   var p2 = function(n){ return String(n).padStart(2,'0'); };
@@ -114306,6 +114313,13 @@ _idbBootP.then(function(){ try{ if(typeof piiPurgeLocal==='function') piiPurgeLo
 function _dlBootWhenReady(){
   /* v1189：前の「ログインの試し」（FUNERGY_DL）は残っていれば片づけるだけ。そのあと FUNERGY_PK（招待のリンク ?pk=・ログインしたまま・送り手をつないだ結果） */
   function go(){
+    if (location.hash === '#ftm-session') {
+      return import('./ftm-connect/app-session.mjs').then(function(m){ return m.boot(); }).catch(function(){
+        var s=document.getElementById('login-step-sub');
+        if(s) s.textContent=t('FTMでの本人確認をやり直してください。','Please restart FTM sign-in.');
+        return true;
+      });
+    }
     var p = window.FUNERGY_DL ? Promise.resolve().then(function(){ return window.FUNERGY_DL.boot(); }).catch(function(e){ console.warn('FUNERGY_DL.boot', e); return false; }) : Promise.resolve(false);
     return p.then(function(){ return window.FUNERGY_PK ? window.FUNERGY_PK.boot() : false; });
   }
@@ -123210,6 +123224,150 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
 /* ==== FUNERGY_AR end ==== */
 </script>
 <script>
+/* ==== FUNERGY_FTM_LOGIN_ENTRY ==== */
+(async function (W, D) {
+  if (fgReviewDemo() || W.location.origin !== 'https://funergy-plus.com') return;
+  const link = D.getElementById('ftm-personal-login');
+  if (!link) return;
+  try {
+    const response = await fetch('/ftm-connect/status.json', {cache:'no-store', credentials:'omit', redirect:'error'});
+    if (!response.ok || !(response.headers.get('content-type') || '').includes('application/json')) return;
+    const readiness = await response.json();
+    if (readiness.version !== 1 || readiness.enabled !== true || fgReviewDemo()) return;
+    link.hidden = false;
+    link.style.display = 'flex';
+  } catch (_) { /* The regular personal sign-in options remain usable. */ }
+})(window, document);
+/* ==== FUNERGY_FTM_LOGIN_ENTRY end ==== */
+
+/* ==== FUNERGY_FTM_TALK ==== */
+(function (W, D) {
+  'use strict';
+  if (fgReviewDemo()) return;
+  const talk = 'https://ftm-crew.m-kubota1984.chatgpt.site/?from=funergy-plus#talk';
+  let popup = null, epoch = 0, retired = false, retirement = null;
+  function personal() {
+    return !!W._hwSession && !!curRole && !curStoreLogin;
+  }
+  function anchorMarkup() {
+    return '<a class="btn btn-secondary btn-sm" href="' + talk + '" target="_blank" rel="noopener noreferrer" onclick="return ftmTalkClick(event)"><i class="ti ti-messages" aria-hidden="true"></i> ' +
+      t('FTMでトークを開く', 'Open FTM Talk') + '</a>';
+  }
+  function alertLink() {
+    if (D.getElementById('ftm-talk-prompt')) return;
+    const box = D.createElement('dialog');
+    box.id = 'ftm-talk-prompt';
+    box.style.cssText = 'border:1px solid var(--border);border-radius:12px;padding:18px;background:var(--surface);color:var(--text)';
+    box.innerHTML = anchorMarkup() + ' <button type="button" class="btn btn-secondary btn-sm">' + t('閉じる', 'Close') + '</button>';
+    box.querySelector('button').onclick = () => box.close();
+    box.addEventListener('close', () => box.remove(), {once:true});
+    D.body.appendChild(box);
+    if (box.showModal) box.showModal(); else box.setAttribute('open', '');
+  }
+  // A mobile anchor keeps the current page in its tab. On a computer request
+  // a compact, separate window. A blocked popup falls through to the anchor.
+  W.ftmTalkClick = function (event) {
+    if (event.button > 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        !W.matchMedia('(min-width: 821px) and (pointer: fine)').matches) return true;
+    if (popup && !popup.closed) { popup.focus(); return false; }
+    try {
+      popup = W.open('about:blank', '_blank', 'popup,width=450,height=720,resizable=yes,scrollbars=yes');
+      if (!popup) return true;
+      popup.opener = null;
+      const link = popup.document.createElement('a');
+      link.href = talk;
+      link.rel = 'noreferrer';
+      link.referrerPolicy = 'no-referrer';
+      popup.document.body.appendChild(link);
+      link.click();
+      return false;
+    } catch (_) {
+      if (popup) { try { popup.close(); } catch (_) {} }
+      popup = null;
+      return true;
+    }
+  };
+  function openTalk() {
+    if (!personal()) return;
+    const link = D.createElement('a');
+    link.href = talk; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    link.onclick = W.ftmTalkClick;
+    D.body.appendChild(link);
+    link.click(); link.remove();
+  }
+  W.ftmOpenTalk = openTalk;
+  W.chatFab = W.chatGo = W.chatOpen = W.chatOpenCase = W.chatToPage = W.chatOpenLatest = openTalk;
+  W.chatWorkTab = () => personal() ? anchorMarkup() : '<p>' + t('個人アカウントでログインするとFTMを開けます。','Sign in with a personal account to open FTM.') + '</p>';
+  W.renderChatPage = W.chatWorkTab;
+  W.chatCaseButton = r => personal() && r && r.id ? anchorMarkup() : '';
+  W.chatUnreadThreads = () => null;
+  W.chatUnread = () => 0;
+  W.chatTabBadge = () => '';
+
+  async function retireLegacyPush() {
+    // This worker's only Push subscription was for the retired Funergy+ chat.
+    const sw = W.navigator.serviceWorker;
+    if (!sw || !sw.getRegistration) return;
+    const reg = await sw.getRegistration();
+    const sub = reg && reg.pushManager && await reg.pushManager.getSubscription();
+    if (!sub) { retired = true; return; }
+    const notify = W.wrAPI({action:'chat_push_unsub', endpoint:sub.endpoint}).catch(() => {});
+    retired = await sub.unsubscribe();
+    await notify;
+  }
+  W.chatStart = function () {
+    if (!personal()) return;
+    const shell = D.getElementById('app-shell');
+    if (shell && !D.getElementById('ftm-talk-fab')) {
+      const link = D.createElement('a');
+      link.id = 'ftm-talk-fab'; link.className = 'chat-fab'; link.href = talk; link.target = '_blank';
+      link.rel = 'noopener noreferrer'; link.onclick = W.ftmTalkClick;
+      link.setAttribute('aria-label', t('FTMでトークを開く','Open FTM Talk'));
+      link.innerHTML = '<i class="ti ti-messages" aria-hidden="true"></i><span>FTM Talk</span>';
+      shell.appendChild(link);
+    }
+    if (!retired && !retirement) retirement = retireLegacyPush().catch(() => {}).finally(() => { retirement = null; });
+  };
+  W.chatReset = function () {
+    epoch++;
+    const fab = D.getElementById('ftm-talk-fab'), prompt = D.getElementById('ftm-talk-prompt');
+    if (fab) fab.remove();
+    if (prompt) prompt.remove();
+    if (popup) { try { popup.close(); } catch (_) {} popup = null; }
+  };
+  // Expense records can still reference a legacy chat receipt. The business
+  // server checks the current employee and request before it issues this URL.
+  W.chatReceiptOpen = async function (id) {
+    if (!personal() || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+    const generation = epoch, token = W._hwSession;
+    const tab = W.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    try {
+      const result = await W.wrAPI({action:'wr_receipt_url', id});
+      if (generation !== epoch || token !== W._hwSession) { if (tab) tab.close(); return; }
+      const url = new URL(result.url);
+      if (url.protocol !== 'https:' || url.origin !== new URL(SUPABASE_URL).origin) throw Error(t('領収書を開けません。','Unable to open receipt.'));
+      if (tab && !tab.closed) { tab.location.replace(url.href); return; }
+      openModal('<a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="' + escapeHtml(url.href) + '">' + t('領収書を開く','Open receipt') + '</a>');
+    } catch (error) {
+      if (tab) tab.close();
+      if (generation === epoch && token === W._hwSession) showToast(error.message, 'error');
+    }
+  };
+  // An already-open older worker may still relay a click. Only a real user
+  // gesture opens another window, and existing forms stay mounted.
+  W.navigator.serviceWorker?.addEventListener('message', e => {
+    if (e.data?.type === 'funergy-chat-open') alertLink();
+  });
+  const old = new URL(W.location.href);
+  if (old.searchParams.get('chat') === '1') {
+    old.searchParams.delete('chat');
+    W.history.replaceState(W.history.state, '', old.href);
+    alertLink();
+  }
+})(window, document);
+/* ==== FUNERGY_FTM_TALK end ==== */
+
 /* ==== FUNERGY_CHAT（v1156）：DM・グループ・申請の案件のチャット（UI案69・Moto さん 11/03「全部 A」・11/13「大きい作業も始めてください」）====
    仕様：docs/CHAT_V1156_JA.md。
    ・本文・参加者・既読はサーバー（関数 work-requests の chat_*・表 chat_*）にだけ置く。この端末（共通データ・localStorage・IndexedDB）には書かない。
@@ -123232,6 +123390,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
 (function(){
   'use strict';
   var W = window, D = document;
+  // The review account runs the historical chat against its isolated, synthetic dataset.
+  if (typeof fgReviewDemo === 'function' && !fgReviewDemo()) return;
   var FN = '/functions/v1/work-requests';
   var LOOKBACK = 200, FULL_MS = 300000, POLL_OFF = 60000, POLL_OPEN = 20000, BODY_MAX = 2000, GROUP_MAX = 49, REFRESH_PAGES = 4;
   var KIND = { mileage:['ガソリン代','Mileage'], reimburse:['建て替え経費','Reimbursement'], expense_pre:['事前経費','Pre-approval'],

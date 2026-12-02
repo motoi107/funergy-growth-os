@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; font: 100%/1.55 system-ui, sans-serif; }
+body { margin: 0; }
+main { margin: 9vh auto; max-width: 28rem; padding: 1.25rem; }
+.brand { font-weight: 650; } h1 { font-size: 1.35rem; } p { margin: .8rem 0; }
+button,a { font: inherit; min-height: 44px; align-items: center; cursor: pointer; }
+a { display: flex; width: fit-content; text-underline-offset: .2em; }
+button { background: none; border: none; color: LinkText; text-decoration: underline; padding: 0; }
+[hidden] {display:none!important;}
