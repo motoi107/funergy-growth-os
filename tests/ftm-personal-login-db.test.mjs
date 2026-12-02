@@ -42,6 +42,15 @@ test("Postgres consumes proof once and keeps short-lived mark revocation records
     assert.deepEqual(await op("manager",{user:"11111111-2222-3333-4444-666666666666"}),{role:"office",emp:null});
     assert.equal(await op("manager",{user:"11111111-2222-3333-4444-777777777777"}),null);
     assert.equal(await op("manager",{user:"not-a-uuid' or true --"}),null);
+    // The connection key lives in Vault (a stand-in view here). Only the service role reads it.
+    assert.deepEqual(await op("client_key",{}).catch(()=>"no_vault"),"no_vault","without Vault the key is not made up");
+    await pg.exec(`reset role; create schema vault; create table vault.decrypted_secrets(name text, decrypted_secret text);
+      insert into vault.decrypted_secrets values('ftm_master_sync_v1','not-this-one');`);
+    await pg.exec("set role service_role");
+    assert.deepEqual(await op("client_key",{}),{key:null},"another FTM key is never used");
+    await pg.exec(`reset role; insert into vault.decrypted_secrets values('ftm_plus_login_v1','${"a".repeat(64)}'); set role service_role;`);
+    assert.deepEqual(await op("client_key",{}),{key:"a".repeat(64)});
+    for(const role of ["anon","authenticated"]){ await pg.exec("reset role; set role "+role); await assert.rejects(op("client_key",{})); }
     await pg.exec("reset role; update test_staff set absent=true where id='g'; set role service_role;");
     assert.equal(await op("manager",{user:"11111111-2222-3333-4444-555555555555"}),null,"a manager whose employee left is refused");
     await pg.exec("reset role; update test_staff set manager=true;");

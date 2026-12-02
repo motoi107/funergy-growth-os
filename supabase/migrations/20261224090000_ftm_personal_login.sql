@@ -40,6 +40,11 @@ begin
       if e is null or (e->>'out') is distinct from 'false' then return null; end if;
     end if;
     return jsonb_build_object('role',mg.role,'emp',mg.emp);
+  elsif op='client_key' then
+    -- The FTM connection key (32 random bytes as 64 lowercase hex), made inside the database with
+    --   select vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'ftm_plus_login_v1','FTM personal sign-in client key');
+    -- and kept apart from the calendar and employee-master keys. Only the service role (the Edge Function) reads it.
+    return jsonb_build_object('key',(select ds.decrypted_secret from vault.decrypted_secrets ds where ds.name='ftm_plus_login_v1' limit 1));
   elsif op='begin' then
     perform pg_advisory_xact_lock(774731,1);
     delete from ftm_login_private.attempts where expires <= now();

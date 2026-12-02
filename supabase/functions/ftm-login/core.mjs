@@ -140,3 +140,38 @@ export function runtimeDeps(env,signMark,verifyMark) {
   };
   return {store,ftm,who,signMark,verifyMark,cache:new Map(),enabled:Boolean(base&&service&&/^[a-f0-9]{64}$/.test(secret||"")&&env("FTM_PROTECTED_ROUTES_READY")==="1")};
 }
+
+// The client key is the Edge secret FTM_PLUS_CLIENT_SECRET when one is set; otherwise the Vault secret
+// ftm_plus_login_v1, made inside the database and read by the service role through ftm_login_op('client_key')
+// (it is never typed, logged or sent to a browser). It is read again after keyMs, so a new key takes effect
+// without a redeploy. A failed read leaves the deps unset: the handler answers not_ready and the next request
+// tries again. FTM answers stay cached across reloads (assertFtmStaffMark keeps them for 30 s at most).
+export function runtimeLoader(env,signMark,verifyMark,{keyMs=10*60_000,now=Date.now}={}) {
+  let deps=null, at=0, pending=null;
+  const cache=new Map();
+  return ()=>{
+    if(deps && now()-at<keyMs) return Promise.resolve(deps);
+    pending ||= (async()=>{
+      try {
+        let key=env("FTM_PLUS_CLIENT_SECRET")||"";
+        if(!key && env("SUPABASE_URL") && env("SUPABASE_SERVICE_ROLE_KEY")) {
+          const r=await runtimeDeps(env,null,null).store("client_key",{});
+          key=typeof r?.key==="string" ? r.key : "";
+        }
+        const d=runtimeDeps(name=>name==="FTM_PLUS_CLIENT_SECRET" ? key : env(name),signMark,verifyMark);
+        d.cache=cache; deps=d; at=now();
+        return d;
+      } finally { pending=null; }
+    })();
+    return pending;
+  };
+}
+
+// Deno.serve entry: a request waits for the deps (the first one, or after keyMs); a failed read is not_ready.
+export function serveHandler(load) {
+  return async req=>{
+    let d;
+    try { d=await load(); } catch { d={enabled:false}; }
+    return createHandler(d)(req);
+  };
+}

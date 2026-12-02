@@ -117,3 +117,44 @@ test("connection check: only an email-signed-in CEO or GM, sent by the server to
   const pre=await createHandler(f.deps)(new Request("https://private.invalid",{method:"OPTIONS",headers:{origin}}));
   assert.match(pre.headers.get("access-control-allow-headers"),/Authorization/);
 });
+test("connection key: the Edge secret when set, else the Vault key read by the service role; read again after a while",async()=>{
+  const {runtimeLoader,serveHandler}=await import("../supabase/functions/ftm-login/core.mjs");
+  const hex="0123456789abcdef".repeat(4), other="fedcba9876543210".repeat(4);
+  const base={SUPABASE_URL:"https://db.invalid",SUPABASE_SERVICE_ROLE_KEY:"service-fixture",SUPABASE_ANON_KEY:"anon-fixture",FTM_PROTECTED_ROUTES_READY:"1"};
+  const realFetch=globalThis.fetch;let vault={status:200,body:{key:hex}};const rpc=[],sentKeys=[];
+  globalThis.fetch=async(url,init)=>{
+    if(String(url)==="https://db.invalid/rest/v1/rpc/ftm_login_op"){rpc.push(JSON.parse(init.body));
+      assert.equal(init.headers.authorization,"Bearer service-fixture");
+      return new Response(JSON.stringify(vault.body),{status:vault.status});}
+    if(String(url).startsWith("https://ftm-crew.m-kubota1984.chatgpt.site/api/plus/")){sentKeys.push(init.headers.authorization);return Response.json({ok:true});}
+    throw new Error("unexpected "+url);
+  };
+  try{
+    const sign=async()=>"x",verify=async()=>null;let t=1000;
+    const env=o=>n=>o[n];
+    // 1. An Edge secret wins; Vault is not read.
+    let d=await runtimeLoader(env({...base,FTM_PLUS_CLIENT_SECRET:other}),sign,verify)();
+    assert.equal(d.enabled,true);assert.equal(rpc.length,0);
+    await d.ftm("ready",{});assert.deepEqual(sentKeys,["Bearer "+other]);
+    // 2. No Edge secret: the Vault key, read once and again after keyMs.
+    const load=runtimeLoader(env(base),sign,verify,{keyMs:600000,now:()=>t});
+    d=await load();assert.equal(d.enabled,true);assert.deepEqual(rpc,[{op:"client_key",p:{}}]);
+    await d.ftm("ready",{});assert.equal(sentKeys.at(-1),"Bearer "+hex);
+    await load();t+=599000;await load();assert.equal(rpc.length,1,"kept within keyMs");
+    vault.body={key:other};t+=2000;d=await load();assert.equal(rpc.length,2);
+    await d.ftm("ready",{});assert.equal(sentKeys.at(-1),"Bearer "+other,"a new key takes effect without a redeploy");
+    // 3. No key, a malformed key, an unreachable database or no ready switch: not_ready, and the next request tries again.
+    const status=async load=>(await serveHandler(load)(new Request("https://x.invalid",{method:"POST",
+      headers:{origin:"https://funergy-plus.com","content-type":"application/json"},body:"{}"}))).status;
+    for(const body of [{key:null},{key:"ABC"},{}]){vault={status:200,body};assert.equal(await status(runtimeLoader(env(base),sign,verify)),503);}
+    vault={status:500,body:{}};const failing=runtimeLoader(env(base),sign,verify);
+    assert.equal(await status(failing),503);vault={status:200,body:{key:hex}};
+    assert.equal((await failing()).enabled,true,"a failed read is tried again");
+    assert.equal((await runtimeLoader(env({...base,FTM_PROTECTED_ROUTES_READY:""}),sign,verify)()).enabled,false);
+    assert.equal((await runtimeLoader(env(base),null,null)()).enabled,true,"the key loads; the handler still needs the private signer");
+    assert.equal(await status(runtimeLoader(env(base),null,null)),503);
+    // Preflight works before anything is ready.
+    const pre=await serveHandler(async()=>{throw new Error("down");})(new Request("https://x.invalid",{method:"OPTIONS",headers:{origin:"https://funergy-plus.com"}}));
+    assert.equal(pre.status,204);
+  } finally {globalThis.fetch=realFetch;}
+});
