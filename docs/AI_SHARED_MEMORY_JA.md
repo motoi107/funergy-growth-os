@@ -6,6 +6,17 @@ Funergy＋の業務画面を残したまま、個人でログインした社員�
 
 
 
+## 2026-12-02 v1249：FTM の Talk と本人ログイン（Claude・PR #254 `codex/ftm-talk-and-personal-login` を引き継ぎ・本番の DB と関数は入れた・アプリは未公開）
+
+- 依頼：Moto さん 12/2 09:57 HST の添付（FTM の Talk への一本化・FTM の本人確認を今の認証につなぐ・招待と段階公開）。答え：本番に入れる（入口はオフ）・Claude がコネクタで入れる・接続キーは Claude が作る（値はだれも見ない）・店舗共用ログインで Talk を押しても何も出さない。仕様と入れ方・止め方：`docs/FTM_PERSONAL_LOGIN_JA.md`（「本番の入れ方」）。
+- Talk（アプリ）：Codex の 48442a0 のまま。Chromium `tests/e2e-ftm/ftm-talk.mjs`（合成データ）24/24・pageerror 0（PC の小窓・入力と店の選択が残る・スマホは別タブ・店舗共用は開かない・`?chat=1`）。前のチャットの知らせを押すと Talk（v1168 の SW の試験を直した `ee15312`）。
+- 本人ログイン（公開のコード）：assertFtmStaffMark は FTM の印だけを確かめる（ほかの印は今まで）・FTM の答えは 30 秒まで・接続確認 action "ready"（メールでログインした CEO・GM だけ）・接続キーは Vault `ftm_plus_login_v1`（`ftm_login_op('client_key')`・service role だけ・10 分ごとに読み直す）。アプリ：FTM で入った人（`_ftmSignedIn`）は割引とマイページの給与の前に PIN（PIN なしのログインと同じ）。`a2725a8`・`ca96298`・`6be9690`。
+- 非公開（リポジトリに置かない）：FTM の印は PIN・端末の印と別の接頭辞で署名。ftm-login・work-requests・mid-review の入口に足した。work-requests と mid-review の入口は、公開の handler.mjs をコミット `2be54595` に固定して読む形（今までの 1 ファイルと同じ中身＝export を外しただけを確かめた）。FTM の印を受け付けない関数：emp-private（アプリは PIN を聞く）・hyper-worker・discount-log・bonus-close・ob-private・invoice-intake・ops-bot。native-* は印を使わない。
+- 本番（12/2 12:2x〜12:4x HST）：① migration `ftm_personal_login`（anon・authenticated は使えない・表は postgres だけ）② Vault に接続キー（ほかの FTM の鍵と別の値）③ ftm-login v1（Verify JWT オフ）④ work-requests v20・mid-review v14（入れたあとも本番の PIN の通信は 200）⑤ Moto さんが FTM に SHA-256 を登録・Edge secrets に `FTM_PROTECTED_ROUTES_READY=1`（MCP からの秘密の保存は Supabase 側で止まっていたので Moto さんが画面で）⑥ GM のメールのログインから接続確認 → 200 ok。begin は 200・認証なしと anon の ready は 403。
+- 試験：FTM 4 ファイル 17/17（CI に足した）・非公開の結合試験（Deno・本物の handler・DB と FTM の代わり：往復・受け付け・接頭辞の付け替え・書き換え・別の社員・発行の記録なし・ほかの鍵・退職・管理者になった人・DB 不通・招待の終わり・ログアウト・スイッチ オフ）すべて成功・static pass/1249。v1183・v1189 の試験（行の形）を FTM の印に合わせた。
+- 戻し方：Edge secrets の `FTM_PROTECTED_ROUTES_READY` を 0（FTM の印と ftm-login が止まる）。work-requests・mid-review は f1 の行を外した入口を入れ直す（非公開の控え）。DB は残して害なし。
+- まだ：Codex のレビュー → Moto さんが PR #254 をマージ（アプリ 1249＝Talk と受け取り画面。status.json は enabled:false）→ パイロットの社員を Moto さんに確かめる → FTM で紐付けと招待 → `#pilot` で PC と iPhone の往復と断られる場合 → status.json を true。独立レビューはまだ。
+
 ## 2026-12-01 v1248：Career Score のタブの対象区分・経理出力・本部勤怠の保存（Claude・ブランチ `claude/career-tab-acct-1248`・`claude/career-fixes-1247`（PR #252）の上・本番未反映）
 
 - 依頼：Moto さん 12/1 14:44 HST の添付。UI案110（https://claude.ai/artifact/GrFY6maxLEZj6o4iA8b4FP ）の答え 15:19〜15:20 HST：1 B・2 A・3 A・4 A（賞与対象外は絶対に本人に出さない・Prep は育成計画や OJT も出さず評価だけ）・5 A（1〜15／16〜月末に分ける・月まるごとの 2 パターンを選ぶ）・6 B・7 B・8 A。仕様・区分の表・確認項目と出力先の表：`docs/CAREER_TAB_ACCT_V1248_JA.md`。入れる一式：`deploy/career-tab-acct-v1248/手順.md`（① SQL `20261223090000` → ② 関数 → アプリ）。

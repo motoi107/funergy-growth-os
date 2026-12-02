@@ -4,6 +4,11 @@
 
 PC・iPhone実機で、業務フォームの入力を残したままTalkを開いて戻る操作を確認する。FTM経由の本人ログインを有効化する前に、本人照合・退職／利用停止・個人用端末と共有端末のセッション分離を両側で通し確認する。
 
+1. 済（Claude 12/2・PR #254）：本番の DB・接続キー（Vault）・ftm-login・work-requests と mid-review の FTM の印の確かめ・FTM への接続確認（`docs/AI_SHARED_MEMORY_JA.md` の 12/2）。
+2. 次：Codex のレビュー（PR #254 の最新の head）→ Moto さんがマージ（アプリ 1249）。
+3. 待ち（Moto さん）：パイロットの社員を決める → FTM の 本部設定 → 従業員マスターで紐付け → 招待 → Funergy＋への招待（従業員マスターの同期が 20 分より古ければ先に直す）。
+4. 次：`https://funergy-plus.com/ftm-connect/#pilot` で PC と iPhone（アプリと Safari）の往復・Talk・本人の情報だけ・別の人／招待なし／退職／取消し／期限切れ／ログアウト直後／共有の端末の切り替えで断られること → 合格したら status.json を `{"version":1,"enabled":true}`。
+
 
 
 ## 2026-12-01 棚卸しの入力順・キャリア設定・Q4 の本人評価と承認（v1246）
