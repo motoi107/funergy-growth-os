@@ -617,7 +617,8 @@ test('本体への組み込み（名前を選ぶ・PIN の段・戻る・ログ�
   assert.match(HTML, /function _dlBootWhenReady\(\)\{[\s\S]{0,900}window\.FUNERGY_PK\.boot\(\)/);
   assert.match(HTML, /FUNERGY_PK\.myCardHtml\(\)/);
   assert.equal(HTML.split('FUNERGY_PK.hideStep()').length - 1, 3, 'location pick + both back buttons');
-  assert.match(HTML, /\(window\._dlSignedIn \|\| window\._mlSignedIn \|\| window\._pkSignedIn\) && !window\._sessionPin && !window\._empPrivate/);
+  // v1249：FTM の本人確認で入った人（_ftmSignedIn）も PIN なしで入った人と同じ（給与の前に PIN を聞く）
+  assert.match(HTML, /\(window\._dlSignedIn \|\| window\._mlSignedIn \|\| window\._pkSignedIn \|\| window\._ftmSignedIn\) && !window\._sessionPin && !window\._empPrivate/);
   assert.match(HTML, /\(curRole==='gm'\)\?`<button class="btn btn-secondary btn-sm" onclick="FUNERGY_PK\.admin\(\)"/);
   // 「ログインの試し」（v1183）はやめた：入口・マイページ・起動で入る道が無い
   const dl = scriptOf('/* ==== FUNERGY_DL（v1183）');
