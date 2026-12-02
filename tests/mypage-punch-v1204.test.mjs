@@ -37,7 +37,7 @@ function fnSrc(name) {
   return SRC.slice(m.index, block(m.index));
 }
 
-const FNS = ['nowHM', 'officeAttendKey', 'getOfficeAttend', 'setOfficeAttend', 'officeCalcHours', 'officeOpenRec', 'hmDiffMin', 'officeSumBreaks', 'getOfficeAttendCfg',
+const FNS = ['nowHM', 'officeAttendKey', 'getOfficeAttendRaw', 'getOfficeAttend', 'oaTouch', 'setOfficeAttend', 'officeCalcHours', 'officeOpenRec', 'hmDiffMin', 'officeSumBreaks', 'getOfficeAttendCfg',
   'officePunchRerender', 'mpHqPunch', 'officeAttendReady', 'officeClockRepaint', 'officeNotReadyToast', 'officeClockIn', 'officeBreakStart', 'officeBreakEnd', 'officeClockOut', 'officeClockCard', 'officeTodayStr', 'escapeHtml'];
 const BLK = SRC.slice(SRC.indexOf('/* ===== v1203（UI案98・段階 4'), SRC.indexOf('function renderMypage() {'));
 const MYPAGE = SRC.slice(SRC.indexOf('function renderMypage() {'), SRC.indexOf('\n/* ============================================================\n   SETTINGS'));

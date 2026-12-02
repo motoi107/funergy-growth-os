@@ -71,7 +71,7 @@ test('the one-file secure-state answers the same as the module handler', async (
     delete b[1].pvfn;   // v1193 の handler は答えに pvfn:1 も付ける（v1192 の 1 ファイルは付けない）
     delete b[1].affn;   // v1195 の handler は答えに affn:1 も付ける
     delete b[1].cs4fn;   // Career Score Q4 の段階 3-1 から handler は答えに cs4fn:1 も付ける（この版の 1 ファイルは付けない）
-    delete b[1].gpfn; delete b[1].cs4self; delete b[1].csset; delete b[1].csset2;   // キャリア・育成 A-2 から gpfn:1 も・v1246 の cs4self・csset も・v1247 の csset2 も
+    delete b[1].gpfn; delete b[1].cs4self; delete b[1].csset; delete b[1].csset2; delete b[1].cstab;   // キャリア・育成 A-2 から gpfn:1 も・v1246 の cs4self・csset も・v1247 の csset2 も
     delete b[1].sfn; delete b[1].sok; delete b[1].sasg; if (b[1].pv) delete b[1].pv.scol;   // v1243：S の等級の列（pv_get の scol・pv_full の sok と sasg）
     assert.deepEqual(a, b);
     assert.ok(a[1].r['F01|2026-11'].p.hourly > 0 && a[1].r['F01|2026-11'].p.salary > 0);
