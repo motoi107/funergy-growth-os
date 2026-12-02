@@ -23,11 +23,23 @@ declare
   e jsonb;
   m ftm_login_private.marks;
   cutoff timestamptz;
+  mg record;
 begin
   if op='employee' then
     e:=public.dl_emp(p->>'employee');
     if e is null or (e->>'out') is distinct from 'false' or nullif(e->>'name','') is null then return null; end if;
     return jsonb_build_object('kind',case when public.dl_pk_is_mgr(p->>'employee') then 'manager' else 'staff' end,'name',e->>'name');
+  elsif op='manager' then
+    -- Who may send the FTM connection check: an email sign-in (Supabase Auth user) registered in manager_auth
+    -- whose linked employee is in service. Nothing else is read.
+    if coalesce(p->>'user','') !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then return null; end if;
+    select ma.role::text as role, ma.emp_id::text as emp into mg from public.manager_auth ma where ma.user_id::text = lower(p->>'user') limit 1;
+    if not found or mg.role is null then return null; end if;
+    if mg.emp is not null then
+      e:=public.dl_emp(mg.emp);
+      if e is null or (e->>'out') is distinct from 'false' then return null; end if;
+    end if;
+    return jsonb_build_object('role',mg.role,'emp',mg.emp);
   elsif op='begin' then
     perform pg_advisory_xact_lock(774731,1);
     delete from ftm_login_private.attempts where expires <= now();

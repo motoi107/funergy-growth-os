@@ -94275,7 +94275,7 @@ function surveyUrl(storeCode, homeStore, isHomeOverride){
    行の中身（staff_id / grade / 所属店 / used_at）はサーバーがマスターから組み立てるので、
    ここでは本人確認の材料（氏名＋セッションPIN）と店舗コードだけを渡す。 */
 async function insertDiscountUse(storeCode){
-  if(curUserName && !window._sessionPin && window.FUNERGY_DL && (window._dlSignedIn || window._mlSignedIn || window._pkSignedIn)){ await window.FUNERGY_DL.ensurePin(); }   /* v1183：PIN なしで入った端末は、ここで 1 回だけ PIN を聞く（v1185：メールとパスワードで入った人も） */
+  if(curUserName && !window._sessionPin && window.FUNERGY_DL && (window._dlSignedIn || window._mlSignedIn || window._pkSignedIn || window._ftmSignedIn)){ await window.FUNERGY_DL.ensurePin(); }   /* v1183：PIN なしで入った端末は、ここで 1 回だけ PIN を聞く（v1185：メールとパスワードで入った人も） */
   if(!curUserName || !window._sessionPin){
     throw new Error(t('本人確認ができません。一度ログアウトして入り直してください。','We could not verify who you are. Please log out and log in again.'));
   }
@@ -97204,7 +97204,7 @@ function renderMypage() {
   html += _mp('w',30);
   if (salaryVisibleToMe()) html += `<div class="card"><div class="card-title"><i class="ti ti-cash"></i>${t('給与予定','Estimated Pay')}<span style="font-size:12px;font-weight:700;color:var(--yellow);background:var(--surface2);border:1px solid var(--yellow);border-radius:6px;padding:2px 9px;margin-left:8px">${t('未確定','Estimate')}</span><span style="font-size:10px;color:var(--muted);font-weight:400;margin-left:auto">${cycLabel}</span></div>
     <div style="font-size:11px;color:var(--muted);margin-bottom:6px">${cycSub}${ch.days?' · '+(curLang==='en'?(ch.days+' days'):(ch.days+'日')):''}${mixNote}</div>
-    ${((window._dlSignedIn || window._mlSignedIn || window._pkSignedIn) && !window._sessionPin && !window._empPrivate) ? `<button class="btn btn-secondary btn-sm" style="margin-bottom:8px;width:100%" onclick="FUNERGY_DL.payPin()"><i class="ti ti-key"></i> ${t('時給を読むには PIN を 1 回入れてください（PIN なしでログインしたため）','Enter your PIN once to load your wage (you logged in without it)')}</button>` : ''}
+    ${((window._dlSignedIn || window._mlSignedIn || window._pkSignedIn || window._ftmSignedIn) && !window._sessionPin && !window._empPrivate) ? `<button class="btn btn-secondary btn-sm" style="margin-bottom:8px;width:100%" onclick="FUNERGY_DL.payPin()"><i class="ti ti-key"></i> ${t('時給を読むには PIN を 1 回入れてください（PIN なしでログインしたため）','Enter your PIN once to load your wage (you logged in without it)')}</button>` : ''}
     <div class="kpi-grid">
       ${kpi(t('期間勤務','Cycle hours'), fmtH(cycHours)+'h', t('実勤怠+予定','Actual+Sched'), 'var(--tm)')}
       ${kpi('Regular', fmtH(regularH)+'h', t('通常','Regular'), 'var(--tm)')}
@@ -128072,7 +128072,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   /* ---------- PIN が要る機能（従業員割引の記録・給与の見込み）：PIN なしで入った人に 1 回だけ聞く ---------- */
   async function ensurePin(why) {
     if (W._sessionPin) return true;
-    if (!(W._dlSignedIn || W._mlSignedIn || W._pkSignedIn) || !loginPerson) return false;   /* v1185：メールとパスワードで入った人も。v1189：パスキー・メールのコードで入った人も */
+    if (!(W._dlSignedIn || W._mlSignedIn || W._pkSignedIn || W._ftmSignedIn) || !loginPerson) return false;   /* v1249：FTM の本人確認で入った人も。v1185：メールとパスワードで入った人も。v1189：パスキー・メールのコードで入った人も */
     var v = (typeof askInput === 'function') ? await askInput({ title: T('PIN の確認', 'Confirm your PIN'), hint: esc(why || T('この機能では、ご自分のログイン PIN が要ります（PIN なしでログインしたため）。', 'This feature needs your login PIN (you logged in without it).')), label: 'PIN', type: 'password', maxlength: 8, required: true, pattern: /^\d{4,8}$/, patternMsg: T('PIN は数字です', 'PIN is digits'), okLabel: T('確かめる', 'Confirm') }) : null;
     if (v == null) return false;
     var prevMark = W._hwSession;

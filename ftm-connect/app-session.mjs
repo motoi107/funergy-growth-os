@@ -30,6 +30,7 @@ async function stop() {
   closed=true; clearTimeout(timer);
   document.removeEventListener("visibilitychange",wake);
   const session=current; current=null;
+  window._ftmSignedIn=false;
   if(session) { window._hwSession=null; await edge({action:"logout",session}).catch(()=>{}); }
 }
 function wake(){if(document.visibilityState==="visible") void renew();}
@@ -79,7 +80,7 @@ export async function boot(){
     if(closed || curRole || loginPerson || window._authSession || !r.token || r.token_exp*1000<=Date.now() ||
       ["ceo","gm","office"].includes(emp.role)) throw Error("inactive");
     loginPerson=emp; loginStoreMode=false; loginLocation=empLoginLoc(emp);
-    window._sessionPin=null;window._hwSession=r.token;window._hwSessionWarned=false;
+    window._sessionPin=null;window._hwSession=r.token;window._hwSessionWarned=false;window._ftmSignedIn=true;
     finishStaffLogin();
     timer=setTimeout(renew,Math.max(1000,r.token_exp*1000-Date.now()-45000));
     document.addEventListener("visibilitychange",wake);

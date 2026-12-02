@@ -30,34 +30,46 @@ async function activeBinding(ftm, binding, expected, now) {
 }
 
 // Called by already-authenticated business endpoints after their normal signature and scope check.
-// Marks registered here require a fresh FTM and authoritative local employee check on every use.
-export async function assertFtmStaffMark(rawMark, verifiedClaims, {store,ftm,enabled,now=Date.now}) {
+// Only marks the private signer issued for an FTM sign-in carry via:"ftm" (a separate signed prefix, so a
+// verifier that was not updated refuses them). Those need a live session record, the same employee, a still
+// active FTM invitation and a current staff record on every use; other marks were already verified as before.
+// The FTM answer is reused for at most cacheMs; logout, an ended session or a changed employee take effect at once.
+export async function assertFtmStaffMark(rawMark, verifiedClaims, {store,ftm,enabled,now=Date.now,cache=null,cacheMs=30000}) {
   // verifiedClaims must come from the private signature validator, never decoded browser JSON.
   if(!verifiedClaims || typeof verifiedClaims!=="object") fail(403,"unavailable_identity");
+  if(verifiedClaims.via!=="ftm") return; // Existing non-FTM mark, already independently verified.
+  if(!enabled || typeof rawMark!=="string" || !opaque.test(verifiedClaims.jti||"")) fail(403,"unavailable_identity");
   const link = await store("mark_lookup",{mark:await digest(rawMark)});
-  if(!link){
-    if(verifiedClaims.via==="ftm") fail(403,"unavailable_identity");
-    return; // Existing non-FTM mark, already independently verified.
-  }
-  if(!enabled || verifiedClaims.via!=="ftm" || !opaque.test(verifiedClaims.jti||"") ||
-     String(verifiedClaims.emp_id)!==link.employee) fail(403,"unavailable_identity");
+  if(!link || String(verifiedClaims.emp_id)!==link.employee) fail(403,"unavailable_identity");
   if(!link.active || link.expires<=now()) fail(403,"unavailable_identity");
-  await activeBinding(ftm,link.binding,link,now());
+  const hit = cache && cache.get(link.binding);
+  if(!(hit && hit.until>now() && hit.employee===link.employee && hit.subject===link.subject)) {
+    const until=await activeBinding(ftm,link.binding,link,now());
+    if(cache){ if(cache.size>500) cache.clear(); cache.set(link.binding,{until:Math.min(until,now()+cacheMs),employee:link.employee,subject:link.subject}); }
+  }
   const account=await store("employee",{employee:link.employee});
   if(account?.kind!=="staff") fail(403,"unavailable_identity");
 }
 
-export function createHandler({store,ftm,signMark,verifyMark,enabled,now=Date.now}) {
+export function createHandler({store,ftm,who=null,signMark,verifyMark,enabled,now=Date.now}) {
   return async req=>{
     try {
       if(req.headers.get("origin")!==appOrigin) return out({error:"forbidden"},403);
       if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{
         "Access-Control-Allow-Origin":appOrigin,"Access-Control-Allow-Methods":"POST, OPTIONS",
-        "Access-Control-Allow-Headers":"Content-Type","Vary":"Origin","Cache-Control":"no-store",
+        "Access-Control-Allow-Headers":"Content-Type, Authorization","Vary":"Origin","Cache-Control":"no-store",
       }});
       if(req.method!=="POST") return out({error:"method"},405);
       if(!enabled || typeof signMark!=="function" || typeof verifyMark!=="function") return out({error:"not_ready"},503);
       const d=await requestBody(req);
+      if(d.action==="ready") {
+        // Connection check to FTM, sent from this server with the shared secret (never from a browser).
+        // Only a CEO or GM signed in by email (manager_auth, employee in service) may send it.
+        const m = typeof who==="function" ? await who(req.headers.get("authorization")) : null;
+        if(!m || !["ceo","gm"].includes(m.role)) fail(403,"forbidden");
+        await ftm("ready",{});
+        return out({ok:true});
+      }
       if(d.action==="begin") {
         const state=newSecret(), receipt=newSecret(), verifier=newSecret();
         const challenge=await digest(verifier);
@@ -111,11 +123,20 @@ export function runtimeDeps(env,signMark,verifyMark) {
     return r.json();
   };
   const ftm=async (op,p)=>{
-    if(!["token","check"].includes(op)) fail(500,"invalid_operation");
+    if(!["token","check","ready"].includes(op)) fail(500,"invalid_operation");
     const r=await fetch(ftmOrigin+"/api/plus/"+op,{method:"POST",redirect:"error",
       headers:{authorization:"Bearer "+secret,"content-type":"application/json"},body:JSON.stringify(p),signal:AbortSignal.timeout(7000)});
     if(!r.ok) fail(r.status>=500?503:403,r.status>=500?"service_unavailable":"unavailable_identity");
     return r.json();
   };
-  return {store,ftm,signMark,verifyMark,enabled:Boolean(base&&service&&/^[a-f0-9]{64}$/.test(secret||"")&&env("FTM_PROTECTED_ROUTES_READY")==="1")};
+  const anon=env("SUPABASE_ANON_KEY");
+  const who=async auth=>{
+    if(typeof auth!=="string" || !/^Bearer [A-Za-z0-9._-]{20,4000}$/.test(auth) || auth==="Bearer "+anon || auth==="Bearer "+service) return null;
+    const r=await fetch(base+"/auth/v1/user",{headers:{apikey:anon,authorization:auth},redirect:"error",signal:AbortSignal.timeout(7000)});
+    if(!r.ok) return null;
+    const u=await r.json().catch(()=>null);
+    if(!u || typeof u.id!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(u.id)) return null;
+    return store("manager",{user:u.id});
+  };
+  return {store,ftm,who,signMark,verifyMark,cache:new Map(),enabled:Boolean(base&&service&&/^[a-f0-9]{64}$/.test(secret||"")&&env("FTM_PROTECTED_ROUTES_READY")==="1")};
 }

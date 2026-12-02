@@ -11,7 +11,10 @@ test("Postgres consumes proof once and keeps short-lived mark revocation records
       create table test_staff(id text,name text,absent boolean,manager boolean);
       insert into test_staff values('e','Fixture',false,false);
       create function public.dl_emp(p text) returns jsonb language sql stable as $$ select jsonb_build_object('name',name,'out',absent) from public.test_staff where id=p $$;
-      create function public.dl_pk_is_mgr(p text) returns boolean language sql stable as $$ select manager from public.test_staff where id=p $$;`);
+      create function public.dl_pk_is_mgr(p text) returns boolean language sql stable as $$ select manager from public.test_staff where id=p $$;
+      create table public.manager_auth(user_id uuid primary key, emp_id text, role text);
+      insert into test_staff values('g','Fixture GM',false,true);
+      insert into public.manager_auth values('11111111-2222-3333-4444-555555555555','g','gm'),('11111111-2222-3333-4444-666666666666',null,'office');`);
     await pg.exec(migration);await pg.exec(migration);
     const op=async(a,p)=>(await pg.query("select public.ftm_login_op($1,$2::jsonb) as x",[a,JSON.stringify(p)])).rows[0].x;
     for(const role of ["anon","authenticated"]){
@@ -35,6 +38,12 @@ test("Postgres consumes proof once and keeps short-lived mark revocation records
     assert.equal((await op("mark_lookup",{mark:"m"})).active,false);
     await assert.rejects(op("mark",{mark:"new",hash:"h",expires:until}));
     assert.equal(await op("mark_lookup",{mark:"native-mark"}),null);
+    assert.deepEqual(await op("manager",{user:"11111111-2222-3333-4444-555555555555"}),{role:"gm",emp:"g"});
+    assert.deepEqual(await op("manager",{user:"11111111-2222-3333-4444-666666666666"}),{role:"office",emp:null});
+    assert.equal(await op("manager",{user:"11111111-2222-3333-4444-777777777777"}),null);
+    assert.equal(await op("manager",{user:"not-a-uuid' or true --"}),null);
+    await pg.exec("reset role; update test_staff set absent=true where id='g'; set role service_role;");
+    assert.equal(await op("manager",{user:"11111111-2222-3333-4444-555555555555"}),null,"a manager whose employee left is refused");
     await pg.exec("reset role; update test_staff set manager=true;");
     assert.equal((await op("employee",{employee:"e"})).kind,"manager");
     await pg.exec("update test_staff set absent=true;");

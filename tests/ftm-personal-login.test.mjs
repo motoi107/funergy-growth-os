@@ -78,3 +78,42 @@ test("receiver clears one-time state and rejects callback in unrelated tab and e
   assert.deepEqual(JSON.parse(s.getItem(handoffKey)).receipt,b.receipt);
   assert.throws(()=>consumeCallback(s,fragment));
 });
+
+test("only FTM marks reach the session store; the FTM answer is reused briefly, logout and an ended session apply at once",async()=>{
+  const f=fixture();const calls=[];const store=f.deps.store;const counted={...f.deps,store:async(op,p)=>{calls.push(op);return store(op,p);},cache:new Map(),cacheMs:30000};
+  const {b}=await f.call({action:"begin"});const {b:grant}=await f.call(fin(b));
+  const {b:mark}=await f.call({action:"session",session:grant.session});
+  const verified=await f.deps.verifyMark(mark.token);
+  // An existing PIN / device mark: verified elsewhere, no lookup at all
+  await assertFtmStaffMark("v1.regular.mark",{emp_id:"emp-fixture",name:"x"},counted);
+  assert.deepEqual(calls,[]);
+  let ftmChecks=0;const ftm=counted.ftm||f.deps.ftm;const withCount={...counted,ftm:async(op,p)=>{if(op==="check")ftmChecks++;return f.deps.ftm(op,p);}};
+  await assertFtmStaffMark(mark.token,verified,withCount);await assertFtmStaffMark(mark.token,verified,withCount);
+  assert.equal(ftmChecks,1,"the FTM answer is reused within the window");
+  f.advance(31000);await assertFtmStaffMark(mark.token,verified,withCount);assert.equal(ftmChecks,2);
+  f.setAccess(false);await assertFtmStaffMark(mark.token,verified,withCount);   // still within the short window
+  f.advance(31000);await assert.rejects(assertFtmStaffMark(mark.token,verified,withCount),"an ended invitation is refused after the window");
+  f.setAccess(true);
+  await f.call({action:"logout",session:grant.session});
+  await assert.rejects(assertFtmStaffMark(mark.token,verified,withCount),"logout is refused at once, even within the window");
+  await assert.rejects(assertFtmStaffMark(mark.token,{...verified,emp_id:"someone-else"},withCount),"another employee is refused");
+  await assert.rejects(assertFtmStaffMark(mark.token,{...verified,jti:"short"},withCount));
+  await assert.rejects(assertFtmStaffMark(mark.token,verified,{...withCount,enabled:false}));
+});
+test("connection check: only an email-signed-in CEO or GM, sent by the server to FTM",async()=>{
+  const f=fixture();const sent=[];
+  const ftm=async(op,p)=>{if(op==="ready"){sent.push(p);return {ok:true};}return f.deps.ftm(op,p);};
+  const as=role=>({who:async auth=>auth==="Bearer good-session-token"?(role?{role,emp:"e1"}:null):null,ftm});
+  const ready=async(opts,auth)=>{const r=await createHandler({...f.deps,...opts})(new Request("https://private.invalid",{method:"POST",
+    headers:{origin,"Content-Type":"application/json",...(auth?{authorization:auth}:{})},body:JSON.stringify({action:"ready"})}));return r.status;};
+  assert.equal(await ready(as("gm"),"Bearer good-session-token"),200);
+  assert.equal(await ready(as("ceo"),"Bearer good-session-token"),200);
+  assert.equal(sent.length,2);assert.deepEqual(sent[0],{});
+  for(const role of ["office","am","staff",null]) assert.equal(await ready(as(role),"Bearer good-session-token"),403);
+  assert.equal(await ready(as("gm"),undefined),403);
+  assert.equal(await ready(as("gm"),"Bearer other-token"),403);
+  assert.equal(await ready({...as("gm"),enabled:false},"Bearer good-session-token"),503);
+  assert.equal(sent.length,2);
+  const pre=await createHandler(f.deps)(new Request("https://private.invalid",{method:"OPTIONS",headers:{origin}}));
+  assert.match(pre.headers.get("access-control-allow-headers"),/Authorization/);
+});
