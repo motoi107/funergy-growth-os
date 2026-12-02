@@ -1088,9 +1088,20 @@ export function careerMigrateRows(p, recs, asg, today) {
   }
   return rows;
 }
+// v1247（PR #250 のルーティンの P2-1）：本人の下書きの点は本人だけ。csq4_self_save は記録（csq4_log）に項目ごとの点（detail.items）を書くので、
+// 評価する人に返す記録からは中身を外し、改訂の番号と変えた項目の数だけにする（提出のあとの本人の回答は self_entries で見える＝今のまま）。
+export function cs4LogOut(l) {
+  if (!l || typeof l !== 'object' || l.action !== 'self_save') return l;
+  const d = obj(l.detail) || {}, it = obj(d.items);
+  return { ...l, detail: { rev: Number.isSafeInteger(d.rev) ? d.rev : null, n: it ? Object.keys(it).length : 0 } };
+}
 // キャリア設定からグレード履歴（grade_hist）の 1 人分を作り直す。2026 Q4 より前に効く記録は当時のまま（Q3 以前の賞与・区間を変えない）。
-// 2026-10-01 から効く記録は、キャリア設定の等級の数字が変わるところ（S・G とも数字）。同じ日・同じ等級の今の記録はそのまま使う（ほかの欄を残す）
-export function careerGhEntry(cur, settings, name, by, atIso) {
+// 2026-10-01 から効く記録は、キャリア設定の等級の数字が変わるところ（S・G とも数字）。同じ日・同じ等級の今の記録はそのまま使う（ほかの欄を残す）。
+// v1247（PR #250 のルーティンの P2-2・Moto さん 12/1「A」）：入社の記録（start）は開始日が同じなら残す。キャリア設定から作れずに外れる Q4 の記録
+//（前のグレードの期間の評価 prevEval・特例の理由つきなど）は黙って消さず、その人の replaced（置き換えた記録・区間と賞与には使わない）に残す。
+// キャリア設定から作った記録（src 'career'）は設定の変更の記録から作り直せるので残さない。
+const CAREER_REPLACED_MAX = 100;
+export function careerGhPlan(cur, settings, by, atIso) {
   const Q0 = CAREER_Q4_START;
   const recs0 = cur && Array.isArray(cur.recs) ? cur.recs : [];
   const effFrom = r => { const d = careerDate(r && r.d); return d ? (r.start ? d : careerAddDay(d, 1)) : null; };
@@ -1099,18 +1110,43 @@ export function careerGhEntry(cur, settings, name, by, atIso) {
   const tl = careerGhTimeline(legacy);
   let prev = tl.length ? tl[tl.length - 1].n : 0;
   const ss = (settings || []).filter(x => x && x.grade && /^[GS][1-6]$/.test(x.grade) && x.starts >= Q0).sort((a, b) => a.starts < b.starts ? -1 : a.starts > b.starts ? 1 : 0);
-  const derived = [];
+  const derived = [], made = [], used = new Set();
   for (const x of ss) {
     const n = Number(x.grade.slice(1));
     if (n === prev) continue;
     const d = careerAddDay(x.starts, -1), g = 'G' + n;
-    const keep = later.find(r => careerDate(r.d) === d && careerGNum(r.g) === n && !r.start);
-    derived.push(keep || { id: 'cs' + x.id, d, g, from: prev ? 'G' + prev : '', start: false, src: 'career', by: by || '', at: atIso, note: 'キャリア設定' });
+    const keep = later.find(r => !used.has(r) && careerGNum(r.g) === n && (r.start ? careerDate(r.d) === x.starts : careerDate(r.d) === d));
+    if (keep) { used.add(keep); derived.push(keep); }
+    else { const m = { id: 'cs' + x.id, d, g, from: prev ? 'G' + prev : '', start: false, src: 'career', by: by || '', at: atIso, note: 'キャリア設定' }; derived.push(m); made.push(m); }
     prev = n;
   }
-  const recs = [...legacy, ...derived];
-  return { ...(obj(cur) || {}), recs, name: (cur && cur.name) || name || '' };
+  const gone = later.filter(r => !used.has(r) && r.src !== 'career');
+  return { recs: [...legacy, ...derived], gone, made };
 }
+export function careerGhEntry(cur, settings, name, by, atIso) {
+  const P = careerGhPlan(cur, settings, by, atIso);
+  const out = { ...(obj(cur) || {}), recs: P.recs, name: (cur && cur.name) || name || '' };
+  if (P.gone.length) {
+    const old = cur && Array.isArray(cur.replaced) ? cur.replaced.filter(obj) : [];
+    const ids = new Set(old.map(r => r.id).filter(Boolean));
+    const add = P.gone.filter(r => !(r.id && ids.has(r.id))).map(r => ({ ...r, replacedAt: atIso || null, replacedBy: by || '' }));
+    out.replaced = [...old, ...add].slice(-CAREER_REPLACED_MAX);
+  }
+  return out;
+}
+// 保存の前の確かめ（cs_set_preview）：今のキャリア設定に、これから保存する変更（追加・直す・消す）を当てたときの期間
+export function careerApplyItems(rows, items) {
+  let out = (rows || []).map(r => ({ ...r }));
+  items.forEach((v, i) => {
+    if (v.op === 'add') out.push({ id: 'new' + (i + 1), emp_id: v.emp, starts: v.starts, ends: v.ends || null, system: v.system, grade: v.grade });
+    else if (v.op === 'edit') out = out.map(r => String(r.id) === String(v.id) ? { ...r, starts: v.starts, ends: v.ends || null, system: v.system, grade: v.grade } : r);
+    else if (v.op === 'delete') out = out.filter(r => String(r.id) !== String(v.id));
+  });
+  return out;
+}
+const careerRecOut = r => ({ id: r.id || null, d: careerDate(r.d), g: r.g || '', from: r.from || '', start: !!r.start, src: r.src || '', mode: r.mode === 'special' ? 'special' : '',
+  reason: typeof r.reason === 'string' ? r.reason.slice(0, 300) : '', note: typeof r.note === 'string' ? r.note.slice(0, 300) : '', by: typeof r.by === 'string' ? r.by.slice(0, 120) : '',
+  prevEval: !!(r.prevEval && typeof r.prevEval === 'object') });
 
 export function createHandler(deps) {
   const env = deps.env;
@@ -3009,7 +3045,7 @@ export function createHandler(deps) {
     });
     let applied = null; try { applied = await cs4Applied(p.id); } catch { applied = null; }
     return { period: CS4_PERIOD, version: CS4_VERSION, person: { emp: p.id, name: p.name, store: p.store, title: p.title, role: p.role, grade: p.gS, out: !!p.out },
-      assign: cs4AssignOut(C.A.get(p.id)), evals: E2, reqs: Array.isArray(reqs) ? reqs : [], log: Array.isArray(log) ? log : [],
+      assign: cs4AssignOut(C.A.get(p.id)), evals: E2, reqs: Array.isArray(reqs) ? reqs : [], log: Array.isArray(log) ? log.map(cs4LogOut) : [],
       can: cs4Can(a, C, p), applied };
   }
   // 評価表を決める（GM・CEO。答え 1 A・2 A）
@@ -3344,9 +3380,42 @@ export function createHandler(deps) {
     try { gh = await careerGhSync(a, emps); } catch (e) { console.error('secure-state', 'career gh', safeErr(e)); gh = { changed: [], error: true }; }
     return { ok: true, rows: r.rows, emps, sync: r.sync || {}, gh, at: r.at || null };
   }
-  // 今の記録（グレード履歴・2026 Q4 の評価表）から写す。人ごとに 1 回だけ（何度押しても同じ）
-  async function csSetMigrate(a) {
+  // v1247（PR #250 の P2-2・答え A）：保存の前に、グレード履歴の 2026 Q4 から効く記録がどう変わるかを返す（書かない）。
+  // gone＝キャリア設定から作れずに外れる記録（保存すると replaced に移る）・made＝新しく作る記録。gone の無い人は返さない
+  async function csSetPreview(a, b) {
     await pvMgr(a);
+    if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 50) throw bad();
+    const items = [];
+    for (const x of b.items) { const v = careerCleanItem(x); if (!v) throw bad(); items.push(v); }
+    const ids = items.filter(v => v.op !== 'add').map(v => v.id);
+    const R = ids.length ? await cs4Read('career_settings?id=in.(' + ids.map(Number).join(',') + ')&select=id,emp_id') : [];
+    if (R === null) throw err('not_installed', 503);
+    const emps = [...new Set([...items.filter(v => v.op === 'add').map(v => v.emp), ...(Array.isArray(R) ? R : []).map(r => String(r.emp_id))])];
+    if (!emps.length) return { ok: true, people: [] };
+    const [S, cr, M] = await Promise.all([
+      cs4Read('career_settings?status=eq.active&emp_id=' + encodeURIComponent(IN(emps)) + '&select=id,emp_id,starts,ends,system,grade&order=starts.asc&limit=20000'),
+      rest('app_state?select=value&key=eq.grade_hist'),
+      cs4Read('career_settings_migrated?emp_id=' + encodeURIComponent(IN(emps)) + '&select=emp_id')]);
+    if (S === null) throw err('not_installed', 503);
+    const map = obj(kbPlain(Array.isArray(cr) && cr[0] ? cr[0].value : null)) || {};
+    const after = careerApplyItems(S, items), mig = new Set((Array.isArray(M) ? M : []).map(x => String(x.emp_id)));
+    const P = await csPeople(), byId = new Map(P.map(p => [p.id, p]));
+    const people = [];
+    for (const e of emps) {
+      const cur = obj(map[e]) ? map[e] : null;
+      const plan = careerGhPlan(cur, after.filter(r => String(r.emp_id) === e), a.name || '', cs4Iso());
+      if (!plan.gone.length) continue;
+      people.push({ emp: e, name: (byId.get(e) || {}).name || (cur && cur.name) || '', migrated: mig.has(e), rows: S.filter(r => String(r.emp_id) === e).length,
+        gone: plan.gone.map(careerRecOut), made: plan.made.map(careerRecOut) });
+    }
+    return { ok: true, people };
+  }
+  // 今の記録（グレード履歴・2026 Q4 の評価表）から写す。人ごとに 1 回だけ（何度押しても同じ）。
+  // v1247：emp を付けるとその 1 人だけ（保存の前の確かめの箱の「この人の記録を先に写す」）
+  async function csSetMigrate(a, b = {}) {
+    await pvMgr(a);
+    const one = b.emp === undefined || b.emp === null ? null : (typeof b.emp === 'string' && b.emp.length >= 1 && b.emp.length <= 64 ? b.emp : false);
+    if (one === false) throw bad();
     const [P, emps, ghRows, asg] = await Promise.all([csPeople(),
       rest('employees?select=id,data&limit=5000'),
       rest('app_state?select=value&key=eq.grade_hist'),
@@ -3355,8 +3424,9 @@ export function createHandler(deps) {
     const dmap = new Map((Array.isArray(emps) ? emps : []).map(e => [String(e.id), obj(e.data) || {}]));
     const A = new Map((Array.isArray(asg) ? asg : []).map(x => [String(x.emp_id), x]));
     const rows = [];
+    if (one && !P.some(p => p.id === one && !p.out)) throw err('not_found', 404);
     for (const p of P) {
-      if (p.out || !p.name || !dmap.has(p.id)) continue;
+      if (p.out || !p.name || !dmap.has(p.id) || (one && p.id !== one)) continue;
       const d = dmap.get(p.id);
       const g = obj(ghv[p.id]);
       rows.push(...careerMigrateRows({ id: p.id, name: p.name, gS: p.gS, hire: d.hireDate, resign: d.resignDate }, g && Array.isArray(g.recs) ? g.recs : [], A.get(p.id) || null));
@@ -3689,6 +3759,7 @@ export function createHandler(deps) {
     cs4_req: cs4Req, cs4_answer: cs4Answer, cs4_hist: cs4Hist, cs4_copy: cs4Copy,
     cs4_self_start: cs4SelfStart, cs4_self_save: cs4SelfSave, cs4_self_submit: cs4SelfSubmit,   // v1246：本人評価（cs4self:1）
     cs_set_list: csSetList, cs_set_get: csSetGet, cs_set_save: csSetSave, cs_set_migrate: csSetMigrate,   // v1246：キャリア設定（csset:1・CEO・GM だけ）
+    cs_set_preview: csSetPreview,   // v1247：保存の前の確かめ（csset2:1）
     gp_me: gpMe, gp_roster: gpRoster, gp_get: gpGet, gp_plan_save: gpPlanSave, gp_close: gpClose, gp_task_save: gpTaskSave, gp_task_act: gpTaskAct,
     gp_note: gpNote, gp_legacy: gpLegacy, gp_copy: gpCopy };   // キャリア・育成 A-2（gpfn:1）
   const CODES = { forbidden: 403, bad_value: 400, conflict: 409, locked: 429, gone: 410, not_found: 404, not_installed: 503,
@@ -3718,7 +3789,8 @@ export function createHandler(deps) {
     // gpfn:1＝キャリア・育成 A-2（育成計画・OJT・旧の記録の写し・gp_*）を扱う。アプリは gpfn の無い答え（unknown_action）を前の版とみなし、育成計画のタブで「関数がまだ」と出す
     // cs4fn:1＝Career Score 2026 Q4（新制度・cs4_*）を扱う（段階 3-1）。アプリは cs4fn の無い答え（unknown_action）を前の版とみなし、新しい評価の画面を出さない
     // cs4self:1＝本人評価（v1246・cs4_self_*）・csset:1＝キャリア設定（v1246・cs_set_*）を扱う。アプリはそれの無い答えを前の版とみなし、本人評価・キャリア設定の画面で「関数がまだ」と出す
-    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
+    // csset2:1＝v1247（保存の前の確かめ cs_set_preview・外れるグレード履歴の記録を replaced に残す・1 人だけ写す）。アプリはそれの無い答えを前の版とみなし、確かめずに保存する（v1246 と同じ）
+    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1, csset2: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     let body;

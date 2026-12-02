@@ -97,6 +97,8 @@ jobs:
         run: node --test tests/budget27-v1245.test.mjs
       - name: 棚卸しの入力順・キャリア設定・2026 Q4 の本人評価と承認（v1246：任意順は店ごと・業者順と品名順はその場だけ・キャリア設定は CEO・GM だけ・本人の提出のあとだけ承認・入れる一式。本物の SQL は PGlite・合成データ）
         run: node --test --test-concurrency=1 tests/inv-order-v1246.test.mjs tests/career-q4-v1246-server.test.mjs tests/career-q4-deploy-v1246.test.mjs
+      - name: PR #250 のレビューの直し（v1247：本人の下書きの点を記録から外す・キャリア設定の保存の前の確かめと置き換えた記録・1 人だけ写す・入れる一式。本物の SQL は PGlite・合成データ）
+        run: node scripts/build-secure-state-one.mjs --check && node --test --test-concurrency=1 tests/career-fixes-v1247-server.test.mjs tests/career-fixes-deploy-v1247.test.mjs
       - name: Check v1169 G1 and G2 screens (no Tip Rate history and no floor focus KPI card for G1, G2, the store tablet and office crew; G3, managers and G4 unchanged; the app's functions in a VM; synthetic data)
         run: node --test tests/g1g2-hide-v1169.test.mjs
       - name: Check v1171 upgrade rate breakdown (through yesterday, week over week, days, bowls and orders from the new read-only tables; the SQL on PGlite and the app module in a VM; synthetic data)

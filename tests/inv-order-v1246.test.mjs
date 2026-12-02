@@ -34,8 +34,9 @@ function load(store) {
 const codes = a => Array.from(a, i => i.code);
 
 test('version 1246 and the merge rule for the per-store order', () => {
-  assert.match(html, /const APP_VERSION = '1246'/);
-  assert.match(sw, /const SW_BUILD = '1246'/);
+  // v1247 から：版は 1246 以上（上げたあとも落ちないように）・アプリと SW は同じ
+  const av = Number((html.match(/const APP_VERSION = '(\d+)'/) || [])[1]), sb = Number((sw.match(/const SW_BUILD = '(\d+)'/) || [])[1]);
+  assert.ok(av >= 1246, 'APP_VERSION ' + av); assert.equal(sb, av, 'SW_BUILD matches');
   assert.match(html, /'inv_order_':\s*\{ merge: mergeByTime, covers: _coversByTime \}/);
 });
 
