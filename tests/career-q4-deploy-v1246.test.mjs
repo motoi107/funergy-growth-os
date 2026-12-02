@@ -3,20 +3,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { build, OUT } from '../scripts/build-secure-state-one.mjs';
+import crypto from 'node:crypto';
 
 const rd = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const D = 'deploy/career-q4-v1246/';
 const MIG = 'supabase/migrations/20261222090000_career_q4_flow.sql';
 
 test('the deploy folder: copies equal their sources; the one-file function is up to date; the steps name every file in order', () => {
-  assert.equal(OUT, D + '3_関数_secure-state_index.ts');
   assert.equal(rd(D + '1_最初に確認_読むだけ.sql'), rd('db/career-q4-precheck.sql'));
   assert.equal(rd(D + '2_SQL_キャリア設定とQ4の本人評価.sql'), rd(MIG));
   assert.equal(rd(D + '4_確認_読むだけ.sql'), rd('db/career-q4-postcheck.sql'));
   assert.equal(rd(D + '戻す_SQL.sql'), rd('db/career-q4-rollback.sql'));
-  const one = rd(OUT);
-  assert.equal(one, build(), 'run node scripts/build-secure-state-one.mjs');
+  // v1247 から build() は deploy/career-fixes-v1247/ に書く。v1246 の 1 ファイルは渡したときのまま（sha256 で固定・Moto さん 12/1 に入れた）
+  const one = rd(D + '3_関数_secure-state_index.ts');
+  assert.equal(crypto.createHash('sha256').update(one).digest('hex'), '5bdf30206b520367d9f830b0ece598e4d70c2d9c3b31e15b4caac6400a641f40', 'the v1246 one file is as handed over');
   for (const a of ['cs4_self_start', 'cs4_self_save', 'cs4_self_submit', 'cs_set_list', 'cs_set_get', 'cs_set_save', 'cs_set_migrate', 'cs4self: 1', 'csset: 1']) assert.ok(one.includes(a), a);
   assert.ok(!/verifyPin/.test(one), 'no PIN check source in the public file');
   assert.ok(!/SUPABASE_SERVICE_ROLE_KEY\s*=\s*['"]/.test(one), 'no key in the file');

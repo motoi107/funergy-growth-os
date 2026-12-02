@@ -52082,7 +52082,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1246';
+const APP_VERSION = '1247';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -77881,10 +77881,12 @@ function ghBeforeSaveEmp(empId, data){
   if(!g0 || !g1 || g0===g1) return false;                        /* グレードが変わらない役職の変更では聞かない */
   var _gs=(typeof ghChangeStopMsg==='function') ? ghChangeStopMsg(g0, g1) : '';   /* v1145：GM・CEO 以外は保存しない（役職を元に戻せば、ほかの変更は保存できる） */
   if(_gs){ showToast(_gs+((typeof t==='function') ? t('（保存していません。役職・権限ロールを元に戻すと、ほかの変更は保存できます）', ' (not saved — set the title / role back to save your other changes)') : '（保存していません）'),'warning'); return true; }
-  window._ghPend={ empId:empId, g0:g0, g1:g1, name:data.name||old.name||'', t0:old.title||'', t1:data.title||'', d:ghToday(), note:'', ok:false, kind:'emp', key:empId, ev:null, track:null, mode:'normal', reason:'' };
+  window._ghPend={ empId:empId, g0:g0, g1:g1, name:data.name||old.name||'', t0:old.title||'', t1:data.title||'', d:ghToday(), note:'', ok:false, kind:'emp', key:empId, ev:null, track:null, mode:'normal', reason:'', cset:ghLocked(),
+    r1:((typeof jobTitle==='function' && jobTitle(data.title||''))||{}).permRole||data.role||old.role||'' };
   var body=document.getElementById('modal-body');
   if(body){ var fr=document.createDocumentFragment(); while(body.firstChild) fr.appendChild(body.firstChild); window._ghStash=fr; }   /* 編集中の画面は消さずに取っておく */
-  openModal(ghConfirmHtml(window._ghPend));
+  openModal(window._ghPend.cset ? ghCsetBoxHtml(window._ghPend) : ghConfirmHtml(window._ghPend));   /* v1247（P2-3・UI案109 の 1 A）：キャリア設定のあいだは、確定日と前の期間の評価の画面の代わりに「肩書を変えます」の箱 */
+  if(window._ghPend.cset) ghCsetBoxLoad(window._ghPend);
   return true;
 }
 function ghConfirmHtml(p){
@@ -77944,6 +77946,16 @@ function ghConfirmSave(){
 }
 function ghAfterSaveEmp(empId, data, emps){
   var p=window._ghPend; window._ghPend=null;
+  if(empId && ghLocked()){   /* v1247（P2-3）：グレード履歴は書かない（キャリア設定が正）。肩書だけ保存し、選んだときはキャリア設定で期間を足す */
+    if(p && p.ok && p.cset && p.empId===empId) ghCsetAfter(p);
+    return;
+  }
+  if(!empId && ghLocked()){   /* v1247（UI案109 の 4 A）：新しく登録した人は、GM・CEO にキャリア設定で期間を入れる知らせ（開始日＝入社日・等級＝肩書の等級） */
+    var e1=(emps||[]).find(function(x){ return x.id===(data&&data.id); });
+    if(e1 && ghEvalCan()) ghCsetToast(t((e1.name||'')+' を登録しました。評価・賞与の等級はキャリア設定で入れます', (e1.name||'')+' was added. Set the evaluation / bonus grade in Career settings'), e1.id,
+      { starts:ghDate(data&&data.hireDate)||ghToday(), grade:ghNormG(empGrade(e1)), reason:t('入社','Hired'), from:t((e1.name||'')+' を登録しました。下の期間を保存すると、評価・賞与の等級が決まります。','You added '+(e1.name||'')+'. Save the period below to set the evaluation / bonus grade.') }, t('キャリア設定で期間を入れる','Set a period in Career settings'));
+    return;
+  }
   if(empId){
     if(p && p.ok && p.empId===empId) ghAddRecEval(empId, Object.assign({d:p.d, g:p.g1, from:p.g0, start:false, src:'title', note:p.note||'', prevEval:ghEvalRecord(p)}, ghSpecialRec(p)||{}), (data&&data.name)||p.name);   /* v1115：特例の印と理由 */
     return;
@@ -77998,12 +78010,12 @@ function renderGradeHistTab(cfg){
     +'<i class="ti '+icon+'" style="color:var(--yellow);margin-top:2px"></i><span style="flex:1">'+html+'</span>'+((canEdit&&empId)?'<button class="btn btn-secondary btn-sm" style="font-size:11px" onclick="ghOpenEdit(\''+empId+'\')">設定する</button>':'')+'</div>'; };
   var nm=function(list){ return list.slice(0,6).map(function(e){ return escapeHtml(e.name||'')+'（'+ghNormG(empGrade(e))+'）'; }).join('・')+(list.length>6?' ほか':''); };
   if(none.length) h+=warn('ti-alert-triangle','<b>確定日が未設定の人が '+none.length+'名</b>：'+nm(none)+'。履歴が無いので、今のグレードを四半期まるごとに使っています。', none[0].id);
-  if(diff.length && ghLocked()) h+=warn('ti-arrows-diff','<b>キャリア設定の等級と従業員マスターの肩書が違う人が '+diff.length+'名</b>：'+diff.slice(0,6).map(function(e){ var c=ghCheck(e); return escapeHtml(e.name||'')+'（キャリア設定 '+c.last+'・肩書 '+c.cur+'）'; }).join('・')+'。評価・賞与はキャリア設定の等級を使います。画面の権限は肩書と役割のままなので、合わせるときは従業員マスターの肩書を変えてください。', null);   /* v1246：等級はキャリア設定が正（記録を足すボタンは出さない） */
+  if(diff.length && ghLocked()) h+=warn('ti-arrows-diff','<b>グレード履歴の等級と従業員マスターの肩書が違う人が '+diff.length+'名</b>：'+diff.slice(0,6).map(function(e){ var c=ghCheck(e); return escapeHtml(e.name||'')+'（記録 '+c.last+'・肩書 '+c.cur+'）'; }).join('・')+'。評価・賞与はキャリア設定の等級を使います。画面の権限は肩書のままです。合わせるときは、キャリア設定で期間を足すか、従業員マスターの肩書を直してください。'+(['gm','ceo'].indexOf(curRole)>=0?' <button class="btn btn-secondary btn-sm" style="padding:1px 8px" onclick="go(\'career_settings\')">キャリア設定へ</button>':''), null);   /* v1246：等級はキャリア設定が正（記録を足すボタンは出さない）。v1247（UI案109）：「キャリア設定の等級」はグレード履歴の最後の記録なので「記録」と書く */
   else if(diff.length) h+=warn('ti-arrows-diff','<b>今の役職と最後の記録が違う人が '+diff.length+'名</b>：'+diff.slice(0,6).map(function(e){ var c=ghCheck(e); return escapeHtml(e.name||'')+'（記録 '+c.last+' → 今 '+c.cur+'）'; }).join('・')+'。役職を変えたときの記録がありません。', diff[0].id);
   if(gaps.length) h+=warn('ti-help-circle','<b>記録より前のグレードが分からない人が '+gaps.length+'名</b>：'+nm(gaps)+'。最初の記録の「前のグレード」を入れてください（分からない期間はボーナスの対象外になります）。', gaps[0].id);
   h+= (mode==='all') ? ghAllTableHtml(canEdit) : ghChangeTableHtml(qr, canEdit);
-  h+='<div style="font-size:10.5px;color:var(--muted);margin-top:8px;line-height:1.6"><i class="ti ti-info-circle"></i> 役職を変えて保存したとき・昇格申請を承認したときは、その日を確定日として自動で記録します（日付はあとで直せます）。下がったときも同じです。'
-    +(canEdit?'行をタップでその人の履歴を編集。':'')+'</div></div>';
+  h+='<div style="font-size:10.5px;color:var(--muted);margin-top:8px;line-height:1.6"><i class="ti ti-info-circle"></i> '+(ghLocked()?'グレード履歴は読むだけです。2026 Q4 から効く記録は、キャリア設定を保存したときに作り直します（Q3 以前は当時のまま）。肩書を変えても記録は増えません。'
+    :'役職を変えて保存したとき・昇格申請を承認したときは、その日を確定日として自動で記録します（日付はあとで直せます）。下がったときも同じです。'+(canEdit?'行をタップでその人の履歴を編集。':''))+'</div></div>';   /* v1247（UI案109）：v1246 の決まりに合わせた文 */
   h+=ghBandHtml(qr, people, cfg, canEdit);
   return h;
 }
@@ -78043,7 +78055,7 @@ function ghChangeTableHtml(qr, canEdit){
   return h+'</tbody></table></div>';
 }
 function ghAllTableHtml(canEdit){
-  var list=getEmployees().filter(function(e){ return e.status!=='退職' && (gradeNum(ghNormG(empGrade(e)))>=2 || ghRecs(e.id).length); })
+  var list=getEmployees().filter(function(e){ return e.status!=='退職' && (gradeNum(ghNormG(empGrade(e)))>=2 || ghRecs(e.id).length || ghReplaced(e.id).length); })
     .sort(function(a,b){ return empGradeNum(b)-empGradeNum(a) || String(a.name||'').localeCompare(String(b.name||'')); });
   if(!list.length) return '<div style="font-size:12px;color:var(--muted);padding:14px;text-align:center">対象の人がいません。</div>';
   var h='<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12px;min-width:560px"><thead><tr style="background:var(--surface2);text-align:left;color:var(--muted);font-size:10.5px">'
@@ -78057,9 +78069,20 @@ function ghAllTableHtml(canEdit){
       +'<td style="padding:8px;font-weight:700;white-space:nowrap">'+escapeHtml(e.name||'')+'<div style="font-size:10px;color:var(--muted);font-weight:400">'+escapeHtml(e.title||'')+'</div></td>'
       +'<td style="padding:8px">'+ghBadge(c.cur||'—')+'</td>'
       +'<td style="padding:8px;white-space:nowrap">'+(last?(ghYMD(last.d)+' '+ghBadge(last.g)+(last.start?' <span style="font-size:10px;color:var(--muted)">入社</span>':'')):'<span style="color:var(--muted)">—</span>')+'</td>'
-      +'<td style="padding:8px;text-align:right">'+recs.length+'件</td><td style="padding:8px">'+st+'</td></tr>';
+      +'<td style="padding:8px;text-align:right">'+recs.length+'件'+ghReplacedHtml(e.id)+'</td><td style="padding:8px">'+st+'</td></tr>';
   });
   return h+'</tbody></table></div>';
+}
+/* v1247（PR #250 の P2-2・答え A）：キャリア設定の保存で外れた 2026 Q4 の記録（関数が replaced に残す）。区間と賞与には使わない・見るだけ */
+function ghReplaced(empId){ var x=ghAll()[empId]; return (x && Array.isArray(x.replaced)) ? x.replaced.filter(function(r){ return r && typeof r==='object'; }) : []; }
+function ghReplacedHtml(empId){
+  var rs=ghReplaced(empId); if(!rs.length) return '';
+  return '<details onclick="event.stopPropagation()" style="text-align:left;font-size:10.5px;margin-top:3px"><summary style="color:var(--muted);cursor:pointer;white-space:nowrap">'+escapeHtml(t('置き換えた記録 '+rs.length+'件','Replaced records: '+rs.length))+'</summary>'
+    +rs.slice().reverse().map(function(r){ return '<div style="border-top:1px dashed var(--border);padding:3px 0;line-height:1.5;white-space:normal">'+escapeHtml(ghYMD(ghDate(r.d)||String(r.d||''))+' '+(r.from?ghNormG(r.from)+' → ':'')+ghNormG(r.g))
+      +(r.mode==='special'?' <span style="color:#b4501a">'+escapeHtml(t('特例','special'))+'</span>':'')+(r.prevEval?' '+escapeHtml(t('評価あり','with evaluation')):'')
+      +(r.reason?'<div>'+escapeHtml(t('理由：','Reason: ')+r.reason)+'</div>':'')
+      +'<div style="color:var(--muted)">'+escapeHtml(t('置き換え：'+String(r.replacedAt||'').replace('T',' ').slice(0,16)+(r.replacedBy?' · '+r.replacedBy:''), 'Replaced: '+String(r.replacedAt||'').replace('T',' ').slice(0,16)+(r.replacedBy?' · '+r.replacedBy:'')))+'</div></div>'; }).join('')
+    +'<div style="color:var(--muted);padding-top:2px">'+escapeHtml(t('キャリア設定の保存で外れた記録です（区間と賞与には使いません）。','Records moved aside when Career settings were saved (not used for periods or bonuses).'))+'</div></details>';
 }
 function ghBandHtml(qr, people, cfg, canEdit){
   var h='<div class="card"><div class="card-title"><i class="ti ti-calendar-stats" style="color:var(--accent)"></i>'+qr.q+' の対象期間（グレード履歴から自動）</div>';
@@ -81349,15 +81372,22 @@ function ghGate(kind, key, emp, t1, args){
     if(_sp){ window._ghPend=null; showToast(_sp+'（変えていません）','warning'); return true; }
     return false;
   }
-  if(!ghEvalNeeded({g0:g0, g1:g1})) return false;
+  var _lk=ghLocked();
+  if(_lk ? !(g0 && g1 && g0!==g1) : !ghEvalNeeded({g0:g0, g1:g1})) return false;   /* v1247（P2-3）：キャリア設定のあいだは G1 からの承認・昇格も箱を出す（UI案109） */
   window._ghStash=null;   /* 役職の編集の画面ではない（キャンセルで前の編集の画面を出さない） */
-  window._ghPend={ kind:kind, key:key, empId:emp.id, g0:g0, g1:g1, name:emp.name||'', t0:emp.title||'', t1:t1||'', d:ghToday(), note:'', ok:false, ev:null, track:null, args:args||null, mode:'normal', reason:'' };
-  openModal(ghConfirmHtml(window._ghPend));
+  window._ghPend={ kind:kind, key:key, empId:emp.id, g0:g0, g1:g1, name:emp.name||'', t0:emp.title||'', t1:t1||'', d:ghToday(), note:'', ok:false, ev:null, track:null, args:args||null, mode:'normal', reason:'', cset:_lk,
+    r1:((typeof jobTitle==='function' && jobTitle(t1))||{}).permRole||emp.role||'' };
+  openModal(_lk ? ghCsetBoxHtml(window._ghPend) : ghConfirmHtml(window._ghPend));
+  if(_lk) ghCsetBoxLoad(window._ghPend);
   return true;
 }
 /* 役職を変えたあとの記録：確定した評価があればその確定日・評価で。無ければ今までどおり今日 */
 function ghRecordChange(e, g0, src, note){
   var p=window._ghPend;
+  if(ghLocked()){   /* v1247（P2-3）：キャリア設定のあいだはグレード履歴を書かない（肩書・役割だけ変わる）。箱で「キャリア設定で期間を足す」を選んだときは開く */
+    if(p && p.ok && p.cset && p.empId===(e&&e.id)){ window._ghPend=null; ghCsetAfter(p); }
+    return false;
+  }
   /* v1115（独立レビュー P3）：この承認・昇格のために確かめたものだけを使う（残っていたほかの確定の日付・特例の印を付けない） */
   if(p && p.ok && p.empId===(e&&e.id) && p.kind===(src==='promo' ? 'approve' : (src==='stage' ? 'stage' : '')) && ghNormG(p.g0)===ghNormG(g0) && ghNormG(p.g1)===ghNormG(empGrade(e))){
     window._ghPend=null;
@@ -81366,6 +81396,81 @@ function ghRecordChange(e, g0, src, note){
     return ghAddRecEval(e.id, Object.assign({d:p.d, g:g1, from:g0, start:false, src:src, note:p.note||note||'', prevEval:ghEvalRecord(p)}, ghSpecialRec(p)||{}), e.name);   /* v1115：特例の印と理由 */
   }
   return ghAutoRec(e, g0, src, note);
+}
+/* v1247（PR #250 のルーティンの P2-3・Moto さん 12/1 UI案109 の 1 A・2 A）：キャリア設定のあいだ（ghLocked）に、等級の変わる肩書にするとき
+   （従業員マスター・昇格申請の承認・Leader 昇格）は「肩書を変えます」の箱。肩書・役割だけ保存し、等級（評価・賞与）はキャリア設定のまま。
+   「保存してキャリア設定で期間を足す」は、保存のあとキャリア設定を開いて期間の追加を入れておく（開始日＝今日・前の期間は昨日で終える・等級＝新しい肩書の等級）。
+   前の期間の評価（UI案38）と確定日はもう聞かない。GM・CEO だけ（ほかの人は今までどおり止める＝ghChangeStopMsg） */
+function ghCsetBoxHtml(p){
+  var up=gradeNum(p.g1)>gradeNum(p.g0), k=p.kind||'emp';
+  var ttl=k==='approve' ? t('昇格申請を承認します','Approve the promotion request') : (k==='stage' ? t('Leader に昇格します','Promote to Leader') : t('肩書を変えます','Change the title'));
+  var who=k==='approve' ? t(escapeHtml(p.name)+' の申請：肩書を ', escapeHtml(p.name)+"'s request: title ") : (k==='stage' ? t(escapeHtml(p.name)+'（育成ステージ 5 → 6）：肩書を ', escapeHtml(p.name)+' (stage 5 → 6): title ') : t(escapeHtml(p.name)+' の肩書を ', 'Change '+escapeHtml(p.name)+"'s title from "));
+  var rl=(ROLE_CONFIG[p.r1]||{}).label||p.r1||'';
+  var row=function(l, v){ return '<div style="display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px"><div style="width:9.5em;flex:none;color:var(--muted)">'+l+'</div><div style="flex:1;min-width:0">'+v+'</div></div>'; };
+  var h='<div class="modal-title"><i class="ti ti-id-badge-2" style="color:var(--accent)"></i> '+escapeHtml(ttl)+' <button class="modal-close" onclick="ghConfirmCancel()">×</button></div>';
+  h+='<div style="font-size:12.5px;line-height:1.8;margin-bottom:6px">'+who+'<b>'+escapeHtml(p.t0||t('（未設定）','(none)'))+'</b> → <b>'+escapeHtml(p.t1||t('（未設定）','(none)'))+'</b>'+(k==='emp'?t(' に変えます。',''):'')+'</div>';
+  h+=row(t('肩書の等級','Title grade'), ghBadge(p.g0)+' <i class="ti ti-arrow-right" style="color:var(--muted)"></i> '+ghBadge(p.g1)+' <span style="font-size:11.5px;font-weight:800;color:'+(up?'var(--green)':'var(--red)')+'">'+(up?t('↑ 上がる','↑ up'):t('↓ 下がる','↓ down'))+'</span>');
+  h+=row(t('評価・賞与の等級<br><span style="font-size:10.5px">（キャリア設定）</span>','Evaluation / bonus grade<br><span style="font-size:10.5px">(Career settings)</span>'), '<b id="gh-cs-cur">'+escapeHtml(t('読み込んでいます…','Loading…'))+'</b><div style="font-size:11px;color:var(--muted)">'+t('肩書を保存しても変わりません。','Saving the title does not change it.')+'</div>');
+  h+=row(t('画面の権限','Screen access'), escapeHtml(t((rl||p.t1||'')+' の権限になります（'+(k==='emp'?'保存':(k==='stage'?'昇格':'承認'))+'したときから）。', 'Becomes '+(rl||p.t1||'')+' access (from now).')));
+  h+='<div style="background:var(--surface2);border-radius:10px;padding:9px 11px;margin:10px 0;font-size:12px;line-height:1.7">'+escapeHtml(t('等級を '+p.g1+' にするときは、キャリア設定で新しい期間（開始日・'+p.g1+'・担当軸）を足して保存してください。Career Score の評価表・成長カルテ・賞与の区間はキャリア設定から決まります。', 'To make the grade '+p.g1+', add a new period (start, '+p.g1+', axis) in Career settings and save it. The Career Score form, growth karte and bonus periods follow Career settings.'))+'</div>';
+  h+='<div style="font-size:10.5px;color:var(--muted);line-height:1.6;margin-bottom:8px">'+escapeHtml(t('前のグレードの期間の評価の確定と確定日は、ここではもう聞きません（2026 Q4 からはキャリア設定と Q4 の評価で決まるため）。','The previous-grade evaluation and the decision date are no longer asked here (from 2026 Q4 they follow Career settings and the Q4 evaluation).'))+'</div>';
+  var go=k==='approve' ? [t('承認してキャリア設定で期間を足す（'+p.g1+'）','Approve and add a period ('+p.g1+')'), t('承認（肩書だけ変える）','Approve (title only)')]
+        : (k==='stage' ? [t('昇格してキャリア設定で期間を足す（'+p.g1+'）','Promote and add a period ('+p.g1+')'), t('昇格（肩書だけ変える）','Promote (title only)')]
+        : [t('保存してキャリア設定で期間を足す（'+p.g1+'）','Save and add a period ('+p.g1+')'), t('肩書だけ保存','Save the title only')]);
+  h+='<div class="btn-row" style="flex-wrap:wrap"><button class="btn btn-secondary" onclick="ghConfirmCancel()">'+escapeHtml(t('キャンセル','Cancel'))+'</button>'
+    +'<button class="btn btn-secondary" id="gh-cs-only" onclick="ghCsetGo(\'\')">'+escapeHtml(go[1])+'</button>'
+    +'<button class="btn btn-primary" id="gh-cs-add" onclick="ghCsetGo(\'cset\')"><i class="ti ti-calendar-plus"></i> '+escapeHtml(go[0])+'</button></div>';
+  return h;
+}
+/* 箱の「評価・賞与の等級（キャリア設定）」：その人の今日の期間を関数から（読めなければ「キャリア設定で確かめてください」） */
+function ghCsetBoxLoad(p){
+  if(typeof ssCall!=='function') return;
+  ssCall({ action:'cs_set_get', emp:p.empId, ms:15000 }).then(function(r){
+    var el=document.getElementById('gh-cs-cur'); if(!el || window._ghPend!==p) return;
+    var rows=(r && r.ok && r.j && Array.isArray(r.j.rows)) ? r.j.rows.filter(function(x){ return x.status!=='deleted'; }) : null, td=ghToday();
+    if(!rows){ el.textContent=t('読めませんでした（キャリア設定で確かめてください）','Could not read it (check Career settings)'); return; }
+    var c=null; rows.forEach(function(x){ if(x.starts<=td && (!x.ends || x.ends>=td)) c=x; });
+    p.cur=c; p.curDone=true;
+    var SY={ G:'', S_CHEF:'S Chef ', S_OFFICE:'S 経理 ', PREP:'Prep ' };
+    el.textContent=c ? t((SY[c.system]||'')+(c.grade||'?')+(c.axis?' · '+c.axis:'')+'（'+String(c.starts).replace(/-/g,'/')+'〜）のまま', (SY[c.system]||'')+(c.grade||'?')+(c.axis?' · '+c.axis:'')+' (from '+c.starts+') stays')
+      : t('未設定のまま（キャリア設定に期間がありません）','Not set (no period in Career settings)');
+  }).catch(function(){});
+}
+function ghCsetGo(then){
+  var p=window._ghPend; if(!p || !p.cset) return;
+  p.ok=true; p.then=(then==='cset') ? 'cset' : '';
+  if(!p.kind || p.kind==='emp'){
+    if(!_ghRestoreForm()){ window._ghPend=null; showToast('編集の画面が見つかりません。もう一度開いてください','danger'); closeModalDirect(); return; }
+    saveEmp(p.empId); return;   /* 戻した入力のまま保存する（ghBeforeSaveEmp は通る。グレード履歴は書かない） */
+  }
+  try{ closeModalDirect(); }catch(err){}
+  try{
+    if(p.kind==='approve') approveLssRequest(p.key, '承認');
+    else if(p.kind==='stage') approveAdvance(p.key);
+  } finally { if(window._ghPend===p) window._ghPend=null; }
+}
+/* 保存・承認・昇格のあと */
+function ghCsetAfter(p){
+  var c=p.cur||null, g0=c ? (c.grade||'') : '';
+  var pre={ starts:ghToday(), grade:p.g1, reason:t('肩書を '+(p.t1||'')+' に（'+(p.kind==='approve'?'昇格申請の承認':(p.kind==='stage'?'Leader 昇格':'従業員マスター'))+'）', 'Title to '+(p.t1||'')),
+    from:t((p.kind==='approve'?'昇格申請の承認から来ました：':(p.kind==='stage'?'Leader 昇格から来ました：':'従業員マスターから来ました：'))+(p.name||'')+' の肩書を '+(p.t1||'')+' に保存しました。下の '+p.g1+' の期間を保存すると、2026 Q4 の評価表とグレード履歴が合います。'+(g0 ? '保存しなければ等級は '+g0+' のままです。' : (p.curDone ? '保存しなければ期間は未設定のままです。' : '保存しなければ等級は今のままです。')),
+      'You saved '+(p.name||'')+"'s title as "+(p.t1||'')+'. Save the '+p.g1+' period below to update the 2026 Q4 form and grade history; otherwise the grade stays '+(g0||'as it is')+'.') };
+  var later=function(){ var e=ghEmp(p.empId); if(!e || ghNormG(empGrade(e))!==ghNormG(p.g1)) return;   /* 保存・承認が戻ったとき（端末の保存の失敗）は何もしない */
+    if(p.then==='cset') ghCsetOpen(p.empId, pre);
+    else ghCsetToast(t((p.name||'')+' の肩書を保存しました。等級はキャリア設定のまま'+(g0?'（'+g0+'）':'')+'です。', (p.name||'')+"'s title was saved. The grade stays as in Career settings"+(g0?' ('+g0+')':'')+'.'), p.empId, pre); };
+  if(typeof setTimeout==='function') setTimeout(later, 0); else later();   /* 保存・承認の知らせのあとで */
+}
+function ghCsetOpen(empId, pre){
+  if(!ghEvalCan()) return;
+  try{ if(window.FUNERGY_CSET && typeof FUNERGY_CSET.openAdd==='function') FUNERGY_CSET.openAdd(empId, pre||{}); else go('career_settings'); }catch(err){}
+}
+/* 知らせ＋「キャリア設定を開く」（GM・CEO だけ） */
+function ghCsetToast(msg, empId, pre, btn){
+  var el=showToast(msg, 'info'); if(!el || !ghEvalCan()) return el;
+  try{ var b=document.createElement('button'); b.type='button'; b.className='btn btn-secondary btn-sm'; b.style.cssText='margin-left:8px;white-space:nowrap'; b.textContent=btn||t('キャリア設定を開く','Open career settings');
+    b.setAttribute('data-gh-cset', empId||''); b.addEventListener('click', function(ev){ try{ ev.stopPropagation(); }catch(e){} ghCsetOpen(empId, pre); try{ _toastGone(el); }catch(e){} }); el.appendChild(b);
+    if(el._uxT){ clearTimeout(el._uxT); el._uxT=setTimeout(function(){ try{ _toastGone(el); }catch(e){} }, 12000); } }catch(err){}
+  return el;
 }
 /* ボーナス：その区間（前のグレードの期間）を終わらせた変更の記録に残した評価 */
 function bonusSegEval(e, seg){
@@ -131039,7 +131144,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     if (rq.length) h += '<details class="cs4-card"><summary><b>見直しの申し出・コメント（' + rq.length + '）</b></summary>' + rq.map(function(q){ return reqLine(q, sys, emp); }).join('') + '</details>';
     return h + '<div class="cs4-card"><b>前の Career Score（2026 Q3 まで・420 点満点）</b>' + oldRowsHtml(c.h || []) + '</div>';
   }
-  var ACT_LABEL = { assign:'評価表を決めた', start:'評価を開始', reeval:'再評価を作成', save:'保存', share:'本人に共有', submit:'GM・CEO に承認を依頼した', return:'管理者に差し戻した', return_self:'本人に差し戻した', confirm:'承認して確定', cancel:'取り消した', request:'本人の申し出', answer:'申し出に答えた' };
+  var ACT_LABEL = { assign:'評価表を決めた', start:'評価を開始', reeval:'再評価を作成', save:'保存', share:'本人に共有', submit:'GM・CEO に承認を依頼した', return:'管理者に差し戻した', return_self:'本人に差し戻した', confirm:'承認して確定', cancel:'取り消した', request:'本人の申し出', answer:'申し出に答えた', self_start:'本人評価を始めた', self_save:'本人評価を下書き保存', self_submit:'本人評価を提出した' };
   function logLine(l, sys){
     var d = l.detail || {}, h = '<div class="cs4-note" style="padding:4px 0;border-bottom:1px solid #f0ece6"><b>' + esc(hst(l.at)) + '</b> ' + esc(l.by_name || '') + '：' + esc(ACT_LABEL[l.action] || l.action);
     if (l.action === 'assign') h += '（' + (d.before ? sysLine(d.before) + ' → ' : '') + (d.after ? sysLine(d.after) : '') + '）';
@@ -131056,6 +131161,9 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       if (tx) lines.push('文だけ ' + tx + ' 項目');
       h += '（第 ' + esc(d.rev) + ' 版）' + (lines.length ? '<div style="padding-left:12px">' + lines.slice(0, 40).join('<br>') + (lines.length > 40 ? '<br>ほか ' + (lines.length - 40) : '') + '</div>' : '');
     }
+    // v1247（PR #250 の P2-1）：本人の下書きは項目の数だけ（点は関数が外す）
+    else if (l.action === 'self_save') h += '（第 ' + esc(d.rev) + ' 版' + (d.n ? '・' + esc(d.n) + ' 項目' : '') + '）';
+    else if (l.action === 'self_start' || l.action === 'self_submit') h += '（第 ' + esc(d.rev) + ' 版）';
     else if (l.action === 'request') h += '（' + (d.kind === 'not_assigned' ? '見直しの希望：' + esc(itemName(sys || 'G', d.item || '')) : 'コメント') + '）' + (d.note ? '：' + esc(d.note) : '');
     else if (l.action === 'answer') h += '：' + esc(d.answer || '');
     else if (d.note) h += '：' + esc(d.note);
@@ -131980,7 +132088,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   var GNOTE = { G1:'育成（Career Score なし）', PREP:'専用評価・賞与対象外' };
   function axes(g){ try{ var s = W.FUNERGY_CSQ4_MASTER.systems.G.weights[g]; return s ? Object.keys(s) : []; }catch(e){ return []; } }
   var Q0 = '2026-10-01';
-  var S = { list:null, ld:false, err:'', q:'', store:'', f:'', sel:'', one:{}, form:null, busy:false, msg:'' };
+  var S = { list:null, ld:false, err:'', q:'', store:'', f:'', sel:'', one:{}, form:null, busy:false, msg:'', pend:null, from:null, box:null };
   function call(p){ return (typeof ssCall === 'function') ? ssCall(Object.assign({ ms:30000 }, p)) : Promise.resolve({ net:true }); }
   function errTxt(r){
     if (!r) return T('通信できませんでした', 'Could not connect');
@@ -132095,6 +132203,9 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
         + '<button class="btn btn-secondary btn-sm" style="color:#b42318" onclick="FUNERGY_CSET.h.del(' + r.id + ')"' + (S.busy ? ' disabled' : '') + '>' + esc(T('消す', 'Delete')) + '</button></td></tr>';
     });
     h += '</tbody></table>';
+    if (S.from && S.from.emp === p.id && S.form && S.form.emp === p.id && S.from.text) h += '<div class="alert alert-info" style="margin-top:10px;font-size:12px" data-cset-from="1">' + esc(S.from.text)
+      + (S.form.system === 'G' && !S.form.axis ? '<div style="margin-top:4px;font-weight:700">' + esc(T('担当軸を選んでから保存してください。', 'Choose the axis, then save.')) + '</div>' : '')
+      + (S.form.system !== 'G' ? '<div style="margin-top:4px;font-weight:700">' + esc(T('S・Prep の人なので、系統と等級は今の期間のまま入れています。確かめてから保存してください。', 'This person is on S / Prep: the system and grade are copied from the current period. Check them before saving.')) + '</div>' : '') + '</div>';   /* v1247（UI案109）：肩書の変更・入社から来たとき */
     h += S.form && S.form.emp === p.id ? formHtml(p) : '<div class="cs4-acts" style="margin-top:8px"><button class="btn btn-primary btn-sm" onclick="FUNERGY_CSET.h.add()"' + (S.busy ? ' disabled' : '') + '>' + esc(T('期間を追加（昇格・異動・担当の変更）', 'Add a period (promotion, transfer, change)')) + '</button></div>';
     if (one && one.log && one.log.length) {
       var A = { add:'追加', edit:'直した', delete:'消した', migrate:'写した', check:'確認した', q4_assign:'Q4 の評価表に反映' };
@@ -132116,20 +132227,41 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       + (f.system === 'G' ? '<div><label>' + esc(T('担当軸', 'Axis')) + (f.ends && f.ends < Q0 ? esc(T('（Q4 より前は無くてよい）', ' (optional before Q4)')) : '') + '</label><select class="form-select" id="cset-axis" onchange="FUNERGY_CSET.h.fv(\'axis\',this.value)"><option value="">—</option>' + ax.map(function(k){ return '<option' + (f.axis === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select></div>' : '')
       + '<div style="grid-column:1/-1"><label>' + esc(T('理由・メモ（記録に残ります）', 'Reason / note (kept in the log)')) + '</label><input class="form-input" type="text" id="cset-reason" maxlength="500" value="' + esc(f.reason || '') + '" oninput="FUNERGY_CSET.h.fv(\'reason\',this.value,1)"></div></div>';
     if (GNOTE[f.grade] || f.system === 'PREP') h += '<div class="cs4-note">' + esc(GNOTE[f.grade] || GNOTE.PREP) + '</div>';
+    if (prev && !prev.ends && f.endPrev !== false && axisMissing(prev, f.starts)) h += '<div class="cs4-note" style="color:#b42318;margin-top:6px" data-cset-axis-missing="1">' + esc(T('いまの期間（' + prev.starts + '〜・' + (prev.grade || '') + '）の担当軸がまだです。先にその期間の「直す」で担当軸を入れてから保存してください。', 'The current period (' + prev.starts + '–) has no axis yet. Edit it and choose the axis first.')) + '</div>';   /* v1247：写した期間（確認が必要）を終えるときに断られる前に */
     if (prev && !prev.ends) h += '<label class="cs4-note" style="display:block;margin-top:6px"><input type="checkbox" id="cset-endprev"' + (f.endPrev !== false ? ' checked' : '') + ' onchange="FUNERGY_CSET.h.fv(\'endPrev\',this.checked,1)"> ' + esc(T('いまの期間（' + prev.starts + '〜・' + (prev.grade || '') + '）を ' + addDay(f.starts, -1) + ' で終える', 'End the current period (' + prev.starts + '–) on ' + addDay(f.starts, -1))) + '</label>';
     if (f.starts && f.starts < today()) h += '<div class="cs4-note" style="color:#b45309">' + esc(T('過去の日付です。確定済みの評価・賞与は自動では直りません（再評価は今の手順で）。Q3 以前の記録は当時のままです。', 'This is a past date. Confirmed evaluations and bonuses are not changed automatically. Q3 and earlier records stay as they were.')) + '</div>';
     return h + '<div class="cs4-acts" style="margin-top:8px"><button class="btn btn-primary btn-sm" onclick="FUNERGY_CSET.h.save()"' + (S.busy ? ' disabled' : '') + '>' + esc(T('保存する', 'Save')) + '</button><button class="btn btn-secondary btn-sm" onclick="FUNERGY_CSET.h.cancel()">' + esc(T('やめる', 'Cancel')) + '</button></div></div>';
   }
+  /* v1247：終える前の期間に担当軸が無い（写した期間で「確認が必要」）と、関数が直しを断る（G の 2026 Q4 からの期間は担当軸が要る） */
+  function axisMissing(prev, starts){ return !!(prev && prev.system === 'G' && !prev.axis && addDay(starts, -1) >= Q0); }
   function paint(){ var el = byId('cset-root'); if (el) el.innerHTML = inner(); }
   function paintOne(){ var el = byId('cset-one'); if (el) el.innerHTML = oneHtml(); else paint(); }
   async function load(){
     S.ld = true;
     var r = await call({ action:'cs_set_list' });
     S.ld = false;
-    if (r && r.ok && r.j) { S.list = r.j; S.err = ''; }
+    if (r && r.ok && r.j) { S.list = r.j; S.err = ''; applyPend(); }
     else S.err = errTxt(r);
     paint();
     if (S.sel) loadOne(S.sel);
+  }
+  /* v1247（PR #250 の P2-3・UI案109 の 2 A）：肩書の変更・昇格・入社のあとに開いたとき、その人の「期間を追加」を入れておく
+     （開始日＝今日（入社は入社日）・前の期間は前の日で終える・等級＝新しい肩書の等級。S・Prep の人は系統と等級を今の期間のまま） */
+  function applyPend(){
+    var pd = S.pend; if (!pd || !S.list || S.list.nosql) return;
+    var p = (S.list.people || []).find(function(x){ return x.id === pd.emp; });
+    if (!p) {
+      pd.tries = (pd.tries || 0) + 1;
+      if (pd.tries <= 3) { setTimeout(function(){ if (S.pend === pd && !S.ld) { S.list = null; load(); } }, 2500); return; }   /* 登録したばかりの人がサーバーに届くまで */
+      S.pend = null; toast(T('その人がまだサーバーに届いていません。少し待ってから、キャリア設定で期間を足してください', 'That person has not reached the server yet. Wait a moment, then add the period in Career settings'), 'warning'); return;
+    }
+    S.pend = null; S.sel = pd.emp; S.msg = '';
+    var st = pd.starts || today(), rs = rowsOf(pd.emp), last = rs.filter(function(r){ return r.starts <= st; }).pop() || rs.slice(-1)[0] || null;
+    var f = { emp:pd.emp, starts:st, ends:'', system:'G', grade:pd.grade || 'G1', axis:'', reason:pd.reason || '', endPrev:true, touched:true };
+    if (last && last.system !== 'G') { f.system = last.system; f.grade = last.grade || (GRADES[last.system] || [])[0]; }
+    if ((GRADES[f.system] || []).indexOf(f.grade) < 0) f.grade = (GRADES[f.system] || [])[0];
+    if (f.system === 'G') { var ax = axes(f.grade); f.axis = (last && last.system === 'G' && last.grade === f.grade && last.axis) ? last.axis : (ax.length === 1 ? ax[0] : ''); }
+    S.form = f; S.from = { emp:pd.emp, text:pd.from || '' };
   }
   async function loadOne(id){
     var r = await call({ action:'cs_set_get', emp:id });
@@ -132146,20 +132278,81 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     if (f.id) { var r0 = rowsOf(f.emp).find(function(r){ return r.id === f.id; }); items.push(Object.assign({ op:'edit', id:f.id, expect:r0 ? r0.ver : 0 }, base)); }
     else {
       var prev = rowsOf(f.emp).filter(function(r){ return r.starts < f.starts && (!r.ends || r.ends >= f.starts); }).pop();
+      if (prev && !prev.ends && f.endPrev !== false && axisMissing(prev, f.starts)) { toast(T('いまの期間（' + prev.starts + '〜・' + (prev.grade || '') + '）の担当軸がまだです。先にその期間の「直す」で担当軸を入れてください', 'The current period has no axis yet. Edit it and choose the axis first'), 'warning'); return; }
       if (prev && !prev.ends && f.endPrev !== false) items.push({ op:'edit', id:prev.id, expect:prev.ver, starts:prev.starts, ends:addDay(f.starts, -1), system:prev.system, grade:prev.grade, axis:prev.axis, note:prev.note || '' });
       items.push(Object.assign({ op:'add', emp:f.emp }, base));
     }
+    if (await previewOk(items, f.reason || '', 'save')) await commit(items, f.reason || '', 'save');
+  }
+  /* v1247（PR #250 の P2-2・Moto さん 12/1「A」）：保存の前に、グレード履歴の 2026 Q4 から効く記録で、この設定から作れずに外れるものがあるかを関数に聞く。
+     あるときだけ箱で見せて確かめる（外れた記録はその人の「置き換えた記録」に残る）。関数が前の版（csset2 の無い答え）なら今までどおり確かめずに保存 */
+  async function previewOk(items, reason, kind){
+    if (!(S.list && S.list.csset2 === 1)) return true;
     S.busy = true; paintOne();
-    var r = await call({ action:'cs_set_save', items:items, reason:f.reason || '' });
+    var pv = await call({ action:'cs_set_preview', items:items });
+    S.busy = false;
+    if (!(pv && pv.ok && pv.j)) {
+      if (pv && pv.error === 'unknown_action') return true;
+      toast(errTxt(pv), 'warning'); paintOne(); return false;
+    }
+    var ppl = pv.j.people || [];
+    if (!ppl.length) return true;
+    S.box = { items:items, reason:reason, kind:kind, people:ppl };
+    paintOne();
+    try{ openModal(boxHtml()); }catch(e){ S.box = null; return confirm(T('グレード履歴の記録が変わります（外れる記録は「置き換えた記録」に残ります）。保存しますか？', 'Grade history records will change. Save?')); }
+    return false;
+  }
+  var SRC = { title:'従業員マスター', promo:'昇格申請の承認', stage:'Leader 昇格', manual:'手で入れた', import:'取り込み', hire:'入社', career:'キャリア設定' };
+  function md(d){ return String(d || '').replace(/-/g, '/'); }
+  function boxHtml(){
+    var B = S.box; if (!B) return '';
+    var th = 'padding:6px 8px;text-align:left;font-size:10.5px;color:var(--muted);border-bottom:1px solid var(--border)', td = 'padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:12px';
+    var h = '<div class="modal-title">' + esc(T('グレード履歴の記録が変わります', 'Grade history records will change')) + ' <button class="modal-close" onclick="FUNERGY_CSET.h.boxBack()">×</button></div>';
+    B.people.forEach(function(p){
+      var add = B.items.filter(function(x){ return x.op === 'add' && x.emp === p.emp; }).pop();
+      h += '<div style="font-size:12.5px;line-height:1.7;margin:4px 0 6px">' + esc(B.kind === 'delete' ? T(p.name + ' の期間を消すと、2026 Q4 から効くグレード履歴の記録が次のように変わります。', 'Deleting this period for ' + p.name + ' changes the grade history records from 2026 Q4:')
+        : T(p.name + ' のキャリア設定' + (add ? '（' + add.starts + '〜 ' + (add.grade || '') + '）' : '') + 'を保存すると、2026 Q4 から効くグレード履歴の記録が次のように変わります。', 'Saving ' + p.name + "'s career settings changes the grade history records from 2026 Q4:")) + '</div>';
+      h += '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;min-width:420px"><thead><tr><th style="' + th + '"></th><th style="' + th + '">' + esc(T('確定日', 'Date')) + '</th><th style="' + th + '">' + esc(T('変更', 'Change')) + '</th><th style="' + th + '">' + esc(T('記録に付いていたもの', 'Attached to the record')) + '</th></tr></thead><tbody>';
+      p.gone.forEach(function(r){
+        var at = [];
+        if (r.mode === 'special') at.push(T('特例変更（評価なし）', 'Special change (no evaluation)'));
+        if (r.prevEval) at.push(T('前のグレードの期間の評価', 'Evaluation of the previous grade period'));
+        if (r.reason) at.push(T('理由「' + r.reason + '」', 'Reason "' + r.reason + '"'));
+        if (!at.length && r.src) at.push(SRC[r.src] || r.src);
+        if (r.by) at.push('by ' + r.by);
+        h += '<tr data-gone="' + esc(r.id || '') + '"><td style="' + td + ';color:#b42318;font-weight:800;white-space:nowrap">' + esc(T('消える', 'Removed')) + '</td><td style="' + td + ';white-space:nowrap">' + esc(md(r.d)) + '</td><td style="' + td + ';white-space:nowrap">' + esc((r.from ? r.from + ' → ' : '') + r.g) + '</td><td style="' + td + '">' + esc(at.join('・')) + '</td></tr>';
+      });
+      p.made.forEach(function(r){
+        h += '<tr><td style="' + td + ';color:var(--green);font-weight:800;white-space:nowrap">' + esc(T('作る', 'Added')) + '</td><td style="' + td + ';white-space:nowrap">' + esc(md(r.d)) + '</td><td style="' + td + ';white-space:nowrap">' + esc((r.from ? r.from + ' → ' : '') + r.g) + '</td><td style="' + td + '">' + esc(T('キャリア設定から（' + md(addDay(r.d, 1)).slice(5) + ' から ' + r.g + '）', 'From career settings (' + r.g + ' from ' + addDay(r.d, 1) + ')')) + '</td></tr>';
+      });
+      h += '</tbody></table></div>';
+      if (!p.migrated && !p.rows) h += '<div style="margin-top:8px;font-size:11.5px;line-height:1.7;color:#b45309">' + esc(T('この人はまだ「今の記録から写す」をしていません。ここで消える記録が多く出ることがあります。そのときは先に写すと、記録は消えずに期間になります（入れかけの期間はそのまま残ります）。', 'This person has not been copied from the records yet. Copy first and the records become periods instead of being removed (your new period stays in the form).'))
+        + ' <button class="btn btn-secondary btn-sm" style="margin-top:4px" onclick="FUNERGY_CSET.h.boxMig(\'' + esc(p.emp) + '\')">' + esc(T('この人の記録を先に写す', 'Copy this person first')) + '</button></div>';
+    });
+    h += '<div style="font-size:11.5px;line-height:1.7;background:var(--surface2);border-radius:10px;padding:8px 10px;margin:10px 0">' + esc(T('消える記録は、その人のグレード履歴の「置き換えた記録」に残します（日付・等級・理由・前の期間の評価をそのまま。区間と賞与の計算には使いません）。確定済みの評価・賞与は変わりません。', 'Removed records are kept as "replaced records" in the person\'s grade history (date, grade, reason and evaluation as they were; not used for periods or bonuses). Confirmed evaluations and bonuses do not change.')) + '</div>';
+    h += '<div class="btn-row"><button class="btn btn-secondary" onclick="FUNERGY_CSET.h.boxBack()">' + esc(T('戻る', 'Back')) + '</button><button class="btn btn-primary" onclick="FUNERGY_CSET.h.boxGo()"' + (S.busy ? ' disabled' : '') + '>' + esc(T('確かめて保存する', 'Confirm and save')) + '</button></div>';
+    h += '<div style="margin-top:8px;font-size:10.5px;color:var(--muted);line-height:1.6">' + esc(T('確かめているあいだにほかの人がキャリア設定を変えたら「ほかの人が先に変えました」で止めて読み直します。', 'If someone else changes the settings meanwhile, saving stops with "Someone changed it first" and reloads.')) + '</div>';
+    return h;
+  }
+  function boxClose(){ S.box = null; try{ closeModalDirect(); }catch(e){} }
+  async function commit(items, reason, kind){
+    S.busy = true; paintOne();
+    var r = await call({ action:'cs_set_save', items:items, reason:reason || '' });
     S.busy = false;
     if (r && r.ok && r.j) {
-      var sy = (r.j.sync && r.j.sync['2026-Q4']) || [], b = sy.filter(function(x){ return x.state === 'busy'; }).length, st = sy.filter(function(x){ return x.state === 'set'; }).length;
-      S.msg = T('保存しました。', 'Saved. ') + (st ? T('2026 Q4 の評価表に反映しました。', 'The 2026 Q4 form was updated. ') : '') + (b ? T('評価中のため 2026 Q4 の評価表は変えていません（その評価を確定するか取り消してから、もう一度保存してください）。', 'The 2026 Q4 form was not changed because an evaluation is open (confirm or cancel it, then save again).') : '');
-      S.form = null; afterWrite(); await load(); return;
+      var ghErr = !!(r.j.gh && r.j.gh.error), rep = r.j.gh && Array.isArray(r.j.gh.changed) ? r.j.gh.changed.length : 0;
+      if (kind === 'delete') S.msg = T('消しました。', 'Deleted. ');
+      else {
+        var sy = (r.j.sync && r.j.sync['2026-Q4']) || [], b = sy.filter(function(x){ return x.state === 'busy'; }).length, st = sy.filter(function(x){ return x.state === 'set'; }).length;
+        S.msg = T('保存しました。', 'Saved. ') + (st ? T('2026 Q4 の評価表に反映しました。', 'The 2026 Q4 form was updated. ') : '') + (b ? T('評価中のため 2026 Q4 の評価表は変えていません（その評価を確定するか取り消してから、もう一度保存してください）。', 'The 2026 Q4 form was not changed because an evaluation is open (confirm or cancel it, then save again).') : '');
+        S.form = null; S.from = null;
+      }
+      if (ghErr) S.msg += T('グレード履歴を合わせられませんでした（次に保存するときにもう一度合わせます。急ぐときはもう一度保存してください）。', 'Grade history could not be updated (it will be retried on the next save).');   /* v1247（P3）：gh.error を知らせる */
+      afterWrite(); await load(); return true;
     }
     if (r && r.error === 'overlap') toast(errTxt(r), 'warning');
     else { toast(errTxt(r), 'warning'); if (r && r.error === 'conflict') await load(); }
-    paintOne();
+    paintOne(); return false;
   }
   /* 保存・消す・確認・写しのあと：サーバーが合わせたグレード履歴（Q4 から効く記録）をこの端末にも取り込み、Career Score の一覧・成長カルテは次に開くときに読み直す
      （前はこの端末の写しが次の同期まで古いままで、グレード履歴の画面と賞与の区間が前の等級のままに見えた） */
@@ -132171,11 +132364,23 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     var r0 = rowsOf(S.sel).find(function(r){ return r.id === id; }); if (!r0 || S.busy) return;
     var why = '';
     if (op === 'delete') { why = prompt(T('この期間を消します（記録は残ります）。理由：', 'Delete this period (the log is kept). Reason:'), ''); if (why == null) return; }
+    var items = [{ op:op, id:id, expect:r0.ver }], rs = String(why || '').slice(0, 500);
+    if (op === 'delete') { if (await previewOk(items, rs, 'delete')) await commit(items, rs, 'delete'); return; }   /* v1247（P2-2）：消すときも確かめる */
     S.busy = true; paintOne();
-    var r = await call({ action:'cs_set_save', items:[{ op:op, id:id, expect:r0.ver }], reason:String(why || '').slice(0, 500) });
+    var r = await call({ action:'cs_set_save', items:items, reason:rs });
     S.busy = false;
-    if (r && r.ok && r.j) { S.msg = op === 'delete' ? T('消しました。', 'Deleted.') : T('確認しました。', 'Checked.'); afterWrite(); await load(); return; }
+    if (r && r.ok && r.j) { S.msg = T('確認しました。', 'Checked.'); afterWrite(); await load(); return; }
     toast(errTxt(r), 'warning'); if (r && r.error === 'conflict') await load(); else paintOne();
+  }
+  /* 箱の「この人の記録を先に写す」（v1247・1 人だけ。入れかけの期間はそのまま残す） */
+  async function migrateOne(emp){
+    if (S.busy) return;
+    boxClose();
+    S.busy = true; paintOne();
+    var r = await call({ action:'cs_set_migrate', emp:emp });
+    S.busy = false;
+    if (r && r.ok && r.j) { S.msg = T('写しました：' + r.j.added + ' 件（確認が必要：' + r.j.checks + ' 件）。期間を確かめてから、もう一度「保存する」を押してください。', 'Copied: ' + r.j.added + ' (needs a check: ' + r.j.checks + '). Check the periods, then press Save again.'); afterWrite(); await load(); return; }
+    toast(errTxt(r), 'warning'); paintOne();
   }
   async function migrate(){
     if (S.busy) return;
@@ -132191,7 +132396,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     q:function(v){ S.q = String(v || ''); var el = byId('cset-list'); if (el) el.innerHTML = listHtml(); },
     store:function(v){ S.store = String(v || ''); paint(); },
     f:function(k){ S.f = S.f === k ? '' : k; paint(); },
-    pick:function(id){ if (id !== S.sel && !leaveOk()) return; S.sel = String(id || ''); S.form = null; S.msg = ''; paint(); if (S.sel) loadOne(S.sel); },
+    pick:function(id){ if (id !== S.sel && !leaveOk()) return; S.sel = String(id || ''); S.form = null; S.from = null; S.msg = ''; paint(); if (S.sel) loadOne(S.sel); },
     add:function(){
       var last = rowsOf(S.sel).slice(-1)[0], st = today();
       S.form = { emp:S.sel, starts:st, ends:'', system:last ? last.system : 'G', grade:last && last.grade ? last.grade : 'G1', axis:last ? (last.axis || '') : '', reason:'', endPrev:true, touched:false };
@@ -132205,11 +132410,17 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       if (k === 'system' || k === 'grade') { var ax = f.system === 'G' ? axes(f.grade) : []; if (ax.indexOf(f.axis) < 0) f.axis = ax.length === 1 ? ax[0] : ''; }
       if (!quiet) paintOne();
     },
-    cancel:function(){ if (!leaveOk()) return; S.form = null; paintOne(); },
-    save:function(){ save(); }, del:function(id){ act('delete', id); }, check:function(id){ act('check', id); }, migrate:function(){ migrate(); }
+    cancel:function(){ if (!leaveOk()) return; S.form = null; S.from = null; paintOne(); },
+    save:function(){ save(); }, del:function(id){ act('delete', id); }, check:function(id){ act('check', id); }, migrate:function(){ migrate(); },
+    boxBack:function(){ boxClose(); paintOne(); },
+    boxGo:function(){ var B = S.box; if (!B || S.busy) return; boxClose(); commit(B.items, B.reason, B.kind); },
+    boxMig:function(emp){ migrateOne(String(emp || '')); }
   };
-  W.FUNERGY_CSET = { render:render, h:h, unsaved:dirty, open:function(emp){ S.sel = String(emp || ''); S.form = null; try{ go('career_settings'); }catch(e){} if (S.list && S.sel) loadOne(S.sel); },
-    _S:function(){ return S; }, _timeline:timeline, onLogout:function(){ S.list = null; S.sel = ''; S.form = null; S.one = {}; S.msg = ''; } };
+  W.FUNERGY_CSET = { render:render, h:h, unsaved:dirty, open:function(emp){ S.sel = String(emp || ''); S.form = null; S.from = null; try{ go('career_settings'); }catch(e){} if (S.list && S.sel) loadOne(S.sel); },
+    /* v1247（P2-3）：肩書の変更・昇格・入社のあと。読み直してから、その人の「期間を追加」を入れておく */
+    openAdd:function(emp, pre){ if (!hq()) return; if (S.form && S.form.touched && !leaveOk()) return; S.sel = String(emp || ''); S.form = null; S.from = null; S.msg = ''; S.box = null;
+      S.pend = Object.assign({}, pre || {}, { emp:S.sel, tries:0 }); S.list = null; S.err = ''; try{ go('career_settings'); }catch(e){} setTimeout(function(){ if (!S.ld && !S.list) load(); }, 60); },
+    _S:function(){ return S; }, _timeline:timeline, onLogout:function(){ S.list = null; S.sel = ''; S.form = null; S.one = {}; S.msg = ''; S.pend = null; S.from = null; S.box = null; } };
 })();
 /* ==== FUNERGY_CSET end ==== */
 </script>

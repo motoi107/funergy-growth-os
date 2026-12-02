@@ -1,6 +1,16 @@
 # Claude / Codex 共通記録
 
 
+## 2026-12-01 v1247：PR #250 のルーティンのレビューの直し（P2-1・P2-2・P2-3）（Claude・ブランチ `claude/career-fixes-1247`・main `d63b3f6` の上・本番未反映）
+
+- 依頼：Moto さん 12/1 14:3x HST（P2-3 → P2-2 → P2-1・main の最新から・画面は UI 案から・P2-2 は直し方を確かめてから）。UI案109（https://claude.ai/artifact/BGd72EofiSkq7wdGusBYCN ）。
+- 答え（Moto さん 12/1 14:4x HST）：**v1246 の SQL と関数は「入れた」**（④ `4_確認_読むだけ.sql` の結果はまだもらっていない）・P2-2 は **A（確かめて残す）**・UI案109 の 1・2・4 は **すべて A**。仕様：`docs/CAREER_FIXES_V1247_JA.md`。入れる一式：`deploy/career-fixes-v1247/手順.md`（関数 → アプリ・SQL なし）。
+- P2-3（アプリ）：`ghLocked()` のとき、従業員マスター・昇格申請の承認（G1 からも）・Leader 昇格は「肩書を変えます」の箱（`ghCsetBoxHtml`）。肩書・役割だけ保存・グレード履歴は書かない・「キャリア設定で期間を足す」で `FUNERGY_CSET.openAdd`（開始日＝今日・等級＝新しい肩書の等級）。新規登録のあと GM・CEO に「キャリア設定で期間を入れる」。グレード履歴の帯と下の文。写した期間に担当軸が無いときは終える前に案内（関数が断るため・e2e で見つけた）。
+- P2-2（関数＋アプリ）：`careerGhPlan`・外れる記録は `replaced`（区間と賞与には使わない・`src:'career'` は残さない・入社の記録は開始日が同じなら残す）・`cs_set_preview`（印 `csset2:1`）・`cs_set_migrate` の `emp`（1 人だけ）。キャリア設定の保存・消すで、外れる記録があるときだけ箱。成長カルテ › グレード履歴の一覧に「置き換えた記録」。P3 の `gh.error` も知らせる。
+- P2-1（関数）：`cs4Get` の記録の `self_save` は `{ rev, n }` だけ（`cs4LogOut`）。DB はそのまま。画面の記録の言葉（本人評価を下書き保存（第 N 版・M 項目））。
+- 試験（合成データ）：`tests/career-fixes-v1247-server.test.mjs` 6/6（P2-1 は直す前の handler で失敗）・`tests/career-fixes-deploy-v1247.test.mjs`・v1246 の server 5/5。前の 1 ファイルと比べる試験は `csset2` を除く。v1246 の 1 ファイルは sha256 `5bdf3020…` で固定。Chromium `tests/e2e-v1247/career-fixes-v1247.mjs` 41/41・pageerror 0。v1246 の e2e は版の 1 つだけ NG（1247 に上げたため）。static pass/1247。CI の一式（ローカル）は下の PR に記録。独立レビュー・Codex のレビューはまだ。
+- 次：PR → Codex → Moto さんがマージ → 関数 → 端末を 1247 に。v1246 の ④ の結果をもらう。続けて **v1248**（Moto さん 12/1 14:44 HST の添付「Career Score タブの表示設定（23 区分）・経理出力の拡充・本部勤怠の保存」）：まず今の画面と保存先の一覧と UI案110。
+
 ## 2026-12-01 14:3x HST 引き継ぎ：v1246 はマージ済み・残っている指摘（Claude・記録だけ）
 
 - PR #250 は 12/1 12:06 HST（22:06 UTC）にマージ。main `d63b3f6`（head `8cca323`）。main の GitHub Pages の deploy は success → アプリ 1246 は公開済み（端末は編集を終えると 1246 に切り替わる）。
