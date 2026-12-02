@@ -11,6 +11,7 @@
 - 試験（合成データ）：`tests/career-tab-acct-v1248.test.mjs` 13/13・`tests/career-tab-acct-deploy-v1248.test.mjs` 1/1・Chromium `tests/e2e-v1248/career-tab-acct-v1248.mjs` **62/62・pageerror 0**（完了の確かめ ①〜⑤・`data-v1248.mjs`）。前の試験を v1248 に合わせた（鍵のグループ `CT_KEYS`・答えの印 `cstab`・6B（pay-detail-v1191）・本部勤怠の関数（mypage-punch-v1204）・Prep の見出し（career-score-q4-ui）・新しい画面（chat-app-v1156 の一覧））。v1247 の 1 ファイルは sha256 `5547b48c…` で固定。CI の一式（ローカル・120 段）：v1248 で変えた形の chat-app の一覧だけ落ちた → 直して通る。ほかはすべて成功。static pass/1248。独立レビュー・Codex のレビューはまだ。
 - 記録の追い書き（v1247・PR #252）：CI の一式（ローカル・119 段）は、古いコミットを fetch してからの 2 段（v1246 の棚卸しの版の試験は `3540177` で直した・v1190 は fetch の前だけ失敗）を含めてすべて成功。
 - 気づき：経理（office）は前から Career Score のタブが無く、v1248 も「自分の評価」だけ（事務Crew を評価する一覧は出していない）。合成データには予定のシフトが無いので店舗勤怠はほとんど「修正待ち（予定外勤務）」。
+- PR #253（base `claude/career-fixes-1247`＝#252・head `claude/career-tab-acct-1248`）。次：Codex → Moto さんが #252 のあとにマージ → `deploy/career-tab-acct-v1248/手順.md`（① SQL → ② 関数 → 端末を 1248 に）。
 
 ## 2026-12-01 v1247：PR #250 のルーティンのレビューの直し（P2-1・P2-2・P2-3）（Claude・ブランチ `claude/career-fixes-1247`・main `d63b3f6` の上・本番未反映）
 
