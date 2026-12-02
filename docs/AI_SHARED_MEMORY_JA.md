@@ -9,7 +9,9 @@
 - P2-2（関数＋アプリ）：`careerGhPlan`・外れる記録は `replaced`（区間と賞与には使わない・`src:'career'` は残さない・入社の記録は開始日が同じなら残す）・`cs_set_preview`（印 `csset2:1`）・`cs_set_migrate` の `emp`（1 人だけ）。キャリア設定の保存・消すで、外れる記録があるときだけ箱。成長カルテ › グレード履歴の一覧に「置き換えた記録」。P3 の `gh.error` も知らせる。
 - P2-1（関数）：`cs4Get` の記録の `self_save` は `{ rev, n }` だけ（`cs4LogOut`）。DB はそのまま。画面の記録の言葉（本人評価を下書き保存（第 N 版・M 項目））。
 - 試験（合成データ）：`tests/career-fixes-v1247-server.test.mjs` 6/6（P2-1 は直す前の handler で失敗）・`tests/career-fixes-deploy-v1247.test.mjs`・v1246 の server 5/5。前の 1 ファイルと比べる試験は `csset2` を除く。v1246 の 1 ファイルは sha256 `5bdf3020…` で固定。Chromium `tests/e2e-v1247/career-fixes-v1247.mjs` 41/41・pageerror 0。v1246 の e2e は版の 1 つだけ NG（1247 に上げたため）。static pass/1247。CI の一式（ローカル）は下の PR に記録。独立レビュー・Codex のレビューはまだ。
-- 次：PR → Codex → Moto さんがマージ → 関数 → 端末を 1247 に。v1246 の ④ の結果をもらう。続けて **v1248**（Moto さん 12/1 14:44 HST の添付「Career Score タブの表示設定（23 区分）・経理出力の拡充・本部勤怠の保存」）：まず今の画面と保存先の一覧と UI案110。
+- PR #252（base main・head `claude/career-fixes-1247`）。手元の CI の一式で v1246 の棚卸しの試験が版の決め打ち（1246）で落ちた → 1246 以上に直した（`3540177`・試験だけ）。
+- 次：Codex → Moto さんがマージ → 関数 → 端末を 1247 に。v1246 の ④ の結果をもらう。
+- **v1248（提案・答え待ち）**：Moto さん 12/1 14:44 HST の添付「Career Score タブの表示設定（23 区分）・経理出力の拡充・本部勤怠の保存」。UI案110（https://claude.ai/artifact/GrFY6maxLEZj6o4iA8b4FP ・7 枚：概要と決めてほしいこと 8・表示設定・本人の画面・経理の確認項目と出力先（今）・経理出力・出力の中身・本部タイムカードの保存）。調べてわかったこと：Career Score のタブ（`leadership`）は ceo・gm・am・sl・chef だけ（G2 の Crew Leader は役割 crew＝Crew のメニュー・G4・経理・事務Crew・Prep には出ない）・画面の表示に Prep の列が無い・本部勤怠（`office_attend_<名前>`）は修正（`officeAttendEdit`）と承認で `_ts` を更新しない → 古い写しの端末で巻き戻りうる・消した日は合流で戻る・保存の状態の表示が無い・明細を出せない確認項目（本部勤怠・シフトリーダーの 1 回ごと・店舗勤怠・建て替え・チェック・紛失届・事前経費・休暇）。シフトリーダーの額と本部の給与は CEO・GM だけ（11/18）のまま提案（6A・7A）。
 
 ## 2026-12-01 14:3x HST 引き継ぎ：v1246 はマージ済み・残っている指摘（Claude・記録だけ）
 
