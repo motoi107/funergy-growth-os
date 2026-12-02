@@ -99,6 +99,8 @@ jobs:
         run: node --test --test-concurrency=1 tests/inv-order-v1246.test.mjs tests/career-q4-v1246-server.test.mjs tests/career-q4-deploy-v1246.test.mjs
       - name: PR #250 のレビューの直し（v1247：本人の下書きの点を記録から外す・キャリア設定の保存の前の確かめと置き換えた記録・1 人だけ写す・入れる一式。本物の SQL は PGlite・合成データ）
         run: node scripts/build-secure-state-one.mjs --check && node --test --test-concurrency=1 tests/career-fixes-v1247-server.test.mjs tests/career-fixes-deploy-v1247.test.mjs
+      - name: Career Score のタブの対象区分・経理出力・本部勤怠の保存（v1248：cs_tab_cfg は GM・CEO だけ・SQL の守り・タブの出し方・本部勤怠の合流と消した印・入れる一式。本物の SQL は PGlite・合成データ）
+        run: node scripts/build-secure-state-one.mjs --check && node --test --test-concurrency=1 tests/career-tab-acct-v1248.test.mjs tests/career-tab-acct-deploy-v1248.test.mjs
       - name: Check v1169 G1 and G2 screens (no Tip Rate history and no floor focus KPI card for G1, G2, the store tablet and office crew; G3, managers and G4 unchanged; the app's functions in a VM; synthetic data)
         run: node --test tests/g1g2-hide-v1169.test.mjs
       - name: Check v1171 upgrade rate breakdown (through yesterday, week over week, days, bowls and orders from the new read-only tables; the SQL on PGlite and the app module in a VM; synthetic data)

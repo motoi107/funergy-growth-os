@@ -99,6 +99,9 @@ export const secretKey = k => ssIsKey(k) || csIsKey(k);
 //     bonus_track：その四半期に選んだ G3 の職種／bonus_eval_rule：4 項目の設定（会社共通・グレード・職種）／bonus_eval_ovr：個人設定／
 //     cs_strength_rule：強みの決まり（表示）／cs_guide：評価基準・例の文
 export const SW2_KEYS = ['cs_criteria', 'bonus_coef', 'bonus_coef_rng', 'bonus_track', 'bonus_eval_rule', 'bonus_eval_ovr', 'cs_strength_rule', 'cs_guide'];
+// v1248（UI案110 の 1B・Moto さん 12/1）：CT_KEYS の cs_tab_cfg＝Career Score のタブを出す対象区分（'G:G2'〜'PREP:P6' の 23 区分 → {show, _at, by, reason}・
+//   変更の記録 'log:<時刻>' → {changes, by, reason, _at}）。表示だけ（評価・下書き・承認の権限はこの関数の cs4_* のまま）。GM・CEO だけが書く。
+//   アプリは答えの cstab:1 を見てから保存する（前の関数は「知らないキー」と断る）。公開の鍵で書けなくするのは SQL 20261223090000
 // v1145（Moto さん 11/10「GM,CEOです」・docs/SECURE_GRADE_HIST_V1145_JA.md）：グレード履歴（社員ごとの確定日・前後のグレード・前のグレードの期間の評価）。
 //   賞与の日割り（区間ごとのグレード）にアプリが使う。公開の鍵で書けると、確定日・グレード・確定した評価を書き換えられた。
 //   形は v1143 の 8 つと同じ「キー（社員 ID）→ 記録（オブジェクトか null）」の地図。前の関数（v1144 以前）は「知らないキー」と断るだけで何も書かない
@@ -108,8 +111,9 @@ export const GH_KEYS = ['grade_hist'];
 //   AM が自分の行を書き足すと、担当外の店の人件費の合計まで受け取れた。形は grade_hist と同じ「社員 ID → 記録（オブジェクトか null）」の地図。
 //   公開の鍵で書けなくするのは SQL 20261210090000（ss_guard_key に足す・今の md_all_viewers を 1 回だけ写す）
 export const LV_KEYS = ['md_all_viewers_gm'];
+export const CT_KEYS = ['cs_tab_cfg'];   // v1248（上の SW2_KEYS の下の説明）
 export const SW_WRITE = { mileage_config: ['ceo', 'gm', 'office'], career_cfg: ['ceo', 'gm'], ...Object.fromEntries(SW2_KEYS.map(k => [k, ['ceo', 'gm']])),
-  ...Object.fromEntries(GH_KEYS.map(k => [k, ['ceo', 'gm']])), ...Object.fromEntries(LV_KEYS.map(k => [k, ['ceo', 'gm']])) };
+  ...Object.fromEntries(GH_KEYS.map(k => [k, ['ceo', 'gm']])), ...Object.fromEntries(LV_KEYS.map(k => [k, ['ceo', 'gm']])), ...Object.fromEntries(CT_KEYS.map(k => [k, ['ceo', 'gm']])) };
 export function swIsKey(k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(SW_WRITE, k); }
 // 値の形（決めた人が書くときに確かめる：おかしな単価で、ガソリン代の申請が全部止まらないように）
 //   mileage_config：アプリが書く形（包まない）だけ。包んだ形（{__st:…}）は断る（wr_mileage_rate は中身を読み、アプリの画面は外を読むので、
@@ -120,7 +124,24 @@ export function swIsKey(k) { return typeof k === 'string' && Object.prototype.ha
 export function swCgEntryOk(k, x, max = 100) { return typeof k === 'string' && k.length <= max && (x === null || (typeof x === 'object' && !Array.isArray(x))); }
 export function swCgBadKeys(value, max = 100) { return (value && typeof value === 'object' && !Array.isArray(value)) ? Object.keys(value).filter(k => !swCgEntryOk(k, value[k], max)) : []; }
 const swMapMax = key => (key === 'career_cfg' ? 100 : 200);
-const swMapKey = key => key === 'career_cfg' || SW2_KEYS.includes(key) || GH_KEYS.includes(key) || LV_KEYS.includes(key);
+// v1248：cs_tab_cfg の中身（23 区分と変更の記録だけ。区分は表示の ON・OFF・時刻・決めた人・理由）。おかしな記録は、クラウドにもうある同じ記録だけ通す
+export const CS_TAB_CATS = [...['G2', 'G3', 'G4', 'G5', 'G6'].map(g => 'G:' + g), ...['S_CHEF', 'S_OFFICE', 'PREP'].flatMap(sy => [1, 2, 3, 4, 5, 6].map(n => sy + ':' + (sy === 'PREP' ? 'P' : 'S') + n))];
+export function csTabEntryOk(k, x) {
+  if (x === null) return true;
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+  let n; try { n = JSON.stringify(x).length; } catch { return false; }
+  const str = (v, m) => v === undefined || v === null || (typeof v === 'string' && v.length <= m);
+  if (CS_TAB_CATS.includes(k)) {
+    if (n > 2000 || typeof x.show !== 'boolean') return false;
+    if (x._at !== undefined && !(typeof x._at === 'number' && Number.isFinite(x._at) && x._at >= 0)) return false;
+    return str(x.by, 120) && str(x.reason, 500) && str(x.at, 40) && (x._deleted === undefined || typeof x._deleted === 'boolean');
+  }
+  if (/^log:[0-9A-Za-z_:.-]{1,60}$/.test(k)) return n <= 6000;
+  return false;
+}
+export function csTabBadKeys(v) { return (v && typeof v === 'object' && !Array.isArray(v)) ? Object.keys(v).filter(k => !csTabEntryOk(k, v[k])) : []; }
+
+const swMapKey = key => key === 'career_cfg' || SW2_KEYS.includes(key) || GH_KEYS.includes(key) || LV_KEYS.includes(key) || CT_KEYS.includes(key);
 export function swShapeOk(key, value, cloud) {
   let s;
   try { s = JSON.stringify(value === undefined ? null : value); } catch { return false; }
@@ -139,7 +160,9 @@ export function swShapeOk(key, value, cloud) {
     if (s.length > (key === 'career_cfg' ? 1000000 : 6000000)) return false;   // v1143 の 8 つ・grade_hist は 600 万字まで（本文の上限 800 万字の内側。履歴を持つ評価基準・例・個人設定・グレード履歴が大きくなっても GM・CEO の保存を止めない）
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     const c = (cloud && typeof cloud === 'object' && !Array.isArray(cloud)) ? cloud : null;
-    return swCgBadKeys(value, swMapMax(key)).every(k => !!c && Object.prototype.hasOwnProperty.call(c, k) && canon(c[k]) === canon(value[k]));
+    const same = k => !!c && Object.prototype.hasOwnProperty.call(c, k) && canon(c[k]) === canon(value[k]);
+    if (key === 'cs_tab_cfg' && !csTabBadKeys(value).every(same)) return false;   // v1248
+    return swCgBadKeys(value, swMapMax(key)).every(same);
   }
   return false;
 }
@@ -1808,7 +1831,7 @@ export function createHandler(deps) {
       throw err('forbidden', 403);
     }
     let cloud;
-    if (swMapKey(key) && swCgBadKeys(b.value, swMapMax(key)).length) { const c = await cur(); cloud = c ? c.value : null; }
+    if (swMapKey(key) && (swCgBadKeys(b.value, swMapMax(key)).length || (key === 'cs_tab_cfg' && csTabBadKeys(b.value).length))) { const c = await cur(); cloud = c ? c.value : null; }
     if (!swShapeOk(key, b.value, cloud)) throw bad();
     // by：書いた人の役割（アプリが「設定 › 診断と記録」に残す。③ の前の確かめで、関数が決めた人として書いたことが分かる：Codex #135 の P2）
     return { ...(await writeRow(key, b.value, e, a)), by: a.role };
@@ -3789,8 +3812,9 @@ export function createHandler(deps) {
     // gpfn:1＝キャリア・育成 A-2（育成計画・OJT・旧の記録の写し・gp_*）を扱う。アプリは gpfn の無い答え（unknown_action）を前の版とみなし、育成計画のタブで「関数がまだ」と出す
     // cs4fn:1＝Career Score 2026 Q4（新制度・cs4_*）を扱う（段階 3-1）。アプリは cs4fn の無い答え（unknown_action）を前の版とみなし、新しい評価の画面を出さない
     // cs4self:1＝本人評価（v1246・cs4_self_*）・csset:1＝キャリア設定（v1246・cs_set_*）を扱う。アプリはそれの無い答えを前の版とみなし、本人評価・キャリア設定の画面で「関数がまだ」と出す
+    // cstab:1＝v1248（Career Score のタブの対象区分 cs_tab_cfg を GM・CEO だけが書ける）。アプリはこれの無い答えのあいだは保存しない
     // csset2:1＝v1247（保存の前の確かめ cs_set_preview・外れるグレード履歴の記録を replaced に残す・1 人だけ写す）。アプリはそれの無い答えを前の版とみなし、確かめずに保存する（v1246 と同じ）
-    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1, csset2: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
+    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1, csset2: 1, cstab: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     let body;

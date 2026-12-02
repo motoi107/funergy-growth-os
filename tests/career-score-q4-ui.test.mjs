@@ -1206,7 +1206,7 @@ test('Codex #215 item 6: My page in English — not started / being assessed / u
     assert.ok(h.includes('cs4-my'), state + ': the card is shown');
     same(jpLeft(c, h, USER), [], state + ': no fixed Japanese in English');
     for (const s of want[state]) assert.ok(visibleText(h).includes(s), state + ': ' + s);
-    assert.ok(visibleText(h).includes('Career Score 2026 Q4 (out of 100)'), state + ': heading');
+    assert.ok(visibleText(h).includes(state === 'prep' ? 'Your assessment (Prep)' : 'Career Score 2026 Q4 (out of 100)'), state + ': heading');   // v1248（4A）：Prep は 100 点満点の見出しにしない
     if (state === 'shared' || state === 'published') for (const k of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13]) assert.ok(h.includes(USER[k]), state + ': written text as written: ' + USER[k]);
     if (state === 'published') {
       const v = visibleText(h);

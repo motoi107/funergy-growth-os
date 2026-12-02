@@ -24,7 +24,7 @@ const ROLE_BLOCK = between('\nconst ROLE_CONFIG = {', '\n};') + '\n};';
 const PAY_FNS = ['salaryDisplayOn', 'salaryVisibleToMe', 'canViewIndividualWage', 'canEditWages',
   'payDetailHidden', 'payDetailMsg', 'payDetailBlocked', 'payDetailNoteHtml'];
 const ROLES = ['ceo', 'gm', 'office', 'office_crew', 'am', 'chef', 'g4', 'sl', 'g2', 'crew'];
-const ACCT = ['office', 'office_crew'];
+const ACCT = ['office_crew'];   // v1248（UI案110 の 6B・Moto さん 12/1）：シフトリーダー手当の人ごとの額は経理（office）にも。事務Crew は今までどおり出さない
 // PR #194 の Codex（2bdd2c1）：止めている範囲どおりの 3 つの文（店の画面の Tip・手当は今までどおりなので「CEO・GM だけ」とは言わない）
 const NOTE_JA = '経理・事務Crew には出さず、出力もしません';
 const NOTE_EN = 'not shown to or exported by accounting and office crew';
@@ -86,7 +86,8 @@ test('role rule: per-person pay is hidden from accounting and Office Crew only; 
     if (strict) assert.ok(c.TOASTS[0].includes(NOTE_HQ_JA), r + ': the HQ wording (not "accounting only")');
   }
   // the company-wide "hide pay" switch does not open anything for accounting
-  assert.equal(run(app('office', { salaryOn: false }), 'payDetailHidden()'), true);
+  assert.equal(run(app('office_crew', { salaryOn: false }), 'payDetailHidden()'), true);
+  assert.equal(run(app('office', { salaryOn: false }), 'payDetailHidden()'), false, 'v1248（6B）：経理には手当の額を出す');
   assert.equal(run(app('gm', { salaryOn: false }), 'canViewIndividualWage()'), true);
   // the notice says why, in both languages
   assert.ok(run(app('office'), 'payDetailNoteHtml()').includes(NOTE_JA));
@@ -354,12 +355,14 @@ for (const pc of [false, true]) {
       const h = run(acctApp(r, pc), 'renderAcctExport()'), full = r !== 'office';
       for (const fn of ['exportTipCSV', 'exportAllTipCSV']) assert.ok(h.includes(fn), `${r}: ${fn} (as before)`);
       assert.ok(h.includes('Tip'), `${r}: the tip list heading`);
-      for (const fn of ['exportAcctPayrollBook', 'exportSlPayrollCSV', 'exportAllSlPayrollCSV', 'exportOfficePayrollCSV'])
+      for (const fn of ['exportAcctPayrollBook', 'exportOfficePayrollCSV'])
         assert.equal(h.includes(fn), full, `${r}: ${fn}`);
+      // v1248（UI案110 の 6B）：シフトリーダー手当の人ごとの額・出力は経理にも（本部シフトイン・本部の給与・経理まとめは CEO・GM だけのまま）
+      for (const fn of ['exportSlPayrollCSV', 'exportAllSlPayrollCSV']) assert.ok(h.includes(fn), `${r}: ${fn} (v1248 6B)`);
       assert.equal(h.includes(C), full, `${r}: an office person's pay row`);
       assert.ok(h.includes('exportAllInventoryCSV'), `${r}: inventory export stays`);
       assert.ok(h.includes('請求書（仕入）集計'), `${r}: invoice summary stays`);
-      assert.equal(h.includes(NOTE_OUT_JA), !full, `${r}: note`);
+      assert.equal(h.includes('本部シフトインの個人の額と経理まとめ（3 タブ）は、CEO・GM が出力します'), !full, `${r}: note (v1248: the accounting note says the allowances export here)`);
     }
   });
 }

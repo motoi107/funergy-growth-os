@@ -8293,7 +8293,8 @@ const NAV_ITEMS = [
   {id:'settings',    label:'設定',        icon:'ti-settings',         roles:['ceo','gm','office','office_crew','chef']},
   /* v1137（決めてほしいこと 12A）：同期・診断のボタンを一般の画面から外して、ここに集める（GM・CEO・経理・事務Crew） */
   {id:'diag_center', label:'診断と記録',   icon:'ti-stethoscope',      roles:['ceo','gm','office','office_crew','am','g4','sl']},
-  {id:'ar_settings', label:'承認・閲覧設定', icon:'ti-route',           roles:['ceo','gm']},   /* v1190（UI案93）：承認・閲覧の共通ルール（CEO・GM だけ。サーバーも CEO・GM だけ） */   /* 独立レビュー P2-4：AM・G4・SL は前の同期センターの復旧の道具（予算・棚卸の復元・取り込み）だけ */
+  {id:'ar_settings', label:'承認・閲覧設定', icon:'ti-route',           roles:['ceo','gm']},
+  {id:'view_settings', label:'表示設定',     icon:'ti-eye-check',        roles:['ceo','gm']},   /* v1248（UI案110 の 1B）：Career Score のタブの対象区分（CEO・GM だけ。保存は関数も CEO・GM だけ） */   /* v1190（UI案93）：承認・閲覧の共通ルール（CEO・GM だけ。サーバーも CEO・GM だけ） */   /* 独立レビュー P2-4：AM・G4・SL は前の同期センターの復旧の道具（予算・棚卸の復元・取り込み）だけ */
 ];
 
 /* ===== 6メインタブ構成（ダッシュボード/予実/食材管理/人材管理/設定/マイページ） ===== */
@@ -8325,7 +8326,7 @@ const MENU_GROUPS = [
   /* v1191（統合 UI・決めてほしいこと 5B・Moto 11/18）：大タブ「経理レビュー」は経理センターの中（経理レビュー）へ。
      古い行き先（acct_review）は navResolvePage が経理センター › 経理レビューへ寄せる */
   {id:'g_settings', label:'設定', icon:'ti-settings', roles:['ceo','gm','office','am','sl'],
-    children:['store_master','required','settings','diag_center','ar_settings']},   /* v1137: 診断と記録（GM・CEO・経理・事務Crew。AM・G4・SL は復旧の道具だけ。NAV_ITEMS の roles で絞る） */
+    children:['store_master','required','settings','diag_center','ar_settings','view_settings']},   /* v1137: 診断と記録（GM・CEO・経理・事務Crew。AM・G4・SL は復旧の道具だけ。NAV_ITEMS の roles で絞る） */
 ];
 
 /* Office（本部）モード専用メニュー（curStore==='OFFICE'時） */
@@ -8344,7 +8345,7 @@ const OFFICE_GROUPS = [
   {id:'go_meeting', label:'会議', icon:'ti-presentation', roles:['ceo','gm'],
     children:['meeting']},   /* v1084: 中間レビューの右隣（中間レビューと同じ階層） */
   {id:'go_set', label:'設定', icon:'ti-settings', roles:['ceo','gm','office'],
-    children:['settings','diag_center','ar_settings']},   /* v1137 / v1191：「profile」は中身が無かった（準備中）ので外す */
+    children:['settings','diag_center','ar_settings','view_settings']},   /* v1137 / v1191：「profile」は中身が無かった（準備中）ので外す / v1248：表示設定 */
   {id:'go_people', label:'人材管理', icon:'ti-users', roles:['ceo','gm'],
     children:['career_settings']},   /* v1246：本部の画面からもキャリア設定へ（CEO・GM だけ） */
 ]
@@ -8486,6 +8487,9 @@ function groupsForRole() {
     if (_ch.length) groups = groups.map(function(g){ return Object.assign({}, g, {children: g.children.filter(function(c){ return _ch.indexOf(c)<0; })}); }).filter(function(g){ return g.children && g.children.length>0; }); } catch(e){}
   try { if (typeof cgCsGrantForMe==='function' && !groups.some(function(g){ return (g.children||[]).indexOf('leadership')>=0; }) && cgCsGrantForMe() && !(typeof isPageHiddenForMe==='function' && isPageHiddenForMe('leadership')))   /* グレード・専門職で隠した画面は足さない（独立レビュー P3-6） */
     groups = groups.concat([{id:'g_cs_grant', label:'Career Score', icon:'ti-trending-up', children:['leadership']}]); } catch(e){}
+  /* v1248（UI案110 の 2A）：Career Score のタブ。管理者（CEO・GM・AM・G4・店長・Head Chef・権限を入れた役職）と店のタブレットは今のまま。
+     ほかの人は、自分の区分（キャリア設定の今日の期間）が「設定 › 表示設定」でオンのときだけ（G1・区分なし・オフは出さない） */
+  try { if (window.FUNERGY_CSTAB) groups = FUNERGY_CSTAB.applyGroups(groups); } catch(e){}
   return groups;
 }
 function _pagesForBaseRole(base){ var ids=[]; MENU_GROUPS.filter(function(g){return g.roles.includes(base);}).forEach(function(g){ g.children.forEach(function(c){ if(ids.indexOf(c)<0) ids.push(c); }); }); return ids; }
@@ -8596,6 +8600,7 @@ function apOldPend(){
    ・これは画面の決まり。端末に届くデータの範囲をサーバーで絞るのは段階 5（RLS の続き） */
 var PAGE_GUARD = {
   ar_settings:      ['ceo','gm'],                                   /* v1190：サーバーも CEO・GM だけ */
+  view_settings:    ['ceo','gm'],                                   /* v1248：表示設定（保存は関数も CEO・GM だけ） */
   growth_karte:     ['ceo','gm'],                                   /* 画面も前から GM・CEO だけ */
   store_master:     ['ceo','gm','office'],
   company_msg_edit: ['ceo','gm','office'],
@@ -8619,6 +8624,7 @@ function navGuardAllows(pid){
   if (typeof curRole === 'undefined' || !curRole) return true;   /* ログインの前（画面はまだ無い） */
   if (curRole === 'ceo' || curRole === 'gm') return true;
   if (!pageRoleAllowed(pid)) return false;
+  if (pid === 'leadership') { try { if (window.FUNERGY_CSTAB) { var _cs = FUNERGY_CSTAB.navDecide(); if (_cs !== null) return _cs; } } catch(e){} }   /* v1248：Career Score のタブの対象区分（画面の表示より先） */
   /* v1193（UI案95）：「画面の表示」で決めた画面は、その決め方で（直接の行き先・お気に入り・通知も） */
   try { if (window.FUNERGY_PV && FUNERGY_PV.on()) { var _pd = FUNERGY_PV.decide(pid); if (_pd) return _pd.show; } } catch(e){}
   if (curRole === 'crew' && !curStoreLogin) {
@@ -8638,6 +8644,7 @@ function navGuardPage(page){
 function navChildAllowed(pid){
   if (typeof fgReviewHidden === 'function' && fgReviewHidden(pid)) return false;   /* v1219：デモに無い関数の画面は出さない。切り出した試験では関数が無いので今までどおり */
   if (pid==='approval') return false;
+  if (pid==='leadership') { try { if (window.FUNERGY_CSTAB) { var _cs = FUNERGY_CSTAB.navDecide(); if (_cs !== null) return _cs; } } catch(e){} }   /* v1248：Career Score のタブの対象区分（画面の表示より先） */
   /* v1193（UI案95）：「画面の表示」で決めた画面は、その決め方（今の役割の決まりより広げた画面は見るだけ：FUNERGY_PV.ro） */
   try { if (window.FUNERGY_PV && FUNERGY_PV.on()) { var _pd = FUNERGY_PV.decide(pid); if (_pd) return _pd.show; } } catch(e){}
   return _navChildAllowedToday(pid);
@@ -8651,6 +8658,7 @@ function _navChildAllowedToday(pid){
   if (pid==='dashboard') return (typeof canSeeDashboard==='function') ? canSeeDashboard() : true; // Totoya店長にも開放
   if (pid==='mid_review') return (typeof mrCanSee==='function') ? mrCanSee() : false;   /* v1066 */
   if (pid==='leadership' && typeof cgCsGrantForMe==='function' && cgCsGrantForMe()) return true;   /* v1103：専門職 × グレードで Career Score を見る・付ける・承認する人に入れた役職 */
+  if (pid==='leadership') { try { if (window.FUNERGY_CSTAB && FUNERGY_CSTAB.navDecide() === true) return true; } catch(e){} }   /* v1248：対象区分の人（見るだけにしない：本人評価を保存する） */
   var it = (typeof NAV_ITEMS!=='undefined') ? NAV_ITEMS.find(function(n){return n.id===pid;}) : null;
   return !it || !it.roles || it.roles.includes(curRole);
 }
@@ -11105,12 +11113,15 @@ function canEditWages() { return curRole==='gm' || curRole==='ceo'; }
    店の画面（店長・AM・G2 以上が自店のチップの配分・シフトリーダーを見る）は今のまま＝決めたのは経理への見せ方だけ。
    本部シフトインの個人額（本部の人の現場時給と額）は店の側が無いので canViewIndividualWage（CEO・GM）で決める。
    ★画面と出力の決まり。端末に届くデータ（Tip の確定・勤怠・時給）を絞るのは v1192（サーバーで合計を出す） */
-function payDetailHidden() { return curRole==='office' || curRole==='office_crew'; }
+/* v1248（UI案110 の 6B・Moto さん 12/1「６　B」）：経理（office）にもシフトリーダー手当の人ごとの額を出す（画面・CSV・経理出力の明細）。事務Crew は今までどおり出さない。
+   本部シフトインの個人額・本部の給与・経理まとめ（3 タブ）は今までどおり CEO・GM だけ（canViewIndividualWage） */
+function payDetailHidden() { return curRole==='office_crew'; }
 /* PR #194 の Codex（2bdd2c1）：前は 1 つの文で「CEO・GM だけ」と出していたが、店の画面（店長・AM・G2 以上）の Tip・手当は今までどおり見られる。
    止めている範囲どおりに 3 つの文に分ける：'sl'（初期）＝シフトリーダー手当（経理・事務Crew だけ止める）／'hq'＝本部シフトイン・給与のまとめ（CEO・GM だけ）／'out'＝経理の出力の画面。
    Tip の配分表は 11/18 09:09 HST の Moto さんの指示で止めない（経理・事務Crew にも今までどおり） */
 function payDetailMsg(kind) {
   if (kind === 'hq') return t('本部シフトインの個人の額と給与のまとめは、CEO・GM だけが見て出力します（合計はこのまま見られます）','Individual HQ shift-in amounts and the payroll summary: only the CEO and GM see and export them (totals stay visible)');
+  if (kind === 'out2') return t('本部シフトインの個人の額と経理まとめ（3 タブ）は、CEO・GM が出力します（シフトリーダー手当・Tip の一覧はここから出力できます）','Individual HQ shift-in amounts and the 3-tab accounting book are exported by the CEO and GM (shift leader allowances and tip lists can be exported here)');   /* v1248（6B）：経理 */
   if (kind === 'out') return t('シフトリーダー手当・本部シフトインの個人の額と経理まとめ（3 タブ）は、ここからは出力しません（CEO・GM が出力します。Tip の一覧は今までどおり出力できます。シフトリーダー手当の列は入りません）','Individual shift leader and HQ shift-in amounts and the 3-tab accounting book are not exported here (the CEO and GM export them; the tip lists export as before, without the shift leader columns)');
   return t('シフトリーダー手当の個人の額は給与のため、経理・事務Crew には出さず、出力もしません（店の画面と CEO・GM は今までどおり。合計はこのまま見られます）','Individual shift leader amounts are payroll: they are not shown to or exported by accounting and office crew (store screens and the CEO/GM are unchanged; totals stay visible)');
 }
@@ -14337,7 +14348,7 @@ var OP_SYNC_KEYS = ['initiatives','handbook_tests','ojt_enroll',
   'md_all_viewers_gm',
   'my_vacations','mileage_requests','mileage_config','expense_requests','lost_receipts','tasks_all','crew_education','career_history','career_track','menu_log','reject_log','inv_templates','store_ingredients','train_master','grade_ojt','benefit_adjust',
   'dev_pipe','dev_pipe_start',
-  'offboardings','offboard_template','store_fixed_costs','m_ingredients_v2','ing_v2_seq','ing_migration_mode','ing_v2_backfill_done','ing_v2_storeprice_fix','dev_nominations','order_catalog','supply_orders','order_config','prep_history','trainees','trainee_checklists','prep_positions','prep_level_method','prep_cfg','prep_tables','prep_certs','ojt_gate_criteria','growth_karte','karte_bonus_config','bonus_rules','grade_hist','cs_criteria','bonus_coef','bonus_track','bonus_coef_rng','karte_pin','bonus_eval_rule','bonus_eval_ovr','bonus_eval','bonus_store_q','bonus_pool_extra','cs_strength_rule','cs_guide','career_cfg','reimbursements','checks','office_reports','ojt_def_g2','pl_config','pl_overrides','pl_expense_class','benefit_manual','hq_budget','hq_actions','tip_hours_config','resp_matrix','totoya_g2_matrix','handbook_chapters','handbook_reads','handbook_log','shift_trainee_pos','shift_sections','shift_headcount','shift_postime','shift_secrole','shift_ld_head','p4_fixavail','store_closures','meeting_minutes','ingredient_transfers','vendor_merges','meeting_reviews','meeting_kpi_thresholds','meeting_kgi_edits','q_budgets','fv_config','lunch_challenge','funergy_times'];
+  'offboardings','offboard_template','store_fixed_costs','m_ingredients_v2','ing_v2_seq','ing_migration_mode','ing_v2_backfill_done','ing_v2_storeprice_fix','dev_nominations','order_catalog','supply_orders','order_config','prep_history','trainees','trainee_checklists','prep_positions','prep_level_method','prep_cfg','prep_tables','prep_certs','ojt_gate_criteria','growth_karte','karte_bonus_config','bonus_rules','grade_hist','cs_criteria','bonus_coef','bonus_track','bonus_coef_rng','karte_pin','bonus_eval_rule','bonus_eval_ovr','bonus_eval','bonus_store_q','bonus_pool_extra','cs_strength_rule','cs_guide','cs_tab_cfg','career_cfg','reimbursements','checks','office_reports','ojt_def_g2','pl_config','pl_overrides','pl_expense_class','benefit_manual','hq_budget','hq_actions','tip_hours_config','resp_matrix','totoya_g2_matrix','handbook_chapters','handbook_reads','handbook_log','shift_trainee_pos','shift_sections','shift_headcount','shift_postime','shift_secrole','shift_ld_head','p4_fixavail','store_closures','meeting_minutes','ingredient_transfers','vendor_merges','meeting_reviews','meeting_kpi_thresholds','meeting_kgi_edits','q_budgets','fv_config','lunch_challenge','funergy_times'];
 /* v836: labor_hours_ を同期対象から外した。
    このキーは「死んでいる」＝書かれるだけで誰も読んでいない。
    唯一の入口 openLaborHourModal() に呼び出し元が無く（doToastLaborFetch も同じ）、
@@ -14604,7 +14615,7 @@ function outboxLabel(key){
     ['vacations','休暇','Time off'],['handbook_reads','Handbook の読了','Handbook reading'],['handbook_chapters','Handbook の章','Handbook chapters'],['shift_fixed_','シフトの固定','Fixed shifts'],['cash_tip','現金チップ','Cash tips'],
     ['grade_hist','グレード履歴','Grade history'],['mileage_config','ガソリン代の設定','Mileage settings'],['career_cfg','Score管理の設定','Score settings'],['cs_criteria','スコア基準','Score criteria'],
     ['bonus_coef_rng','賞与の係数の幅','Bonus coefficient ranges'],['bonus_coef','賞与の係数','Bonus coefficients'],['bonus_track','G3 の職種','G3 track'],['bonus_eval_rule','賞与の 4 項目の設定','Bonus four-item settings'],
-    ['bonus_eval_ovr','賞与の個人設定','Bonus personal settings'],['cs_strength_rule','強みの決まり','Strength rules'],['cs_guide','評価基準・例','Scoring guide'],
+    ['bonus_eval_ovr','賞与の個人設定','Bonus personal settings'],['cs_strength_rule','強みの決まり','Strength rules'],['cs_guide','評価基準・例','Scoring guide'],['cs_tab_cfg','Career Score の対象区分','Career Score target groups'],
     ['prep_tables','プレップの時給の表','Prep wage tables'],['prep_certs','プレップの認定','Prep certifications'],['pl_expense_class','PL の科目の区分','PL account classes'],['funergy_times','FUNERGY TIMES の設定','FUNERGY TIMES settings'],['md_all_viewers_gm','ダッシュボードで全店を見る人','Who sees every store on the dashboard']];   /* v1146 */   /* v1137：右上の「保存」の中身で読める名前。v1145：決めた人だけが書ける設定（サーバーが断ったものを外す画面に出す） */
   var en=(typeof curLang!=='undefined' && curLang==='en');   /* v1137（独立レビュー P3-10）：英語の画面では英語の名前 */
   if(k.indexOf('spl_tip_requests_')===0 && k.length>17) return 'Tip Rate（'+k.slice(17)+'）';   /* v1146：だれの Tip Rate か（断られたものを外す画面で見分ける） */
@@ -16628,7 +16639,10 @@ function ghIsKey(k){ return typeof k==='string' && Object.prototype.hasOwnProper
    書くのは関数だけ（GM・CEO）。読むのは今までどおり REST。関数が v1191 以前（答えに ltfn:1 が無い）なら、今までどおり REST で書く */
 var LV_KEYS = { md_all_viewers_gm:1 };
 function lvIsKey(k){ return typeof k==='string' && Object.prototype.hasOwnProperty.call(LV_KEYS, k); }
-function swIsKey(k){ return typeof k==='string' && (Object.prototype.hasOwnProperty.call(SW_KEYS, k) || sw2IsKey(k) || ghIsKey(k) || lvIsKey(k)); }
+/* v1248（UI案110 の 1B）：Career Score のタブの対象区分（cs_tab_cfg）。書くのは関数だけ（GM・CEO）。画面は関数の答えに cstab:1 があるときだけ保存する */
+var CT_KEYS = { cs_tab_cfg:1 };
+function ctIsKey(k){ return typeof k==='string' && Object.prototype.hasOwnProperty.call(CT_KEYS, k); }
+function swIsKey(k){ return typeof k==='string' && (Object.prototype.hasOwnProperty.call(SW_KEYS, k) || sw2IsKey(k) || ghIsKey(k) || lvIsKey(k) || ctIsKey(k)); }
 /* v1146（Moto さん 11/10「Tip Rate とプレップから」・docs/SECURE_TIP_PREP_V1146_JA.md）：Tip Rate の申請・決定（spl_tip_requests_<名前>・前の統合行 tip_requests）と
    プレップの時給の表・認定（prep_tables・prep_certs）も、書くのは関数だけ（決められる人だけ＝今の画面と同じ。サーバーが決める）。読むのは今までどおり REST
    （どの端末もチップの配分と人件費を計算する）。関数が v1145 以前（答えに tpfn:1 が無い）なら、今までどおり REST で書く */
@@ -17342,14 +17356,14 @@ function swNote(key, how, by){
   var nm={ mileage_config:['ガソリン代の設定','Mileage settings'], career_cfg:['Score管理の設定','Score settings'],
     cs_criteria:['スコア基準','Score criteria'], bonus_coef:['賞与の係数','Bonus coefficients'], bonus_coef_rng:['賞与の係数の幅','Bonus coefficient ranges'],
     bonus_track:['G3 の職種','G3 track'], bonus_eval_rule:['賞与の 4 項目の設定','Bonus 4-item settings'], bonus_eval_ovr:['賞与の個人設定','Bonus personal settings'],
-    cs_strength_rule:['強みの決まり','Strength rule'], cs_guide:['評価基準・例','Evaluation guide'], grade_hist:['グレード履歴','Grade history'],
+    cs_strength_rule:['強みの決まり','Strength rule'], cs_guide:['評価基準・例','Evaluation guide'], cs_tab_cfg:['Career Score の対象区分','Career Score target groups'], grade_hist:['グレード履歴','Grade history'],
     prep_tables:['プレップの時給の表','Prep wage tables'], prep_certs:['プレップの認定','Prep certifications'], tip_requests:['Tip Rate（前の統合行）','Tip Rate (old combined row)'],
     md_all_viewers_gm:['ダッシュボードで全店を見る人','Who sees every store on the dashboard'] }[key]
     || (String(key).indexOf(TP_TIP_PRE)===0 ? ['Tip Rate（'+String(key).slice(TP_TIP_PRE.length)+'）', 'Tip Rate ('+String(key).slice(TP_TIP_PRE.length)+')']
     : (scIsKey(key) ? (function(p){ return p.kind==='tip' ? ['Tip の期間の確定（'+(p.store||'?')+'）', 'Tip period confirmation ('+(p.store||'?')+')'] : ['注意ログ（'+p.store+'）', 'Warning log ('+p.store+')']; })(scParse(key)) : [key, key]));   /* v1147 */
   var rl={ ceo:'CEO', gm:'GM', office:['経理','Accounting'], office_crew:['事務Crew','Office Crew'], am:'AM', staff:['スタッフ','staff'] }[by];
   var rj=Array.isArray(rl) ? rl[0] : (rl || by || '?'), re=Array.isArray(rl) ? rl[1] : (rl || by || '?');
-  var fv=lvIsKey(key) ? 'v1192' : (scIsKey(key) ? 'v1147' : (tpIsKey(key) ? 'v1146' : (ghIsKey(key) ? 'v1145' : (sw2IsKey(key) ? 'v1143' : 'v1141'))));
+  var fv=(typeof ctIsKey==='function' && ctIsKey(key)) ? 'v1248' : lvIsKey(key) ? 'v1192' : (scIsKey(key) ? 'v1147' : (tpIsKey(key) ? 'v1146' : (ghIsKey(key) ? 'v1145' : (sw2IsKey(key) ? 'v1143' : 'v1141'))));
   var m = how==='fn'   ? [nm[0]+'：サーバー（secure-state '+fv+'）が書きました（役割 '+rj+'）', nm[1]+': written by the server (secure-state '+fv+', role '+re+')']
         : how==='same' ? [nm[0]+'：サーバー（secure-state '+fv+'）は書きませんでした（このログインの役割では変えられません。クラウドと同じ値だったので止めませんでした）', nm[1]+': the server (secure-state '+fv+') did not write (this sign-in may not change it; the cloud already had the same value)']
         : how==='none' ? [nm[0]+'：クラウドにもう入っているので書きませんでした（新しい変更なし）', nm[1]+': not written (the cloud already has it; nothing new)']
@@ -17505,6 +17519,9 @@ function ssOnLogout(){
   try{ if(typeof ltOnLogout==='function') ltOnLogout(); }catch(e){}   /* v1192：人件費の合計も（前の人の答えを残さない） */
   try{ if(window.FUNERGY_CS4) window.FUNERGY_CS4.onLogout(); }catch(e){}   /* v1208：Career Score 2026 Q4 の画面も（前の人の評価・下書きを残さない） */
   try{ if(window.FUNERGY_CSET) window.FUNERGY_CSET.onLogout(); }catch(e){}   /* v1246：キャリア設定（前の人の一覧を残さない） */
+  try{ if(window.FUNERGY_CSTAB) window.FUNERGY_CSTAB.onLogout(); }catch(e){}   /* v1248：表示設定 */
+  try{ if(window.FUNERGY_AX) window.FUNERGY_AX.onLogout(); }catch(e){}   /* v1248：経理の確認項目（前の人の写しを残さない） */
+  try{ if(typeof OA_SAVE!=='undefined'){ OA_SAVE={}; OA_SAVE_WHO=''; } }catch(e){}   /* v1248：本部勤怠の保存の状態 */
   try{ if(window.FUNERGY_PV) FUNERGY_PV.onLogout(); }catch(e){}   /* v1193：画面の表示の設定も */
   try{ if(window.FUNERGY_AFF) FUNERGY_AFF.onLogout(); }catch(e){}   /* v1195：所属の確認も（待っている答えは使わない・Codex #200 P2-2） */
   try{ if(window.FUNERGY_LOC) FUNERGY_LOC.onLogout(); }catch(e){}   /* v1196：自分の確かめた所属も（前の人の見え方を残さない） */
@@ -17588,6 +17605,8 @@ async function ssCall(payload, retried){
   if(j.gpfn!==1 && typeof payload.action==='string' && payload.action.indexOf('gp_')===0) return { legacy:true };   /* v1214（A-2）：育成計画・OJT（gp_*）を扱わない前の版の関数 */
   if(j.cs4self!==1 && typeof payload.action==='string' && payload.action.indexOf('cs4_self_')===0) return { legacy:true };   /* v1246：本人評価を扱わない前の版の関数 */
   if(j.csset!==1 && typeof payload.action==='string' && payload.action.indexOf('cs_set_')===0) return { legacy:true };   /* v1246：キャリア設定を扱わない前の版の関数 */
+  /* v1248：Career Score のタブの対象区分（cs_tab_cfg）を書ける関数か（cstab:1）。表示設定の画面は、これを見てから保存する（前の関数は「知らないキー」と断る） */
+  try{ if(typeof _ss!=='undefined') _ss.cstab = (j.cstab===1) ? { id:S.id, at:Date.now() } : null; }catch(e){}
   if(!r.ok){
     var _ro={ status:r.status, error:(typeof j.error==='string') ? j.error : '' };
     if(Array.isArray(j.ids)) _ro.ids=j.ids.slice(0, 200).map(String);   /* v1195：aff_save の conflict は、ほかで先に変わった人を返す */
@@ -18851,6 +18870,7 @@ var OP_MERGE = {
   bonus_pool_extra:   { merge: mergeMapByTime, covers: _coversMapByTime },   /* v1099（UI案58 ⑤）：特別原資。四半期ごとに新しい保存が勝つ（変更の記録は record の中。「不足分を補う」は読み直してから書く） */
   cs_strength_rule:   { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1108（UI案61）：強みの決まり（表示だけ・GM・CEO）。{rule:{minItems, top, _at}} の新しい保存が勝つ */
   cs_guide:           { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1099（UI案58 ②・回答 8）：評価基準・例（GM・CEO が直した文）。グループごとに新しい保存が勝つ */
+  cs_tab_cfg:         { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1248（UI案110 の 1B）：Career Score のタブの対象区分（区分ごと {show,_at}・変更の記録 log:…）。区分ごとに新しい保存が勝つ */
   md_all_viewers:     { merge: mergeMapByTime, covers: _coversMapByTime },   /* v1090: ダッシュボードで全店を見る人（従業員 ID ごとに新しい保存が勝つ） */
   ocs_cfg:            { merge: mergeLssRec,    covers: _coversLssRec },      /* v1050: オフィス用 Career Score の正式運用の ON/OFF（新しい保存が勝つ） */   /* v1043: グレード履歴。社員ごとに新しいほう */
   /* v767: 本部目標と行動計画。id単位の和集合で、勝敗は必ず _mut（時刻）で決める。
@@ -24763,7 +24783,7 @@ var OFFICE_OK_PAGES = ['lunch_challenge','crew_handbook','biz_guide','office_mgr
   /* v884: 経理センターと紛失届。ここに載せ忘れると、オフィス表示では
      switch に到達する前に Office管理へ差し替えられ、何を押しても
      ダッシュボードが出続ける。新しいページを足したら必ずここにも足すこと。 */
-  'acct_center','lost_receipt','expense','diag_center','chat','ar_settings','career_settings'];   /* v1246: career_settings */   /* v1190: ar_settings */   /* v1156: chat */   /* v809-811 */   /* v767-768 */
+  'acct_center','lost_receipt','expense','diag_center','chat','ar_settings','career_settings','view_settings'];   /* v1248: view_settings */   /* v1246: career_settings */   /* v1190: ar_settings */   /* v1156: chat */   /* v809-811 */   /* v767-768 */
 
 /* ============================================================
    ROUTER
@@ -26559,6 +26579,7 @@ case 'acct_center':
     case 'diag_center':  el.innerHTML = (window.FUNERGY_STATUS ? FUNERGY_STATUS.renderDiagCenter() : ''); break;   /* v1137 */
     case 'ar_settings':  el.innerHTML = (window.FUNERGY_AR ? FUNERGY_AR.render() : ''); break;   /* v1190（UI案93） */
     case 'career_settings': el.innerHTML = (window.FUNERGY_CSET ? FUNERGY_CSET.render() : ''); break;   /* v1246 */
+    case 'view_settings': el.innerHTML = (window.FUNERGY_CSTAB ? FUNERGY_CSTAB.render() : ''); break;   /* v1248 */
     default:             el.innerHTML = '<div class="card"><p style="color:var(--muted)">準備中</p></div>';
   }
   try{ var _psc=pageSyncScope(page); if(_psc){ el.insertAdjacentHTML('afterbegin', pageSyncStrip(_psc)); } }catch(e){}   /* v1127：前は画面全体を文字に戻して読み直していた */
@@ -26703,6 +26724,7 @@ case 'acct_center':
     case 'diag_center':  el.innerHTML = (window.FUNERGY_STATUS ? FUNERGY_STATUS.renderDiagCenter() : ''); break;   /* v1137 */
     case 'ar_settings':  el.innerHTML = (window.FUNERGY_AR ? FUNERGY_AR.render() : ''); break;   /* v1190（UI案93） */
     case 'career_settings': el.innerHTML = (window.FUNERGY_CSET ? FUNERGY_CSET.render() : ''); break;   /* v1246 */
+    case 'view_settings': el.innerHTML = (window.FUNERGY_CSTAB ? FUNERGY_CSTAB.render() : ''); break;   /* v1248 */
     default:             el.innerHTML = '<div class="card"><p style="color:var(--muted)">準備中</p></div>';
   }
   try{ var _psc=pageSyncScope(page); if(_psc){ el.insertAdjacentHTML('afterbegin', pageSyncStrip(_psc)); } }catch(e){}   /* v1127：前は画面全体を文字に戻して読み直していた */
@@ -50127,7 +50149,7 @@ var LS_NEVER_FREE = ['initiatives',   /* v956: 施策の定義。手入力なの
   'invoices','spl_invoices_','purchases_','skills_st_','spl_skills_st_','skills_v2','skill_lv_desc',
   'lss_emp_','att_approve_','att_day_approve_','cash_tips_','tip_exclude_','my_vacations','spl_my_vacations_',
   'fv_count_','fv_moves_','fv_review_','fv_config',
-  'bonus_q','spl_bonus_q_','growth_karte','karte_bonus_config','bonus_rules','grade_hist','cs_criteria','bonus_coef','bonus_track','bonus_coef_rng','q_budgets','bonus_eval_rule','bonus_eval_ovr','bonus_eval','bonus_store_q','bonus_pool_extra','cs_strength_rule','cs_guide','career_cfg',   /* v1099：特別原資・評価基準・例（手で決めたもの・再生不可）。v1103：専門職 × グレードの権限 */
+  'bonus_q','spl_bonus_q_','growth_karte','karte_bonus_config','bonus_rules','grade_hist','cs_criteria','bonus_coef','bonus_track','bonus_coef_rng','q_budgets','bonus_eval_rule','bonus_eval_ovr','bonus_eval','bonus_store_q','bonus_pool_extra','cs_strength_rule','cs_guide','cs_tab_cfg','career_cfg',   /* v1099：特別原資・評価基準・例（手で決めたもの・再生不可）。v1103：専門職 × グレードの権限 */
   'emp_dirty_q',       /* v1085: 従業員の送れていない変更（退職など。端末だけ・再生不可） */
   'pl_expense_class',  /* v1188（UI案76）：PL の科目の区分（GM・CEO・経理が決めたもの・再生不可） */
   'lunch_challenge',   /* v1080: Tenkichi ランチチャレンジ（月の設定・日の印・確定・食事会。手入力・再生不可） */
@@ -52082,7 +52104,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1247';
+const APP_VERSION = '1248';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -70792,8 +70814,90 @@ var officeAttendMonth = null;  // 'YYYY-MM'
 var officeAttendName = null;   // 管理者が閲覧中のメンバー
 function nowHM(){ var d=new Date(); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
 function officeAttendKey(name){ return 'office_attend_'+name; }
-function getOfficeAttend(name){ return ls(officeAttendKey(name), []); }
-function setOfficeAttend(name, arr){ lsSet(officeAttendKey(name), arr); }
+/* v1248（UI案110 の 8A・Moto さん 12/1）：本部勤怠の保存
+   ・日の修正・承認・休憩・追加・消すたびに、その日の記録の時刻（_ts）を新しくする（前は出勤・退勤の打刻だけ。古い写しの端末が同じ日の古い値を送ると、
+     合流 mergeOfficeAttend で古い値が勝つことがあった＝巻き戻り）。
+   ・消した日は「消した印」（{date, _deleted:true, _ts}）を残す（前は配列から外すだけで、ほかの端末の写しとの合流で戻った）。
+     読むのは getOfficeAttend（消した印は出さない）。書くのは setOfficeAttend（端末にある消した印を残す）。
+   ・行ごとの保存の状態（保存中・保存済み（時刻）・保存失敗（もう一度））：クラウドに届いたかは送った結果（_lsPushP）で決める。 */
+function getOfficeAttendRaw(name){ var a=ls(officeAttendKey(name), []); return Array.isArray(a)?a:[]; }
+function getOfficeAttend(name){ return getOfficeAttendRaw(name).filter(function(r){ return r && !r._deleted; }); }
+function oaTouch(rec){ if(rec){ rec._ts=Math.max(Date.now(), (Number(rec._ts)||0)+1); } return rec; }
+function setOfficeAttend(name, arr, dates){
+  var have={}; (arr||[]).forEach(function(r){ if(r&&r.date) have[r.date]=1; });
+  var keep=getOfficeAttendRaw(name).filter(function(r){ return r && r._deleted && r.date && !have[r.date]; });
+  var out=(arr||[]).concat(keep).sort(function(a,b){ return String(a.date)<String(b.date)?-1:String(a.date)>String(b.date)?1:0; });
+  try{ delete _lsPushP[officeAttendKey(name)]; }catch(e){}
+  var res=lsSet(officeAttendKey(name), out);
+  try{ oaSaveTrack(name, dates); }catch(e){}
+  return res;
+}
+var OA_SAVE = {};   /* '名前|日' → { st:'saving'|'ok'|'fail', at, t } （この端末で変えた日だけ。ログインが変わったら消す） */
+var OA_SAVE_WHO = '';
+function oaSaveWho(){ try{ return String(curRole||'')+'|'+String(curUserName||''); }catch(e){ return ''; } }
+function oaSaveTrack(name, dates){
+  if(!dates || !dates.length) return;
+  var w=oaSaveWho(); if(w!==OA_SAVE_WHO){ OA_SAVE={}; OA_SAVE_WHO=w; }
+  var k=officeAttendKey(name), t=Date.now(), p=null;
+  try{ p=(typeof _lsPushP!=='undefined' && _lsPushP) ? _lsPushP[k] : null; }catch(e){ p=null; }
+  dates.forEach(function(d){ OA_SAVE[name+'|'+d]={ st:'saving', t:t, at:0 }; });
+  oaSavePaint(name, dates);
+  var done=function(r){
+    if(oaSaveWho()!==OA_SAVE_WHO) return;
+    dates.forEach(function(d){ var x=OA_SAVE[name+'|'+d]; if(!x || x.t!==t) return; x.st=(r===true)?'ok':'fail'; x.at=Date.now(); x.why=(r===true)?'':String(r==null?'':r); });
+    oaSavePaint(name, dates);
+  };
+  if(!p || typeof p.then!=='function'){ done(false); return; }
+  Promise.race([Promise.resolve(p), new Promise(function(res){ setTimeout(function(){ res('slow'); }, 30000); })]).then(done, function(){ done(false); });
+}
+function oaSaveOf(name, date){ if(oaSaveWho()!==OA_SAVE_WHO) return null; return OA_SAVE[name+'|'+date]||null; }
+function oaHm(ms){ try{ return new Intl.DateTimeFormat('en-US',{ timeZone:'Pacific/Honolulu', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).format(new Date(ms)).replace(',', ''); }catch(e){ return ''; } }
+function oaSaveCell(name, r){
+  var x=oaSaveOf(name, r.date), id='oa-sv-'+String(name).replace(/[^A-Za-z0-9]/g,'_')+'-'+r.date;
+  var h;
+  if(x && x.st==='saving') h='<span style="font-size:11px;color:var(--muted)" data-oa-st="saving">'+t('保存中…','Saving…')+'</span>';
+  else if(x && x.st==='fail') h='<span style="font-size:11px;color:var(--red)" data-oa-st="fail">'+t('保存失敗','Not saved')+'</span> <button type="button" class="btn btn-secondary btn-sm" style="padding:1px 6px;font-size:11px" onclick="oaSaveRetry(\''+escapeHtml(String(name).replace(/'/g,''))+'\',\''+r.date+'\')">'+t('もう一度','Try again')+'</button>';
+  else if(x && x.st==='ok') h='<span style="font-size:11px;color:var(--green)" data-oa-st="ok">'+t('保存済み ','Saved ')+escapeHtml(oaHm(x.at))+'</span>';
+  else h='<span style="font-size:11px;color:var(--muted)" data-oa-st="">'+(r._ts?escapeHtml(oaHm(Number(r._ts))):'—')+'</span>';
+  return '<td style="text-align:center;white-space:nowrap" id="'+id+'">'+h+'</td>';
+}
+function oaSavePaint(name, dates){
+  try{
+    var arr=getOfficeAttend(name);
+    (dates||[]).forEach(function(d){
+      var el=document.getElementById('oa-sv-'+String(name).replace(/[^A-Za-z0-9]/g,'_')+'-'+d); if(!el) return;
+      var r=arr.find(function(x){ return x.date===d; }); if(!r) return;
+      var tmp=document.createElement('tbody'); tmp.innerHTML='<tr>'+oaSaveCell(name, r)+'</tr>';
+      var td=tmp.querySelector('td'); if(td) el.replaceWith(td);
+    });
+    oaSaveBanner(name);
+  }catch(e){}
+}
+function oaFailedDates(name){ if(oaSaveWho()!==OA_SAVE_WHO) return []; var pre=name+'|'; return Object.keys(OA_SAVE).filter(function(k){ return k.indexOf(pre)===0 && OA_SAVE[k].st==='fail'; }).map(function(k){ return k.slice(pre.length); }).sort(); }
+function oaSaveBannerHtml(name){
+  var f=oaFailedDates(name);
+  if(!f.length) return '';
+  return '<div class="alert alert-danger" style="font-size:12px;margin-bottom:8px" data-oa-banner="1">'+escapeHtml(t('クラウドに保存できていない日が '+f.length+' 日あります（'+f.map(function(d){ return d.slice(5).replace('-','/'); }).join('・')+'）。入力はこの端末に残っています。「もう一度」で送ります。','Some days are not saved to the cloud ('+f.length+'). Your input is kept on this device. Press Try again to send.'))
+    +' <button type="button" class="btn btn-secondary btn-sm" onclick="oaSaveRetry(\''+escapeHtml(String(name).replace(/'/g,''))+'\')">'+t('もう一度','Try again')+'</button></div>';
+}
+function oaSaveBanner(name){ var el=document.getElementById('oa-save-banner'); if(el && el.getAttribute('data-name')===String(name)) el.innerHTML=oaSaveBannerHtml(name); }
+/* もう一度：今のこの端末の値をそのまま送り直す（同じ日は 1 回だけ変わる） */
+function oaSaveRetry(name, date){
+  var f=date ? [date] : oaFailedDates(name); if(!f.length) return;
+  var k=officeAttendKey(name);
+  try{ delete _lsPushP[k]; }catch(e){}
+  try{ if(typeof _pushWithOutbox==='function') _pushWithOutbox(k, getOfficeAttendRaw(name)); }catch(e){}
+  oaSaveTrack(name, f);
+}
+/* 開いたとき・経理の確認と出力の前：クラウドの最新を読む（最後に保存できた版） */
+var _oaPullAt = {};
+function oaPullFresh(names, force){
+  if(typeof pullOpKey!=='function') return Promise.resolve(true);
+  var now=Date.now(), ks=(names||[]).map(officeAttendKey).filter(function(k){ return force || !_oaPullAt[k] || now-_oaPullAt[k]>30000; });
+  ks.forEach(function(k){ _oaPullAt[k]=now; });
+  return Promise.all(ks.map(function(k){ return Promise.resolve().then(function(){ return pullOpKey(k); }).then(function(ok){ return ok===true; }, function(){ return false; }); }))
+    .then(function(rs){ return rs.every(function(x){ return x; }); });
+}
 function officeCalcHours(rec){
   if(!rec || !rec.in || !rec.out) return 0;
   var i=rec.in.split(':'), o=rec.out.split(':');
@@ -70847,9 +70951,10 @@ function officeCloseStaleShift(name, thenClockIn){
     delete open.breakStart; open.breakMin=officeSumBreaks(open);
     open.log=open.log||[]; open.log.push({at:tsNow(), by:myName(), action:'休憩締め（+'+bm+'分・打刻もれ是正）'});
   }
-  open.out=outv; open.hours=officeCalcHours(open); open.status='記録済'; open._ts=Date.now();
+  open.out=outv; open.hours=officeCalcHours(open); open.status='記録済'; oaTouch(open);
   open.log=open.log||[]; open.log.push({at:tsNow(), by:myName(), action:'退勤（打刻もれ是正）'+outv});
-  setOfficeAttend(name, arr);
+  open.edits=Array.isArray(open.edits)?open.edits.slice(-19):[]; open.edits.push({at:tsNow(), by:myName(), what:'退勤 — → '+outv+'（打刻もれ是正）'});
+  setOfficeAttend(name, arr, [open.date]);
   showToast(open.date+' の勤務を締めました（'+open.hours+'h）','success');
   closeModalDirect();
   if(thenClockIn){ setTimeout(function(){ officeClockIn(); }, 60); }
@@ -70905,8 +71010,8 @@ function officeClockIn(){
   var date=isoDateStr(new Date()); var rec=arr.find(function(r){return r.date===date;});
   if(rec && rec.in && rec.out){ showToast('本日は出勤打刻済みです','info'); officeClockRepaint(); return; }
   if(!rec){ rec={date:date, in:'', out:'', breakMin:0, status:'勤務中', log:[]}; arr.push(rec); }
-  rec.in=nowHM(); rec.status='勤務中'; rec._ts=Date.now(); rec.log=rec.log||[]; rec.log.push({at:tsNow(), by:name, action:'出勤 '+rec.in});
-  setOfficeAttend(name, arr); showToast(t('出勤を記録しました','Clocked in'),'success'); officePunchRerender();
+  rec.in=nowHM(); rec.status='勤務中'; oaTouch(rec); rec.log=rec.log||[]; rec.log.push({at:tsNow(), by:name, action:'出勤 '+rec.in});
+  setOfficeAttend(name, arr, [rec.date]); showToast(t('出勤を記録しました','Clocked in'),'success'); officePunchRerender();
 }
 function officeClockOut(){
   var name=myName(); if(!officeAttendReady(name)){ officeNotReadyToast(); return; }   /* v1204 */
@@ -70917,9 +71022,9 @@ function officeClockOut(){
   if(!rec || !rec.in){ showToast('先に出勤打刻してください','info'); officeClockRepaint(); return; }
   if(rec.out){ showToast('退勤打刻済みです','info'); officeClockRepaint(); return; }
   if(rec.breakStart){ var bm=Math.max(0,hmDiffMin(rec.breakStart, nowHM())); var endm=nowHM(); rec.breaks=rec.breaks||[]; for(var bi=rec.breaks.length-1;bi>=0;bi--){ if(!rec.breaks[bi].end){ rec.breaks[bi].end=endm; rec.breaks[bi].min=bm; break; } } delete rec.breakStart; rec.breakMin=officeSumBreaks(rec); rec.log=rec.log||[]; rec.log.push({at:tsNow(), by:name, action:'休憩自動終了（+'+bm+'分）'}); }
-  rec.out=nowHM(); rec.hours=officeCalcHours(rec); rec.status='記録済'; rec._ts=Date.now();
+  rec.out=nowHM(); rec.hours=officeCalcHours(rec); rec.status='記録済'; oaTouch(rec);
   rec.log=rec.log||[]; rec.log.push({at:tsNow(), by:name, action:'退勤 '+rec.out});
-  setOfficeAttend(name, arr); showToast(t('退勤を記録しました（'+rec.hours+'h）','Clocked out ('+rec.hours+'h)'),'success'); officePunchRerender();
+  setOfficeAttend(name, arr, [rec.date]); showToast(t('退勤を記録しました（'+rec.hours+'h）','Clocked out ('+rec.hours+'h)'),'success'); officePunchRerender();
 }
 function hmDiffMin(from, to){ if(!from||!to) return 0; var a=from.split(':'), b=to.split(':'); var d=(parseInt(b[0])*60+parseInt(b[1]))-(parseInt(a[0])*60+parseInt(a[1])); if(d<0) d+=24*60; return d; }
 function officeSumBreaks(rec){ if(rec && rec.breaks && rec.breaks.length) return rec.breaks.reduce(function(a,b){return a+(b.min||0);},0); return (rec&&rec.breakMin)||0; }
@@ -70932,8 +71037,8 @@ function officeBreakStart(){
   if(rec.out){ showToast('退勤済みです','info'); return; }
   if(rec.breakStart){ showToast('既に休憩中です','info'); return; }
   rec.breakStart=nowHM(); rec.breaks=rec.breaks||[]; rec.breaks.push({start:rec.breakStart, end:'', min:0});
-  rec.status='休憩中'; rec.log=rec.log||[]; rec.log.push({at:tsNow(), by:name, action:'休憩開始 '+rec.breakStart});
-  setOfficeAttend(name, arr); showToast(t('休憩を開始しました','Break started'),'success'); officePunchRerender();
+  rec.status='休憩中'; oaTouch(rec); rec.log=rec.log||[]; rec.log.push({at:tsNow(), by:name, action:'休憩開始 '+rec.breakStart});
+  setOfficeAttend(name, arr, [rec.date]); showToast(t('休憩を開始しました','Break started'),'success'); officePunchRerender();
 }
 function officeBreakEnd(){
   var name=myName(); if(!officeAttendReady(name)){ officeNotReadyToast(); return; }   /* v1204 */
@@ -70941,10 +71046,10 @@ function officeBreakEnd(){
   if(!rec || !rec.breakStart){ showToast('休憩中ではありません','info'); return; }
   var mins=Math.max(0, hmDiffMin(rec.breakStart, nowHM())); var ended=nowHM();
   rec.breaks=rec.breaks||[]; for(var bi=rec.breaks.length-1;bi>=0;bi--){ if(!rec.breaks[bi].end){ rec.breaks[bi].end=ended; rec.breaks[bi].min=mins; break; } }
-  delete rec.breakStart; rec.breakMin=officeSumBreaks(rec); rec.status='勤務中';
+  delete rec.breakStart; rec.breakMin=officeSumBreaks(rec); rec.status='勤務中'; oaTouch(rec);
   var cfg=getOfficeAttendCfg(); var over=cfg.breakStdMin>0 && rec.breakMin>cfg.breakStdMin;
   rec.log=rec.log||[]; rec.log.push({at:tsNow(), by:name, action:'休憩終了 '+ended+'（+'+mins+'分）'});
-  setOfficeAttend(name, arr); showToast(t('休憩を終了しました（+'+mins+'分'+(over?'・計'+rec.breakMin+'分/上限超過':'')+'）','Break ended (+'+mins+' min)'), over?'warning':'success'); officePunchRerender();
+  setOfficeAttend(name, arr, [rec.date]); showToast(t('休憩を終了しました（+'+mins+'分'+(over?'・計'+rec.breakMin+'分/上限超過':'')+'）','Break ended (+'+mins+' min)'), over?'warning':'success'); officePunchRerender();
 }
 function recomputeBreakMin(rec){ rec.breakMin=officeSumBreaks(rec); }
 function _officeBreakRec(name,date){ var arr=getOfficeAttend(name); return {arr:arr, rec:arr.find(function(r){return r.date===date;})}; }
@@ -70974,50 +71079,68 @@ function openOfficeBreakDetail(name, date){
 function officeBreakSessionEdit(name,date,idx,field,val){
   if(['ceo','gm','office'].indexOf(curRole)<0) return;
   var o=_officeBreakRec(name,date); if(!o.rec||!o.rec.breaks||!o.rec.breaks[idx]) return;
-  var b=o.rec.breaks[idx]; b[field]=val; b.min=(b.start&&b.end)?Math.max(0,hmDiffMin(b.start,b.end)):(b.min||0);
+  var b=o.rec.breaks[idx]; var _bWas=b[field]; b[field]=val; b.min=(b.start&&b.end)?Math.max(0,hmDiffMin(b.start,b.end)):(b.min||0);
   recomputeBreakMin(o.rec); if(o.rec.out) o.rec.hours=officeCalcHours(o.rec);
-  setOfficeAttend(name,o.arr); openOfficeBreakDetail(name,date);
+  oaEdited(o.rec, '休憩'+(idx+1)+' '+(field==='start'?'開始':'終了')+' '+(_bWas||'—')+' → '+(val||'—'));
+  setOfficeAttend(name,o.arr,[date]); openOfficeBreakDetail(name,date);
 }
 function officeBreakSessionAdd(name,date){
   if(['ceo','gm','office'].indexOf(curRole)<0) return;
   var o=_officeBreakRec(name,date); if(!o.rec) return;
   o.rec.breaks=o.rec.breaks||[]; o.rec.breaks.push({start:'12:00', end:'12:30', min:30});
   recomputeBreakMin(o.rec); if(o.rec.out) o.rec.hours=officeCalcHours(o.rec);
-  setOfficeAttend(name,o.arr); openOfficeBreakDetail(name,date);
+  oaEdited(o.rec, '休憩を追加 12:00〜12:30');
+  setOfficeAttend(name,o.arr,[date]); openOfficeBreakDetail(name,date);
 }
 function officeBreakSessionDel(name,date,idx){
   if(['ceo','gm','office'].indexOf(curRole)<0) return;
   var o=_officeBreakRec(name,date); if(!o.rec||!o.rec.breaks) return;
   o.rec.breaks.splice(idx,1); recomputeBreakMin(o.rec); if(o.rec.out) o.rec.hours=officeCalcHours(o.rec);
-  setOfficeAttend(name,o.arr); openOfficeBreakDetail(name,date);
+  oaEdited(o.rec, '休憩'+(idx+1)+'を消す');
+  setOfficeAttend(name,o.arr,[date]); openOfficeBreakDetail(name,date);
 }
+/* v1248（8A）：直した日は時刻を新しくし、直した記録（前 → 後・だれ・いつ）を残す。承認のあとに直した日は「修正あり（承認待ち）」（承認し直すまで支給の確定値に入れない＝今の承認の決まり） */
+function oaEdited(rec, what){
+  oaTouch(rec);
+  var by=(typeof myName==='function'?myName():''), at=tsNow();
+  rec.edits=Array.isArray(rec.edits)?rec.edits.slice(-19):[];
+  rec.edits.push({at:at, by:by, what:String(what||'').slice(0,120)});
+  if(rec.status==='承認'){ rec.status='記録済'; rec.reedit={at:at, by:by}; }
+  rec.log=rec.log||[]; rec.log.push({at:at, by:by, action:'修正 '+String(what||'')});
+}
+function oaFieldLabel(f){ return f==='in'?'出勤':f==='out'?'退勤':f==='breakMin'?'休憩（分）':f; }
 function officeAttendEdit(name, date, field, val){
   var arr=getOfficeAttend(name); var rec=arr.find(function(r){return r.date===date;});
   if(!rec){ rec={date:date, in:'', out:'', breakMin:0, status:'記録済', log:[]}; arr.push(rec); }
   if(rec.status==='承認' && !['ceo','gm','office'].includes(curRole)){ return; }
   if(field==='breakMin') val=parseInt(val)||0;
+  var was=rec[field];
+  if(String(was==null?'':was)===String(val==null?'':val)) return;
   rec[field]=val; rec.hours=officeCalcHours(rec);
   if(rec.in && rec.out && rec.status==='勤務中') rec.status='記録済';
-  rec.log=rec.log||[]; rec.log.push({at:tsNow(), by:myName(), action:'修正 '+field+'='+(val||'—')});
-  setOfficeAttend(name, arr); renderPage('office_mgr');
+  oaEdited(rec, oaFieldLabel(field)+' '+((was===''||was==null)?'—':was)+' → '+((val===''||val==null)?'—':val));
+  setOfficeAttend(name, arr, [date]); renderPage('office_mgr');
 }
 function officeAttendAddDay(name){
   var d=document.getElementById('oa-adddate'); var date=d?d.value:'';
   if(!date){ showToast('日付を選択してください','info'); return; }
   var arr=getOfficeAttend(name);
   if(arr.some(function(r){return r.date===date;})){ showToast('その日は既にあります','info'); return; }
-  arr.push({date:date, in:'09:00', out:'17:00', breakMin:0, status:'記録済', log:[{at:tsNow(), by:myName(), action:'手動追加'}]});
-  arr[arr.length-1].hours=officeCalcHours(arr[arr.length-1]);
-  setOfficeAttend(name, arr); showToast('日を追加しました','success'); renderPage('office_mgr');
+  arr.push({date:date, in:'09:00', out:'17:00', breakMin:0, status:'記録済', log:[{at:tsNow(), by:myName(), action:'手動追加'}], edits:[{at:tsNow(), by:myName(), what:'日を追加 09:00〜17:00'}]});
+  arr[arr.length-1].hours=officeCalcHours(arr[arr.length-1]); oaTouch(arr[arr.length-1]);
+  setOfficeAttend(name, arr, [date]); showToast('日を追加しました','success'); renderPage('office_mgr');
 }
 function officeAttendApprove(name, ym){
-  var arr=getOfficeAttend(name); var n=0;
-  arr.forEach(function(r){ if(r.date.slice(0,7)===ym && r.in && r.out && r.status!=='承認'){ r.status='承認'; n++; } });
-  setOfficeAttend(name, arr); showToast(n+'件を承認しました','success'); renderPage('office_mgr');
+  var arr=getOfficeAttend(name); var n=0, ds=[];
+  arr.forEach(function(r){ if(r.date.slice(0,7)===ym && r.in && r.out && r.status!=='承認'){ r.status='承認'; delete r.reedit; r.approvedBy=myName(); r.approvedAt=tsNow(); oaTouch(r); n++; ds.push(r.date); } });   /* v1248：承認も記録の時刻を新しくする */
+  setOfficeAttend(name, arr, ds); showToast(n+'件を承認しました','success'); renderPage('office_mgr');
 }
 function officeAttendDelDay(name, date){
   if(!confirm('この日の記録を削除しますか？')) return;
-  setOfficeAttend(name, getOfficeAttend(name).filter(function(r){return r.date!==date;}));
+  /* v1248（8A）：消した印を残す（ほかの端末の写しから戻らないように） */
+  var _da=getOfficeAttend(name), _dr=_da.find(function(r){return r.date===date;});
+  var _tomb={date:date, _deleted:true, _ts:Math.max(Date.now(), ((_dr&&Number(_dr._ts))||0)+1), by:myName(), at:tsNow()};
+  setOfficeAttend(name, _da.filter(function(r){return r.date!==date;}).concat([_tomb]), [date]);
   renderPage('office_mgr');
 }
 function officeAttendShiftMonth(delta){
@@ -71075,7 +71198,7 @@ function officeTimesheet(name, ym, canEdit){
   var cfgTs=getOfficeAttendCfg(); var overDays=arr.filter(function(r){return cfgTs.breakStdMin>0 && officeSumBreaks(r)>cfgTs.breakStdMin;}).length;
   var days=arr.filter(function(r){return r.in;}).length;
   var approved=arr.length && arr.every(function(r){return !r.in||!r.out||r.status==='承認';}) && arr.some(function(r){return r.status==='承認';});
-  var html='<div class="card">';
+  var html='<div class="card"><div id="oa-save-banner" data-name="'+escapeHtml(name)+'">'+oaSaveBannerHtml(name)+'</div>';   /* v1248（8A） */
   html+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">'
     +'<button class="btn btn-secondary btn-sm" onclick="officeAttendShiftMonth(-1)"><i class="ti ti-chevron-left"></i></button>'
     +'<div style="font-weight:700;font-size:14px">'+ym+' タイムシート</div>'
@@ -71083,8 +71206,8 @@ function officeTimesheet(name, ym, canEdit){
     +'<span class="tag '+(approved?'tag-green':'tag-gray')+'" style="margin-left:auto">'+(approved?'承認済':'未承認')+'</span>'
     +'</div>';
   html+='<div style="overflow-x:auto"><table class="inv-table" style="width:100%;font-size:12px"><thead><tr>'
-    +'<th style="text-align:left">日付</th><th style="text-align:center">出勤</th><th style="text-align:center">退勤</th><th style="text-align:center">休憩</th><th style="text-align:center">実働</th><th style="text-align:center">状態</th>'+(canEdit?'<th></th>':'')+'</tr></thead><tbody>';
-  if(!arr.length){ html+='<tr><td colspan="'+(canEdit?7:6)+'" style="text-align:center;color:var(--muted);padding:14px">記録なし</td></tr>'; }
+    +'<th style="text-align:left">日付</th><th style="text-align:center">出勤</th><th style="text-align:center">退勤</th><th style="text-align:center">休憩</th><th style="text-align:center">実働</th><th style="text-align:center">状態</th><th style="text-align:center">'+t('保存','Saved')+'</th>'+(canEdit?'<th></th>':'')+'</tr></thead><tbody>';
+  if(!arr.length){ html+='<tr><td colspan="'+(canEdit?8:7)+'" style="text-align:center;color:var(--muted);padding:14px">記録なし</td></tr>'; }
   arr.forEach(function(r){
     var wd=new Date(r.date+'T00:00:00').getDay();
     var dlabel=parseInt(r.date.slice(8,10))+'('+WDAY_JA[wd]+')';
@@ -71096,7 +71219,8 @@ function officeTimesheet(name, ym, canEdit){
         +'<td style="text-align:center"><input type="time" value="'+(r.out||'')+'" style="width:78px;font-size:12px;padding:2px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--tm)" onchange="officeAttendEdit(\''+name+'\',\''+r.date+'\',\'out\',this.value)"></td>'
         +officeBreakCell(name,r,true)
         +'<td style="text-align:center;font-weight:600">'+(officeCalcHours(r)||0)+'h</td>'
-        +'<td style="text-align:center"><span style="color:'+stc+';font-size:11px">'+r.status+'</span></td>'
+        +'<td style="text-align:center"><span style="color:'+stc+';font-size:11px">'+escapeHtml(oaStLabel(r))+'</span></td>'
+        +oaSaveCell(name, r)
         +'<td style="text-align:center"><i class="ti ti-trash" style="color:var(--muted);cursor:pointer" onclick="officeAttendDelDay(\''+name+'\',\''+r.date+'\')"></i></td>'
         +'</tr>';
     } else {
@@ -71106,7 +71230,8 @@ function officeTimesheet(name, ym, canEdit){
         +'<td style="text-align:center">'+(r.out||'—')+'</td>'
         +officeBreakCell(name,r,false)
         +'<td style="text-align:center;font-weight:600">'+(officeCalcHours(r)||0)+'h</td>'
-        +'<td style="text-align:center"><span style="color:'+stc+';font-size:11px">'+r.status+'</span></td>'
+        +'<td style="text-align:center"><span style="color:'+stc+';font-size:11px">'+escapeHtml(oaStLabel(r))+'</span></td>'
+        +oaSaveCell(name, r)
         +'</tr>';
     }
   });
@@ -71147,7 +71272,17 @@ function renderOfficeAttend(){
   }
   /* 休憩の標準上限UIは撤廃（休憩・戻りの時間制限なし） */
   html += officeTimesheet(sel, ym, canManage);
+  /* v1248（8A）：開くたびにクラウドの最新（最後に保存できた版）を読む。読めたら描き直す（入力中の欄は無いときだけ） */
+  try{ oaPullFresh([sel]).then(function(){ try{ var ae=document.activeElement; if(curPage==='office_mgr' && document.getElementById('oa-save-banner') && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) { var el=document.getElementById('oa-save-banner'); if(el && el.getAttribute('data-name')===String(sel)) renderPage('office_mgr'); } }catch(e){} }); }catch(e){}
   return html;
+}
+/* v1248（8A）：本部勤怠の状態の言葉（記録済・承認・修正あり（承認待ち）・勤務中・休憩中・退勤なし） */
+function oaStLabel(r){
+  if(!r) return '';
+  if(r.status==='承認') return t('承認','Approved');
+  if(r.reedit) return t('修正あり（承認待ち）','Edited (awaiting approval)');
+  if(r.in && !r.out && r.date < isoDateStr(new Date())) return t('退勤なし','No clock-out');
+  return r.status || t('記録済','Recorded');
 }
 
 /* ===== Office育成（職能スキル評価＋Career Score導線） ===== */
@@ -71331,6 +71466,7 @@ function renderAcctExport() {
   <div class="card" style="padding:10px;margin-bottom:10px"><div style="display:flex;align-items:center;justify-content:center;gap:12px">
     <button class="btn btn-secondary btn-sm" onclick="setAcctMonth(-1)"><i class="ti ti-chevron-left"></i></button><span style="font-size:15px;font-weight:700">${acctMonthLabel()}</span>
     <button class="btn btn-secondary btn-sm" onclick="setAcctMonth(1)"><i class="ti ti-chevron-right"></i></button></div></div>`
+      + (window.FUNERGY_AX ? FUNERGY_AX.cardHtml() : '')   /* v1248（UI案110 の 5A・7B）：事務Crew も確認項目の一覧（出せる項目だけ） */
       + (typeof peCardHtml === 'function' ? peCardHtml(_ref0.getFullYear(), _ref0.getMonth()) : '');
   }
   var stores = getVisibleStores();
@@ -71361,8 +71497,10 @@ function renderAcctExport() {
      経理が使い慣れた導線を消さない。 */
   /* v1191（Moto 11/18「はい」）：シフトリーダー手当・本部シフトインの個人の額と経理まとめ（3 タブ）は給与＝CEO・GM だけ。
      Tip の一覧（店ごと・全店）は経理・事務Crew にも今までどおり出す（Moto 11/18 09:09 HST）。本部の給与（officePayrollCardHtml）は自分で CEO・GM だけ */
+  if (window.FUNERGY_AX) html += FUNERGY_AX.cardHtml();   /* v1248（UI案110 の 5A）：経理の確認項目と出力（期間・範囲・まとめて Excel）。今の区画はこの下にそのまま */
   var _payOk = !payDetailHidden() && canViewIndividualWage();
-  if (!_payOk) html += '<div class="card" style="padding:6px 12px">' + payDetailNoteHtml('out') + '</div>';
+  var _slOk = !payDetailHidden();   /* v1248（6B）：シフトリーダー手当の人ごとの額は経理にも（事務Crew は出さない） */
+  if (!_payOk) html += '<div class="card" style="padding:6px 12px">' + payDetailNoteHtml(_slOk ? 'out2' : 'out') + '</div>';
   if (_payOk) html += `<div class="card ax-sum${_axPc ? ' ax-sum-pc' : ''}" style="border:1.5px solid var(--accent)">
     <div class="card-title"><i class="ti ti-file-spreadsheet" style="color:var(--accent)"></i>まとめて出力（Excel・タブ分け）</div>
     <p style="font-size:12px;color:var(--muted);margin-bottom:10px">Tip / Shift Leader / 本部シフトイン を
@@ -71377,7 +71515,7 @@ function renderAcctExport() {
   /* v1178：PC の店ごとの出力（1 つの表）。押す関数・押せる条件（取り直し中・記録なし）は下の今の形と同じ */
   function _axPcStores(){
     var slOn = function(s){ return (typeof slStoreEnabled === 'function') && slStoreEnabled(s.id); };
-    var slAny = _payOk && stores.some(slOn), slGr = 0, slAmt = (typeof slCfg === 'function' ? slCfg().amount.toFixed(2) : '0.00');
+    var slAny = _slOk && stores.some(slOn), slGr = 0, slAmt = (typeof slCfg === 'function' ? slCfg().amount.toFixed(2) : '0.00');
     var ymS = y + '-' + String(m+1).padStart(2,'0');
     var rows = stores.map(function(s){
       var sid = String(s.id).replace(/'/g, '');
@@ -71434,7 +71572,7 @@ function renderAcctExport() {
   var _slStores = stores.filter(function(s){
     return (typeof slStoreEnabled==='function') && slStoreEnabled(s.id);
   });
-  if(_payOk && _slStores.length){   /* v1191：シフトリーダー手当の人ごとの額は CEO・GM だけ */
+  if(_slOk && _slStores.length){   /* v1191：シフトリーダー手当の人ごとの額は CEO・GM だけ → v1248（6B）：経理にも */
     var _slGrand = 0, _slCards = '';
     _slStores.forEach(function(s){
       var a = slPayrollData(s.id, _p4Period(d1).from, _p4Period(d1).to);
@@ -91960,6 +92098,8 @@ function csCardHtml(e, how){
 }
 function renderLeadership() {
   try { if (typeof uiPcWatch1179 === 'function') uiPcWatch1179(); } catch (e) {}
+  /* v1248（UI案110 の 3A・4A）：管理者でない人（G2・経理・事務Crew・Prep など）は新しい Career Score の「自分の評価」だけ（前の Career Score の見出し・申請のボタンは出さない） */
+  try { if (window.FUNERGY_CSTAB && window.FUNERGY_CS4 && !FUNERGY_CSTAB.isMgr() && FUNERGY_CS4.on()) return FUNERGY_CS4.pageHtml(); } catch (e) {}
   // 対象＝リーダー以上
   var leaders = visibleStaffForManager().filter(e=>(isLeaderPlus(e) || gradeNum(empGrade(e))>=2) && e.status!=='退職' && e.role!=='ceo' && (typeof canViewLssOfEmp==='function' ? canViewLssOfEmp(e) : lssG4Sees(e)));   /* v1051: G4 は G4 以下だけ。v1103：専門職 × グレードで決めた「見る人」 */
   leaders.sort(function(a,b){ var d=gradeNum(empGrade(a))-gradeNum(empGrade(b)); return d!==0?d:String(a.name).localeCompare(String(b.name)); });
@@ -118735,6 +118875,24 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     }) };
   };
   W.wrAcctRefresh = function(){ S.load = ''; acctReload(); };
+  /* v1248（UI案110 の 5A）：経理出力の確認項目（ガソリン代・建て替え・事前経費・紛失届）。申請日（ハワイ時間）がこの期間の申請を、見られる範囲で全部（読むだけ）。
+     1,000 件を超えたら { more:true }（画面に出す） */
+  W.wrAcctExportRows = async function(from, to){
+    checkAuth();
+    if (!pinTok()) return { err:errText('signin') };
+    try {
+      var j = await api({ action:'list', scope:'team', state:'all', from:from, to:to, limit:1000 });
+      var rows = (j.rows || []).filter(function(r){ return KINDS.indexOf(r.kind) >= 0; }).map(function(r){
+        var p = r.payload || {};
+        return { id:String(r.id), code:String(r.code || ''), kind:String(r.kind || ''), kindL:kindL(r.kind), status:String(r.status || ''), statusL:(ST_L[r.status] ? T(ST_L[r.status][0], ST_L[r.status][1]) : String(r.status || '')),
+          who:String(r.requester_name || ''), store:String(r.store_id || ''), storeL:storeName(r.store_id), use:String(r.use_date || p.date || ''), sub:String(r.submitted_at || r.created_at || ''),
+          cents:(r.amount_cents == null ? null : Number(r.amount_cents)), purpose:String(p.purpose || ''), vendor:String(p.vendor || ''), miles:(p.miles == null ? '' : p.miles),
+          appr:(r.approved && r.approved.by) || '', apprAt:(r.approved && r.approved.at) || '', chk:(r.checked && r.checked.by) || '', chkAt:(r.checked && r.checked.at) || '',
+          paid:(r.paid && r.paid.by) || '', paidAt:(r.paid && r.paid.at) || '', method:(r.paid && r.paid.method) || '' };
+      });
+      return { rows:rows, more:(j.rows || []).length >= 1000 };
+    } catch(e) { return { err:String(e && (e.code ? errText(e.code) : (e.message || e))) }; }
+  };
   W.renderWrAcct = function(){
     checkAuth();
     if (!pinTok()) return '<div class="card">' + esc(errText('signin')) + '</div>';
@@ -120734,7 +120892,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       /* 経理は、本部の木に無くても店を選んだときの木で開ける画面は今の決まりのうち（事務Crew は本部の木だけ） */
       if (curRole === 'office' && !curStoreLogin) base = base.concat(menuGroups().filter(function(g){ return (g.roles || []).indexOf('office') >= 0; }));
       var inTree = base.some(function(g){ return (g.children || []).indexOf(pid) >= 0; });
-      if (!inTree && !(pid === 'leadership' && typeof cgCsGrantForMe === 'function' && cgCsGrantForMe())) return false;
+      if (!inTree && !(pid === 'leadership' && ((typeof cgCsGrantForMe === 'function' && cgCsGrantForMe()) || (W.FUNERGY_CSTAB && W.FUNERGY_CSTAB.navDecide() === true)))) return false;   /* v1248：対象区分の人は見るだけにしない */
       return _navChildAllowedToday(pid);
     }catch(e){ return true; }
   }
@@ -126981,6 +127139,17 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     } catch(e) { G.busy = ''; G.err = String(e.message || e); }
     rerender();
   };
+  /* v1248（UI案110 の 5A）：経理出力の確認項目の一覧から読むだけ（版を作らない＝出力で支給・版の状態を変えない）。今の中身（pe_get の rows・lines）。
+     支給済みの期間は支給した版の中身。読めなければ { err } */
+  W.peReadBook = async function(y, m){
+    var ym = ymOf(y, m);
+    try {
+      if (!canUse()) return { err:T('このログインでは読めません','Not available for this sign-in') };
+      var g = await api({ action:'get', ym:ym });
+      var snaps = (g.periods || []).map(function(x){ return Object.assign({}, x, { paid:x.state === 'paid', at:x.ver_at, by:x.ver_by }); });
+      return { periods:g.periods || [], review:g.review || [], sheets:sheetsOf(snaps, g.review || [], true) };
+    } catch(e) { return { err:String(e && e.message || e) }; }
+  };
   /* CEO・GM の「まとめて出力」に足す 1 枚（両方の期間・版を作る）。読めなければ理由の 1 行 */
   W.peBookSheet = async function(y, m){
     var ym = ymOf(y, m);
@@ -129693,7 +129862,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   if (!C || !M || !M.period || !M.systems) {
     W.FUNERGY_CS4 = { on:function(){ return false; }, oldView:function(){ return true; }, oldBlocked:function(){ return ''; }, pageHtml:function(){ return ''; },
       myCardHtml:function(){ return ''; }, onLogout:noop, bonusQ:function(){ return false; }, bonusRow:function(){ return { code:'off' }; }, bonusRefresh:function(){ return Promise.resolve(true); }, unsaved:function(){ return false; },
-      karteQ:function(){ return false; }, periodClass:function(){ return 'off'; }, karteCardHtml:function(){ return ''; }, h:{} };
+      karteQ:function(){ return false; }, periodClass:function(){ return 'off'; }, karteCardHtml:function(){ return ''; }, myCat:function(){ return ''; }, catOf:function(){ return ''; }, h:{} };
     return;
   }
   function T(ja, en){ try{ return typeof t === 'function' ? t(ja, en) : ja; }catch(e){ return ja; } }
@@ -129895,8 +130064,43 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       else if (now !== was && was === 'unknown' && now === 'new' && byId('cs4-root')) paint();
       else if (byId('cs4-root') && (E.tab === 'fb' || (E.tab === 'hist' && E.hsel === 'me'))) paint();
     }catch(e){}
-    try{ if (byId('cs4-my')) setHtml('cs4-my', myInner()); }catch(e){}
+    try{ if (byId('cs4-my') && !(E.sf && E.sf.open)) setHtml('cs4-my', myInner()); }catch(e){}   /* v1248：本人評価を入力中なら描き直さない（メニューの区分の読み込みで入力の画面が消えないように） */
+    try{ catNote(); }catch(e){}   /* v1248 */
     bonusNudge();
+  }
+  /* ---------------------------------------------------------------- v1248（UI案110 の 1B・2A・Moto さん 12/1）：自分の区分
+     キャリア設定の今日の期間（ハワイ時間）の系統・等級 → 無ければ 2026 Q4 の評価表。'G:G2'・'S_CHEF:S1'・'S_OFFICE:S2'・'PREP:P3' など。
+     肩書・画面の役割では決めない。読めていないあいだは、この端末で前に読んだ答え（メニューが一瞬消えないように。読めたら直す） */
+  var CAT_LS = 'fg_cs4_mycat';
+  function catOf(me){
+    if (!me) return '';
+    var d = today(), a = null;
+    (me.applied || []).forEach(function(r){ if (r && r.starts && r.starts <= d && (!r.ends || r.ends >= d)) a = r; });
+    var x = a || me.assign;
+    if (!x || !x.system || !x.grade) return '';
+    return String(x.system) + ':' + String(x.grade);
+  }
+  function catMem(){ try{ var o = JSON.parse(localStorage.getItem(CAT_LS) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }catch(e){ return {}; } }
+  function myCat(){
+    sync();
+    if (!E.k || !inQ4()) return '';
+    if (E.probe === 'yes' && E.me) return catOf(E.me);
+    if (E.probe === 'noemp' || E.probe === 'nosql' || E.probe === 'legacy') return '';
+    if (srv() === 'unknown') probe();
+    var m = catMem()[E.k];
+    return (m && typeof m.cat === 'string') ? m.cat : '';
+  }
+  function catNote(){
+    if (!E.k) return;
+    var c = (E.probe === 'yes' && E.me) ? catOf(E.me) : ((E.probe === 'noemp' || E.probe === 'nosql' || E.probe === 'legacy') ? '' : null);
+    if (c === null) return;
+    var m = catMem(), was = m[E.k] ? m[E.k].cat : undefined;
+    if (was === c) return;
+    m[E.k] = { cat:c, at:Date.now() };
+    var ks = Object.keys(m).sort(function(a, b){ return (m[b].at || 0) - (m[a].at || 0); });
+    ks.slice(20).forEach(function(k){ delete m[k]; });
+    try{ localStorage.setItem(CAT_LS, JSON.stringify(m)); }catch(e){}
+    try{ if (document.getElementById('nav-bar') && typeof buildNav === 'function') buildNav(); }catch(e){}
   }
   function on(){
     sync();
@@ -129990,6 +130194,8 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     return CSS + '<div id="cs4-root">' + rootHtml() + '</div>';
   }
   function headHtml(){
+    /* v1248（4A）：Prep の人の「自分の評価」だけの画面は、100 点満点の Career Score の見出しにしない */
+    if (selfOnlyNow() && mySysNow() === 'PREP') return '<div class="cs4-head"><b>' + T('Prep の評価 ', 'Prep assessment ') + esc(Q.replace('-', ' ')) + '</b><span class="cs4-sub">' + esc(D0) + T('〜', ' – ') + esc(D1) + T('（ハワイ時間）', ' (Hawaii time)') + '</span></div>';
     return '<div class="cs4-head"><b>Career Score ' + esc(Q.replace('-', ' ')) + '</b>'
       + '<span class="cs4-sub">' + esc(D0) + T('〜', ' – ') + esc(D1) + T('（ハワイ時間）・', ' (Hawaii time) · ') + esc(VER) + T('・100 点満点', ' · out of 100') + '</span></div>';
   }
@@ -129999,7 +130205,24 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       return '<button class="cs4-tab' + (E.tab === x[0] ? ' on' : '') + '" onclick="FUNERGY_CS4.h.tab(\'' + x[0] + '\')">' + esc(x[1]) + '</button>';
     }).join('') + '</div>';
   }
+  /* v1248（UI案110 の 3A・4A）：管理者でない人（G2・経理・事務Crew・Prep など）は「自分の評価」だけ（一覧・タブは出さない） */
+  function selfOnlyNow(){ try{ return !!(W.FUNERGY_CSTAB && !W.FUNERGY_CSTAB.isMgr()); }catch(e){ return false; } }
+  function selfShownNow(){ try{ return !W.FUNERGY_CSTAB || W.FUNERGY_CSTAB.selfShown(); }catch(e){ return true; } }
+  function mySysNow(){ var me = E.me; if (!me) return ''; var c = catOf(me); return c ? c.split(':')[0] : ((me.assign && me.assign.system) || ''); }
+  function selfCardHtml(){
+    if (!selfShownNow()) return '';
+    return '<div id="cs4-my" class="cs4-card" data-cs4-self="1">' + (E.sf && E.sf.open && E.me ? sfHtml() : myInner()) + '</div>';
+  }
+  function selfRootHtml(){
+    var h = headHtml();
+    if (E.probe === 'noemp') return h + '<div class="cs4-card cs4-note">' + T('新しい Career Score は、社員の記録とつながったログインで使います。自分の PIN でログインしてください。', 'The new Career Score works with a sign-in linked to your employee record. Please sign in with your own PIN.') + '</div>';
+    if (!selfShownNow()) return h + '<div class="cs4-card cs4-note">' + T('このタブは表示されていません。', 'This tab is not shown for you.') + '</div>';
+    h += selfCardHtml();
+    if (E.me && E.probe === 'yes' && mySysNow() !== 'PREP' && !(E.sf && E.sf.open)) h += '<details class="cs4-card" data-cs4-myhist="1"><summary><b>' + T('評価履歴', 'History') + '</b></summary><div style="margin-top:8px">' + selfHist() + '</div></details>';
+    return h;
+  }
   function rootHtml(){
+    if (selfOnlyNow()) return selfRootHtml();
     var h = headHtml() + tabsHtml();
     if (E.probe === 'noemp') return h + '<div class="cs4-card cs4-note">' + T('新しい Career Score は、社員の記録とつながったログインで使います。自分の PIN でログインしてください。', 'The new Career Score works with a sign-in linked to your employee record. Please sign in with your own PIN.') + '</div>';
     if (E.tab === 'old') return h + '<div class="cs4-warn">' + T('前の Career Score の記録です（読むだけ）。2026 Q4 からの採点・申請・承認は止めています。', 'These are records of the previous Career Score (read only). Its scoring, requests and approvals stopped from 2026 Q4.') + '</div>';
@@ -130011,6 +130234,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   function paint(){ var el = byId('cs4-root'); if (el) { el.innerHTML = rootHtml(); setTimeout(kick, 0); } }
   function kick(){
     if (!byId('cs4-root')) return;
+    if (selfOnlyNow()) { probe(); return; }   /* v1248：自分の評価だけ（一覧は読まない） */
     if (E.tab === 'now' && !E.cu) loadRos();
     if (E.tab === 'hist') histKick();
     if (E.tab === 'fb') fbKick();
@@ -130119,9 +130343,10 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
       }).join('') + '</tbody></table>';
   }
   function selfBlock(){
+    /* v1248（UI案110 の 3A）：上に「自分の評価」（本人評価の進み・続きから・提出・確定した結果）。自分の区分が表示設定でオフなら出さない（評価・下書きは消えない） */
     var me = E.me;
-    if (!me || !me.state) return '';
-    return '<details class="cs4-card"><summary><b>' + T('自分の評価', 'Your assessment') + '</b> ' + myStateChip(me) + '</summary><div style="margin-top:8px">' + myBody(me, false) + '</div></details>';
+    if (!me || !me.state || !selfShownNow()) return '';
+    return selfCardHtml();
   }
   function bulkOk(r){ return !!(r.can && r.can.assign && !r.assign && !r.open && !r.out && r.suggest && r.suggest.system && (r.suggest.system !== 'G' || r.suggest.type)); }
 
@@ -130907,7 +131132,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   function myInner(){
     var s = srv();
     if (s === 'old' || E.probe === 'noemp') return '';
-    var h = '<div class="cs4-acts" style="align-items:center;margin-bottom:6px"><b>' + T('Career Score 2026 Q4（100 点満点）', 'Career Score 2026 Q4 (out of 100)') + '</b>';
+    var h = '<div class="cs4-acts" style="align-items:center;margin-bottom:6px"><b>' + (mySysNow() === 'PREP' ? T('自分の評価（Prep）', 'Your assessment (Prep)') : T('Career Score 2026 Q4（100 点満点）', 'Career Score 2026 Q4 (out of 100)')) + '</b>';   /* v1248（4A）：Prep は Prep の評価だけ */
     if (s === 'unknown' || (!E.me && E.probing)) return h + '</div><div class="cs4-note">' + T('読み込んでいます…', 'Loading…') + '</div>';
     if (!E.me) return h + '</div><div class="cs4-note">' + T('読み込めませんでした。', 'Could not load.') + ' <button class="btn btn-secondary btn-sm" onclick="FUNERGY_CS4.h.myRetry()">' + T('もう一度', 'Try again') + '</button></div>';
     return h + myStateChip(E.me) + '</div>' + myBody(E.me, true);
@@ -131092,7 +131317,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   /* ---------------------------------------------------------------- 評価履歴 */
   function histPeople(){
     var o = [];
-    if (E.me && E.probe === 'yes') o.push({ k:'me', name:T('自分', 'Me') });
+    if (E.me && E.probe === 'yes' && selfShownNow()) o.push({ k:'me', name:T('自分', 'Me') });
     ((E.ros && E.ros.rows) || []).forEach(function(r){ o.push({ k:String(r.emp), name:r.name + (r.store ? '（' + r.store + '）' : '') }); });
     return o;
   }
@@ -131215,7 +131440,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   function fbHtml(){
     var h = '';
     var me = E.me;
-    if (me && E.probe === 'yes') h += '<div class="cs4-card"><b>' + T('自分の評価', 'Your assessment') + '</b> ' + myStateChip(me) + '<div style="margin-top:8px">' + myBody(me, true) + '</div></div>';
+    if (me && E.probe === 'yes' && selfShownNow()) h += '<div class="cs4-card"><b>' + T('自分の評価', 'Your assessment') + '</b> ' + myStateChip(me) + '<div style="margin-top:8px">' + myBody(me, true) + '</div></div>';
     var rows = (E.ros && E.ros.rows) || [];
     var rq = rows.filter(function(r){ return r.reqs > 0; });
     if (rows.length) {
@@ -131855,7 +132080,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     h += appliedHtml(applied);
     if (self && op && !pub) h += '<div class="cs4-note">進み具合：' + stgChip(stgOf(op), true) + '（未承認の点は「評価中」。正式なスコアは承認のあとに出ます）</div>';
     if (self) {   /* 本人に見せる表示：本人に共有した確定版だけ（下書き・根拠・変えた理由・だれが書いたかは出さない） */
-      if (pub && pub.system === 'PREP') return h + (pub.shared ? sharedHtml(pub.shared, null, false, []) : '') + '<div class="cs4-note">賞与：対象外（Prep）</div></div>';
+      if (pub && pub.system === 'PREP') return h + (pub.shared ? sharedHtml(pub.shared, null, false, []) : '<div class="cs4-note">2026 Q4 の確定した評価はまだありません（確定・公開したあとに見られます）。</div>') + '</div>';   /* v1248（Moto さん 12/1「賞与対象外とかは絶対本人に表示しないでください」）：本人には賞与の対象外を出さない */
       if (!pub || !pub.shared) return h + '<div class="cs4-note">2026 Q4 の確定した評価はまだありません（確定・公開したあとに見られます）。</div></div>';
       return h + '<div class="cs4-note">確定・公開' + (pub.confirmed_at ? '（' + esc(hst(pub.confirmed_at).slice(0, 10)) + '）' : '') + '</div>' + sharedHtml(pub.shared, null, false, []) + '</div>';
     }
@@ -132053,6 +132278,7 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
   /* ---------------------------------------------------------------- 外に出すもの */
   W.FUNERGY_CS4 = {
     on:on, oldView:oldView, oldBlocked:oldBlocked, pageHtml:pageHtml, myCardHtml:myCardHtml, onLogout:onLogout, eb:eb, _titleSuggest:titleSuggest,   /* v1243 */
+    myCat:myCat, catOf:catOf,   /* v1248：自分の区分（Career Score のタブの対象区分） */
     stale:function(){ E.rosAt = 0; E.rosNext = 0; E.kd = {}; },   /* v1246：キャリア設定を保存したあと、一覧と成長カルテの評価表を次に開くときに読み直す */
     bonusQ:bonusQ, bonusRow:bonusRow, bonusRefresh:bonusRefresh, unsaved:function(){ return (!!E.cu && unsaved()) || sfDirty(); }, h:h,
     karteQ:karteQ, periodClass:periodClass, karteCardHtml:karteCardHtml, sysOf:sysOfEmp,   /* v1244 */   /* v1239：成長カルテ × 2026 Q4 */
@@ -132423,6 +132649,715 @@ window.FUNERGY_CSQ4_MASTER = {"version":"CAREER_2026_Q4_V1","note":"Career Score
     _S:function(){ return S; }, _timeline:timeline, onLogout:function(){ S.list = null; S.sel = ''; S.form = null; S.one = {}; S.msg = ''; S.pend = null; S.from = null; S.box = null; } };
 })();
 /* ==== FUNERGY_CSET end ==== */
+/* ==== FUNERGY_CSTAB begin ==== */
+/* v1248（UI案110 の 1B・2A・3A・4A・Moto さん 12/1「1 B 2 A 3 A 4 A …」）：Career Score のタブを出す対象区分（設定 › 表示設定）。
+   ・23 区分（G2〜G6・S Chef S1〜S6・S 経理 S1〜S6・Prep P1〜P6）。G1 は対象外（「すべて選択」でも入らない）。
+   ・だれがどの区分か：キャリア設定の今日の期間（無ければ 2026 Q4 の評価表）＝FUNERGY_CS4.myCat()。肩書・画面の役割では決めない。
+   ・保存していない区分は「表示」として読む（初めは 23 区分ぜんぶ表示。入れ直しても、保存した設定を上書きしない）。
+   ・オフにしてもタブ（と、タブの中の「自分の評価」）が出ないだけ。評価・本人の下書き・承認・Q3 の記録は消えない（関数の cs4_* は変えない・マイページの自己評価もそのまま）。
+   ・管理者（CEO・GM・AM・G4・店長・Head Chef・専門職で Career Score の権限を入れた役職）と店のタブレットのタブは今のまま（担当の一覧があるため）。
+   ・保存は GM・CEO だけ（関数 secure-state が書く・答えの cstab:1 を見てから）。変更の記録は 'log:<時刻>'。 */
+(function(){
+  'use strict';
+  var W = window, KEY = 'cs_tab_cfg';
+  var GROUPS = [
+    { sys:'G', ja:'G（店舗）', en:'G (store)', grades:['G2','G3','G4','G5','G6'], note:['G1 は対象外（固定）', 'G1 is never included'] },
+    { sys:'S_CHEF', ja:'S Chef', en:'S Chef', grades:['S1','S2','S3','S4','S5','S6'], note:['S1〜S6', 'S1–S6'] },
+    { sys:'S_OFFICE', ja:'S 経理（Office）', en:'S Accounting (Office)', grades:['S1','S2','S3','S4','S5','S6'], note:['S1〜S6', 'S1–S6'] },
+    { sys:'PREP', ja:'Prep', en:'Prep', grades:['P1','P2','P3','P4','P5','P6'], note:['P1〜P6', 'P1–P6'] }
+  ];
+  var CATS = []; GROUPS.forEach(function(g){ g.grades.forEach(function(x){ CATS.push(g.sys + ':' + x); }); });
+  var MGR = ['ceo','gm','am','g4','sl','chef'];
+  function T(ja, en){ return (typeof t === 'function') ? t(ja, en) : ja; }
+  function esc(v){ return (typeof escapeHtml === 'function') ? escapeHtml(String(v == null ? '' : v)) : String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function own(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
+  function canonOf(v){ try{ return JSON.stringify(v == null ? null : v); }catch(e){ return ''; } }
+  function cfg(){ var c = null; try{ c = ls(KEY, null); }catch(e){ c = null; } return (c && typeof c === 'object' && !Array.isArray(c)) ? c : {}; }
+  function shownIn(c, cat){ if (CATS.indexOf(cat) < 0) return false; var r = c[cat]; return !(r && typeof r === 'object' && !r._deleted && r.show === false); }
+  function shown(cat){ return shownIn(cfg(), cat); }
+  function catLabel(cat){
+    var p = String(cat || '').split(':'), g = GROUPS.filter(function(x){ return x.sys === p[0]; })[0];
+    if (!g) return String(cat || '');
+    var sh = { S_CHEF:['S Chef', 'S Chef'], S_OFFICE:['S 経理', 'S Accounting'], PREP:['Prep', 'Prep'] }[g.sys];
+    return (sh ? T(sh[0], sh[1]) + ' ' : '') + p[1];
+  }
+  function realRole(){ try{ return String((typeof curRealRole !== 'undefined' && curRealRole) || curRole || ''); }catch(e){ return ''; } }
+  function storeLogin(){ try{ return typeof curStoreLogin !== 'undefined' && !!curStoreLogin; }catch(e){ return false; } }
+  function hq(){ try{ return !storeLogin() && (curRole === 'ceo' || curRole === 'gm'); }catch(e){ return false; } }
+  /* 管理者（担当の一覧がある人）：タブは今の決まりのまま。自分の評価だけは区分の表示設定に従う */
+  function isMgr(){
+    if (storeLogin()) return true;
+    if (MGR.indexOf(realRole()) >= 0) return true;
+    try{ if (curRole === 'ceo' || curRole === 'gm') return true; }catch(e){}
+    try{ if (typeof cgCsGrantForMe === 'function' && cgCsGrantForMe()) return true; }catch(e){}
+    return false;
+  }
+  function myCat(){ try{ return (W.FUNERGY_CS4 && typeof FUNERGY_CS4.myCat === 'function') ? String(FUNERGY_CS4.myCat() || '') : ''; }catch(e){ return ''; } }
+  function selfShown(){ var c = myCat(); return !!c && shown(c); }
+  /* メニュー：null＝今の決まりのまま（管理者・店のタブレット・ログイン前）／true＝出す／false＝出さない（G1・区分なし・オフ） */
+  function navDecide(){
+    try{ if (typeof curRole === 'undefined' || !curRole) return null; }catch(e){ return null; }
+    if (isMgr()) return null;
+    return selfShown();
+  }
+  function insertAfter(ch, x){
+    var a = (ch || []).slice(), j = Math.max(a.indexOf('skill'), a.indexOf('career'), a.indexOf('growthhub'));
+    if (a.indexOf(x) >= 0) return a;
+    if (j < 0) a.push(x); else a.splice(j + 1, 0, x);
+    return a;
+  }
+  /* 2A：Crew のメニュー（G1 と同じ形）の人は、大タブ「スキル」を「育成・評価」にして Career Score を足す。ほかのメニューは育成の画面の横に足す */
+  function applyGroups(groups){
+    var d = navDecide();
+    if (d === null || !Array.isArray(groups)) return groups;
+    var has = groups.some(function(g){ return (g.children || []).indexOf('leadership') >= 0; });
+    if (d === false) {
+      if (!has) return groups;
+      return groups.map(function(g){ return (g.children || []).indexOf('leadership') < 0 ? g : Object.assign({}, g, { children:g.children.filter(function(c){ return c !== 'leadership'; }) }); })
+        .filter(function(g){ return g.children && g.children.length; });
+    }
+    var out = groups.slice(), i = -1, k;
+    for (k = 0; k < out.length; k++) if (out[k].id === 'g_skill') { i = k; break; }
+    if (i >= 0) { out[i] = Object.assign({}, out[i], { label:'育成・評価', icon:'ti-school', children:insertAfter(out[i].children, 'leadership') }); return out; }
+    if (has) return out;
+    var pick = ['skill', 'career', 'growthhub'];
+    for (var p = 0; p < pick.length && i < 0; p++) for (k = 0; k < out.length; k++) if ((out[k].children || []).indexOf(pick[p]) >= 0) { i = k; break; }
+    if (i >= 0) { out[i] = Object.assign({}, out[i], { children:insertAfter(out[i].children, 'leadership') }); return out; }
+    return out.concat([{ id:'g_cs_tab', label:'Career Score', icon:'ti-trending-up', children:['leadership'] }]);
+  }
+
+  /* ---------------------------------------------------------------- 設定 › 表示設定（CEO・GM） */
+  var S = { draft:null, base:null, reason:'', busy:false, msg:'', msgK:'', cnt:null, cntLd:false, cntErr:'', fnLd:false };
+  function fnOk(){ try{ var x = _ss.cstab, s0 = ssSess(); return !!(x && s0 && x.id === s0.id); }catch(e){ return false; } }
+  function fnKick(){
+    if (fnOk() || S.fnLd || typeof ssCall !== 'function') return;
+    S.fnLd = true;
+    Promise.resolve().then(function(){ return ssCall({ action:'cs4_me', ms:20000 }); }).then(function(){ S.fnLd = false; paint(); }, function(){ S.fnLd = false; paint(); });
+  }
+  function today(){ try{ return new Intl.DateTimeFormat('en-CA', { timeZone:'Pacific/Honolulu', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date()); }catch(e){ return new Date().toISOString().slice(0, 10); } }
+  /* 人数（キャリア設定の今日の期間 → 無ければ 2026 Q4 の評価表。退職した人は数えない） */
+  function cntKick(){
+    if (S.cnt || S.cntLd || typeof ssCall !== 'function') return;
+    S.cntLd = true; S.cntErr = '';
+    Promise.resolve().then(function(){ return ssCall({ action:'cs_set_list', ms:30000 }); }).then(function(r){
+      S.cntLd = false;
+      if (!(r && r.ok && r.j) || r.j.nosql) { S.cntErr = T('人数を読めませんでした', 'Could not read the counts'); paint(); return; }
+      var d = today(), by = {}, asg = {}, c = {};
+      (r.j.rows || []).forEach(function(x){ if (x && x.starts <= d && (!x.ends || x.ends >= d)) by[String(x.emp_id)] = x; });
+      (r.j.assign || []).forEach(function(x){ asg[String(x.emp_id)] = x; });
+      (r.j.people || []).forEach(function(p){ if (p.out) return; var x = by[p.id] || asg[p.id]; if (!x || !x.system || !x.grade) return; var k = x.system + ':' + x.grade; c[k] = (c[k] || 0) + 1; });
+      S.cnt = c; paint();
+    }, function(){ S.cntLd = false; S.cntErr = T('人数を読めませんでした', 'Could not read the counts'); paint(); });
+  }
+  function draftInit(){
+    if (S.draft) return;
+    var c = cfg(), d = {};
+    CATS.forEach(function(k){ d[k] = shownIn(c, k); });
+    S.draft = d; S.base = JSON.parse(canonOf(c) || '{}');
+  }
+  function changed(){ var c = S.base || {}, out = []; CATS.forEach(function(k){ if (S.draft && S.draft[k] !== shownIn(c, k)) out.push(k); }); return out; }
+  function logs(){
+    var c = cfg();
+    return Object.keys(c).filter(function(k){ return k.indexOf('log:') === 0 && c[k] && typeof c[k] === 'object'; }).map(function(k){ return c[k]; })
+      .sort(function(a, b){ return (Number(b._at) || 0) - (Number(a._at) || 0); });
+  }
+  function onPage(){ try{ return typeof curPage !== 'undefined' && curPage === 'view_settings'; }catch(e){ return false; } }
+  function paint(){ if (!onPage()) return; var el = document.getElementById('vs-root'); if (el) el.innerHTML = inner(); }
+  function render(){
+    if (!hq()) return '<div class="card" style="text-align:center;padding:32px"><i class="ti ti-lock" style="font-size:32px;color:var(--muted)"></i><div style="margin-top:10px;font-weight:600">' + T('表示設定は CEO・GM だけです', 'Display settings are for the CEO and GM only') + '</div></div>';
+    S.draft = null; S.msg = ''; draftInit(); fnKick(); cntKick();
+    try{ if (typeof pullOpKey === 'function') Promise.resolve().then(function(){ return pullOpKey(KEY); }).then(function(ok){ if (ok && !changed().length) { S.draft = null; draftInit(); paint(); } }, function(){}); }catch(e){}
+    return '<div class="section-header"><div><div class="section-title"><i class="ti ti-eye-check" style="color:var(--accent)"></i> ' + T('表示設定', 'Display settings') + '</div>'
+      + '<div class="section-sub">' + T('育成・評価 › Career Score のタブを、どの区分の人に出すか', 'Which groups see the Development › Career Score tab') + '</div></div></div>'
+      + '<div id="vs-root">' + inner() + '</div>';
+  }
+  function inner(){
+    draftInit();
+    var n = CATS.filter(function(k){ return S.draft[k]; }).length, ch = changed();
+    var h = '<div class="card"><div class="card-title"><i class="ti ti-trending-up" style="color:var(--accent)"></i>' + T('Career Score の対象区分', 'Career Score target groups') + '</div>'
+      + '<div style="font-size:12.5px;line-height:1.7;color:var(--muted);margin-bottom:8px">' + T('区分は「人材管理 › キャリア設定」の今日の期間（ハワイ時間）で決めます（肩書・画面の役割では決めません）。キャリア設定が無い人は 2026 Q4 の評価表で、どちらも無い人には出しません。G1 は対象外です（「すべて選択」でも入りません）。', 'The group comes from today\'s period in HR › Career settings (Hawaii time), not from the title or screen role. People without a career setting use their 2026 Q4 form; people with neither do not see the tab. G1 is never included (not even with Select all).') + '</div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'
+      + '<button type="button" class="btn btn-secondary btn-sm" onclick="FUNERGY_CSTAB.h.all(true)"' + (S.busy ? ' disabled' : '') + '>' + T('すべて選択（G1 は含まない）', 'Select all (not G1)') + '</button>'
+      + '<button type="button" class="btn btn-secondary btn-sm" onclick="FUNERGY_CSTAB.h.all(false)"' + (S.busy ? ' disabled' : '') + '>' + T('すべて外す', 'Clear all') + '</button>'
+      + '<span style="margin-left:auto;font-size:12.5px" data-vs-count="' + n + '">' + T('表示 ' + n + ' / 23 区分', n + ' of 23 groups shown') + '</span></div>';
+    h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px">';
+    GROUPS.forEach(function(g){
+      h += '<div style="border:1px solid var(--border);border-radius:10px;padding:10px"><div style="font-weight:700;margin-bottom:2px">' + esc(T(g.ja, g.en)) + '</div><div style="font-size:11px;color:var(--muted);margin-bottom:6px">' + esc(T(g.note[0], g.note[1])) + '</div>';
+      if (g.sys === 'G') h += '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--border);opacity:.6"><input type="checkbox" disabled data-vs-cat="G:G1"><span style="flex:1">G1</span><span style="font-size:11px;color:var(--muted)">' + T('対象外（固定）', 'Never (fixed)') + '</span></label>';
+      g.grades.forEach(function(x){
+        var k = g.sys + ':' + x, on = !!S.draft[k], c = S.cnt ? (S.cnt[k] || 0) : null, was = shownIn(S.base || {}, k);
+        h += '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--border);cursor:pointer"><input type="checkbox" data-vs-cat="' + esc(k) + '"' + (on ? ' checked' : '') + (S.busy ? ' disabled' : '')
+          + ' onchange="FUNERGY_CSTAB.h.set(\'' + esc(k) + '\',this.checked)"><span style="flex:1">' + esc(catLabel(k)) + (on !== was ? ' <span class="tag tag-yellow" style="font-size:10px">' + T('変更', 'Changed') + '</span>' : '') + '</span>'
+          + '<span style="font-size:11px;color:var(--muted)">' + (c == null ? (S.cntLd ? '…' : '') : T(c + ' 人', c + ' people')) + '</span></label>';
+      });
+      h += '</div>';
+    });
+    h += '</div>';
+    if (S.cntErr) h += '<div style="font-size:11px;color:var(--muted);margin-top:6px">' + esc(S.cntErr) + '</div>';
+    h += '<div class="alert alert-info" style="font-size:12px;line-height:1.7;margin-top:10px">' + T('オフにしてもタブが出ないだけです。評価・本人の下書き・承認・Q3 の記録は消えず、オンに戻すと同じ内容が出ます（マイページの自己評価はそのまま）。担当の管理者の一覧・キャリア設定（本部）の権限は変わりません。保存していない区分は「表示」として読みます。', 'Turning a group off only hides the tab. Assessments, drafts, approvals and Q3 records stay, and the same content shows when turned back on (the self-review on My page stays). Managers\' lists and HQ career settings are unchanged. Groups never saved count as shown.') + '</div>';
+    h += '<label class="form-label" style="margin-top:10px;display:block">' + T('理由（記録に残ります）', 'Reason (kept in the record)') + '</label><textarea id="vs-reason" class="form-input" rows="2" maxlength="500" oninput="FUNERGY_CSTAB.h.reason(this.value)"' + (S.busy ? ' disabled' : '') + '>' + esc(S.reason) + '</textarea>';
+    if (S.msg) h += '<div class="alert alert-' + (S.msgK === 'ok' ? 'success' : 'warning') + '" style="font-size:12.5px;margin-top:8px" data-vs-msg="' + esc(S.msgK) + '">' + esc(S.msg) + '</div>';
+    if (!fnOk()) h += '<div style="font-size:11.5px;color:var(--muted);margin-top:6px" data-vs-fn="0">' + (S.fnLd ? T('サーバーを確かめています…', 'Checking the server…') : T('サーバー（関数 secure-state）が v1248 になるまで保存できません。', 'Saving needs the v1248 server function (secure-state).')) + '</div>';
+    h += '<div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-secondary" onclick="FUNERGY_CSTAB.h.reset()"' + (S.busy || !ch.length ? ' disabled' : '') + '>' + T('戻す', 'Revert') + '</button>'
+      + '<button type="button" class="btn btn-primary" data-vs-save="1" onclick="FUNERGY_CSTAB.h.save()"' + (S.busy || !ch.length ? ' disabled' : '') + '>' + (S.busy ? T('保存中…', 'Saving…') : T('保存する', 'Save')) + '</button></div></div>';
+    var L = logs();
+    h += '<div class="card"><div class="card-title"><i class="ti ti-history" style="color:var(--accent)"></i>' + T('変更の記録', 'Change record') + '</div>';
+    if (!L.length) h += '<div style="font-size:12px;color:var(--muted)">' + T('まだありません（初めは 23 区分ぜんぶ表示）。', 'None yet (all 23 groups shown at first).') + '</div>';
+    L.slice(0, 50).forEach(function(x){
+      var cs = (Array.isArray(x.changes) ? x.changes : []).map(function(c){ return catLabel(c.cat) + ' ' + (c.show ? T('表示', 'on') : T('非表示', 'off')); }).join('・');
+      h += '<div style="padding:6px 0;border-top:1px solid var(--border);font-size:12px" data-vs-log="1"><b>' + esc(x.at || '') + '</b> ' + esc(x.by || '') + '<div>' + esc(cs) + '</div>' + (x.reason ? '<div style="color:var(--muted)">' + T('理由：', 'Reason: ') + esc(x.reason) + '</div>' : '') + '</div>';
+    });
+    return h + '</div>';
+  }
+  function waitPush(){
+    var p = null; try{ p = (typeof _lsPushP !== 'undefined' && _lsPushP) ? _lsPushP[KEY] : null; }catch(e){ p = null; }
+    if (!p || typeof p.then !== 'function') return Promise.resolve(false);
+    return Promise.race([Promise.resolve(p), new Promise(function(res){ setTimeout(function(){ res('slow'); }, 20000); })]);
+  }
+  async function save(){
+    if (!hq() || S.busy) return;
+    var ch = changed(); if (!ch.length) return;
+    var why = String(S.reason || '').trim();
+    if (!why) { S.msg = T('理由を書いてください（記録に残ります）', 'Please write a reason (kept in the record)'); S.msgK = 'warn'; paint(); return; }
+    if (!fnOk()) { fnKick(); S.msg = T('サーバー（関数 secure-state）が v1248 になるまで保存できません。入れたあとで、もう一度押してください。', 'Saving needs the v1248 server function. Try again after it is installed.'); S.msgK = 'warn'; paint(); return; }
+    S.busy = true; S.msg = ''; paint();
+    var fin = function(msg, k){ S.busy = false; S.msg = msg; S.msgK = k; paint(); };
+    try{
+      var pulled = (typeof pullOpKey === 'function') ? await Promise.race([Promise.resolve(pullOpKey(KEY)), new Promise(function(res){ setTimeout(function(){ res(false); }, 30000); })]) : true;
+      if (pulled !== true) { fin(T('クラウドから最新の設定を読めなかったため、保存していません。もう一度押してください。', 'Could not read the latest settings from the cloud; not saved. Please try again.'), 'warn'); return; }
+      var cur = cfg(), base = S.base || {};
+      var clash = ch.filter(function(k){ return canonOf(cur[k] === undefined ? null : cur[k]) !== canonOf(base[k] === undefined ? null : base[k]); });
+      if (clash.length) { S.draft = null; S.base = null; draftInit(); fin(T('ほかの端末で同じ区分が変わっていました（' + clash.map(catLabel).join('・') + '）。今の設定を出し直しました。確かめてから、もう一度保存してください。', 'The same groups were changed on another device. The current settings are shown again; check and save again.'), 'warn'); return; }
+      var all = JSON.parse(canonOf(cur) || '{}'), now = Date.now(), by = (typeof myName === 'function' ? myName() : ''), at = (typeof nowJP === 'function' ? nowJP() : new Date().toISOString());
+      ch.forEach(function(k){ var p0 = all[k], t0 = (p0 && Number(p0._at)) || 0; all[k] = { show:!!S.draft[k], _at:Math.max(now, t0 + 1), by:String(by || '').slice(0, 120), at:String(at).slice(0, 40), reason:why.slice(0, 500) }; });
+      all['log:' + now + '-' + Math.random().toString(36).slice(2, 8)] = { changes:ch.map(function(k){ return { cat:k, show:!!S.draft[k] }; }), by:String(by || '').slice(0, 120), at:String(at).slice(0, 40), reason:why.slice(0, 500), _at:now };
+      try{ delete _lsPushP[KEY]; }catch(e){}
+      if (lsSet(KEY, all) === false) { fin(T('この端末に保存できませんでした', 'Could not save on this device'), 'warn'); return; }
+      var r = await waitPush();
+      if (r === true) {
+        S.reason = ''; S.draft = null; S.base = null; draftInit();
+        fin(T('保存しました（' + ch.length + ' 区分）。メニューは各端末で次に開いたときに変わります。', 'Saved (' + ch.length + ' groups). Menus change on each device the next time they open.'), 'ok');
+        try{ if (typeof buildNav === 'function') buildNav(); }catch(e){}
+        return;
+      }
+      fin(r === 'slow' ? T('クラウドへの送信に時間がかかっています（この端末には保存しました。右上の「保存」で確かめてください）', 'Sending is taking a while (saved on this device; check Save at the top right)')
+        : T('クラウドに保存できませんでした（送信待ちに残しています。右上の「保存」から送り直せます）', 'Could not save to the cloud (kept in the send queue; resend from Save at the top right)'), 'warn');
+    }catch(e){ fin(T('保存できませんでした', 'Could not save'), 'warn'); }
+  }
+  var h = {
+    set:function(k, on){ draftInit(); if (CATS.indexOf(k) < 0 || S.busy) return; S.draft[k] = !!on; S.msg = ''; paint(); },
+    all:function(on){ draftInit(); if (S.busy) return; CATS.forEach(function(k){ S.draft[k] = !!on; }); S.msg = ''; paint(); },
+    reason:function(v){ S.reason = String(v || '').slice(0, 500); },
+    reset:function(){ if (S.busy) return; S.draft = null; S.base = null; S.msg = ''; draftInit(); paint(); },
+    save:function(){ return save(); }
+  };
+  W.FUNERGY_CSTAB = { CATS:CATS, shown:shown, isMgr:isMgr, myCat:myCat, selfShown:selfShown, navDecide:navDecide, applyGroups:applyGroups, render:render, h:h,
+    unsaved:function(){ return !!(S.draft && changed().length && onPage()); }, catLabel:catLabel,
+    onLogout:function(){ S.draft = null; S.base = null; S.reason = ''; S.msg = ''; S.cnt = null; S.cntErr = ''; }, _S:function(){ return S; } };
+})();
+/* ==== FUNERGY_CSTAB end ==== */
+/* ==== FUNERGY_AX begin ==== */
+/* v1248（UI案110 の 5A・6B・7B・Moto さん 12/1「５　A　1−１５と１６ー月末に分ける、それと月をまるごとの２パターンを選択する」）：
+   経理出力の上に「経理の確認項目と出力」。期間（月・ハワイ時間）を「半月ごと（1〜15 日／16 日〜月末に分ける）」か「月まるごと」で、
+   範囲（全体・店舗・本部）を選び、確認項目ごとに件数・未確定の数・CSV・Excel。「まとめて Excel」はチェックした項目ごとのタブ。
+   ・全件を出す（画面の 50 件ずつとは別）。未承認・修正待ち・打刻欠けは「状態」の列で分け、支給の確定値（今の承認・締めの決まり）と混ぜない。
+   ・出力・出し直しで勤怠・承認・支給・外部への転送は変えない（ガソリン代・立替経費は版を作らずに今の中身を読む）。
+   ・出せる人は今の権限のまま。6B：シフトリーダー手当の額の列は CEO・GM・経理（事務Crew は入れず理由の 1 行）。
+     7B：本部勤怠明細は事務Crew も全員分。時給・概算給与の列は CEO・GM だけ。本部シフトインは CEO・GM だけ（11/18 のまま）。
+   ・開くたび・出力するたびにクラウドの最新を読む（本部勤怠は 1 人ずつ読み直す）。今の区画（まとめて出力・店ごと・Payroll 別・請求書・カードレシート）は下にそのまま。 */
+(function(){
+  'use strict';
+  var W = window;
+  function T(ja, en){ return (typeof t === 'function') ? t(ja, en) : ja; }
+  function esc(v){ return (typeof escapeHtml === 'function') ? escapeHtml(String(v == null ? '' : v)) : String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function role(){ try{ return String(curRole || ''); }catch(e){ return ''; } }
+  function pad(n){ return String(n).padStart(2, '0'); }
+  function r2(x){ return Math.round((Number(x) || 0) * 100) / 100; }
+  function f2(x){ return r2(x).toFixed(2); }
+  var ALL4 = ['ceo','gm','office','office_crew'], ACC3 = ['ceo','gm','office'], HQ2 = ['ceo','gm'];
+  var S = { pat:'half', scope:'all', store:'', sel:{}, cache:{}, run:{}, at:0, busy:'', msg:'' };
+  /* ---------------------------------------------------------------- 期間・範囲 */
+  function ctx(){
+    var ref = acctMonthRef(), y = ref.getFullYear(), m = ref.getMonth(), ym = y + '-' + pad(m + 1), end = new Date(y, m + 1, 0).getDate();
+    var halves = [{ k:'1', from:ym + '-01', to:ym + '-15', ja:'1〜15 日', en:'1–15' }, { k:'2', from:ym + '-16', to:ym + '-' + pad(end), ja:'16〜' + end + ' 日', en:'16–' + end }];
+    var month = { k:'m', from:ym + '-01', to:ym + '-' + pad(end), ja:'月（1〜' + end + ' 日）', en:'Month (1–' + end + ')' };
+    var periods = S.pat === 'month' ? [month] : halves;
+    var all = (typeof getVisibleStores === 'function' ? getVisibleStores() : []) || [];
+    var stores = S.scope === 'hq' ? [] : S.scope === 'store' ? all.filter(function(s){ return s.id === S.store; }) : all;
+    var st0 = all.filter(function(s){ return s.id === S.store; })[0];
+    return { y:y, m:m, ym:ym, end:end, halves:halves, month:month, periods:periods, stores:stores, allStores:all, scope:S.scope, store:S.store,
+      scopeL: S.scope === 'hq' ? T('本部', 'HQ') : S.scope === 'store' ? T('店舗：', 'Store: ') + (st0 ? st0.name : S.store) : T('全体', 'All'),
+      patL: S.pat === 'month' ? T('月まるごと', 'Whole month') : T('半月ごと（1〜15 日／16 日〜月末）', 'Half-months (1–15 / 16–end)') };
+  }
+  function keyOf(id){ var c = ctx(); return id + '|' + c.ym + '|' + S.pat + '|' + S.scope + '|' + S.store + '|' + role(); }
+  function datesIn(from, to){ var out = [], d = new Date(from + 'T00:00:00'), e = new Date(to + 'T00:00:00'); for (; d <= e; d.setDate(d.getDate() + 1)) out.push(d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())); return out; }
+  function perL(c, date){ var p = c.periods.filter(function(x){ return date >= x.from && date <= x.to; })[0]; return p ? T(p.ja, p.en) : ''; }
+  function hstHm(iso){ if (!iso) return ''; try{ var o = {}; new Intl.DateTimeFormat('en-US', { timeZone:'Pacific/Honolulu', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(iso)).forEach(function(p){ o[p.type] = p.value; }); return (o.hour === '24' ? '00' : o.hour) + ':' + o.minute; }catch(e){ return ''; } }
+  function hstAt(ms){ if (!ms) return ''; try{ var o = {}; new Intl.DateTimeFormat('en-CA', { timeZone:'Pacific/Honolulu', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(ms)).forEach(function(p){ o[p.type] = p.value; }); return o.year + '-' + o.month + '-' + o.day + ' ' + (o.hour === '24' ? '00' : o.hour) + ':' + o.minute; }catch(e){ return ''; } }
+  function hstDay(iso){ if (!iso) return ''; try{ return new Intl.DateTimeFormat('en-CA', { timeZone:'Pacific/Honolulu', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(iso)); }catch(e){ return String(iso).slice(0, 10); } }
+  function bump(o, k){ o[k] = (o[k] || 0) + 1; }
+  function head(c, title){
+    var me = ''; try{ me = (typeof myName === 'function') ? myName() : ''; }catch(e){}
+    return [[title], [T('期間', 'Period'), c.ym + '（' + c.patL + '）'], [T('範囲', 'Scope'), c.scopeL], [T('出力', 'Exported'), hstAt(Date.now()) + T('（ハワイ時間）', ' (Hawaii)'), me]];
+  }
+  /* ---------------------------------------------------------------- 店舗勤怠（人・日ごと） */
+  function halfFrom(date){ return date.slice(0, 8) + (Number(date.slice(8)) <= 15 ? '01' : '16'); }
+  function attSt(r, ap, dayAp, x){
+    var punchMiss = r.errors.some(function(e){ return e === 'Clock In漏れ' || e === 'Clock Out漏れ'; }) || !!(x && Array.isArray(x.openShifts) && x.openShifts.some(function(o){ return o && o.inDate; }));
+    if ((ap && ap.status === '承認済み') || (dayAp && dayAp.status === '承認済み')) return { k:'ok', l:T('承認済み', 'Approved') };
+    if (punchMiss) return { k:'miss', l:T('打刻欠け', 'Missing punch') + '（' + r.errors.filter(function(e){ return /漏れ/.test(e); }).join('・') + (x && x.openShifts && x.openShifts.length ? T('退勤なし', 'no clock-out') : '') + '）' };
+    if (r.hasError) return { k:'fix', l:T('修正待ち', 'Needs fix') + '（' + r.errors.join('・') + '）' };
+    return { k:'un', l:T('未承認', 'Not approved') };
+  }
+  function punches(x){
+    var sh = (x && Array.isArray(x.shifts)) ? x.shifts : [], op = (x && Array.isArray(x.openShifts)) ? x.openShifts : [];
+    var list = sh.filter(function(s){ return s && s.inDate; }).map(function(s){ return { a:s.inDate, b:s.outDate || '', ubh:Number(s.ubh) || 0 }; })
+      .concat(op.filter(function(s){ return s && s.inDate; }).map(function(s){ return { a:s.inDate, b:'', ubh:0 }; }));
+    list.sort(function(p, q){ return String(p.a) < String(q.a) ? -1 : 1; });
+    return list;
+  }
+  function attRowsFor(storeId, date, only){
+    var out = [];
+    var rows = (typeof attendanceForDate === 'function') ? attendanceForDate(storeId, date) : [];
+    if (!rows.length) return out;
+    var lab = (typeof getTipLabor === 'function' ? getTipLabor(storeId, date) : null) || {};
+    var ap = (typeof getAttApprovals === 'function') ? (getAttApprovals(storeId, { from:halfFrom(date) }) || {}) : {};
+    var dayAp = (typeof getDayApproval === 'function') ? getDayApproval(storeId, date) : null;
+    var ovr = (typeof getAttOverride === 'function') ? getAttOverride(storeId, date) : null;
+    rows.forEach(function(r){
+      if (only && !only(r.name)) return;
+      var x = lab[r.name], ps = punches(x), a = ap[(typeof attRowKey === 'function') ? attRowKey(date, r.name) : date + '__' + r.name];
+      var st = attSt(r, a, dayAp, x), brk = Math.round(ps.reduce(function(s0, p){ return s0 + p.ubh; }, 0) * 60);
+      out.push({ date:date, store:storeId, name:r.name, st:st, hours:r2(r.actualH), plan:r2(r.plannedH),
+        in:ps.length ? hstHm(ps[0].a) : '', out:ps.length && ps[ps.length - 1].b ? hstHm(ps[ps.length - 1].b) : '',
+        punch:ps.map(function(p){ return hstHm(p.a) + '–' + (p.b ? hstHm(p.b) : '—'); }).join(', '), brk:brk,
+        conf:(a && a.status === '承認済み') ? (a.by || '') + ' ' + (a.at || '') : (dayAp && dayAp.status === '承認済み') ? T('日の承認 ', 'Day approved ') + (dayAp.by || '') + ' ' + (dayAp.at || '') : '',
+        fix:ovr ? T('手動修正 ', 'Manual fix ') + (ovr.by || '') + ' ' + (ovr.at || '') : '' });
+    });
+    return out;
+  }
+  function storeName(id){ try{ var s = (typeof STORES !== 'undefined' ? STORES : []).find(function(x){ return x.id === id; }); return s ? s.name : String(id || ''); }catch(e){ return String(id || ''); } }
+  function buildStoreAtt(c){
+    var rows = head(c, T('店舗勤怠明細（Toast・人と日ごと）', 'Store attendance details (Toast, per person and day)')), un = {}, n = 0, tot = {}, noData = [];
+    if (c.scope === 'hq') { rows.push([T('本部の範囲には店舗勤怠はありません（本部の人の店の勤務は「本部勤怠明細」に勤務先つきで入ります）', 'No store attendance in the HQ scope (HQ people\'s store shifts are in the HQ attendance details)')]); return { rows:rows, n:0, un:un }; }
+    rows.push([T('※ 実働＝人件費・Tip と同じ時間（_laborHrs）。状態：承認済み／未承認／修正待ち（30 分以上の差・予定外勤務）／打刻欠け（出勤・退勤の打刻なし）。支給の確定値は今の承認・締めの決まりで。', '* Hours are the same as labor cost and tips. Status: approved / not approved / needs fix / missing punch. Pay follows the current approval and close rules.')]);
+    rows.push([]);
+    rows.push([T('日付','Date'), T('期間','Period'), T('店','Store'), T('氏名','Name'), T('出勤','In'), T('退勤','Out'), T('打刻','Punches'), T('休憩（分）','Break (min)'), T('実働（h）','Hours'), T('予定（h）','Planned (h)'), T('状態','Status'), T('確認','Confirmed'), T('手動修正','Manual fix')]);
+    var D = datesIn(c.periods[0].from, c.periods[c.periods.length - 1].to);
+    c.stores.forEach(function(s){
+      var any = false;
+      D.forEach(function(d){
+        if (typeof getTipLabor === 'function' && getTipLabor(s.id, d)) any = true;
+        attRowsFor(s.id, d).forEach(function(x){
+          n++; if (x.st.k !== 'ok') bump(un, x.st.k === 'miss' ? T('打刻欠け','Missing punch') : x.st.k === 'fix' ? T('修正待ち','Needs fix') : T('未承認','Not approved'));
+          var p = perL(c, d), k = s.id + '|' + x.name + '|' + p;
+          var tt = tot[k] || (tot[k] = { s:s.name, name:x.name, p:p, h:0, days:0, open:0 }); tt.h += x.hours; tt.days++; if (x.st.k !== 'ok') tt.open++;
+          rows.push([d, p, s.name, x.name, x.in || '—', x.out || '—', x.punch, x.brk, f2(x.hours), f2(x.plan), x.st.l, x.conf, x.fix]);
+        });
+      });
+      if (!any) noData.push(s.name);
+    });
+    rows.push([]);
+    rows.push([T('期間合計（店・人ごと）', 'Period totals (per store and person)')]);
+    rows.push([T('店','Store'), T('氏名','Name'), T('期間','Period'), T('実働（h）','Hours'), T('日数','Days'), T('未確定の日','Not confirmed days')]);
+    Object.keys(tot).sort().forEach(function(k){ var x = tot[k]; rows.push([x.s, x.name, x.p, f2(x.h), x.days, x.open]); });
+    if (noData.length) rows.push([T('この期間の勤怠データがまだ無い店（取り込み前・休業）：', 'Stores with no time records in this period: ') + noData.join('・')]);
+    return { rows:rows, n:n, un:un };
+  }
+  /* ---------------------------------------------------------------- 本部勤怠（日ごと・兼務の店の勤務・期間合計） */
+  function hqMembers(){ try{ return (typeof hqStaffMembers === 'function') ? hqStaffMembers() : []; }catch(e){ return []; } }
+  function edLine(r){
+    var a = Array.isArray(r.edits) ? r.edits : [];
+    return a.map(function(x){ return (x.what || '') + '（' + (x.by || '') + (x.at ? ' ' + x.at : '') + '）'; }).join(' / ');
+  }
+  function buildHqAtt(c){
+    var wage = (typeof canViewIndividualWage === 'function') && canViewIndividualWage();
+    var rows = head(c, T('本部勤怠明細（日ごと・クラウドで最後に保存できた版）', 'HQ attendance details (per day, last version saved to the cloud)')), un = {}, n = 0;
+    rows.push([T('※ 本部タイムカードの日ごとの記録と、本部の人の店の勤務（Toast・勤務先つき）。状態：記録済・承認・修正あり（承認待ち）・勤務中・退勤なし。支給の確定値は今の承認・締めの決まりで（未確定は合計の横に数）。', '* HQ time card per day and HQ people\'s store shifts (Toast, with the place). Pay follows the current approval and close rules.')]);
+    if (!wage) rows.push([T('※ 時給・概算給与の列は CEO・GM の出力だけに入ります。', '* Wage and estimated pay columns are only in the CEO and GM export.')]);
+    if (c.scope === 'store') rows.push([T('※ 範囲が店舗のときは、その店での本部の人の勤務だけ（本部の記録は「全体」か「本部」で）。', '* Store scope shows only HQ people\'s shifts at that store (HQ records are in All or HQ).')]);
+    rows.push([]);
+    var hd = [T('日付','Date'), T('期間','Period'), T('氏名','Name'), T('区分','Type'), T('勤務先','Place'), T('出勤','In'), T('退勤','Out'), T('休憩（分）','Break (min)'), T('実働（h）','Hours'), T('状態','Status'), T('最終保存','Last saved'), T('修正の記録','Edits')];
+    if (wage) hd = hd.concat([T('時給（$）','Wage ($)'), T('概算給与（$）','Est. pay ($)')]);
+    rows.push(hd);
+    var D = datesIn(c.periods[0].from, c.periods[c.periods.length - 1].to), from = D[0], to = D[D.length - 1];
+    var storesAll = c.scope === 'store' ? c.stores : c.allStores;
+    var body = [], tot = {};
+    hqMembers().forEach(function(e){
+      var nm = e.name, mine = [];
+      if (c.scope !== 'store') {
+        (typeof getOfficeAttend === 'function' ? getOfficeAttend(nm) : []).filter(function(r){ return r && r.date >= from && r.date <= to; }).forEach(function(r){
+          var h = (typeof officeCalcHours === 'function') ? officeCalcHours(r) || 0 : 0, lb = (typeof oaStLabel === 'function') ? oaStLabel(r) : (r.status || '');
+          var hourly = (typeof officeHourly === 'function') && officeHourly(e);
+          mine.push({ date:r.date, place:T('本部', 'HQ'), hq:true, in:r.in || '—', out:r.out || '—', brk:(typeof officeSumBreaks === 'function') ? officeSumBreaks(r) : (r.breakMin || 0), h:h, st:lb, ok:r.status === '承認',
+            saved:r._ts ? hstAt(Number(r._ts)) : '', ed:edLine(r), wage:wage ? (hourly ? Number(e.wage) || 0 : T('月給', 'Monthly')) : null, pay:wage ? (hourly ? f2(h * (Number(e.wage) || 0)) : '') : null });
+        });
+      }
+      storesAll.forEach(function(s){
+        D.forEach(function(d){
+          var lab = (typeof getTipLabor === 'function' ? getTipLabor(s.id, d) : null) || {}, x = lab[nm];
+          if (!x) return;
+          var ar = attRowsFor(s.id, d, function(n0){ return n0 === nm; })[0];
+          var h = (typeof _laborHrs === 'function') ? _laborHrs(x) : 0;
+          if (!(h > 0) && !punches(x).length) return;
+          mine.push({ date:d, place:s.name + '（Toast）', hq:false, in:ar ? ar.in || '—' : '—', out:ar ? ar.out || '—' : '—', brk:ar ? ar.brk : 0, h:h, st:ar ? ar.st.l : '', ok:!!(ar && ar.st.k === 'ok'),
+            saved:'', ed:ar && ar.fix ? ar.fix : '', wage:wage ? '' : null, pay:wage ? '' : null });
+        });
+      });
+      if (!mine.length) return;
+      var dual = mine.some(function(x){ return !x.hq; }) && (c.scope === 'store' || mine.some(function(x){ return x.hq; }));
+      var kind = mine.some(function(x){ return x.hq; }) ? (mine.some(function(x){ return !x.hq; }) ? T('本部・店舗の兼務', 'HQ and store') : T('本部だけ', 'HQ only')) : T('本部の人の店の勤務', 'HQ person at a store');
+      mine.sort(function(p, q){ return p.date < q.date ? -1 : p.date > q.date ? 1 : (p.hq ? -1 : 1); });
+      mine.forEach(function(x){
+        n++; if (!x.ok) bump(un, x.st || T('未確定', 'Not confirmed'));
+        var p = perL(c, x.date), k = nm + '|' + p, tt = tot[k] || (tot[k] = { name:nm, kind:kind, p:p, hq:0, st:0, open:{} });
+        if (x.hq) tt.hq += x.h; else tt.st += x.h;
+        if (!x.ok) bump(tt.open, x.st || T('未確定', 'Not confirmed'));
+        var row = [x.date, p, nm, kind, x.place, x.in, x.out, x.brk, f2(x.h), x.st, x.saved, x.ed];
+        if (wage) row = row.concat([x.wage, x.pay]);
+        body.push(row);
+      });
+      void dual;
+    });
+    rows = rows.concat(body);
+    if (!body.length) rows.push([T('この期間の記録はありません', 'No records in this period')]);
+    rows.push([]);
+    rows.push([T('期間合計（人ごと）', 'Period totals (per person)')]);
+    rows.push([T('氏名','Name'), T('区分','Type'), T('期間','Period'), T('本部（h）','HQ (h)'), T('店舗 Toast（h）','Store Toast (h)'), T('合計（h）','Total (h)'), T('未確定','Not confirmed')]);
+    Object.keys(tot).sort().forEach(function(k){ var x = tot[k]; rows.push([x.name, x.kind, x.p, f2(x.hq), f2(x.st), f2(x.hq + x.st), Object.keys(x.open).map(function(z){ return z + ' ' + x.open[z]; }).join('・') || '—']); });
+    return { rows:rows, n:n, un:un };
+  }
+  /* ---------------------------------------------------------------- シフトリーダー（1 回ごと） */
+  function buildSl(c){
+    var amt = !((typeof payDetailHidden === 'function') && payDetailHidden()), cfg = (typeof slCfg === 'function') ? slCfg() : { amount:0 };
+    var rows = head(c, T('シフトリーダー明細（1 回ごと）', 'Shift leader details (per shift)')), un = {}, n = 0, per = {};
+    rows.push([T('※ 1 行＝1 回の担当（同じ日・同じ人・同じ帯は 1 回）。単価（$' + Number(cfg.amount || 0).toFixed(2) + '/回）と対象（G1 だけ・制度のある店）は今の定義のまま。勤務の時間は参考で、総勤務時間には足しません（同じ勤務は店舗勤怠に 1 回だけ）。', '* One row per shift led. The rate and the rule (G1 only, stores with the program) are unchanged. Hours are for reference and are not added to total hours.')]);
+    if (!amt) rows.push([T('※ 手当額の列は入れていません（給与のため CEO・GM・経理だけ）。', '* The allowance column is not included (pay: CEO, GM and accounting only).')]);
+    if (c.scope === 'hq') { rows.push([T('本部の範囲にはシフトリーダーはありません', 'No shift leaders in the HQ scope')]); return { rows:rows, n:0, un:un }; }
+    rows.push([]);
+    var hd = [T('日付','Date'), T('期間','Period'), T('店','Store'), T('氏名','Name'), T('帯','Band'), T('勤務の時間（参考）','Hours (reference)'), T('出どころ','Source'), T('状態','Status')];
+    if (amt) hd.push(T('手当額（$）','Allowance ($)'));
+    rows.push(hd);
+    var D = datesIn(c.periods[0].from, c.periods[c.periods.length - 1].to), off = [];
+    c.stores.forEach(function(s){
+      if (typeof slStoreEnabled === 'function' && !slStoreEnabled(s.id)) { off.push(s.name); return; }
+      var man = (typeof slManualAll === 'function') ? slManualAll(s.id) : {};
+      D.forEach(function(d){
+        var r = (typeof slDayRecords === 'function') ? slDayRecords(s.id, d) : { ok:[], ng:[] };
+        var lab = (typeof getTipLabor === 'function' ? getTipLabor(s.id, d) : null) || {};
+        r.ok.map(function(x){ return [x, true]; }).concat(r.ng.map(function(x){ return [x, false]; })).forEach(function(z){
+          var x = z[0], ok = z[1];
+          var sh = ((lab[x.name] && lab[x.name].shifts) || []).filter(function(q){ try{ return q && q.inDate && slPeriodOfShift(s.id, q) === x.period; }catch(e){ return false; } });
+          var hrs = sh.reduce(function(a, q){ var a0 = new Date(q.inDate).getTime(), b0 = q.outDate ? new Date(q.outDate).getTime() : NaN; return a + (isFinite(a0) && isFinite(b0) && b0 > a0 ? (b0 - a0) / 3600000 - (Number(q.ubh) || 0) : 0); }, 0);
+          var tm = sh.length ? sh.map(function(q){ return hstHm(q.inDate) + '–' + (q.outDate ? hstHm(q.outDate) : '—'); }).join(', ') + '（' + f2(hrs) + 'h）' : '—';
+          var mr = x.src === 'manual' ? (((man[d] || {})[x.name] || {})[x.period] || {}) : null;
+          var src = x.src === 'manual' ? T('手入力', 'Manual') + (mr && (mr.by || mr.at) ? '（' + (mr.by || '') + (mr.at ? ' ' + mr.at : '') + '）' : '') : 'Toast（Job: ' + (x.job || '') + '）';
+          n++;
+          if (!ok) bump(un, T('対象外', 'Not eligible'));
+          var row = [d, perL(c, d), s.name, x.name, x.period, tm, src, ok ? T('対象', 'Eligible') : T('対象外：', 'Not eligible: ') + (x.reason || '')];
+          if (amt) row.push(ok ? Number(cfg.amount || 0).toFixed(2) : '');
+          rows.push(row);
+          if (ok) { var k = s.name + '|' + x.name + '|' + perL(c, d), pp = per[k] || (per[k] = { s:s.name, name:x.name, p:perL(c, d), L:0, D:0 }); pp[x.period === 'D' ? 'D' : 'L']++; }
+        });
+      });
+    });
+    rows.push([]);
+    rows.push([T('人ごと（対象だけ）', 'Per person (eligible only)')]);
+    var h2 = [T('店','Store'), T('氏名','Name'), T('期間','Period'), T('ランチ（回）','Lunch'), T('ディナー（回）','Dinner'), T('回数計','Total')];
+    if (amt) h2.push(T('手当計（$）','Allowance ($)'));
+    rows.push(h2);
+    var grand = 0, cnt = 0;
+    Object.keys(per).sort().forEach(function(k){ var x = per[k], tc = x.L + x.D; cnt += tc; grand += tc * Number(cfg.amount || 0); var row = [x.s, x.name, x.p, x.L, x.D, tc]; if (amt) row.push((tc * Number(cfg.amount || 0)).toFixed(2)); rows.push(row); });
+    var tr = [T('合計','Total'), '', '', '', '', cnt]; if (amt) tr.push(grand.toFixed(2)); rows.push(tr);
+    if (off.length) rows.push([T('Shift Leader 制度の対象外の店：', 'Stores without the program: ') + off.join('・')]);
+    return { rows:rows, n:n, un:un };
+  }
+  /* ---------------------------------------------------------------- Tip（今の Tip 一覧と同じ中身） */
+  async function buildTip(c){
+    var rows = head(c, T('Tip 一覧（店・半月ごと・今の Tip 一覧と同じ）', 'Tip list (per store and half-month, same as now)')), un = {}, n = 0;
+    if (c.scope === 'hq') { rows.push([T('本部の範囲には Tip はありません', 'No tips in the HQ scope')]); return { rows:rows, n:0, un:un }; }
+    var halves = c.halves.filter(function(h){ return c.periods.some(function(p){ return p.from <= h.from && p.to >= h.to; }); });
+    var dts = halves.map(function(h){ return h.from; });
+    var pend = function(){ var p = false; c.stores.forEach(function(s){ dts.forEach(function(d){ try{ if (calcHalfMonthSettlement(s.id, d).pending) p = true; }catch(e){} }); }); return { pending:p }; };
+    var nt = (typeof tipNtSettle === 'function') ? await tipNtSettle(pend) : pend();
+    if (!nt) return { rows:rows.concat([[T('ログインが変わったため出していません', 'Not exported: the sign-in changed')]]), n:0, un:un, err:'who' };
+    if (nt.pending) return { rows:rows.concat([[(typeof tipNtPendingMsg === 'function') ? tipNtPendingMsg() : 'No Tip']]), n:0, un:un, err:'pending' };
+    rows.push([T('店','Store'), T('期間','Period'), T('期間の確定','Period confirmation')]);
+    var body = [];
+    c.stores.forEach(function(s){
+      dts.forEach(function(d){
+        var st, cf = null;
+        try{ cf = (typeof getTipConfirm === 'function') ? getTipConfirm(s.id, { from:d }) : null; }catch(e){ cf = null; }
+        var settle = null; try{ settle = calcHalfMonthSettlement(s.id, d); }catch(e){ settle = null; }
+        var hl = c.halves.filter(function(h){ return h.from === d; })[0];
+        if (!settle || !settle.anyLabor) { rows.push([s.name, T(hl.ja, hl.en), T('勤怠データなし（入っていません）', 'No time records (not included)')]); return; }
+        st = cf && cf.status === '確定済み' ? T('確定済み', 'Confirmed') + '（' + (cf.by || '') + ' ' + (cf.at || '') + '）' : T('まだ', 'Not yet');
+        if (!(cf && cf.status === '確定済み')) bump(un, T('期間の確定 まだ', 'Not confirmed'));
+        rows.push([s.name, T(hl.ja, hl.en), st]);
+        n++;
+        body = body.concat([[]]).concat(tipCSVRows(s.id, d));
+      });
+    });
+    return { rows:rows.concat(body), n:n, un:un };
+  }
+  /* ---------------------------------------------------------------- 本部シフトイン（CEO・GM） */
+  function buildHqShift(c){
+    var rows = head(c, T('本部シフトイン（本部の人の店の勤務・現場時給）', 'HQ shift-in (HQ people at stores, site wage)')), n = 0;
+    var st = c.scope === 'store' ? c.stores : c.allStores;
+    c.periods.forEach(function(p){
+      st.forEach(function(s){
+        var d = (typeof hqSiteLaborData === 'function') ? hqSiteLaborData(s.id, p.from, p.to) : { rows:[] };
+        if (!d.rows.length) return;
+        n += d.rows.length;
+        rows.push([]); rows = rows.concat(hqSitePayrollRows(s.id, p.from, p.to));
+      });
+    });
+    if (!n) rows.push([T('この期間の本部シフトインはありません', 'No HQ shift-in in this period')]);
+    return { rows:rows, n:n, un:{} };
+  }
+  /* ---------------------------------------------------------------- ガソリン代・立替経費（Payroll 別・版を作らない） */
+  function cellRow(r){ return (r || []).map(function(x){ return (x && typeof x === 'object' && 'v' in x) ? x.v : x; }); }
+  async function buildPe(c){
+    var rows = head(c, T('ガソリン代・立替経費（Payroll 別・1 人 1 行）', 'Mileage & reimbursements (separate from payroll, one row per person)')), un = {};
+    rows.push([T('※ 今の中身を読んで出します（版は作りません。支給済みの期間は支給した版の中身）。版を作って支給済みにするのは下の「Payroll 別 ガソリン代・立替経費」から。範囲で分けず全体です。', '* Current contents, read only (no version is made). Making a version and marking paid stay in the Payroll section below. Not split by scope.')]);
+    if (typeof W.peReadBook !== 'function') return { rows:rows.concat([[T('この画面では読めません', 'Not available here')]]), n:0, un:un, err:'na' };
+    var b = await W.peReadBook(c.y, c.m);
+    if (!b || b.err) return { rows:rows.concat([[T('読めませんでした：', 'Could not read: ') + String((b && b.err) || '')]]), n:0, un:un, err:'read' };
+    var ppl = {}; (b.periods || []).forEach(function(p){ (p.rows || []).forEach(function(r){ ppl[String(r.emp || r.name)] = 1; }); });
+    if ((b.review || []).length) un[T('要確認', 'To check')] = b.review.length;
+    (b.sheets || []).forEach(function(sh){ rows.push([]); rows.push([sh.name]); (sh.rows || []).forEach(function(r){ rows.push(cellRow(r)); }); });
+    return { rows:rows, n:Object.keys(ppl).length, un:un };
+  }
+  /* ---------------------------------------------------------------- 申請（ガソリン代・建て替え・事前経費・紛失届） */
+  function scopeHit(c, storeId){ if (c.scope === 'all') return true; if (c.scope === 'hq') return storeId === 'OFFICE' || storeId === '---' || storeId === 'ALL' || !storeId; return storeId === c.store; }
+  async function buildReq(c){
+    var rows = head(c, T('ガソリン代・建て替え・事前経費・紛失届（申請ごと）', 'Mileage, reimbursements, pre-approvals and lost receipts (per request)')), un = {};
+    rows.push([T('※ ワークセンターの申請のうち、申請日（ハワイ時間）がこの月のもの。状態は今の承認・確認・精算のまま（出力では変えません）。', '* Work center requests submitted this month (Hawaii time). Statuses are unchanged by the export.')]);
+    if (typeof W.wrAcctExportRows !== 'function') return { rows:rows.concat([[T('この画面では読めません', 'Not available here')]]), n:0, un:un, err:'na' };
+    var r = await W.wrAcctExportRows(c.month.from, c.month.to);
+    if (!r || r.err) return { rows:rows.concat([[T('読めませんでした：', 'Could not read: ') + String((r && r.err) || '')]]), n:0, un:un, err:'read' };
+    if (r.more) rows.push([T('※ 1,000 件を超えています（新しいものから 1,000 件）', '* Over 1,000 requests (newest 1,000)')]);
+    rows.push([]);
+    rows.push([T('申請番号','Request'), T('種類','Kind'), T('申請日','Submitted'), T('使用日','Date used'), T('申請した人','Requester'), T('店','Store'), T('用途','Use'), T('マイル','Miles'), T('金額（$）','Amount ($)'), T('状態','Status'), T('GM の承認','GM approval'), T('経理の確認','Accounting check'), T('精算','Paid')]);
+    var L = r.rows.filter(function(x){ return scopeHit(c, x.store); });
+    L.sort(function(p, q){ return p.sub < q.sub ? -1 : 1; });
+    L.forEach(function(x){
+      if (['paid','done','applied','rejected','cancelled'].indexOf(x.status) < 0) bump(un, x.statusL);
+      rows.push([x.code, x.kindL, hstDay(x.sub), x.use, x.who, x.storeL, x.purpose + (x.vendor ? '（' + x.vendor + '）' : ''), x.miles, x.cents == null ? '' : (x.cents / 100).toFixed(2), x.statusL,
+        x.appr ? x.appr + ' ' + hstAt(x.apprAt) : '', x.chk ? x.chk + ' ' + hstAt(x.chkAt) : '', x.paid ? x.paid + ' ' + hstAt(x.paidAt) + (x.method ? ' · ' + x.method : '') : '']);
+    });
+    if (!L.length) rows.push([T('この月の申請はありません', 'No requests this month')]);
+    return { rows:rows, n:L.length, un:un };
+  }
+  /* ---------------------------------------------------------------- チェック（小切手）・カードレシート・休暇・請求書・棚卸（端末に届いている記録） */
+  function inMonth(c, d){ return !!d && String(d).slice(0, 7) === c.ym; }
+  function jaDay(v){ try{ var d = (typeof parseJaDate === 'function') ? parseJaDate(v) : null; if (d) return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }catch(e){} return String(v || '').slice(0, 10); }
+  function buildCheck(c){
+    var rows = head(c, T('チェック（小切手の控え）', 'Checks (cheque stubs)')), un = {}, n = 0;
+    rows.push([]);
+    rows.push([T('日付','Date'), T('店','Store'), T('チェック番号','Check no.'), T('支払先','Payee'), T('金額（$）','Amount ($)'), T('メモ','Memo'), T('経理の確認','Review'), T('確認した人','Reviewed by'), T('登録','Entered by')]);
+    var L = ((typeof getChecks === 'function') ? getChecks() : []).filter(function(x){ return inMonth(c, x.checkDate) && scopeHit(c, x.storeId); });
+    L.sort(function(p, q){ return String(p.checkDate) < String(q.checkDate) ? -1 : 1; });
+    L.forEach(function(x){ n++; var rs = x.reviewStatus || '未確認'; if (rs !== '確認済み') bump(un, rs); rows.push([x.checkDate, storeName(x.storeId), x.checkNo, x.payee, f2(x.amount), x.memo || '', rs, (x.reviewedBy || '') + (x.reviewedAt ? ' ' + x.reviewedAt : ''), x.byUser || x.by || '']); });
+    if (!n) rows.push([T('この月のチェックはありません', 'No checks this month')]);
+    return { rows:rows, n:n, un:un };
+  }
+  function buildReceipt(c){
+    var rows = head(c, T('カードレシート（社員別・明細）', 'Card receipts (per employee, details)')), un = {}, n = 0;
+    rows.push([]);
+    rows.push([T('日付','Date'), T('社員','Employee'), T('店','Store'), T('業者・購入先','Vendor'), T('用途','Purpose'), T('メモ','Memo'), T('品目','Items'), T('金額（$）','Amount ($)'), T('経理の確認','Review')]);
+    var d = (typeof cardReceiptAcctData === 'function') ? cardReceiptAcctData(c.y, c.m) : { inMonth:[] };
+    (d.inMonth || []).filter(function(inv){ var ss = (inv.splitStores && inv.splitStores.length) ? inv.splitStores : [inv.storeId]; return c.scope === 'all' || ss.some(function(x){ return scopeHit(c, x); }); }).forEach(function(inv){
+      n++; var rs = inv.reviewStatus || '未確認'; if (rs !== '確認済み') bump(un, rs);
+      var ss = (inv.splitStores && inv.splitStores.length) ? inv.splitStores : [inv.storeId];
+      rows.push([jaDay(inv.date), inv.empName || T('（未特定）', '(unknown)'), ss.map(storeName).join('・'), inv.vendor || '', inv.purpose || '', inv.purposeMemo || '', (inv.lines || []).map(function(l){ return l.name; }).join(', '), f2(inv.total), rs]);
+    });
+    if (!n) rows.push([T('この月のレシートはありません', 'No receipts this month')]);
+    return { rows:rows, n:n, un:un };
+  }
+  function buildLeave(c){
+    var rows = head(c, T('休暇申請（申請ごと・この月にかかる日）', 'Time off (per request, days in this month)')), un = {}, n = 0;
+    rows.push([T('※ 休暇の日がこの月にかかる申請。日数は申請の内訳のまま（この月にかかる日は数えた日数）。', '* Requests with days in this month. Day counts are as requested.')]);
+    rows.push([]);
+    rows.push([T('申請日','Requested'), T('氏名','Name'), T('店','Store'), T('開始','From'), T('終了','To'), T('この月の日数','Days in month'), T('内訳','Breakdown'), T('理由','Reason'), T('状態','Status'), T('決めた人','Decided by')]);
+    var L = ((typeof getVacations === 'function') ? getVacations() : []).filter(function(v){ return v && !v._deleted && v.startDate && v.endDate && v.startDate <= c.month.to && v.endDate >= c.month.from && scopeHit(c, v.storeId); });
+    L.sort(function(p, q){ return p.startDate < q.startDate ? -1 : 1; });
+    L.forEach(function(v){
+      n++; var st = v.status || '申請中'; if (st !== '承認' && st !== '却下' && st !== '取消') bump(un, st);
+      var a = v.startDate < c.month.from ? c.month.from : v.startDate, b = v.endDate > c.month.to ? c.month.to : v.endDate;
+      rows.push([v.date || '', v.employee || '', storeName(v.storeId), v.startDate, v.endDate, datesIn(a, b).length, v.type || Object.keys(v.breakdown || {}).map(function(k){ return k + ' ' + v.breakdown[k]; }).join('・'), v.reason || '', st, (v.approvedBy || v.decidedBy || '') + (v.approvedAt ? ' ' + v.approvedAt : '')]);
+    });
+    if (!n) rows.push([T('この月の休暇申請はありません', 'No time-off requests this month')]);
+    return { rows:rows, n:n, un:un };
+  }
+  function buildInvoice(c){
+    var rows = head(c, T('請求書・仕入明細', 'Invoices and purchase lines')), un = {}, n = 0;
+    if (c.scope !== 'all') rows.push([T('※ 請求書は範囲で分けず全店で出します（店ごとの列あり）。', '* Invoices are exported for all stores (with a store column).')]);
+    var d = (typeof invoiceAcctData === 'function') ? invoiceAcctData(c.y, c.m) : { inMonth:[] };
+    var docs = (d.inMonth || []).filter(function(inv){ return (inv.docType || '') !== 'Receipt'; });
+    rows.push([]);
+    rows.push([T('書類ごと', 'Per document')]);
+    rows.push([T('日付','Date'), T('店','Store'), T('業者','Vendor'), T('請求書番号','Invoice no.'), T('合計（$）','Total ($)'), T('経理の確認','Review'), T('Drive','Drive')]);
+    docs.forEach(function(inv){
+      n++; var rs = inv.reviewStatus || '未確認'; if (rs !== '確認済み') bump(un, rs);
+      var sids = (typeof _invStoreIds === 'function') ? _invStoreIds(inv) : [inv.storeId];
+      rows.push([jaDay(inv.date), sids.map(storeName).join('・'), inv.vendor || '', inv.invoiceNo || inv.invNo || inv.number || '', f2(inv.total), rs, inv.driveFileId ? (inv.driveMoved ? T('整理済', 'Filed') : T('未整理', 'Not filed')) : '—']);
+    });
+    rows.push([]);
+    if (docs.length && typeof invoiceAcctRows === 'function') rows = rows.concat(invoiceAcctRows(c.y, c.m));
+    if (!docs.length) rows.push([T('この月の請求書はありません', 'No invoices this month')]);
+    return { rows:rows, n:n, un:un };
+  }
+  function buildInv(c){
+    var rows = head(c, T('月次棚卸（店ごと・業者別集計）', 'Monthly inventory (per store)')), un = {}, n = 0;
+    if (c.scope === 'hq') { rows.push([T('本部の範囲には棚卸はありません', 'No inventory in the HQ scope')]); return { rows:rows, n:0, un:un }; }
+    c.stores.forEach(function(s){
+      var r = (typeof invStoreSheetRows === 'function') ? invStoreSheetRows(s.id, c.y, c.m) : null;
+      rows.push([]);
+      if (r) { n++; rows = rows.concat(r); } else { bump(un, T('未確定', 'Not finalized')); rows.push([s.name, T('棚卸未確定', 'Inventory not finalized')]); }
+    });
+    return { rows:rows, n:n, un:un };
+  }
+  /* ---------------------------------------------------------------- 項目 */
+  var ITEMS = [
+    { id:'store_att', labor:true, ja:'店舗勤怠明細（Toast）', en:'Store attendance (Toast)', sub:['人・日ごと・店・出退勤・打刻・休憩・実働・状態', 'Per person and day, punches, hours, status'], unit:'half', who:ALL4, whoL:['経理・事務Crew','Accounting, office crew'], build:buildStoreAtt },
+    { id:'hq_att', labor:true, ja:'本部勤怠明細', en:'HQ attendance', sub:['日ごと・勤務先・状態・修正の記録・期間合計', 'Per day, place, status, edits, totals'], unit:'half', who:ALL4, whoL:['経理・事務Crew（時給の列は CEO・GM）','Accounting, office crew (wage columns: CEO/GM)'], build:buildHqAtt, pull:true },
+    { id:'sl', labor:true, ja:'シフトリーダー明細', en:'Shift leader details', sub:['1 回ごと・店・日・帯・時間・Toast／手入力・対象外の理由', 'Per shift, store, band, hours, source, reason'], unit:'half', who:ALL4, whoL:['経理・事務Crew（手当額の列は CEO・GM・経理）','Accounting, office crew (allowance: CEO/GM/accounting)'], build:buildSl },
+    { id:'tip', labor:true, ja:'Tip 一覧', en:'Tip list', sub:['店・半月・人ごとの受取・期間の確定', 'Per store and half-month, per person, confirmation'], unit:'half', who:ALL4, whoL:['経理・事務Crew','Accounting, office crew'], build:buildTip },
+    { id:'hq_shift', labor:true, ja:'本部シフトイン', en:'HQ shift-in', sub:['本部の人の店の勤務・現場時給', 'HQ people at stores, site wage'], unit:'half', who:HQ2, whoL:['CEO・GM','CEO, GM'], build:buildHqShift },
+    { id:'pe', ja:'ガソリン代・立替経費（Payroll 別）', en:'Mileage & reimbursements (separate)', sub:['1 人 1 行・期間・要確認（版は作らない）', 'One row per person, to check (no version)'], unit:'half', who:ALL4, whoL:['経理・事務Crew','Accounting, office crew'], build:buildPe },
+    { id:'req', ja:'ガソリン代・建て替え・事前経費・紛失届', en:'Mileage, reimbursements, pre-approvals, lost receipts', sub:['申請ごと・状態', 'Per request, status'], unit:'month', who:ALL4, whoL:['経理・事務Crew','Accounting, office crew'], build:buildReq },
+    { id:'check', ja:'チェック（小切手）', en:'Checks', sub:['書類ごと・状態', 'Per document, status'], unit:'month', who:ALL4, whoL:['経理・事務Crew','Accounting, office crew'], build:buildCheck },
+    { id:'receipt', ja:'カードレシート', en:'Card receipts', sub:['社員別・明細・状態', 'Per employee, details, status'], unit:'month', who:ACC3, whoL:['経理','Accounting'], build:buildReceipt },
+    { id:'leave', ja:'休暇申請', en:'Time off', sub:['申請ごと・日・日数・状態', 'Per request, days, status'], unit:'month', who:ALL4, whoL:['経理・事務Crew','Accounting, office crew'], build:buildLeave },
+    { id:'invoice', ja:'請求書・仕入明細', en:'Invoices', sub:['書類ごと・店 × 区分・明細', 'Per document, store × class, lines'], unit:'month', who:ACC3, whoL:['経理','Accounting'], build:buildInvoice },
+    { id:'inventory', ja:'月次棚卸', en:'Monthly inventory', sub:['店ごと（業者別集計）', 'Per store (by vendor)'], unit:'month', who:ACC3, whoL:['経理','Accounting'], build:buildInv }
+  ];
+  function itemOk(it){ return it.who.indexOf(role()) >= 0; }
+  function items(){ return ITEMS.filter(itemOk); }
+  function itemById(id){ return ITEMS.filter(function(x){ return x.id === id; })[0] || null; }
+  /* ---------------------------------------------------------------- 作る（覚えるのは 60 秒・期間と範囲ごと） */
+  function onPage(){ try{ return typeof curPage !== 'undefined' && curPage === 'acct_export'; }catch(e){ return false; } }
+  var paintT = null;
+  function paintSoon(){ if (paintT) return; paintT = setTimeout(function(){ paintT = null; paint(); }, 60); }
+  function paint(){ if (!onPage()) return; var el = document.getElementById('ax8-root'); if (el) el.innerHTML = inner(); }
+  function get(id, force){
+    var it = itemById(id); if (!it || !itemOk(it)) return Promise.resolve(null);
+    var k = keyOf(id), c0 = S.cache[k];
+    if (!force && c0 && Date.now() - c0.at < 60000) return Promise.resolve(c0.res);
+    if (!force && S.run[k]) return S.run[k];
+    var c = ctx();
+    var p = Promise.resolve().then(function(){ return it.pull ? oaPullFresh(hqMembers().map(function(e){ return e.name; }), !!force) : true; })
+      .then(function(){ return it.labor ? laborFresh(c, !!force) : true; })
+      .then(function(){ return it.build(c); })
+      .then(function(res){ res = res || { rows:[], n:0, un:{} }; S.cache[k] = { at:Date.now(), res:res }; S.at = Date.now(); delete S.run[k]; paintSoon(); return res; },
+        function(e){ var res = { rows:[[T('作れませんでした：', 'Could not build: ') + String(e && e.message || e)]], n:0, un:{}, err:'x' }; S.cache[k] = { at:Date.now(), res:res }; delete S.run[k]; paintSoon(); return res; });
+    S.run[k] = p;
+    return p;
+  }
+  /* 勤怠（Toast）を使う項目：その月の取り込み（経理出力と同じ・10 分以内なら前の取り込み）と、承認・手入力の記録をクラウドから読み直してから作る */
+  var PULL_AT = {};
+  function laborFresh(c, force){
+    var keys = [];
+    c.allStores.forEach(function(s){ keys.push('att_day_approve_' + s.id, 'sl_manual_' + s.id); c.halves.forEach(function(h){ keys.push('att_approve_' + s.id + '_' + h.from); }); });
+    var now = Date.now(); keys = keys.filter(function(k){ return force || !PULL_AT[k] || now - PULL_AT[k] > 30000; });
+    keys.forEach(function(k){ PULL_AT[k] = now; });
+    var pulls = (typeof pullOpKey === 'function') ? Promise.all(keys.map(function(k){ return Promise.resolve().then(function(){ return pullOpKey(k); }).catch(function(){ return false; }); })) : Promise.resolve();
+    var lab = (typeof acctRefreshMonth === 'function') ? Promise.resolve().then(function(){ return acctRefreshMonth(c.ym); }).catch(function(){ return null; }) : Promise.resolve();
+    return Promise.all([pulls, lab]);
+  }
+  function kickAll(){ items().reduce(function(pr, it){ return pr.then(function(){ return get(it.id); }); }, Promise.resolve()); }
+  function fileBase(c){ return c.ym + '_' + (S.pat === 'month' ? T('月','month') : T('半月','half')) + '_' + (S.scope === 'store' ? storeName(S.store) : S.scope === 'hq' ? T('本部','HQ') : T('全体','all')); }
+  function sheetName(it){ return String(T(it.ja, it.en)).replace(/[\\\/?*\[\]:]/g, '').slice(0, 31); }
+  async function out(id, kind){
+    var it = itemById(id); if (!it || !itemOk(it) || S.busy) return;
+    S.busy = id; S.msg = ''; paint();
+    try{
+      var res = await get(id, true), c = ctx();
+      if (!res) return;
+      var fn = String(T(it.ja, it.en)).replace(/[\\\/?*\[\]:]/g, '') + '_' + fileBase(c);
+      if (kind === 'csv') downloadCSV(res.rows, fn + '.csv'); else downloadExcelSheets([{ name:sheetName(it), rows:res.rows }], fn + '.xls');
+      S.msg = T('出力しました：', 'Exported: ') + T(it.ja, it.en) + '（' + res.n + T(' 件', '') + '）';
+    } finally { S.busy = ''; paint(); }
+  }
+  async function book(){
+    if (S.busy) return;
+    var list = items().filter(function(it){ return S.sel[it.id] !== false; });
+    if (!list.length) { S.msg = T('項目を選んでください', 'Choose items'); paint(); return; }
+    S.busy = 'book'; S.msg = ''; paint();
+    try{
+      var c = ctx(), sheets = [], sum = head(c, T('経理の確認項目（まとめて Excel）', 'Accounting items (combined Excel)'));
+      sum.push([]); sum.push([T('項目','Item'), T('件数','Count'), T('未確定','Not confirmed'), T('単位','Unit')]);
+      for (var i = 0; i < list.length; i++) {
+        var res = await get(list[i].id, true);
+        if (!res) continue;
+        sheets.push({ name:sheetName(list[i]), rows:res.rows });
+        sum.push([T(list[i].ja, list[i].en), res.n, unTxt(res.un), list[i].unit === 'month' ? T('月（半月を選んでも月で出す）', 'Month') : T('半月', 'Half-month')]);
+      }
+      var no = ITEMS.filter(function(it){ return !itemOk(it); });
+      if (no.length) { sum.push([]); sum.push([T('このログインでは出せない項目：', 'Not available for this sign-in: ') + no.map(function(it){ return T(it.ja, it.en) + '（' + T(it.whoL[0], it.whoL[1]) + '）'; }).join('・')]); }
+      sum.push([T('※ 出力・出し直しで勤怠・承認・支給・外部への転送は変わりません。', '* Exporting does not change attendance, approvals, payments or transfers.')]);
+      downloadExcelSheets([{ name:T('一覧', 'Summary'), rows:sum }].concat(sheets), T('経理の確認項目_', 'Accounting_items_') + fileBase(c) + '.xls');
+      S.msg = T('まとめて出力しました（' + sheets.length + ' 項目）', 'Exported (' + sheets.length + ' items)');
+    } finally { S.busy = ''; paint(); }
+  }
+  function unTxt(un){ var k = Object.keys(un || {}); return k.length ? k.map(function(x){ return x + ' ' + un[x]; }).join(' · ') : '—'; }
+  /* ---------------------------------------------------------------- 画面 */
+  function inner(){
+    var c = ctx(), L = items(), h = '<style>#ax8-root .seg-tab{font:inherit;font-size:12.5px;font-weight:600;background:transparent;flex:0 0 auto}#ax8-root .seg-tab.active{background:var(--surface)}#ax8-root .seg-tabs{width:auto}</style>';
+    h += '<div class="card-title" style="flex-wrap:wrap"><i class="ti ti-list-check" style="color:var(--accent)"></i>' + T('経理の確認項目と出力', 'Accounting items and exports')
+      + '<span style="font-size:11.5px;color:var(--muted);font-weight:400;margin-left:auto">' + (S.at ? T('最新を読み込みました ', 'Loaded ') + esc(hstAt(S.at).slice(5)) : T('読み込んでいます…', 'Loading…')) + T('（開くたび・出力するたびに読み直す）', ' (re-read on open and on each export)') + '</span></div>';
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">'
+      + '<span style="font-size:12px;color:var(--muted)">' + T('期間（ハワイ時間）', 'Period (Hawaii)') + ' <b style="color:var(--text)">' + esc(c.ym) + '</b></span>'
+      + '<div class="seg-tabs" style="margin:0" role="group">'
+      + '<button type="button" class="seg-tab' + (S.pat === 'half' ? ' active' : '') + '" data-ax8-pat="half" aria-pressed="' + (S.pat === 'half') + '" onclick="FUNERGY_AX.h.pat(\'half\')">' + T('半月ごと（1〜15 日／16 日〜月末）', 'Half-months (1–15 / 16–end)') + '</button>'
+      + '<button type="button" class="seg-tab' + (S.pat === 'month' ? ' active' : '') + '" data-ax8-pat="month" aria-pressed="' + (S.pat === 'month') + '" onclick="FUNERGY_AX.h.pat(\'month\')">' + T('月まるごと', 'Whole month') + '</button></div></div>';
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><span style="font-size:12px;color:var(--muted)">' + T('範囲', 'Scope') + '</span>'
+      + '<div class="seg-tabs" style="margin:0" role="group">'
+      + ['all', 'store', 'hq'].map(function(k){ return '<button type="button" class="seg-tab' + (S.scope === k ? ' active' : '') + '" data-ax8-scope="' + k + '" aria-pressed="' + (S.scope === k) + '" onclick="FUNERGY_AX.h.scope(\'' + k + '\')">' + (k === 'all' ? T('全体', 'All') : k === 'store' ? T('店舗', 'Store') : T('本部', 'HQ')) + '</button>'; }).join('') + '</div>'
+      + (S.scope === 'store' ? '<select class="form-select" style="max-width:200px" onchange="FUNERGY_AX.h.store(this.value)">' + c.allStores.map(function(s){ return '<option value="' + esc(s.id) + '"' + (s.id === S.store ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' : '')
+      + '</div>';
+    h += '<div style="overflow-x:auto"><table class="inv-table" style="width:100%;font-size:12px;min-width:640px"><thead><tr><th style="width:24px"></th><th style="text-align:left">' + T('確認項目', 'Item') + '</th><th style="text-align:right">' + T('件数', 'Count') + '</th><th style="text-align:left">' + T('未確定（支給の確定値と分ける）', 'Not confirmed (kept apart from pay)') + '</th><th>' + T('単位', 'Unit') + '</th><th style="text-align:left">' + T('出せる人（今の権限のまま）', 'Who can export') + '</th><th>' + T('出力', 'Export') + '</th></tr></thead><tbody>';
+    L.forEach(function(it){
+      var k = keyOf(it.id), c0 = S.cache[k], res = c0 && c0.res, busy = !!S.run[k] || S.busy === it.id;
+      var on = S.sel[it.id] !== false;
+      h += '<tr data-ax8-item="' + it.id + '"><td><input type="checkbox"' + (on ? ' checked' : '') + ' onchange="FUNERGY_AX.h.sel(\'' + it.id + '\',this.checked)" aria-label="' + esc(T(it.ja, it.en)) + '"></td>'
+        + '<td><b>' + esc(T(it.ja, it.en)) + '</b><div style="font-size:11px;color:var(--muted)">' + esc(T(it.sub[0], it.sub[1])) + '</div></td>'
+        + '<td style="text-align:right" data-ax8-n="' + (res ? res.n : '') + '">' + (res ? esc(res.n) : (busy ? '…' : '—')) + '</td>'
+        + '<td style="font-size:11.5px' + (res && Object.keys(res.un || {}).length ? ';color:#b45309' : '') + '">' + (res ? esc(unTxt(res.un)) + (res.err ? ' <span style="color:var(--red)">' + T('（読めていません）', '(not read)') + '</span>' : '') : '') + '</td>'
+        + '<td style="text-align:center;font-size:11px">' + (it.unit === 'month' ? T('月', 'Month') : T('半月', 'Half')) + '</td>'
+        + '<td style="font-size:11px;color:var(--muted)">' + esc(T(it.whoL[0], it.whoL[1])) + '</td>'
+        + '<td style="white-space:nowrap"><button type="button" class="btn btn-secondary btn-sm" data-ax8-out="' + it.id + ':csv"' + (S.busy ? ' disabled' : '') + ' onclick="FUNERGY_AX.h.out(\'' + it.id + '\',\'csv\')">CSV</button> '
+        + '<button type="button" class="btn btn-secondary btn-sm" data-ax8-out="' + it.id + ':xls"' + (S.busy ? ' disabled' : '') + ' onclick="FUNERGY_AX.h.out(\'' + it.id + '\',\'xls\')">Excel</button></td></tr>';
+    });
+    h += '</tbody></table></div>';
+    h += '<button type="button" class="btn btn-primary" style="width:100%;margin-top:10px" data-ax8-book="1"' + (S.busy ? ' disabled' : '') + ' onclick="FUNERGY_AX.h.book()"><i class="ti ti-download"></i> ' + (S.busy === 'book' ? T('作っています…', 'Building…') : T('まとめて Excel（チェックした項目ごとのタブ）', 'Combined Excel (one tab per checked item)')) + '</button>';
+    if (S.msg) h += '<div class="alert alert-info" style="font-size:12px;margin-top:8px" data-ax8-msg="1">' + esc(S.msg) + '</div>';
+    h += '<div style="font-size:11px;color:var(--muted);line-height:1.6;margin-top:8px"><i class="ti ti-info-circle"></i> ' + T('全件を出します（画面の 50 件ずつとは別）。「月」の項目は、半月を選んでも月で出します（タブの名前・一覧に単位）。出力・出し直しで勤怠・承認・支給・外部への転送は変わりません。出せない項目・列は、出せない理由の 1 行を入れます。今の区画（まとめて出力・店ごとの出力・Payroll 別・請求書・カードレシート）は下にそのままです。', 'All records are exported. Month items stay monthly even when half-months are chosen. Exporting changes nothing. Items or columns you cannot export get a one-line reason. The sections below are unchanged.') + '</div>';
+    return h;
+  }
+  function cardHtml(){
+    if (ALL4.indexOf(role()) < 0) return '';
+    if (Date.now() - (S.openAt || 0) > 20000) { reset(); S.openAt = Date.now(); }   /* 開いたら読み直す（同じ画面の描き直しが続くときは 20 秒に 1 回） */
+    var c = ctx();
+    if (S.scope === 'store' && !c.allStores.some(function(s){ return s.id === S.store; })) S.store = c.allStores[0] ? c.allStores[0].id : '';
+    setTimeout(kickAll, 0);
+    return '<div class="card" style="border:1.5px solid var(--accent)" id="ax8-root" data-ax8="1">' + inner() + '</div>';
+  }
+  function reset(){ S.cache = {}; S.at = 0; }
+  var h = {
+    pat:function(v){ S.pat = v === 'month' ? 'month' : 'half'; S.msg = ''; paint(); kickAll(); },
+    scope:function(v){ S.scope = ['all','store','hq'].indexOf(v) >= 0 ? v : 'all'; var c = ctx(); if (S.scope === 'store' && !c.allStores.some(function(s){ return s.id === S.store; })) S.store = c.allStores[0] ? c.allStores[0].id : ''; S.msg = ''; paint(); kickAll(); },
+    store:function(v){ S.store = String(v || ''); S.msg = ''; paint(); kickAll(); },
+    sel:function(id, on){ S.sel[id] = !!on; },
+    out:function(id, kind){ return out(id, kind); },
+    book:function(){ return book(); },
+    reload:function(){ reset(); paint(); kickAll(); }
+  };
+  W.FUNERGY_AX = { cardHtml:cardHtml, h:h, get:get, items:function(){ return items().map(function(x){ return x.id; }); }, ctx:ctx, reset:reset,
+    onLogout:function(){ reset(); S.sel = {}; S.msg = ''; S.busy = ''; }, _S:function(){ return S; } };
+})();
+/* ==== FUNERGY_AX end ==== */
 </script>
 <script>
 /* ==== FUNERGY_ROLE_GUIDE gen begin ==== */

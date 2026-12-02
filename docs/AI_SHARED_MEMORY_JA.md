@@ -1,6 +1,17 @@
 # Claude / Codex 共通記録
 
 
+## 2026-12-01 v1248：Career Score のタブの対象区分・経理出力・本部勤怠の保存（Claude・ブランチ `claude/career-tab-acct-1248`・`claude/career-fixes-1247`（PR #252）の上・本番未反映）
+
+- 依頼：Moto さん 12/1 14:44 HST の添付。UI案110（https://claude.ai/artifact/GrFY6maxLEZj6o4iA8b4FP ）の答え 15:19〜15:20 HST：1 B・2 A・3 A・4 A（賞与対象外は絶対に本人に出さない・Prep は育成計画や OJT も出さず評価だけ）・5 A（1〜15／16〜月末に分ける・月まるごとの 2 パターンを選ぶ）・6 B・7 B・8 A。仕様・区分の表・確認項目と出力先の表：`docs/CAREER_TAB_ACCT_V1248_JA.md`。入れる一式：`deploy/career-tab-acct-v1248/手順.md`（① SQL `20261223090000` → ② 関数 → アプリ）。
+- 1B：設定 › 表示設定（`view_settings`・CEO・GM）に 23 区分。区分はキャリア設定の今日の期間 → 2026 Q4 の評価表（`FUNERGY_CS4.myCat`）。G1 は対象外。保存していない区分は表示。`cs_tab_cfg`（`CT_KEYS`・関数だけが書く・`cstab:1`・SQL で公開の鍵から外す）。
+- 2A・3A・4A：管理者（CEO・GM・AM・G4・店長・Head Chef・権限を入れた役職・店のタブレット）のタブは今のまま。ほかの人は自分の区分がオンのときだけ（Crew のメニューは大タブ「スキル」→「育成・評価」）。タブの中は「自分の評価」だけ。Prep は Prep の評価だけ（成長カルテの本人の画面の「賞与：対象外（Prep）」も外した）。オフでも評価・下書き・承認・Q3・マイページの自己評価は消えない。
+- 5A：経理出力の上に「経理の確認項目と出力」（`FUNERGY_AX`・12 項目・半月ごと／月まるごと・全体／店舗／本部・CSV・Excel・まとめて Excel）。出力で状態を変えない（Payroll 別は版を作らずに `peReadBook`）。6B：シフトリーダー手当の額は経理にも（`payDetailHidden` は事務Crew だけ）。7B：本部勤怠明細は事務Crew も全員分（時給の列は CEO・GM）。
+- 8A：本部勤怠は直す・承認・消すたびに日の `_ts` を新しく・消した印・`edits`・承認のあとの修正は「修正あり（承認待ち）」・行ごとの保存の状態（保存中・保存済み（時刻）・保存失敗＋もう一度）・開くたびに最新を読む。
+- 試験（合成データ）：`tests/career-tab-acct-v1248.test.mjs` 13/13・`tests/career-tab-acct-deploy-v1248.test.mjs` 1/1・Chromium `tests/e2e-v1248/career-tab-acct-v1248.mjs` **62/62・pageerror 0**（完了の確かめ ①〜⑤・`data-v1248.mjs`）。前の試験を v1248 に合わせた（鍵のグループ `CT_KEYS`・答えの印 `cstab`・6B（pay-detail-v1191）・本部勤怠の関数（mypage-punch-v1204）・Prep の見出し（career-score-q4-ui）・新しい画面（chat-app-v1156 の一覧））。v1247 の 1 ファイルは sha256 `5547b48c…` で固定。CI の一式（ローカル・120 段）：v1248 で変えた形の chat-app の一覧だけ落ちた → 直して通る。ほかはすべて成功。static pass/1248。独立レビュー・Codex のレビューはまだ。
+- 記録の追い書き（v1247・PR #252）：CI の一式（ローカル・119 段）は、古いコミットを fetch してからの 2 段（v1246 の棚卸しの版の試験は `3540177` で直した・v1190 は fetch の前だけ失敗）を含めてすべて成功。
+- 気づき：経理（office）は前から Career Score のタブが無く、v1248 も「自分の評価」だけ（事務Crew を評価する一覧は出していない）。合成データには予定のシフトが無いので店舗勤怠はほとんど「修正待ち（予定外勤務）」。
+
 ## 2026-12-01 v1247：PR #250 のルーティンのレビューの直し（P2-1・P2-2・P2-3）（Claude・ブランチ `claude/career-fixes-1247`・main `d63b3f6` の上・本番未反映）
 
 - 依頼：Moto さん 12/1 14:3x HST（P2-3 → P2-2 → P2-1・main の最新から・画面は UI 案から・P2-2 は直し方を確かめてから）。UI案109（https://claude.ai/artifact/BGd72EofiSkq7wdGusBYCN ）。

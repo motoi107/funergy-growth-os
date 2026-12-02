@@ -3,15 +3,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { build, OUT } from '../scripts/build-secure-state-one.mjs';
+import crypto from 'node:crypto';
 
 const rd = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const D = 'deploy/career-fixes-v1247/';
 
 test('the v1247 deploy folder: the one-file function is up to date and the steps name it and the way back', () => {
-  assert.equal(OUT, D + '1_関数_secure-state_index.ts');
-  const one = rd(OUT);
-  assert.equal(one, build(), 'run node scripts/build-secure-state-one.mjs');
+  // v1248 から build() は deploy/career-tab-acct-v1248/ に書く。v1247 の 1 ファイルは作ったときのまま（sha256 で固定）
+  const one = rd(D + '1_関数_secure-state_index.ts');
+  assert.equal(crypto.createHash('sha256').update(one).digest('hex'), '5547b48c1af9d969631124cb3740c4c44a03045e29c5c2eb19293b8c0961a1ee', 'the v1247 one file is as built');
   for (const a of ['cs_set_preview', 'csSetPreview', 'careerGhPlan', 'cs4LogOut', 'replaced', 'csset2: 1', 'cs_set_migrate', 'csset: 1', 'cs4self: 1']) assert.ok(one.includes(a), a);
   assert.ok(!/verifyPin/.test(one), 'no PIN check source in the public file');
   assert.ok(!/SUPABASE_SERVICE_ROLE_KEY\s*=\s*['"]/.test(one), 'no key in the file');
