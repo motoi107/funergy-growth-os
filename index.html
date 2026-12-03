@@ -52111,7 +52111,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1250';
+const APP_VERSION = '1251';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -123391,7 +123391,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
 
   /* ---------- 小窓（PC：右下 440×660・動かす・大きさ・たたむ・前面に固定／スマホ：下から 58%・広げる・下へ引いてたたむ） ---------- */
   const P = { el:null, frame:null, owner:null, shown:false, mode:'panel', full:false, big:false, pinned:false, geo:null,
-    unread:0, signedIn:false, nonce:'', asking:false, readyT:null, note:'', gen:0, vis:null, watchT:null };
+    unread:0, signedIn:false, nonce:'', asking:false, readyT:null, note:'', gen:0, vis:null, watchT:null, pre:null };
   function css() {
     if (D.getElementById('ftm-panel-css') || typeof D.createElement !== 'function') return;
     const s = D.createElement('style'); s.id = 'ftm-panel-css';
@@ -123505,8 +123505,9 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     el.querySelector('.ftm-pbar').addEventListener('pointerdown', barDown);
     el.querySelector('.ftm-prz').addEventListener('pointerdown', rzDown);
     (D.body || D.documentElement).appendChild(el);
-    Object.assign(P, { el:el, frame:fr, owner:owner(), signedIn:false, unread:0, nonce:'', asking:false, note:'', gen:P.gen + 1, pinned:!!prefGet().pinned, vis:null });
+    Object.assign(P, { el:el, frame:fr, owner:owner(), signedIn:false, unread:0, nonce:'', asking:false, note:'', gen:P.gen + 1, pinned:!!prefGet().pinned, vis:null, pre:null });
     setNote('wait');
+    prefetch();
     clearTimeout(P.readyT);
     const g = P.gen;
     P.readyT = setTimeout(() => { if (g === P.gen && !P.signedIn && P.note === 'wait') setNote('notready'); }, 15000);
@@ -123516,7 +123517,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (P.watchT) { clearInterval(P.watchT); P.watchT = null; }
     if (P.frame) post('logout', {});
     if (P.el) P.el.remove();
-    Object.assign(P, { el:null, frame:null, owner:null, shown:false, full:false, big:false, unread:0, signedIn:false, nonce:'', asking:false, note:'', gen:P.gen + 1, vis:null });
+    Object.assign(P, { el:null, frame:null, owner:null, shown:false, full:false, big:false, unread:0, signedIn:false, nonce:'', asking:false, note:'', gen:P.gen + 1, vis:null, pre:null });
     fabPaint();
   }
   function panelShow() {
@@ -123632,16 +123633,27 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
     return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
+  function codeFetch(nonce, tok) {
+    return fetch(LOGIN_FN, { method:'POST', headers:{ 'Content-Type':'application/json' }, credentials:'omit', redirect:'error',
+      body:JSON.stringify({ action:'embed', pin_session:tok, nonce:nonce }) })
+      .then(r => r.json().catch(() => null).then(j => ({ r:r, j:j })), () => ({ r:null, j:null }));
+  }
+  // v1251：小窓を開いたら、FTM の読み込みと同時に本人のコードを頼んでおく（ready を待ってから頼むと、その分だけ遅い）。
+  // コードは 60 秒・1 回だけ。40 秒より古いもの・人が替わったもの・小窓を作り直したものは使わない（URL にも出さない・メモリだけ）。
+  function prefetch() {
+    if (!P.frame || !personal() || typeof fetch !== 'function') return;
+    const nonce = rnd();
+    P.pre = { gen:P.gen, who:P.owner, at:Date.now(), nonce:nonce, p:codeFetch(nonce, W._hwSession) };
+  }
   async function askCode() {
     if (!P.frame || P.asking || !personal()) return;
-    const g = P.gen, who = P.owner, tok = W._hwSession, nonce = rnd();
+    const g = P.gen, who = P.owner;
+    let pre = P.pre; P.pre = null;
+    if (!(pre && pre.gen === g && pre.who === who && Date.now() - pre.at < 40000)) pre = null;
+    const nonce = pre ? pre.nonce : rnd();
     P.asking = true; P.nonce = nonce;
-    let r = null, j = null;
-    try {
-      r = await fetch(LOGIN_FN, { method:'POST', headers:{ 'Content-Type':'application/json' }, credentials:'omit', redirect:'error',
-        body:JSON.stringify({ action:'embed', pin_session:tok, nonce:nonce }) });
-      j = await r.json().catch(() => null);
-    } catch (_) { r = null; }
+    const got = await (pre ? pre.p : codeFetch(nonce, W._hwSession));
+    const r = got.r, j = got.j;
     if (g !== P.gen || who !== owner()) return;   // 待つあいだに人が替わった・小窓を消した
     P.asking = false;
     if (r && r.ok && j && typeof j.code === 'string' && /^[A-Za-z0-9_-]{43}$/.test(j.code)) { post('code', { code:j.code, nonce:nonce }); return; }
