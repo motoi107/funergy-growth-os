@@ -7,7 +7,7 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
 1. 済（Claude 12/2・PR #254）：本番の DB・接続キー（Vault）・ftm-login・work-requests と mid-review の FTM の印の確かめ・FTM への接続確認（`docs/AI_SHARED_MEMORY_JA.md` の 12/2）。
 2. 次：Codex のレビュー（PR #254 の最新の head）→ Moto さんがマージ（アプリ 1249）。
 3. 待ち（Moto さん）：パイロットの社員を決める → FTM の 本部設定 → 従業員マスターで紐付け → 招待 → Funergy＋への招待（従業員マスターの同期が 20 分より古ければ先に直す）。
-5. 済（Claude 12/2・ブランチ `claude/ftm-popup-1250`）：小窓で FTM を使う依頼（12/2 14:23 HST）の仕様書 `docs/FTM_EMBED_SPEC_JA.md`（Codex 向け）と UI案111。待ち（Moto さん）：UI案111 の D1〜D5・試験用の社員 2 人とルーム・仕様書を Codex に渡す。次（Claude）：Funergy＋ 側の実装と模擬 FTM での試験。
+5. 済（Claude 12/2・ブランチ `claude/ftm-popup-1250`）：小窓で FTM を使う依頼（12/2 14:23 HST）の仕様書 `docs/FTM_EMBED_SPEC_JA.md`（Codex 向け）・UI案111（答え D1 はい・D2 A・D3 開いてから・D4 B・D5 A）・v1250（小窓・ftm-login の embed・本番 ftm-login v4）。待ち：Codex が FTM 側・Moto さんが試験用の社員 2 人とルーム。次：`?ftm-embed=pilot` で完了確認 ①〜⑤ と機能の対応表 → talk.json を true。
 4. 次：`https://funergy-plus.com/ftm-connect/#pilot` で PC と iPhone（アプリと Safari）の往復・Talk・本人の情報だけ・別の人／招待なし／退職／取消し／期限切れ／ログアウト直後／共有の端末の切り替えで断られること → 合格したら status.json を `{"version":1,"enabled":true}`。
 
 

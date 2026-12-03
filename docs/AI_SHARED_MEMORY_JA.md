@@ -13,7 +13,11 @@ Funergy＋の業務画面を残したまま、個人でログインした社員�
 - 調べたこと（本番）：FTM は X-Frame-Options・frame-ancestors なし（どこからでも枠に入る）・ログインは HttpOnly の Cookie（`/api/startup`）。iPhone の Safari・WKWebView は別サイトの枠の中の Cookie を送らない → 小窓では Cookie に頼れない。FTM のコードは Claude から見える GitHub に無い（ChatGPT Sites）。インストール版（funergy-native・プレビュー）は `capacitor://localhost`。
 - 仕様書（Codex 向け）：`docs/FTM_EMBED_SPEC_JA.md`（frame-ancestors・embed の表示・`/api/plus/embed-code`（サーバー間・接続キー）と `/api/plus/embed-session`（使い切りコード → メモリだけのトークン）・postMessage の約束・見えていないあいだは既読にしない・共用端末で何も残さない・通知の許可は FTM を単体で）。
 - UI案111（Design・4 枚）：https://claude.ai/artifact/VapZnmStXaGscEQbW1u745 。以前の chat-float の動き（PC 440×660 右下・動かす・大きさ・たたむ・前面固定／スマホ 58% のシート・広げる・キーボード）に FTM の iframe。決めてほしいこと D1〜D5（大きさ・別ウィンドウ・未読の丸の先読み・申請のチャット・スマホの高さ）。
-- 次：Moto さんの答え（UI案111）・試験用の社員とルーム → Funergy＋ 側の実装（小窓・ブリッジ・ftm-login の action `embed`）と模擬 FTM での e2e → Codex が FTM 側 → 実機の完了確認と機能の対応表。
+- 答え（UI案111・12/2 14:44 HST）：D1 はい・D2 A（別ウィンドウなし）・D3「重くならないように」（開く前に FTM を読み込まない＝未読の丸は一度開いてから）・D4 B（申請からも Talk の一覧）・D5 A（スマホ 58%）。
+- v1250（アプリ・`fc2be4e`・`5bb35c5`）：`FUNERGY_FTM_TALK` に小窓（以前の chat-float と同じ動き・中は FTM の iframe 1 つ・たたんでも残す・ログアウトと人の切り替えで消す）。旗 `ftm-connect/talk.json`（`embed:false` のあいだは v1249 のまま）と試し `?ftm-embed=pilot`（その端末だけ）。ready が 15 秒来なければ「FTM の準備ができていません」。postMessage は FTM の origin と枠の window を完全一致で確かめる。
+- ftm-login の action `embed`（公開の core.mjs）：印を work-requests の whoami で確かめて社員 ID → FTM `/api/plus/embed-code`（接続キー）→ `{code, expires}` だけ返す。FTM の 404・401 は `not_ready`（本番の FTM は無い道に 401 で答えることを確かめた）・403 は `unavailable_identity`。本番 ftm-login v4（core を `5bb35c5` に固定して読む）。本番で確かめた：GM の印 → whoami 200 → FTM 未対応で 503 not_ready・書き換えた印 → 403（FTM に頼まない）・begin 200。
+- 試験：FTM 4 ファイル 19/19・Chromium `tests/e2e-ftm/ftm-panel.mjs` 41/41・pageerror 0（模擬 FTM が約束どおりに話す・PC 440×660 右下・背面の入力・たたむ／開き直しで同じ書きかけ・動かす・大きさ・覚える・前面固定・size・close・× で open・ログアウトで消える・次の人は新しい FTM・スマホ 58%／広げる・紐付けなし・準備まだ・共用ログイン・旗なし）・v1249 の `ftm-talk.mjs` 24/24・v1168／v1183／v1189 の試験・static pass/1250・非公開の結合試験（本物の ftm-login → 本物の work-requests whoami → FTM の代わり）すべて成功。PC の zoom:1.1 の中の枠は Playwright の位置がずれるので、枠の中のボタンは DOM で押した（人の操作は実機で確かめる）。
+- 次：PR（下書き）→ Codex が FTM 側（`docs/FTM_EMBED_SPEC_JA.md`）→ Moto さんが試験用の社員 2 人とルーム → `?ftm-embed=pilot` で PC と iPhone の完了確認 ①〜⑤・機能の対応表 → talk.json を true。
 
 ## 2026-12-02 v1249：FTM の Talk と本人ログイン（Claude・PR #254 `codex/ftm-talk-and-personal-login` を引き継ぎ・本番の DB と関数は入れた・アプリは未公開）
 
