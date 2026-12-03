@@ -195,7 +195,7 @@ test("小窓（v1250）：whoami の呼び方と FTM の 404 は not_ready",asyn
       if(b.pin_session==="v1.ok.sig") return Response.json({me:{emp:"E1",role:"staff",name:"x"}});
       if(b.pin_session==="v1.down.sig") return new Response("x",{status:503});
       return Response.json({error:"unauthorized"},{status:401});}
-    if(String(url).endsWith("/api/plus/embed-code")) return new Response("nf",{status:404});
+    if(String(url).endsWith("/api/plus/embed-code")) return new Response("nf",{status:globalThis.__embedStatus||404});
     throw new Error("unexpected "+url);};
   try{
     const env=n=>({SUPABASE_URL:"https://db.invalid",SUPABASE_SERVICE_ROLE_KEY:"svc",SUPABASE_ANON_KEY:"anon-key",FTM_PLUS_CLIENT_SECRET:"a".repeat(64),FTM_PROTECTED_ROUTES_READY:"1"})[n];
@@ -206,6 +206,11 @@ test("小窓（v1250）：whoami の呼び方と FTM の 404 は not_ready",asyn
     assert.equal(await d.staffWho("v1.store.sig"),null);
     await assert.rejects(d.staffWho("v1.down.sig"),e=>e.status===503);
     await assert.rejects(d.ftm("embed-code",{}),e=>e.status===503&&e.kind==="not_ready");
+    globalThis.__embedStatus=401;   // 本番の FTM は、無い道にふつうのログインの 401 で答える
+    await assert.rejects(d.ftm("embed-code",{}),e=>e.status===503&&e.kind==="not_ready");
+    globalThis.__embedStatus=403;   // 断った
+    await assert.rejects(d.ftm("embed-code",{}),e=>e.status===403&&e.kind==="unavailable_identity");
+    delete globalThis.__embedStatus;
     await assert.rejects(d.ftm("other",{}),e=>e.kind==="invalid_operation");
   } finally {globalThis.fetch=realFetch;}
 });

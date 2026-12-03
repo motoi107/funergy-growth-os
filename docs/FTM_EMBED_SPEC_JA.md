@@ -72,6 +72,7 @@ iframe ──FTM の API（Authorization: Bearer token）──▶ FTM サーバ
 - 答え：`{ "code": "<43 文字>", "expires": <ms> }`
   - 有効期限は 60 秒、使い切り（1 回だけ）。`employee` と `nonce` に結び付ける。
 - 回数の上限：同じ社員で 1 分に 10 回まで。
+- 断るときは **403**。401 は使わない（今の FTM は、無い道にふつうのログインの 401 で答えるので、Funergy＋ は 401 を「FTM 側がまだ」と見なす）。
 
 ### 3-2. `POST /api/plus/embed-session`（枠の中の FTM から・同じ origin）
 

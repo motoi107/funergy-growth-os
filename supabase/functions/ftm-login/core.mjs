@@ -138,7 +138,9 @@ export function runtimeDeps(env,signMark,verifyMark) {
     if(!["token","check","ready","embed-code"].includes(op)) fail(500,"invalid_operation");
     const r=await fetch(ftmOrigin+"/api/plus/"+op,{method:"POST",redirect:"error",
       headers:{authorization:"Bearer "+secret,"content-type":"application/json"},body:JSON.stringify(p),signal:AbortSignal.timeout(7000)});
-    if(r.status===404) fail(503,"not_ready");   // FTM 側にまだ無い（v1250 の embed-code など）
+    // FTM 側にまだ無い（v1250 の embed-code など）：無い道は 404、または FTM のふつうのログインの 401 で答える
+    // （12/2 の本番で確かめた）。embed-code が断るときは 403 なので、401 は「まだ無い」と見なす。
+    if(r.status===404 || (op==="embed-code" && r.status===401)) fail(503,"not_ready");
     if(!r.ok) fail(r.status>=500?503:403,r.status>=500?"service_unavailable":"unavailable_identity");
     return r.json();
   };
