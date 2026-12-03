@@ -158,3 +158,59 @@ test("connection key: the Edge secret when set, else the Vault key read by the s
     assert.equal(pre.status,204);
   } finally {globalThis.fetch=realFetch;}
 });
+test("小窓（v1250）：embed は本人の印を whoami で確かめ、その社員 ID で FTM に使い切りのコードを頼む（コードだけ返す）",async()=>{
+  const f=fixture();const asked=[];let ftmAnswer={code:"k".repeat(43),expires:1700000000000+90000};let ftmStatus=200;
+  const ftm=async(op,p)=>{if(op==="embed-code"){asked.push(p);if(ftmStatus!==200){const e=Object.assign(new Error("x"),ftmStatus===404?{status:503,kind:"not_ready"}:{status:403,kind:"unavailable_identity"});throw e;}return ftmAnswer;}return f.deps.ftm(op,p);};
+  const marks={["v1.pin.sig"]:{emp:"E-PIN"},["f1.ftm.sig"]:{emp:"E-FTM"}};
+  const staffWho=async tok=>marks[tok]||null;
+  const call=async body=>{const r=await createHandler({...f.deps,ftm,staffWho})(new Request("https://private.invalid",{method:"POST",
+    headers:{origin,"Content-Type":"application/json"},body:JSON.stringify({action:"embed",nonce:"n".repeat(43),...body})}));return {s:r.status,b:await r.json()};};
+  let r=await call({pin_session:"v1.pin.sig"});
+  assert.equal(r.s,200);assert.deepEqual(Object.keys(r.b).sort(),["code","expires"]);assert.equal(r.b.code,"k".repeat(43));
+  assert.ok(r.b.expires<=1700000000000+60000,"a code never lives longer than 60 s here");
+  assert.deepEqual(asked.at(-1),{employee:"E-PIN",via:"pin",nonce:"n".repeat(43)});
+  r=await call({pin_session:"f1.ftm.sig"});assert.equal(r.s,200);assert.deepEqual(asked.at(-1),{employee:"E-FTM",via:"ftm",nonce:"n".repeat(43)});
+  // 断る：確かめられない印（店舗の共用ログイン・期限切れ・退職など whoami が断るもの）・形の違う印・nonce なし
+  const n0=asked.length;
+  assert.equal((await call({pin_session:"v1.store.sig"})).s,403);
+  assert.equal((await call({pin_session:"not-a-mark"})).s,400);
+  assert.equal((await call({pin_session:"v1.pin.sig",nonce:"short"})).s,400);
+  assert.equal((await call({})).s,400);
+  assert.equal(asked.length,n0,"FTM is not asked for anyone who was not confirmed");
+  // FTM が断る（紐付けなし・招待なし）→ 403、FTM にまだ無い → 503 not_ready、変な答え → 503
+  ftmStatus=403;assert.deepEqual(await call({pin_session:"v1.pin.sig"}),{s:403,b:{error:"unavailable_identity"}});
+  ftmStatus=404;assert.deepEqual(await call({pin_session:"v1.pin.sig"}),{s:503,b:{error:"not_ready"}});
+  ftmStatus=200;ftmAnswer={code:"bad",expires:1700000000000+9000};assert.equal((await call({pin_session:"v1.pin.sig"})).s,503);
+  ftmAnswer={code:"k".repeat(43),expires:1};assert.equal((await call({pin_session:"v1.pin.sig"})).s,503,"an expired code is not passed on");
+  // スイッチが切れていれば何もしない
+  const off=await createHandler({...f.deps,ftm,staffWho,enabled:false})(new Request("https://private.invalid",{method:"POST",
+    headers:{origin,"Content-Type":"application/json"},body:JSON.stringify({action:"embed",pin_session:"v1.pin.sig",nonce:"n".repeat(43)})}));
+  assert.equal(off.status,503);
+});
+test("小窓（v1250）：whoami の呼び方と FTM の 404 は not_ready",async()=>{
+  const {runtimeDeps}=await import("../supabase/functions/ftm-login/core.mjs");
+  const realFetch=globalThis.fetch;const seen=[];
+  globalThis.fetch=async(url,init)=>{seen.push([String(url),init]);
+    if(String(url).endsWith("/functions/v1/work-requests")){const b=JSON.parse(init.body);
+      if(b.pin_session==="v1.ok.sig") return Response.json({me:{emp:"E1",role:"staff",name:"x"}});
+      if(b.pin_session==="v1.down.sig") return new Response("x",{status:503});
+      return Response.json({error:"unauthorized"},{status:401});}
+    if(String(url).endsWith("/api/plus/embed-code")) return new Response("nf",{status:globalThis.__embedStatus||404});
+    throw new Error("unexpected "+url);};
+  try{
+    const env=n=>({SUPABASE_URL:"https://db.invalid",SUPABASE_SERVICE_ROLE_KEY:"svc",SUPABASE_ANON_KEY:"anon-key",FTM_PLUS_CLIENT_SECRET:"a".repeat(64),FTM_PROTECTED_ROUTES_READY:"1"})[n];
+    const d=runtimeDeps(env,null,null);
+    assert.deepEqual(await d.staffWho("v1.ok.sig"),{emp:"E1"},"only the employee ID is taken");
+    const [u,init]=seen.at(-1);assert.equal(u,"https://db.invalid/functions/v1/work-requests");
+    assert.equal(init.headers.authorization,"Bearer anon-key");assert.deepEqual(JSON.parse(init.body),{action:"whoami",pin_session:"v1.ok.sig"});
+    assert.equal(await d.staffWho("v1.store.sig"),null);
+    await assert.rejects(d.staffWho("v1.down.sig"),e=>e.status===503);
+    await assert.rejects(d.ftm("embed-code",{}),e=>e.status===503&&e.kind==="not_ready");
+    globalThis.__embedStatus=401;   // 本番の FTM は、無い道にふつうのログインの 401 で答える
+    await assert.rejects(d.ftm("embed-code",{}),e=>e.status===503&&e.kind==="not_ready");
+    globalThis.__embedStatus=403;   // 断った
+    await assert.rejects(d.ftm("embed-code",{}),e=>e.status===403&&e.kind==="unavailable_identity");
+    delete globalThis.__embedStatus;
+    await assert.rejects(d.ftm("other",{}),e=>e.kind==="invalid_operation");
+  } finally {globalThis.fetch=realFetch;}
+});

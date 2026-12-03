@@ -6,6 +6,26 @@ Funergy＋の業務画面を残したまま、個人でログインした社員�
 
 
 
+## 2026-12-02 FTM の Talk を Funergy＋ の小窓で（Claude・ブランチ `claude/ftm-popup-1250`・main `aff952a`＝PR #254 マージ後の上・提案と仕様だけ）
+
+- 依頼：Moto さん 12/2 14:23 HST の添付（以前のポップアップ型の操作感・中身は FTM と共通・FTM の全機能に Funergy＋ から・完了確認 ①〜⑤）。PR #254 は 12/2 14:13 HST にマージ（`aff952a`・Pages 公開済み）。
+- 答え（12/2 14:3x HST）：小窓の FTM は「Funergy＋ のログインで自動」・FTM 側は「Claude が仕様書 → Codex」・試験は「試験用の社員 2 人（一般・本部）＋試験用のルーム」（Moto さんが FTM で作る）。
+- 調べたこと（本番）：FTM は X-Frame-Options・frame-ancestors なし（どこからでも枠に入る）・ログインは HttpOnly の Cookie（`/api/startup`）。iPhone の Safari・WKWebView は別サイトの枠の中の Cookie を送らない → 小窓では Cookie に頼れない。FTM のコードは Claude から見える GitHub に無い（ChatGPT Sites）。インストール版（funergy-native・プレビュー）は `capacitor://localhost`。
+- 仕様書（Codex 向け）：`docs/FTM_EMBED_SPEC_JA.md`（frame-ancestors・embed の表示・`/api/plus/embed-code`（サーバー間・接続キー）と `/api/plus/embed-session`（使い切りコード → メモリだけのトークン）・postMessage の約束・見えていないあいだは既読にしない・共用端末で何も残さない・通知の許可は FTM を単体で）。
+- UI案111（Design・4 枚）：https://claude.ai/artifact/VapZnmStXaGscEQbW1u745 。以前の chat-float の動き（PC 440×660 右下・動かす・大きさ・たたむ・前面固定／スマホ 58% のシート・広げる・キーボード）に FTM の iframe。決めてほしいこと D1〜D5（大きさ・別ウィンドウ・未読の丸の先読み・申請のチャット・スマホの高さ）。
+- 答え（UI案111・12/2 14:44 HST）：D1 はい・D2 A（別ウィンドウなし）・D3「重くならないように」（開く前に FTM を読み込まない＝未読の丸は一度開いてから）・D4 B（申請からも Talk の一覧）・D5 A（スマホ 58%）。
+- v1250（アプリ・`fc2be4e`・`5bb35c5`）：`FUNERGY_FTM_TALK` に小窓（以前の chat-float と同じ動き・中は FTM の iframe 1 つ・たたんでも残す・ログアウトと人の切り替えで消す）。旗 `ftm-connect/talk.json`（`embed:false` のあいだは v1249 のまま）と試し `?ftm-embed=pilot`（その端末だけ）。ready が 15 秒来なければ「FTM の準備ができていません」。postMessage は FTM の origin と枠の window を完全一致で確かめる。
+- ftm-login の action `embed`（公開の core.mjs）：印を work-requests の whoami で確かめて社員 ID → FTM `/api/plus/embed-code`（接続キー）→ `{code, expires}` だけ返す。FTM の 404・401 は `not_ready`（本番の FTM は無い道に 401 で答えることを確かめた）・403 は `unavailable_identity`。本番 ftm-login v4（core を `5bb35c5` に固定して読む）。本番で確かめた：GM の印 → whoami 200 → FTM 未対応で 503 not_ready・書き換えた印 → 403（FTM に頼まない）・begin 200。
+- 試験：FTM 4 ファイル 19/19・Chromium `tests/e2e-ftm/ftm-panel.mjs` 41/41・pageerror 0（模擬 FTM が約束どおりに話す・PC 440×660 右下・背面の入力・たたむ／開き直しで同じ書きかけ・動かす・大きさ・覚える・前面固定・size・close・× で open・ログアウトで消える・次の人は新しい FTM・スマホ 58%／広げる・紐付けなし・準備まだ・共用ログイン・旗なし）・v1249 の `ftm-talk.mjs` 24/24・v1168／v1183／v1189 の試験・static pass/1250・非公開の結合試験（本物の ftm-login → 本物の work-requests whoami → FTM の代わり）すべて成功。PC の zoom:1.1 の中の枠は Playwright の位置がずれるので、枠の中のボタンは DOM で押した（人の操作は実機で確かめる）。
+- 次：PR（下書き）→ Codex が FTM 側（`docs/FTM_EMBED_SPEC_JA.md`）→ Moto さんが試験用の社員 2 人とルーム → `?ftm-embed=pilot` で PC と iPhone の完了確認 ①〜⑤・機能の対応表 → talk.json を true。
+- PR #255（下書き・base main）。GitHub の試験は `39f97a5` で 125 段すべて成功（Claude のレビューは下書きなので skipped）。試験の社員は Moto さんが 12/2 に決めた 1 人（一般スタッフ・FTM に参加済み・名前はリポジトリに書かない）＋ Moto さん。
+- **Codex の事前レビュー（対象 `39f97a5`・レビューした人＝Codex・Moto さんが 12/2 15:45 HST に貼った・下書きなので GitHub の判定は無し）**：小窓の本番の有効化は保留を推奨。指摘 3 件（高 1・中 2）。Codex は関連の試験 19 件・static pass/1250 を確かめ、本物の FTM との送受信・利用者の切り替え・既読は未確認と書いた。
+  - 高：インストール版（iOS・Android）では小窓にログインできない（画面は Web 以外で小窓を使わず、ftm-login は 2 つのアプリの origin を断る＝Web は 204・アプリは 403 を再現）→ **今回は Web 版だけ**と Claude が決めた（funergy-native はいまオフラインの開発版で本番につながらない）。仕様の §1（frame-ancestors は `'self' https://funergy-plus.com` だけ）・§9・§13-1・§14（完了確認は PC のブラウザと iPhone の Safari）に書いた。画面も合わせた：Capacitor・`capacitor://localhost`・`https://localhost` では試しの印があっても小窓にしない（`installed()`）。アプリを本番につなぐときに本人の確かめ方を決めて別に試す。
+  - 中：旗（talk.json）の読み込み中に押すと前の画面（別ウィンドウ）が開く → 確かめ中は何も開かずに待ち、結果のあとに一度だけ正しい画面（続けて押しても 1 回・ボタンは aria-busy・0.7 秒より遅ければ「チャットを準備しています…」・旗は最大 8 秒）。待つあいだにログアウト・人の切り替えがあれば開かない。押してから時間がたってブラウザが窓を止める場合（`navigator.userActivation.isActive` が false・窓が開けない）は「FTMでトークを開く」の案内。
+  - 中：案内が会話を覆っても FTM に「表示中」→ `visible` は「小窓が出ている・タブが前・案内なし・会話の真ん中にほかの画面が重なっていない」のときだけ true。案内の出し入れで送り、出ているあいだ 1 秒ごとに重なり（Funergy＋ の確かめの画面など）を確かめて、変わったときだけ送る。FTM の ready・signed-in のあとは送り直す。わからないときは false（既読を付けないほう）。
+- 直したあとの試験：VM `tests/ftm-talk-launch.test.mjs` 12/12（足した 4 件は `39f97a5` では 4 件とも失敗）・FTM と関連の単体 51/51・Chromium `tests/e2e-ftm/ftm-panel.mjs` **54/54・pageerror 0**（足した 13：案内・確かめの画面で false → 戻ると true・繰り返さない／本物の origin（https://funergy-plus.com を手元の模擬サーバーで・talk.json を 3 秒／6.5 秒遅らせる）で最初のタップ：true は小窓だけ・false は別ウィンドウ 1 つ・5 秒より後は案内・スマホも／Capacitor では小窓にしない）。同じ試験を `39f97a5` で流すと指摘 2・3 の 3 つが NG（Codex の再現と同じ：最初のタップで別ウィンドウ）。v1249 の `ftm-talk.mjs` 24/24・static pass/1250。版は 1250 のまま（未公開）。
+- 気づき（直していない）：重なりの確かめは会話の真ん中の 1 点（elementFromPoint）。PC の `zoom:1.1` の中で Chromium は合うことを確かめた。Mac の Safari と iPhone では実機で「見ているあいだに既読が付く」を確かめる（合わないと既読が付かない側に倒れる）。
+
 ## 2026-12-02 v1249：FTM の Talk と本人ログイン（Claude・PR #254 `codex/ftm-talk-and-personal-login` を引き継ぎ・本番の DB と関数は入れた・アプリは未公開）
 
 - 依頼：Moto さん 12/2 09:57 HST の添付（FTM の Talk への一本化・FTM の本人確認を今の認証につなぐ・招待と段階公開）。答え：本番に入れる（入口はオフ）・Claude がコネクタで入れる・接続キーは Claude が作る（値はだれも見ない）・店舗共用ログインで Talk を押しても何も出さない。仕様と入れ方・止め方：`docs/FTM_PERSONAL_LOGIN_JA.md`（「本番の入れ方」）。
