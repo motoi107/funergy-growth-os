@@ -53,14 +53,14 @@ test('the migrations in order give the same database as db/invoice-intake.sql', 
     '20261012120000_invoice_rename_after_post.sql', '20261019090000_invoice_purchase_summary.sql', '20261020090000_invoice_reconciled_folder.sql',
     '20261021090000_invoice_multi_file.sql', '20261022090000_invoice_vendor_merge.sql', '20261024090000_invoice_vendor_register.sql',
     '20261025090000_invoice_item_link.sql', '20261026090000_invoice_qb_gmail.sql', '20261029100000_invoice_purchase_posted.sql',
-    '20261101100000_invoice_vendor_seed_skip_deleted.sql', '20261103090000_invoice_price_compare.sql', '20261216090000_invoice_qb_reconcile.sql']);
+    '20261101100000_invoice_vendor_seed_skip_deleted.sql', '20261103090000_invoice_price_compare.sql', '20261203211108_invoice_drive_scan_stability.sql', '20261203211812_invoice_drive_id_projection.sql', '20261216090000_invoice_qb_reconcile.sql']);
   const whole = new PGlite(), stepwise = new PGlite();
   try {
     await whole.exec(base); await whole.exec(SQL);
     await stepwise.exec(base);
     for (const f of files) await stepwise.exec(fs.readFileSync(new URL(f, dir), 'utf8'));
     const a = await snap(whole), b = await snap(stepwise);
-    assert.ok(a.functions.length === 126 && a.functions.some(f => f.proname === 'invoice_qb_ready') && a.columns.some(c => c.table_name === 'invoice_qb_outbox' && c.column_name === 'parts') && a.functions.some(f => f.proname === 'invoice_price_compare_publish') && a.functions.some(f => f.proname === 'invoice_qb_send_check') && a.tables.some(t => t.relname === 'invoice_qb_alerts') && a.tables.some(t => t.relname === 'invoice_purchase_snapshots') && a.functions.some(f => f.proname === 'invoice_link_apply') && a.tables.some(t => t.relname === 'invoice_link_marks') && a.functions.some(f => f.proname === 'invoice_vendor_register') && a.tables.some(t => t.relname === 'invoice_vendor_merges') && a.tables.some(t => t.relname === 'invoice_purchase_checks') && a.columns.some(c => c.table_name === 'invoice_files' && c.column_name === 'rename_state'));
+    assert.ok(a.functions.length === 127 && a.functions.some(f => f.proname === 'invoice_qb_ready') && a.columns.some(c => c.table_name === 'invoice_qb_outbox' && c.column_name === 'parts') && a.functions.some(f => f.proname === 'invoice_price_compare_publish') && a.functions.some(f => f.proname === 'invoice_qb_send_check') && a.tables.some(t => t.relname === 'invoice_qb_alerts') && a.tables.some(t => t.relname === 'invoice_purchase_snapshots') && a.functions.some(f => f.proname === 'invoice_link_apply') && a.tables.some(t => t.relname === 'invoice_link_marks') && a.functions.some(f => f.proname === 'invoice_vendor_register') && a.tables.some(t => t.relname === 'invoice_vendor_merges') && a.tables.some(t => t.relname === 'invoice_purchase_checks') && a.columns.some(c => c.table_name === 'invoice_files' && c.column_name === 'rename_state'));
     for (const k of Object.keys(a)) assert.deepEqual(b[k], a[k], k);
     // New functions are for the service role only, like every other one (Supabase grants them to the browser roles by default).
     for (const r of a.functions) assert.ok(!/(^|[{,])(anon|authenticated)=/.test(r.acl || ''), r.proname);

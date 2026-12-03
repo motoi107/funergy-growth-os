@@ -1759,12 +1759,13 @@ function postgrestDb({ fetch, url, key }) {
       const r = await fetch(`${url}/rest/v1/rpc/${name}`, { method: "POST", headers: h, body: JSON.stringify({ p: p ?? {} }) });
       const t = await r.text();
       if (!r.ok) {
-        let m = t;
+        let error;
         try {
-          m = JSON.parse(t).message || t;
+          error = JSON.parse(t);
         } catch {
         }
-        const e = new Error(String(m).slice(0, 200));
+        const e = new Error(String(error?.message || t).slice(0, 200));
+        e.code = error?.code;
         e.status = r.status;
         throw e;
       }
@@ -1845,7 +1846,7 @@ function createHandler(deps) {
     if (mailer) return mailerTransport(mailer);
     return createGmail({ fetch, getCreds: gmailCreds });
   }
-  const origins = [...new Set(["https://funergy-plus.com", "capacitor://localhost", ...String(env("INVOICE_ALLOWED_ORIGINS") || "").split(",").map((s) => s.trim()).filter(Boolean)])];
+  const origins = [.../* @__PURE__ */ new Set(["https://funergy-plus.com", "capacitor://localhost", ...String(env("INVOICE_ALLOWED_ORIGINS") || "").split(",").map((s) => s.trim()).filter(Boolean)])];
   async function context() {
     const c = await db.rpc("invoice_worker_context", {});
     const mode = c.settings.mode || {}, rules = c.settings.rules || {}, qb = c.settings.qb || {};
@@ -1860,6 +1861,7 @@ function createHandler(deps) {
   async function scanStore(store, ctx, stats) {
     const started = new Date(now()).toISOString();
     let n = 0, nStore = 0;
+    let comparePages = true;
     const startMs = ctx.mode.start_at ? Date.parse(ctx.mode.start_at) : NaN;
     const since = Number.isFinite(startMs) ? new Date(startMs).toISOString() : null;
     const folders = [[store.upload_folder_id, null]];
@@ -1870,6 +1872,7 @@ function createHandler(deps) {
         let page = null;
         do {
           const r = await drive.listFolder(folder, page, after ? { createdAfter: after } : void 0);
+          const files = [];
           for (const f of r.files) {
             if (after && !(Date.parse(f.createdTime) >= startMs)) continue;
             if (after && !STORE_FOLDER_TYPES.includes(f.mimeType)) {
@@ -1883,7 +1886,7 @@ function createHandler(deps) {
             n++;
             if (after) nStore++;
             const owner = f.owners && f.owners[0] && f.owners[0].emailAddress;
-            const res = await db.rpc("invoice_file_seen", {
+            files.push({
               folder_id: folder,
               drive_file_id: f.id,
               name: f.name,
@@ -1895,7 +1898,21 @@ function createHandler(deps) {
               parents: f.parents || [],
               submitter: owner || f.lastModifyingUser && f.lastModifyingUser.emailAddress || null
             });
-            stats[res.action] = (stats[res.action] || 0) + 1;
+          }
+          if (files.length) {
+            let unchanged = /* @__PURE__ */ new Set();
+            if (comparePages) {
+              try {
+                unchanged = new Set(await db.rpc("invoice_scan_unchanged", { folder_id: folder, files }));
+              } catch (e) {
+                if (!["PGRST202", "42883"].includes(e.code) || !e.message.includes("invoice_scan_unchanged")) throw e;
+                comparePages = false;
+              }
+            }
+            for (const [index, file] of files.entries()) {
+              const action = unchanged.has(index) ? "same" : (await db.rpc("invoice_file_seen", file)).action;
+              stats[action] = (stats[action] || 0) + 1;
+            }
           }
           page = r.next;
         } while (page);

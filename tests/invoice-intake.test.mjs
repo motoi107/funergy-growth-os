@@ -2861,3 +2861,40 @@ test('段階 3 deploy folder: the copies are the repository files and the one-fi
   assert.ok(rd(D + '1_追加のSQL_段階2と段階3.sql').equals(Buffer.concat([rd('supabase/migrations/20261020090000_invoice_reconciled_folder.sql'), Buffer.from('\n'), rd('supabase/migrations/20261021090000_invoice_multi_file.sql')])));
   assert.ok(steps.indexOf('1_追加のSQL') < steps.indexOf('2_確認のSQL') && steps.indexOf('2_確認のSQL') < steps.indexOf('3_関数') && steps.indexOf('3_関数') < steps.indexOf('v1082 をマージ'));
 });
+
+test('Drive scan compares a page without touching matching rows and preserves unknown parents', async () => {
+  const E = await setup();
+  try {
+    // Match the legacy ->> behavior even on old, mixed JSON arrays.
+    const records = [null, 7, ['nested', {driveFileId:'ignore'}], {}, {driveFileId:''}, {driveFileId:null},
+      {driveFileId:7}, {driveFileId:'7'}, {driveFileId:['a']}, {driveFileId:{id:1}}, {driveFileId:'keep'}];
+    await E.q("insert into app_state(key,value) values ('spl_invoices_TEST',$1) on conflict (key) do update set value=excluded.value", [JSON.stringify(records)]);
+    const ids = await E.q(`select invoice_app_drive_ids('{"store_id":"TEST"}') =
+      (select coalesce(jsonb_agg(distinct e->>'driveFileId'), '[]') from app_state a,
+        jsonb_array_elements(case when jsonb_typeof(a.value::jsonb)='array' then a.value::jsonb else '[]'::jsonb end) e
+       where a.key in ('spl_invoices_TEST','invoices') and coalesce(e->>'driveFileId','') <> '') as same`);
+    assert.equal(ids[0].same, true);
+    const rpc = (name, p) => E.db.rpc(name, p);
+    const item = { folder_id: 'U6', drive_file_id: 'sample', name: 'page.pdf', size: 42,
+      md5: 'sample-digest', modified_time: '2026-10-07T00:00:00Z', parents: ['U6'], mime_type: 'application/pdf' };
+    const seen = await rpc('invoice_file_seen', item);
+    const compare = (files, folder_id = 'U6') => rpc('invoice_scan_unchanged', {folder_id, files});
+    const before = await E.q("select xmin::text, updated_at from invoice_files where id=$1", [seen.file_id]);
+    const variants = [{drive_file_id:'new'}, {name:'renamed.pdf'}, {md5:'replacement'}, {size:43},
+      {modified_time:'2026-10-08T00:00:00Z'}, {parents:['R6']}];
+    assert.deepEqual(await compare([item, ...variants.map(change => ({...item, ...change}))]), [0]);
+    assert.deepEqual(await compare([item], 'UK'), []);
+    assert.deepEqual(await E.q("select xmin::text, updated_at from invoice_files where id=$1", [seen.file_id]), before);
+    const status = (drive_state, extra = {}) => rpc('invoice_drive_status', {file_id:seen.file_id, drive_state, ...extra});
+    await status('missing', {parents:null});
+    assert.deepEqual(await compare([item]), []);
+    await status('permission_lost');
+    const parents = async () => (await E.q('select parent_ids from invoice_files where id=$1', [seen.file_id]))[0].parent_ids;
+    assert.deepEqual(await parents(), ['U6']);
+    await assert.rejects(status('ok', {parents:'bad'}), /bad_parents/);
+    await status('ok', {parents:[]});
+    assert.deepEqual(await parents(), []);
+    const acl = await E.q("select has_function_privilege('anon','invoice_scan_unchanged(jsonb)','execute') as anon, has_function_privilege('authenticated','invoice_scan_unchanged(jsonb)','execute') as staff, has_function_privilege('service_role','invoice_scan_unchanged(jsonb)','execute') as worker");
+    assert.deepEqual(acl, [{anon:false,staff:false,worker:true}]);
+  } finally { await E.pg.close(); }
+});
