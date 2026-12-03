@@ -6,6 +6,15 @@ Funergy＋の業務画面を残したまま、個人でログインした社員�
 
 
 
+## 2026-12-02 FTM の Talk を Funergy＋ の小窓で（Claude・ブランチ `claude/ftm-popup-1250`・main `aff952a`＝PR #254 マージ後の上・提案と仕様だけ）
+
+- 依頼：Moto さん 12/2 14:23 HST の添付（以前のポップアップ型の操作感・中身は FTM と共通・FTM の全機能に Funergy＋ から・完了確認 ①〜⑤）。PR #254 は 12/2 14:13 HST にマージ（`aff952a`・Pages 公開済み）。
+- 答え（12/2 14:3x HST）：小窓の FTM は「Funergy＋ のログインで自動」・FTM 側は「Claude が仕様書 → Codex」・試験は「試験用の社員 2 人（一般・本部）＋試験用のルーム」（Moto さんが FTM で作る）。
+- 調べたこと（本番）：FTM は X-Frame-Options・frame-ancestors なし（どこからでも枠に入る）・ログインは HttpOnly の Cookie（`/api/startup`）。iPhone の Safari・WKWebView は別サイトの枠の中の Cookie を送らない → 小窓では Cookie に頼れない。FTM のコードは Claude から見える GitHub に無い（ChatGPT Sites）。インストール版（funergy-native・プレビュー）は `capacitor://localhost`。
+- 仕様書（Codex 向け）：`docs/FTM_EMBED_SPEC_JA.md`（frame-ancestors・embed の表示・`/api/plus/embed-code`（サーバー間・接続キー）と `/api/plus/embed-session`（使い切りコード → メモリだけのトークン）・postMessage の約束・見えていないあいだは既読にしない・共用端末で何も残さない・通知の許可は FTM を単体で）。
+- UI案111（Design・4 枚）：https://claude.ai/artifact/VapZnmStXaGscEQbW1u745 。以前の chat-float の動き（PC 440×660 右下・動かす・大きさ・たたむ・前面固定／スマホ 58% のシート・広げる・キーボード）に FTM の iframe。決めてほしいこと D1〜D5（大きさ・別ウィンドウ・未読の丸の先読み・申請のチャット・スマホの高さ）。
+- 次：Moto さんの答え（UI案111）・試験用の社員とルーム → Funergy＋ 側の実装（小窓・ブリッジ・ftm-login の action `embed`）と模擬 FTM での e2e → Codex が FTM 側 → 実機の完了確認と機能の対応表。
+
 ## 2026-12-02 v1249：FTM の Talk と本人ログイン（Claude・PR #254 `codex/ftm-talk-and-personal-login` を引き継ぎ・本番の DB と関数は入れた・アプリは未公開）
 
 - 依頼：Moto さん 12/2 09:57 HST の添付（FTM の Talk への一本化・FTM の本人確認を今の認証につなぐ・招待と段階公開）。答え：本番に入れる（入口はオフ）・Claude がコネクタで入れる・接続キーは Claude が作る（値はだれも見ない）・店舗共用ログインで Talk を押しても何も出さない。仕様と入れ方・止め方：`docs/FTM_PERSONAL_LOGIN_JA.md`（「本番の入れ方」）。
