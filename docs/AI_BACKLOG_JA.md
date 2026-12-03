@@ -11,7 +11,7 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
 5b. 済（Claude 12/2）：Codex の事前レビュー（`39f97a5`）の指摘 3 件を直した（今回は Web 版だけ・旗の確かめ中の最初のタップ・案内やほかの画面で会話が隠れたら visible:false）。次：Codex の再レビュー（#255 の最新の head）→ Moto さんが下書きを外してマージ → Codex が FTM 側 → `?ftm-embed=pilot` で PC（Chrome・Safari）と iPhone の Safari（Moto さんが決めた試験の社員）。インストール版はアプリを本番につなぐ段で別に。
 5c. 済（Claude 12/2・PR #257 下書き）：全員に出す前の確認。測定・送信欄の問題・初めて開くときの 8.8 秒を見つけた。`talk.json` true と v1251 を用意（`docs/FTM_EMBED_ROLLOUT_CHECK_JA.md`）。待ち：
    - Codex：FTM 側の §3（送信欄が最初から見える・新しい文をすぐ届ける）
-   - Moto さん：ftm-login を入れる OK。yukiko さんとの実機（§4・明日以降）
+   - Moto さん：yukiko さんとの実機（§4・明日以降）。ftm-login v5 は 12/2 に入れた
    次：測り直し → #257 をマージ → 公開の確認。
 4. 次：`https://funergy-plus.com/ftm-connect/#pilot` で PC と iPhone（アプリと Safari）の往復・Talk・本人の情報だけ・別の人／招待なし／退職／取消し／期限切れ／ログアウト直後／共有の端末の切り替えで断られること → 合格したら status.json を `{"version":1,"enabled":true}`。
 
