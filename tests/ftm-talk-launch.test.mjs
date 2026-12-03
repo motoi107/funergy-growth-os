@@ -8,12 +8,12 @@ const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 const script = html.split('/* ==== FUNERGY_FTM_TALK ==== */')[1].split('/* ==== FUNERGY_FTM_TALK end')[0];
 const target = 'https://ftm-crew.m-kubota1984.chatgpt.site/?from=funergy-plus#talk';
 const own = 'https://funergy-plus.com/';
-function setup({desktop=false,blocked=false,store=false,review=false,href=own,sub=null}={}) {
+function setup({desktop=false,blocked=false,store=false,review=false,href=own,sub=null,fetch=undefined,activation=undefined,capacitor=undefined,pilot=false,origin=undefined}={}) {
   const els = new Map(), opens=[], requests=[], links=[], warnings=[], dialogs=[];
   let serviceEvent, replaced, stop;
   function dom(scope) {
     const make = tag => ({
-      tag, children:[], style:{}, setAttribute(k,v){this[k]=v;},
+      tag, children:[], style:{}, setAttribute(k,v){this[k]=v;}, removeAttribute(k){delete this[k];},
       appendChild(n){this.children.push(n);if(n.id)els.set(n.id,n);return n;},
       remove(){els.delete(this.id);}, click(){if(!this.onclick || this.onclick({button:0})!==false)links.push({href:this.href,rel:this.rel,target:this.target,scope});},
       querySelector(){return make('button');}, addEventListener(){}, showModal(){dialogs.push(this);}
@@ -21,14 +21,15 @@ function setup({desktop=false,blocked=false,store=false,review=false,href=own,su
     return {body:make('body'),createElement:make,getElementById:id=>els.get(id)??null};
   }
   const document=dom('plus'),shell=document.createElement('section');shell.id='app-shell';document.body.appendChild(shell);
-  const window = {_hwSession:'test-personal-proof', navigator:{serviceWorker:{getRegistration:async()=>({pushManager:{getSubscription:async()=>sub}}),addEventListener(_,cb){serviceEvent=cb;}}},
-    location:new URL(href),history:{state:{},replaceState(_s,_t,url){replaced=url;}},matchMedia:()=>({matches:desktop}),
+  const window = {_hwSession:'test-personal-proof', Capacitor:capacitor, localStorage:{getItem:k=>pilot&&k==='_ftm_embed_pilot'?'1':null,setItem(){},removeItem(){}}, navigator:{userActivation:activation,serviceWorker:{getRegistration:async()=>({pushManager:{getSubscription:async()=>sub}}),addEventListener(_,cb){serviceEvent=cb;}}},
+    location:Object.defineProperty(new URL(href),'origin',{value:origin??new URL(href).origin}),history:{state:{},replaceState(_s,_t,url){replaced=url;}},matchMedia:()=>({matches:desktop}),
     open(url,name,features){if(blocked)return null;const w={opener:window,closed:false,document:dom('popup'),location:{replace(to){w.navigated=to;}},
       close(){w.closed=true;},focus(){w.focused=true;},features};opens.push(w);return w;},
     wrAPI:async msg=>{requests.push(msg);if(msg.action==='wr_receipt_url')return await new Promise(resolve=>{stop=resolve;});}
   };
   const ctx=vm.createContext({window,document,URL,fgReviewDemo:()=>review,curRole:'staff',curStoreLogin:store,t:ja=>ja,escapeHtml:x=>x,
-    SUPABASE_URL:'https://example.supabase.co',openModal:markup=>dialogs.push(markup),showToast:msg=>warnings.push(msg)});
+    SUPABASE_URL:'https://example.supabase.co',openModal:markup=>dialogs.push(markup),showToast:msg=>warnings.push(msg),
+    setTimeout,clearTimeout,setInterval,clearInterval,AbortController,...(fetch?{fetch}:{})});
   vm.runInContext(script,ctx);
   return {window,els,opens,requests,links,warnings,dialogs,notify:()=>serviceEvent({data:{type:'funergy-chat-open'}}),
     replaced:()=>replaced,respond:r=>stop(r),ctx};
@@ -94,4 +95,47 @@ test('SSO entry, readiness and callbacks always bypass the service worker cache'
   for (const pathname of ['/ftm-connect','/ftm-connect/','/ftm-connect/status.json','/ftm-connect/app-session.mjs','/ftm-connect/callback/?code=example']) {
     events.fetch({request:{method:'GET',url:new URL(pathname,own).href,mode:'navigate'},respondWith(){assert.fail('cached SSO path');}});
   }
+});
+
+// v1250（Codex 12/2 の事前レビュー）
+const flush = () => new Promise(r => setTimeout(r, 0));
+const flag = embed => ({ok:true,headers:{get:()=> 'application/json'},json:async()=>({version:1,embed})});
+test('v1250: a tap while the embed flag is loading opens nothing, then exactly one correct screen (slow network)',async()=>{
+  for (const desktop of [false,true]) {
+    let release, asked=0; const x=setup({desktop,fetch:()=>{asked++;return new Promise(r=>{release=r;});}});
+    x.window.chatStart();
+    const fab=x.els.get('ftm-talk-fab');
+    fab.click(); fab.click(); x.window.ftmOpenTalk();
+    assert.equal(x.opens.length,0); assert.equal(x.links.length,0); assert.equal(asked,1);
+    assert.equal(fab['aria-busy'],'true');
+    release(flag(false)); await flush(); await flush();
+    if (desktop) { assert.equal(x.opens.length,1); assert.equal(x.links.length,1); assert.equal(x.links[0].scope,'popup'); }
+    else { assert.equal(x.opens.length,0); assert.deepEqual(x.links,[{href:target,rel:'noopener noreferrer',target:'_blank',scope:'plus'}]); }
+    // 旗が決まったあとは今まで（v1249）のまま
+    fab.click(); assert.equal(desktop ? x.opens.length : x.links.length, desktop ? 1 : 2);
+  }
+});
+test('v1250: when the wait used up the tap, the browser would block a window, so offer a tap-to-open dialog instead',async()=>{
+  let release; const x=setup({desktop:true,activation:{isActive:false},fetch:()=>new Promise(r=>{release=r;})});
+  x.window.chatStart(); x.els.get('ftm-talk-fab').click();
+  release(flag(false)); await flush(); await flush();
+  assert.equal(x.opens.length,0); assert.equal(x.links.length,0); assert.equal(x.dialogs.length,1);
+});
+test('v1250: sign-out while waiting for the flag opens nothing for the next person',async()=>{
+  let release; const x=setup({desktop:true,fetch:()=>new Promise(r=>{release=r;})});
+  x.window.chatStart(); x.els.get('ftm-talk-fab').click(); x.window.chatReset();
+  release(flag(false)); await flush(); await flush();
+  assert.equal(x.opens.length,0); assert.equal(x.links.length,0); assert.equal(x.dialogs.length,0);
+});
+test('v1250: the installed app never uses the embedded window (web only), even with the pilot mark',()=>{
+  for (const capacitor of [{isNativePlatform:()=>true}]) {
+    let asked=0; const x=setup({desktop:true,pilot:true,capacitor,fetch:()=>{asked++;return new Promise(()=>{});}});
+    x.window.chatStart(); x.els.get('ftm-talk-fab').click();
+    assert.equal(asked,0); assert.equal(x.opens.length,1); assert.equal(x.links[0].scope,'popup');
+  }
+  for (const href of ['capacitor://localhost/','https://localhost/']) {
+    const x=setup({href,origin:href.slice(0,-1),pilot:true,fetch:()=>{throw Error('no fetch');}}); x.window.chatStart(); x.els.get('ftm-talk-fab').click();
+    assert.deepEqual(x.links,[{href:target,rel:'noopener noreferrer',target:'_blank',scope:'plus'}]);
+  }
+  assert.match(script,/frame-ancestors|installed\(\)/);
 });

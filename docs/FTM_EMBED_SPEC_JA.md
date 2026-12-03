@@ -21,11 +21,12 @@ Funergy＋ 側（小窓・ブリッジ・サーバー）は Claude が作りま�
 すべてのページに付けます。単体で開いたときの見た目は変わりません。
 
 ```
-Content-Security-Policy: frame-ancestors 'self' https://funergy-plus.com capacitor://localhost https://localhost
+Content-Security-Policy: frame-ancestors 'self' https://funergy-plus.com
 ```
 
-- `capacitor://localhost`・`https://localhost` は Funergy＋ のインストール版（iOS・Android・プレビュー中）。
 - これでほかのサイトからの埋め込みは止まります。
+- **今回は Web 版だけ**（2026-12-02 Codex の事前レビューの指摘 1 を受けて決めた）。PC のブラウザ・iPhone の Safari・ホーム画面に追加した Web アプリ（どれも origin は `https://funergy-plus.com`）。
+- インストール版（funergy-native：iOS は `capacitor://localhost`・Android は `https://localhost`）は入れない。いまは本番につながらないオフラインの開発版で、Funergy＋ もインストール版では小窓を使わず、`ftm-login` も Web の origin しか受けない。本番につなぐときに、正規のアプリからの本人の確かめ方と `frame-ancestors` を決めて、iPhone のアプリで Talk が開くところまで別に試す。
 
 ## 2. 小窓用の表示（embed）
 
@@ -97,7 +98,8 @@ iframe ──FTM の API（Authorization: Bearer token）──▶ FTM サーバ
 
 ## 5. 見えているか・既読
 
-- 親は、開く・たたむ・閉じる・タブを隠す・タブに戻るたびに `visibility {visible}` を送る。
+- 親は、開く・たたむ・閉じる・タブを隠す・タブに戻るたびに `visibility {visible}` を送る（変わったときだけ。FTM の `ready`・`signed-in` のあとは必ず送り直す）。
+- 親が `visible:true` を送るのは、小窓が出ていて、タブが前にあり、**会話が覆われていないとき**だけ。Funergy＋ の案内（つないでいます・つながりません・「この設定は FTM の画面で」など）が枠を覆っている、または Funergy＋ のほかの画面（確かめの小さい画面など）が会話の上に重なっているあいだは `visible:false`（2026-12-02 Codex の指摘 3。重なりは出ているあいだ 1 秒ごとに会話の真ん中で確かめる）。
 - `visible:false` のあいだは、どのルームも既読にしない。会話を開いたままでもしない。
 - `visible:true` に戻ったら、画面に出ている会話だけを既読にする。
 - 送り直し・つなぎ直しで投稿が重ならないよう、今のメッセージ ID・送り手側の ID の決まりを embed でも使う。
@@ -123,7 +125,7 @@ iframe ──FTM の API（Authorization: Bearer token）──▶ FTM サーバ
 
 - 形：`{ source:"ftm-embed", v:1, type:"...", ... }`
 - 受け取る側は `event.origin` を決まった値と完全一致で確かめる。親から来た `event.source` が `window.parent` であることも確かめる。
-  - FTM が受ける origin：`https://funergy-plus.com`・`capacitor://localhost`・`https://localhost`
+  - FTM が受ける origin：`https://funergy-plus.com` だけ（今回は Web 版だけ・§1）
   - Funergy＋ が受ける origin：`https://ftm-crew.m-kubota1984.chatgpt.site`
 - 送る側はいつも宛先の origin を書く（`'*'` は使わない）。
 
@@ -187,6 +189,8 @@ iframe ──FTM の API（Authorization: Bearer token）──▶ FTM サーバ
 - `ftm-connect/talk.json` が `{"version":1,"embed":true}` のときだけ、チャットは小窓。`false`（今）のあいだは v1249 のまま（PC は別の小さいウィンドウ、スマホは別タブ）。
 - 試し：その端末で `https://funergy-plus.com/?ftm-embed=pilot` を開くと、その端末だけ小窓になる（`?ftm-embed=off` で戻す）。FTM 側の embed ができたら、Codex と Moto さんはこれで試す。
 - FTM が 15 秒たっても `ready` を送らないときは「FTM の準備ができていません」と「FTM を開く」（別のタブ）を出す。
+- 旗（`talk.json`）を確かめているあいだ（ログイン直後・遅い回線）に押されたら、何も開かずに待ち、結果が出てから一度だけ正しい画面を開く（`true`＝小窓、`false`＝今まで）。続けて押しても 1 回。待つのは最大 8 秒（それより遅いと今まで）。押してから時間がたってブラウザが新しい窓を止める場合は、勝手に開かず「FTMでトークを開く」を押す案内を出す（2026-12-02 Codex の指摘 2）。
+- インストール版（Capacitor・`capacitor://localhost`・`https://localhost`）では、試しの印があっても小窓にしない（§1）。
 
 ### 13-2. サーバー（ftm-login の action `embed`）
 
@@ -196,3 +200,9 @@ iframe ──FTM の API（Authorization: Bearer token）──▶ FTM サーバ
 - 返すのは `{code, expires}` だけ（60 秒まで）。社員 ID・名前は返さない。
 - FTM が 404（まだ無い）なら 503 `not_ready`、断ったら 403 `unavailable_identity`。
 
+
+## 14. 完了確認の範囲（2026-12-02・Codex の事前レビューを受けて）
+
+- 依頼の完了確認 ①〜⑤ は **Web 版**で行う：PC は Chrome（と使っていれば Safari）、iPhone は Safari（ホーム画面に追加した Web アプリでも可）。どれも `https://funergy-plus.com/?ftm-embed=pilot` で小窓にしてから。
+- インストール版（funergy-native の iOS・Android）は今回の完了確認に入れない（§1）。本番につなぐ段で別に決めて試す。
+- 実機で見ること（模擬の FTM では確かめられないもの）：本物の FTM との送受信、利用者を切り替えたあとに前の人の会話・下書きが残らないこと、既読（開いて見ているあいだは付く・たたむ／タブを隠す／案内やほかの画面で会話が隠れているあいだに届いたものは未読のまま）。

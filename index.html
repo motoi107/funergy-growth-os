@@ -123288,32 +123288,37 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     } catch (_) {}
   })();
   function pilot() { try { return W.localStorage.getItem(PILOT) === '1'; } catch (_) { return false; } }
+  // 小窓は Web 版だけ（Codex 12/2 の指摘 1）。インストール版（funergy-native：iOS は capacitor://localhost・Android は https://localhost）は
+  // いまは本番につながらない開発版で、ftm-login も Web の origin しか受けない。本番につなぐときに本人の確かめ方と FTM の frame-ancestors を決めて別に試す。
+  function installed() {
+    try { if (W.Capacitor && typeof W.Capacitor.isNativePlatform === 'function' && W.Capacitor.isNativePlatform()) return true; } catch (_) {}
+    const o = W.location.origin;
+    return o === 'capacitor://localhost' || o === 'https://localhost' || W.location.protocol === 'capacitor:';
+  }
   function loadEmbedFlag() {
     if (embedOn !== null) return Promise.resolve(embedOn);
+    if (installed()) { embedOn = false; return Promise.resolve(false); }
     if (pilot()) { embedOn = true; return Promise.resolve(true); }
     if (W.location.origin !== 'https://funergy-plus.com' || typeof fetch !== 'function') { embedOn = false; return Promise.resolve(false); }
-    embedP = embedP || fetch('/ftm-connect/talk.json', {cache:'no-store', credentials:'omit', redirect:'error'})
-      .then(r => (r.ok && (r.headers.get('content-type') || '').includes('application/json')) ? r.json() : null)
-      .then(j => { embedOn = !!(j && j.version === 1 && j.embed === true); return embedOn; })
-      .catch(() => { embedOn = false; return false; })
-      .finally(() => { embedP = null; });
+    if (!embedP) {
+      // 遅い回線でも待ちすぎない（8 秒で今まで（v1249）の開き方に。押した人には結果が出てから一度だけ開く＝ftmTalkClick）
+      let ab = null, tm = null;
+      try { ab = new AbortController(); tm = setTimeout(() => ab.abort(), 8000); } catch (_) { ab = null; }
+      embedP = fetch('/ftm-connect/talk.json', ab ? {cache:'no-store', credentials:'omit', redirect:'error', signal:ab.signal} : {cache:'no-store', credentials:'omit', redirect:'error'})
+        .then(r => (r.ok && (r.headers.get('content-type') || '').includes('application/json')) ? r.json() : null)
+        .then(j => { embedOn = !!(j && j.version === 1 && j.embed === true); return embedOn; })
+        .catch(() => { embedOn = false; return false; })
+        .finally(() => { if (tm) clearTimeout(tm); embedP = null; });
+    }
     return embedP;
   }
 
-  // A mobile anchor keeps the current page in its tab. On a computer request
-  // a compact, separate window. A blocked popup falls through to the anchor.
-  W.ftmTalkClick = function (event) {
-    if (embedOn === true && personal()) {
-      if (event && event.preventDefault) event.preventDefault();
-      const pr = D.getElementById('ftm-talk-prompt'); if (pr) { try { pr.close(); } catch (_) {} }
-      panelShow(); return false;
-    }
-    if (event.button > 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-        !W.matchMedia('(min-width: 821px) and (pointer: fine)').matches) return true;
-    if (popup && !popup.closed) { popup.focus(); return false; }
+  // 新しい小さいウィンドウ（今まで・PC）。開けたら true（止められたら false）
+  function openPopup() {
+    if (popup && !popup.closed) { popup.focus(); return true; }
     try {
       popup = W.open('about:blank', '_blank', 'popup,width=450,height=720,resizable=yes,scrollbars=yes');
-      if (!popup) return true;
+      if (!popup) return false;
       popup.opener = null;
       const link = popup.document.createElement('a');
       link.href = talk;
@@ -123321,12 +123326,58 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       link.referrerPolicy = 'no-referrer';
       popup.document.body.appendChild(link);
       link.click();
-      return false;
+      return true;
     } catch (_) {
       if (popup) { try { popup.close(); } catch (_) {} }
       popup = null;
-      return true;
+      return false;
     }
+  }
+  function wideClick(event) {
+    if (!event || event.button > 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+    try { return !!W.matchMedia('(min-width: 821px) and (pointer: fine)').matches; } catch (_) { return false; }
+  }
+  function closePrompt() { const pr = D.getElementById('ftm-talk-prompt'); if (pr) { try { pr.close(); } catch (_) {} } }
+  // 待ったあとに今までの開き方（旗が false）。押してから時間がたつとブラウザが新しい窓を止めるので、そのときは押して開く案内
+  function lateOld(wide) {
+    const ua = W.navigator && W.navigator.userActivation;
+    if (ua && ua.isActive === false) { alertLink(); return; }
+    if (wide) { if (!openPopup()) alertLink(); return; }
+    const a = D.createElement('a');
+    a.href = talk; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    (D.body || D.documentElement).appendChild(a); a.click(); a.remove();
+  }
+  let pending = false;
+  function fabBusy(on) {
+    const fab = D.getElementById('ftm-talk-fab'); if (!fab) return;
+    if (on) { fab.setAttribute('aria-busy', 'true'); fab.style.opacity = '.7'; } else { fab.removeAttribute('aria-busy'); fab.style.opacity = ''; }
+  }
+
+  // A mobile anchor keeps the current page in its tab. On a computer request
+  // a compact, separate window. A blocked popup falls through to the anchor.
+  W.ftmTalkClick = function (event) {
+    if (embedOn === null && personal()) {
+      // Codex 12/2 の指摘 2：小窓を使うかを確かめているあいだに押されたら、ここでは何も開かない。
+      // 結果が出てから一度だけ正しい画面（小窓／今までの開き方）を開く（続けて押しても 1 回）。
+      if (event && event.preventDefault) event.preventDefault();
+      if (pending) return false;
+      pending = true; fabBusy(true);
+      const ep = epoch, who = owner(), wide = wideClick(event);
+      const slow = setTimeout(() => { if (pending && typeof showToast === 'function') showToast(t('チャットを準備しています…', 'Preparing chat…')); }, 700);
+      loadEmbedFlag().then(on => {
+        pending = false; clearTimeout(slow); fabBusy(false);
+        if (ep !== epoch || who !== owner() || !personal()) return;   // 待つあいだにログアウト・人の切り替え
+        if (on) { closePrompt(); css(); fabPaint(); panelShow(); } else lateOld(wide);
+      });
+      return false;
+    }
+    if (embedOn === true && personal()) {
+      if (event && event.preventDefault) event.preventDefault();
+      closePrompt();
+      panelShow(); return false;
+    }
+    if (!wideClick(event)) return true;
+    return !openPopup();
   };
   function openTalk() {
     if (!personal()) return;
@@ -123340,7 +123391,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
 
   /* ---------- 小窓（PC：右下 440×660・動かす・大きさ・たたむ・前面に固定／スマホ：下から 58%・広げる・下へ引いてたたむ） ---------- */
   const P = { el:null, frame:null, owner:null, shown:false, mode:'panel', full:false, big:false, pinned:false, geo:null,
-    unread:0, signedIn:false, nonce:'', asking:false, readyT:null, note:'', gen:0 };
+    unread:0, signedIn:false, nonce:'', asking:false, readyT:null, note:'', gen:0, vis:null, watchT:null };
   function css() {
     if (D.getElementById('ftm-panel-css') || typeof D.createElement !== 'function') return;
     const s = D.createElement('style'); s.id = 'ftm-panel-css';
@@ -123432,11 +123483,12 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   function setNote(kind) {
     P.note = kind || '';
     const n = P.el && P.el.querySelector('.ftm-pnote'); if (!n) return;
-    if (!P.note) { n.hidden = true; n.innerHTML = ''; return; }
+    if (!P.note) { n.hidden = true; n.innerHTML = ''; vis(); return; }
     n.innerHTML = noteHtml(P.note); n.hidden = false;
+    vis();   // 案内が会話を覆うあいだは「見えていない」（Codex 12/2 の指摘 3）
   }
   // 人（名前と社員）で決める。FTM で入った人の印は数分ごとに作り直すので、印では比べない
-  function owner() { let id = ''; try { id = (typeof loginPerson !== 'undefined' && loginPerson && loginPerson.id) ? String(loginPerson.id) : ''; } catch (_) {} return String(curUserName || '') + '|' + id; }
+  function owner() { let id = ''; try { id = (typeof loginPerson !== 'undefined' && loginPerson && loginPerson.id) ? String(loginPerson.id) : ''; } catch (_) {} return String((typeof curUserName !== 'undefined' && curUserName) || '') + '|' + id; }
   function build() {
     css();
     const el = D.createElement('div');
@@ -123453,7 +123505,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     el.querySelector('.ftm-pbar').addEventListener('pointerdown', barDown);
     el.querySelector('.ftm-prz').addEventListener('pointerdown', rzDown);
     (D.body || D.documentElement).appendChild(el);
-    Object.assign(P, { el:el, frame:fr, owner:owner(), signedIn:false, unread:0, nonce:'', asking:false, note:'', gen:P.gen + 1, pinned:!!prefGet().pinned });
+    Object.assign(P, { el:el, frame:fr, owner:owner(), signedIn:false, unread:0, nonce:'', asking:false, note:'', gen:P.gen + 1, pinned:!!prefGet().pinned, vis:null });
     setNote('wait');
     clearTimeout(P.readyT);
     const g = P.gen;
@@ -123461,9 +123513,10 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   }
   function destroy() {
     if (P.readyT) clearTimeout(P.readyT);
+    if (P.watchT) { clearInterval(P.watchT); P.watchT = null; }
     if (P.frame) post('logout', {});
     if (P.el) P.el.remove();
-    Object.assign(P, { el:null, frame:null, owner:null, shown:false, full:false, big:false, unread:0, signedIn:false, nonce:'', asking:false, note:'', gen:P.gen + 1 });
+    Object.assign(P, { el:null, frame:null, owner:null, shown:false, full:false, big:false, unread:0, signedIn:false, nonce:'', asking:false, note:'', gen:P.gen + 1, vis:null });
     fabPaint();
   }
   function panelShow() {
@@ -123542,13 +123595,38 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     applyGeo();
   });
   if (W.visualViewport) { W.visualViewport.addEventListener('resize', fitVV); W.visualViewport.addEventListener('scroll', fitVV); }
-  if (typeof D.addEventListener === 'function') D.addEventListener('visibilitychange', vis);
+  if (typeof D.addEventListener === 'function') D.addEventListener('visibilitychange', () => vis());
 
   /* ---------- FTM とのやりとり（docs/FTM_EMBED_SPEC_JA.md の 9） ---------- */
   function post(type, extra) {
     try { if (P.frame && P.frame.contentWindow) P.frame.contentWindow.postMessage(Object.assign({ source:'ftm-embed', v:1, type:type }, extra || {}), FTM); } catch (_) {}
   }
-  function vis() { if (P.frame) post('visibility', { visible:!!(P.shown && D.visibilityState !== 'hidden') }); }
+  // 「見えている」＝小窓が出ていて、タブが前にあり、Funergy＋ の案内（つないでいます・つながりません・FTM の画面で など）が
+  // 会話を覆っておらず、ほかの画面（確かめの小さい画面など）が会話の上に重なっていないとき（Codex 12/2 の指摘 3）。
+  // 重なりは会話の真ん中の 1 点で確かめる。わからないときは「見えていない」（既読を付けないほう）にする。
+  function seen() {
+    if (!P.frame || !P.el || !P.shown || P.note || D.visibilityState === 'hidden') return false;
+    if (typeof D.elementFromPoint !== 'function') return true;
+    try {
+      const r = P.frame.getBoundingClientRect();
+      if (!(r.width > 1 && r.height > 1)) return false;
+      return D.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === P.frame;
+    } catch (_) { return false; }
+  }
+  // 出ているあいだだけ 1 秒ごとに重なりを確かめる（変わったときだけ知らせる）
+  function watch() {
+    const on = !!(P.frame && P.shown && D.visibilityState !== 'hidden' && typeof setInterval === 'function');
+    if (on && !P.watchT) P.watchT = setInterval(() => vis(false), 1000);
+    else if (!on && P.watchT) { clearInterval(P.watchT); P.watchT = null; }
+  }
+  function vis(force) {
+    watch();
+    if (!P.frame) return;
+    const v = seen();
+    if (!force && v === P.vis) return;
+    P.vis = v;
+    post('visibility', { visible:v });
+  }
   function rnd() {
     const a = new Uint8Array(32); W.crypto.getRandomValues(a);
     let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
@@ -123576,8 +123654,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (e.origin !== FTM || !P.frame || e.source !== P.frame.contentWindow) return;
     const m = e.data;
     if (!m || typeof m !== 'object' || m.source !== 'ftm-embed' || m.v !== 1 || typeof m.type !== 'string') return;
-    if (m.type === 'ready' || m.type === 'need-code') { if (P.note === 'notready') setNote('wait'); askCode(); vis(); }
-    else if (m.type === 'signed-in') { P.signedIn = true; clearTimeout(P.readyT); if (P.note === 'wait' || P.note === 'notready' || P.note === 'offline') setNote(''); vis(); }
+    if (m.type === 'ready' || m.type === 'need-code') { if (P.note === 'notready') setNote('wait'); askCode(); vis(true); }
+    else if (m.type === 'signed-in') { P.signedIn = true; clearTimeout(P.readyT); if (P.note === 'wait' || P.note === 'notready' || P.note === 'offline') setNote(''); vis(true); }
     else if (m.type === 'unread') { const n = Number(m.rooms); P.unread = Number.isInteger(n) && n >= 0 && n < 100000 ? n : 0; fabPaint(); }
     else if (m.type === 'close') panelHide(false);
     else if (m.type === 'size') {

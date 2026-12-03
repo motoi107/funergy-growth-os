@@ -34,7 +34,7 @@ await fetch(APP.replace(/\/$/, '') + '/__reset').catch(() => {});
 function ftmPage(mode) {
   return `<!doctype html><meta charset="utf-8"><title>FTM</title><body style="margin:0;font:14px sans-serif;background:#fbf7f0">
 <div id="who">-</div><textarea id="msg" aria-label="msg"></textarea><button id="send">送信</button>
-<button id="moment">Moment</button><button id="talk">Talk</button><button id="back">Funergy+に戻る</button>
+<button id="moment">Moment</button><button id="talk">Talk</button><button id="back">Funergy+に戻る</button><button id="top">通知設定</button>
 <script>
 const q=new URLSearchParams(location.search), embed=q.get('embed')==='1' && window.top!==window;
 window.__got=[]; window.__href=location.href;
@@ -46,6 +46,7 @@ window.addEventListener('message',e=>{ const m=e.data; if(!m||m.source!=='ftm-em
 document.getElementById('moment').onclick=()=>send('size',{want:'expand'});
 document.getElementById('talk').onclick=()=>send('size',{want:'normal'});
 document.getElementById('back').onclick=()=>send('close');
+document.getElementById('top').onclick=()=>send('open-top');
 ${mode === 'silent' ? '' : "if(embed) send('ready',{need:'code'});"}
 </script></body>`;
 }
@@ -53,10 +54,27 @@ ${mode === 'silent' ? '' : "if(embed) send('ready',{need:'code'});"}
 let devN = 0;
 async function device(tag, opts = {}) {
   const dir = '/tmp/ftm/profile-panel-' + tag + '-' + (++devN); fs.rmSync(dir, { recursive: true, force: true });
-  const o = { headless: true, args: ARGS, ignoreHTTPSErrors: true, viewport: opts.vp || { width: 1366, height: 900 }, locale: 'ja-JP', timezoneId: 'Pacific/Honolulu' };
+  // 本物の origin（公開のサイト）から手元の模擬サーバー（127.0.0.1）を呼ぶので、Chromium のローカルネットワークの止めを外す（試験の中だけ）
+  const o = { headless: true, args: opts.site ? ARGS.concat(['--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults']) : ARGS, ignoreHTTPSErrors: true, viewport: opts.vp || { width: 1366, height: 900 }, locale: 'ja-JP', timezoneId: 'Pacific/Honolulu' };
   if (opts.mobile) Object.assign(o, { isMobile: true, hasTouch: true, deviceScaleFactor: 2, viewport: { width: 390, height: 844 } });
+  if (opts.site) o.serviceWorkers = 'block';
   const ctx = await chromium.launchPersistentContext(dir, o);
-  const hits = { ftm: [], login: [] };
+  const hits = { ftm: [], login: [], flag: [], popups: 0 };
+  ctx.on('page', () => { hits.popups++; });
+  if (opts.init) await ctx.addInitScript(opts.init);
+  if (opts.site) {
+    // 本物と同じ origin（https://funergy-plus.com）で開く：中身は手元の模擬サーバー。talk.json だけ遅らせて返す（遅い回線）
+    await ctx.route('https://funergy-plus.com/**', async r => {
+      const u = new URL(r.request().url());
+      if (u.pathname === '/ftm-connect/talk.json') {
+        hits.flag.push(Date.now());
+        await sleep(opts.site.delay);
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, embed: opts.site.embed }) });
+      }
+      const resp = await r.fetch({ url: APP.replace(/\/$/, '') + u.pathname + u.search });
+      return r.fulfill({ response: resp });
+    });
+  }
   const st = { mode: opts.ftmMode || 'talk', loginAnswer: opts.loginAnswer || { status: 200 } };
   await ctx.route(FTM + '/**', r => { hits.ftm.push(r.request().url()); r.fulfill({ status: 200, contentType: 'text/html', body: ftmPage(st.mode) }); });
   await ctx.route('https://tgbhgxzehzeouopklhje.supabase.co/functions/v1/ftm-login', async r => {
@@ -71,8 +89,9 @@ async function device(tag, opts = {}) {
   const page = ctx.pages()[0] || await ctx.newPage();
   page.on('pageerror', e => allErrors.push(tag + ': ' + String(e.message || e).slice(0, 300)));
   page.on('dialog', d => d.accept().catch(() => {}));
-  await page.goto(APP + (opts.query === undefined ? '?ftm-embed=pilot' : opts.query));
+  await page.goto((opts.site ? 'https://funergy-plus.com/' : APP) + (opts.query === undefined ? '?ftm-embed=pilot' : opts.query));
   await page.waitForFunction(() => document.querySelectorAll('#login-store-grid .store-btn').length > 2, null, { timeout: 120000 });
+  hits.popups = 0;
   return { ctx, page, hits, st };
 }
 async function login(page, w) {
@@ -115,6 +134,7 @@ const panel = page => page.evaluate(() => { const el = document.getElementById('
 const frameOf = page => page.frames().find(f => f.url().startsWith(FTM));
 // 枠の中のボタンを押す（PC は body に zoom:1.1 が掛かっていて、Playwright の位置の計算が枠の中で合わないため、DOM で押す）
 const tapIn = (page, sel) => frameOf(page).evaluate(s => document.querySelector(s).click(), sel);
+const lastVis = async page => { const g = await frameOf(page).evaluate(() => window.__got.filter(m => m.type === 'visibility').map(m => m.visible)); return { last: g[g.length - 1], n: g.length }; };
 const fab = page => page.evaluate(() => { const f = document.getElementById('ftm-talk-fab'); return f ? { shown: !!f.offsetParent, text: f.textContent.trim(), href: f.getAttribute('href') } : null; });
 
 try {
@@ -147,6 +167,24 @@ try {
     ok('② 見えていることを知らせる（visibility true）', got.some(m => m.type === 'visibility' && m.visible === true), got.map(m => m.type));
     ok('つないでいます… の表示は消える', p.note === '' , p.note);
     await shot(page, 'pc-open');
+    // Codex 12/2 の指摘 3：案内やほかの画面が会話を覆うあいだは「見えていない」・戻ると「見えている」
+    let v = await lastVis(page);
+    ok('指摘3：開いて会話が見えている：最後の知らせは visible true', v.last === true, v);
+    await tapIn(page, '#top'); await sleep(300);
+    v = await lastVis(page);
+    ok('指摘3：「この設定は FTM の画面で」の案内で会話が隠れる → visible false', (await panel(page)).st.note === 'top' && v.last === false, v);
+    await page.click('#ftm-panel .ftm-pnote [data-act="note0"]'); await sleep(300);
+    v = await lastVis(page);
+    ok('指摘3：案内を閉じて会話が見える → visible true', (await panel(page)).st.note === '' && v.last === true, v);
+    await page.evaluate(() => openModal('<p>確かめの画面（試験）</p>')); await sleep(1600);
+    v = await lastVis(page);
+    ok('指摘3：Funergy＋ のほかの画面が小窓の上に重なる → visible false（1 秒ごとの確かめ）', v.last === false, v);
+    await page.evaluate(() => closeModalDirect()); await sleep(1600);
+    const v2 = await lastVis(page);
+    ok('指摘3：重なりが消える → visible true', v2.last === true, v2);
+    await sleep(2500);
+    const v3 = await lastVis(page);
+    ok('指摘3：変わらないあいだは知らせを繰り返さない', v3.n === v2.n, { before: v2.n, after: v3.n });
     // 開いたまま後ろの業務の入力欄に打てる
     await page.click('#' + d.id, { position: { x: 5, y: 5 } }).catch(() => {});
     await page.evaluate(id => { const el = document.getElementById(id); el.focus(); }, d.id);
@@ -279,6 +317,60 @@ try {
     await login(page, who(L.crew));
     const f = await fab(page);
     ok('旗が無いとき（talk.json の embed:false・試しの印なし）は今まで（v1249）の「FTM Talk」のまま', f && /FTM Talk/.test(f.text) && !(await page.$('#ftm-panel')) && hits.ftm.length === 0, f);
+    await ctx.close();
+  }
+  /* ---------------- Codex 12/2 の指摘 2：旗の確かめ中（遅い回線）の最初のタップ ---------------- */
+  {
+    const { ctx, page, hits } = await device('slow-on', { site: { delay: 3000, embed: true }, query: '' });
+    await login(page, who(L.crew));
+    const t0 = await page.evaluate(() => window.ftmPanel.state().shown);
+    await page.click('#ftm-talk-fab'); await page.click('#ftm-talk-fab');
+    await sleep(200);
+    const mid = await page.evaluate(() => ({ panel: !!document.getElementById('ftm-panel'), busy: (document.getElementById('ftm-talk-fab') || {}).getAttribute?.('aria-busy') || null }));
+    ok('指摘2：遅い回線：旗を確かめているあいだに押しても、別ウィンドウも小窓もまだ開かない', !t0 && !mid.panel && hits.popups === 0 && hits.flag.length === 1 && mid.busy === 'true', { mid, popups: hits.popups, flag: hits.flag.length });
+    await page.waitForFunction(() => window.ftmPanel.state().signedIn, null, { timeout: 20000 });
+    await sleep(500);
+    const p = await panel(page);
+    ok('指摘2：旗が embed:true で返ると、一度だけ小窓（別ウィンドウは開かない・FTM の読み込みと本人の確かめは 1 回）', !p.hidden && hits.popups === 0 && ctx.pages().length === 1 && hits.ftm.length === 1 && hits.login.length === 1 && page.url().startsWith('https://funergy-plus.com/'), { popups: hits.popups, pages: ctx.pages().length, ftm: hits.ftm.length, login: hits.login.length });
+    const f = await fab(page);
+    ok('指摘2：その後のボタンは「チャット」（小窓）', f && /チャット/.test(f.text), f);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, hits } = await device('slow-off', { site: { delay: 3000, embed: false }, query: '' });
+    await login(page, who(L.crew));
+    await page.click('#ftm-talk-fab'); await page.click('#ftm-talk-fab');
+    await sleep(200);
+    const before = hits.popups;
+    await sleep(3500);
+    ok('指摘2：旗が embed:false で返ると、今まで（v1249）の別の小さいウィンドウを一度だけ（2 回押しても 1 つ）', before === 0 && hits.popups === 1 && !(await page.$('#ftm-panel')) && hits.login.length === 0, { before, popups: hits.popups, login: hits.login.length });
+    await ctx.close();
+  }
+  {
+    const { ctx, page, hits } = await device('slow-late', { site: { delay: 6500, embed: false }, query: '' });
+    await login(page, who(L.crew));
+    await page.click('#ftm-talk-fab');
+    await sleep(7200);
+    const dlg = await page.evaluate(() => { const d = document.getElementById('ftm-talk-prompt'); return d ? { open: d.open, link: (d.querySelector('a') || {}).href || '' } : null; });
+    ok('指摘2：とても遅いとき（押してから 5 秒より後）は、勝手に窓を開かず「FTMでトークを開く」を押す案内', hits.popups === 0 && dlg && dlg.open && dlg.link.startsWith(FTM), { popups: hits.popups, dlg });
+    await ctx.close();
+  }
+  {
+    const { ctx, page, hits } = await device('slow-phone', { mobile: true, site: { delay: 3000, embed: true }, query: '' });
+    await login(page, who(L.crew));
+    await page.tap('#ftm-talk-fab');
+    await page.waitForFunction(() => window.ftmPanel && window.ftmPanel.state().signedIn, null, { timeout: 20000 });
+    const p = await panel(page);
+    ok('指摘2：スマホも同じ：遅い回線の最初のタップで別タブを開かず、旗のあとに手前のパネル', !p.hidden && p.st.mode === 'sheet' && hits.popups === 0 && ctx.pages().length === 1, { popups: hits.popups, mode: p.st.mode });
+    await ctx.close();
+  }
+  /* ---------------- Codex 12/2 の指摘 1：インストール版では小窓にしない（Web 版だけ） ---------------- */
+  {
+    const { ctx, page, hits } = await device('installed', { init: 'window.Capacitor = { isNativePlatform: () => true };' });
+    await login(page, who(L.crew));
+    const f = await fab(page);
+    await page.click('#ftm-talk-fab'); await sleep(800);
+    ok('指摘1：インストール版（Capacitor）は試しの印があっても小窓にしない（今まで（v1249）の開き方・ftm-login に頼まない）', f && /FTM Talk/.test(f.text) && !(await page.$('#ftm-panel')) && hits.login.length === 0 && hits.ftm.length <= 1, { fab: f, login: hits.login.length, popups: hits.popups });
     await ctx.close();
   }
 } catch (e) { ok('例外なく最後まで', false, String(e && e.stack || e).slice(0, 600)); }
