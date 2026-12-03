@@ -66,8 +66,8 @@ async function device(tag, opts = {}) {
     // 本物と同じ origin（https://funergy-plus.com）で開く：中身は手元の模擬サーバー。talk.json だけ遅らせて返す（遅い回線）
     await ctx.route('https://funergy-plus.com/**', async r => {
       const u = new URL(r.request().url());
-      if (u.pathname === '/ftm-connect/talk.json') {
-        hits.flag.push(Date.now());
+      if (u.pathname === '/ftm-connect/talk.json') hits.flag.push(Date.now());
+      if (u.pathname === '/ftm-connect/talk.json' && !opts.site.real) {
         await sleep(opts.site.delay);
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, embed: opts.site.embed }) });
       }
@@ -363,6 +363,32 @@ try {
     const p = await panel(page);
     ok('指摘2：スマホも同じ：遅い回線の最初のタップで別タブを開かず、旗のあとに手前のパネル', !p.hidden && p.st.mode === 'sheet' && hits.popups === 0 && ctx.pages().length === 1, { popups: hits.popups, mode: p.st.mode });
     await ctx.close();
+  }
+  /* ---------------- 全員に公開（リポジトリの ftm-connect/talk.json をそのまま配る・試しの印なし） ---------------- */
+  if (process.env.REAL_FLAG === '1') {
+    const flag = JSON.parse(fs.readFileSync(new URL('../../ftm-connect/talk.json', import.meta.url), 'utf8'));
+    ok('公開：リポジトリの talk.json は {"version":1,"embed":true}', flag.version === 1 && flag.embed === true, flag);
+    {
+      const { ctx, page, hits } = await device('rollout', { site: { real: true }, query: '' });
+      const pil = await page.evaluate(() => localStorage.getItem('_ftm_embed_pilot'));
+      await login(page, who(L.crew));
+      await page.click('#ftm-talk-fab');
+      await page.waitForFunction(() => window.ftmPanel && window.ftmPanel.state().signedIn, null, { timeout: 20000 });
+      const p = await panel(page);
+      ok('公開：試しの印を一度も付けていないブラウザで、通常の URL から個人ログイン →「チャット」を押すだけで小窓', pil === null && !p.hidden && hits.popups === 0 && ctx.pages().length === 1 && hits.login.length === 1 && page.url().startsWith('https://funergy-plus.com/'), { pilot: pil, popups: hits.popups, login: hits.login.length });
+      await page.evaluate(() => { window.curStoreLogin = true; chatReset(); chatStart(); try { window.ftmOpenTalk(); } catch (e) {} });
+      await sleep(800);
+      const st = await page.evaluate(() => ({ fab: !!document.getElementById('ftm-talk-fab'), panel: !!document.getElementById('ftm-panel') }));
+      ok('公開：店舗の共用ログインはボタンも小窓も出さない（今まで）', !st.fab && !st.panel, st);
+      await ctx.close();
+    }
+    {
+      const { ctx, page, hits } = await device('rollout-installed', { site: { real: true }, query: '', init: 'window.Capacitor = { isNativePlatform: () => true };' });
+      await login(page, who(L.crew));
+      const f = await fab(page);
+      ok('公開：インストール版（Capacitor）は今まで（talk.json が true でも小窓にしない・talk.json を読まない）', f && /FTM Talk/.test(f.text) && hits.flag.length === 0, { fab: f, flag: hits.flag.length });
+      await ctx.close();
+    }
   }
   /* ---------------- Codex 12/2 の指摘 1：インストール版では小窓にしない（Web 版だけ） ---------------- */
   {
