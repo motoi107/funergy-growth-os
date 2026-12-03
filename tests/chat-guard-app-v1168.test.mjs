@@ -259,7 +259,9 @@ test('the service worker shows only the fixed text (never the pushed data), grou
   assert.match(push, /tag: 'funergy-chat'/);
   assert.doesNotMatch(push, /e\.data|\.json\(\)|\.text\(\)/, 'the pushed data is not read');
   const click = sw.slice(sw.indexOf("addEventListener('notificationclick'"));
-  assert.match(click, /funergy-chat-open/); assert.match(click, /\?chat=1/);
+  /* v1249（FTM Talk への切り替え・PR #254）：前のチャットの知らせを押すと FTM の Talk を開く（社員・申請・会話の ID は渡さない） */
+  assert.match(click, /clients\.openWindow\('https:\/\/ftm-crew\.m-kubota1984\.chatgpt\.site\/\?from=funergy-plus#talk'\)/);
+  assert.doesNotMatch(click, /funergy-chat-open|\?chat=1|postMessage/);
   assert.ok(Number((/const SW_BUILD = '(\d+)'/.exec(sw) || [])[1]) >= 1168, 'the service worker is 1168 or later');
 });
 

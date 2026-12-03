@@ -7,7 +7,7 @@
    - waiting 状態の SW は、index.html から SKIP_WAITING を受けたときだけ有効化する（勝手に切り替えて
      入力中データを飛ばさない。ユーザーがバナーで「更新」を押したときだけ切り替わる）。
    SW を差し替えるときは SW_BUILD を上げること。 */
-const SW_BUILD = '1248';                     // ← index.html の APP_VERSION と揃える
+const SW_BUILD = '1249';                     // ← index.html の APP_VERSION と揃える
 const CACHE = 'funergy-os-' + SW_BUILD;
 const CORE = [
   './',
@@ -55,6 +55,8 @@ self.addEventListener('fetch', (e) => {
 
   let url;
   try { url = new URL(req.url); } catch (_) { return; }
+  // The sign-in callback, launch code and its readiness marker never belong in the PWA cache.
+  if (url.origin === location.origin && (url.pathname === '/ftm-connect' || url.pathname.startsWith('/ftm-connect/'))) return;
 
   const isNav = req.mode === 'navigate' ||
     (url.origin === location.origin && /\/(index\.html)?$/.test(url.pathname));
@@ -109,17 +111,10 @@ self.addEventListener('push', (e) => {
     data: { chat: 1 }
   }));
 });
-/* 押したら：開いているアプリがあれば前に出して「新しいメッセージのある会話を開いて」と伝える。無ければ ?chat=1 で開く（ログインのあと開く） */
-self.addEventListener('notificationclick', (e) => {
-  e.notification.close();
-  const url = new URL('./?chat=1', self.registration.scope).href;
-  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cl) => {
-    for (const c of cl) {
-      if ('focus' in c) {
-        try { c.postMessage({ type: 'funergy-chat-open' }); } catch (_) {}
-        return c.focus();
-      }
-    }
-    if (clients.openWindow) return clients.openWindow(url);
-  }));
+/* Previously delivered chat notifications now lead directly to FTM. No request,
+   employee or conversation identifier is forwarded and the work tab stays open. */
+self.addEventListener('notificationclick', (event) => {
+  if (event.notification.tag !== 'funergy-chat' && event.notification.data?.chat !== 1) return;
+  event.notification.close();
+  event.waitUntil(clients.openWindow('https://ftm-crew.m-kubota1984.chatgpt.site/?from=funergy-plus#talk'));
 });
