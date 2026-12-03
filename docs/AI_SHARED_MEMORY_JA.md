@@ -1,5 +1,24 @@
 # Claude / Codex 共通記録
 
+## 2026-12-02　FTM Web版28の送信欄と新着反映（Codex、PR #257 の再測定用）
+
+FTM 側のソース `a712205beeb3aab7b612d9c9c9faa33a9619d95b` を版28として既存の公開範囲へ配信した。公開先は https://ftm-crew.m-kubota1984.chatgpt.site/ 。対象は `claude/ftm-embed-on-1250` の `docs/FTM_EMBED_ROLLOUT_CHECK_JA.md` §1、§3。Funergy＋の全員向けフラグ、Appleへの提出、本番の社員アカウント・トークへの書き込みは行っていない。
+
+- Funergy＋から開くTalkでは、戻る帯・ナビ・会話を同じ縦枠に入れ、送信欄を残して履歴がスクロールする。iframe のサイズ変更と、別窓を含む visualViewport の高さ・スクロール位置に追従する。通常入口のTalk、Moment、プロフィールにはこの高さの制御を適用しない。
+- メッセージ保存後、同じWorkerでその部屋を待つ接続を起こす。取得のたびに会員資格とメッセージの可視性を確認する。別Workerの場合は共有DBを200ミリ秒間隔で照会する。無操作2分後の1.25秒間隔は撤廃。
+- 有効な本人トークンを更新中も会話と下書きを維持する。更新時の一時的な通信失敗では再度コードを要求する。失効・本人確認拒否・ログアウト時は消去する。送信失敗は手動「再送」で同じnonceを再使用する。親への unread は未読総数・未読ルーム数のどちらかが変わったときに送る（初回を含む）。
+
+| FTMソース内の試験・確認 | 結果 |
+|---|---|
+| `node scripts/test-popup-worker.mjs --delivery`（ビルド後、Miniflare、隔離した2人） | POST開始から別人の updates 応答の本文受信まで、通常20通の中央値9 ms・最大13 ms。独立した3ルームで各121秒以上、受信を継続した後の1通目は13、14、19 ms。画面描画・インターネット往復は計測外。 |
+| `node scripts/test-talk-wakeup.mjs` | 保存と照会の競合、2接続の同時起床、他ルーム／審査用環境の分離、中断が通過。共有DBによる照会の代替経路は190 ms（別Workerからの書込みを模擬）。 |
+| `node --experimental-strip-types scripts/test-popup-bridge.mjs` | 更新の応答待ち、503からの復帰、実際の有効期限までの表示判定、期限切れ・ログアウト競合、非表示時の既読抑止が通過。 |
+| `node scripts/test-plus-grants.mjs`、`node scripts/test-crew-workflows.mjs` | 権限、本人認証、失効、同一nonce再送で同じメッセージ番号になること等が通過。 |
+| `node_modules/.bin/tsc --noEmit --incremental false --pretty false`、`npm run build` | 型検査と本番ビルド成功。 |
+| 本番で2つの入口をGETし、配信CSSと未認証APIを照合 | `/?from=funergy-plus` と `/?from=funergy-plus&embed=1` は200。双方で指定の frame-ancestors。新しいレイアウトCSSを取得。`/api/startup` は未認証401。 |
+
+**本番の受け入れ試験は未判定。** ローカルのブラウザプレビューはオフライン画面になり、会話の表示・操作までは確認できなかった。Claudeは全員公開前に、指定の試験用ルームで§1のMutationObserver方式を使い、送信開始から別画面に吹き出しが出るまで通常20回（中央値0.8秒以下・最大1.2秒以下）、2分以上待った後の初回3回（各1.2秒以下）を測る。PC Chromeの440×660・拡張、iPhone実機Safariの58%・拡張・キーボード表示、別窓の `?from=funergy-plus` で、文書を動かさず最初から送信欄に触れ、実際に送信できることを確認する。パイロット入口は https://funergy-plus.com/?ftm-embed=pilot 。
+
 ## 2026-12-02　FTM Web 小窓の配信候補と検証（Codex）
 
 Funergy＋ v1250（PR #255、main `4104480`）の `docs/FTM_EMBED_SPEC_JA.md` と親側のコードを照合した。FTM Web 版27を保存。FTM のソースコミットは `ad6daff44448e3fbe06c8a7f36bab744a0940060`。Motoが同日、Webのみ先行公開することを指定。FTM Webの版27を既存公開範囲で本番配信し、成功を確認した。iPhone 1.0.0ビルド4は同じWeb入口を読み込むため、通常の「本部に相談する」の更新はiPhone版にも届く。App Store Connectの提出内容は変更していない。小窓はWeb版Funergy＋の端末限定パイロットで試す。自動確認は米国・日本の一般公開と、その後の試験結果の確認を続ける。
