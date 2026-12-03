@@ -2898,3 +2898,33 @@ test('Drive scan compares a page without touching matching rows and preserves un
     assert.deepEqual(acl, [{anon:false,staff:false,worker:true}]);
   } finally { await E.pg.close(); }
 });
+
+test('Drive scan falls back only when its own comparison RPC is missing', async (t) => {
+  for (const [code, message, fallback] of [
+    ['PGRST202', 'Could not find the function public.invoice_scan_unchanged(p)', true],
+    ['42883', 'function public.invoice_scan_unchanged(jsonb) does not exist', true],
+    ['42883', 'function other_dependency(jsonb) does not exist', false],
+    ['57014', 'statement timeout in invoice_scan_unchanged', false],
+  ]) {
+    await t.test(code + ' ' + message, async () => {
+      const E = await setup();
+      try {
+        const ids = [1, 2, 3].map(n => E.drive.file('scan-' + n + '.pdf', pdf('test' + n), 'U6'));
+        const calls = [];
+        const rpc = E.db.rpc;
+        E.db.rpc = async (name, p) => {
+          if (name === 'invoice_scan_unchanged') {
+            calls.push('compare');
+            throw Object.assign(new Error(message), {code});
+          }
+          if (name === 'invoice_file_seen') calls.push(p.drive_file_id);
+          return rpc(name, p);
+        };
+        await E.worker();
+        assert.deepEqual(calls, fallback ? ['compare', ...ids] : ['compare']);
+        const [scan] = await E.q("select ok from invoice_runs where kind='scan' and store_id='F06' order by id desc limit 1");
+        assert.equal(scan.ok, fallback);
+      } finally { await E.pg.close(); }
+    });
+  }
+});

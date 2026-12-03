@@ -20,7 +20,7 @@ const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-precheck.s
   'supabase/migrations/20261029100000_invoice_purchase_posted.sql', 'db/invoice-purchase-posted-revert.sql', 'db/invoice-purchase-posted-compare.sql',
   'supabase/migrations/20261101100000_invoice_vendor_seed_skip_deleted.sql',
   'supabase/migrations/20261103090000_invoice_price_compare.sql', 'tests/invoice-price-compare.test.mjs', 'tests/purchase-price-ui.test.mjs',
-  'supabase/migrations/20261203211108_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203211812_invoice_drive_id_projection.sql',
+  'supabase/migrations/20261203211532_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203212104_invoice_drive_id_projection.sql',
   'supabase/migrations/20261216090000_invoice_qb_reconcile.sql', 'tests/invoice-qb-reconcile.test.mjs', 'tests/invoice-qb-reconcile-ui.test.mjs'];
 
 function run(mutations, testFile) {

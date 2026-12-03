@@ -53,7 +53,7 @@ test('the migrations in order give the same database as db/invoice-intake.sql', 
     '20261012120000_invoice_rename_after_post.sql', '20261019090000_invoice_purchase_summary.sql', '20261020090000_invoice_reconciled_folder.sql',
     '20261021090000_invoice_multi_file.sql', '20261022090000_invoice_vendor_merge.sql', '20261024090000_invoice_vendor_register.sql',
     '20261025090000_invoice_item_link.sql', '20261026090000_invoice_qb_gmail.sql', '20261029100000_invoice_purchase_posted.sql',
-    '20261101100000_invoice_vendor_seed_skip_deleted.sql', '20261103090000_invoice_price_compare.sql', '20261203211108_invoice_drive_scan_stability.sql', '20261203211812_invoice_drive_id_projection.sql', '20261216090000_invoice_qb_reconcile.sql']);
+    '20261101100000_invoice_vendor_seed_skip_deleted.sql', '20261103090000_invoice_price_compare.sql', '20261203211532_invoice_drive_scan_stability.sql', '20261203212104_invoice_drive_id_projection.sql', '20261216090000_invoice_qb_reconcile.sql']);
   const whole = new PGlite(), stepwise = new PGlite();
   try {
     await whole.exec(base); await whole.exec(SQL);
