@@ -2,7 +2,9 @@
 
 ## 2026-12-02　FTM Web 小窓の配信候補と検証（Codex）
 
-Funergy＋ v1250（PR #255、main `4104480`）の `docs/FTM_EMBED_SPEC_JA.md` と親側のコードを照合した。FTM Web 版27を保存。FTM のソースコミットは `ad6daff44448e3fbe06c8a7f36bab744a0940060`。この時点の FTM 本番は版24。版27の配信条件は FTM 1.0.0 が米国・日本の一般向け App Store で入手可能になること。以前の版26を指定していた公開確認タスクは、同じ周期で版27を対象に再開した。
+Funergy＋ v1250（PR #255、main `4104480`）の `docs/FTM_EMBED_SPEC_JA.md` と親側のコードを照合した。FTM Web 版27を保存。FTM のソースコミットは `ad6daff44448e3fbe06c8a7f36bab744a0940060`。Motoが同日、Webのみ先行公開することを指定。FTM Webの版27を既存公開範囲で本番配信し、成功を確認した。iPhone 1.0.0ビルド4は同じWeb入口を読み込むため、通常の「本部に相談する」の更新はiPhone版にも届く。App Store Connectの提出内容は変更していない。小窓はWeb版Funergy＋の端末限定パイロットで試す。自動確認は米国・日本の一般公開と、その後の試験結果の確認を続ける。
+
+本番HTTP確認（無資格情報・実社員データを使用しない確認）：`/` と `/?from=funergy-plus&embed=1` は200。双方とも `frame-ancestors 'self' https://funergy-plus.com`。未ログインの `/api/startup` は401。接続キーなしの `POST /api/plus/embed-code` とコードなしの `POST /api/plus/embed-session` はいずれも403 `unavailable_identity`。本番URLは https://ftm-crew.m-kubota1984.chatgpt.site/ 。
 
 ### 連携内容
 
@@ -35,7 +37,7 @@ Funergy＋ v1250（PR #255、main `4104480`）の `docs/FTM_EMBED_SPEC_JA.md` �
 | `node_modules/.bin/tsc --noEmit --incremental false --pretty false` | TypeScript型検査 |
 | `node scripts/test-crew-workflows.mjs`、`node scripts/test-apple-push.mjs`、`node scripts/test-task-calendar-sync.mjs`、`node scripts/test-calendar-agenda.mjs`、`node scripts/test-google-calendar-oauth.mjs`、`node scripts/generate-review-schema.mjs --check` | 既存の社員フロー・通知・カレンダー・審査用スキーマの回帰検査 |
 
-ブラウザプレビューがオフライン画面を返し、320px／440pxの見た目、第三者サイトからのブラウザ実埋め込み拒否、セッション利用後の端末ストレージ、および単体版PC／スマホの見た目は目視未確認。CSP応答・ブリッジ・権限の自動試験と区別する。公開後、Moto指定の試験社員2名と試験ルームで `https://funergy-plus.com/?ftm-embed=pilot` を使い、PC ChromeとiPhone Safariで再ログイン不要の起動、送受信、重なり・折りたたみ・タブ非表示中の未読、アカウント交代後の画像・下書きの消去、通常画面への復帰を確認する。全員向けフラグは別判断。
+ブラウザプレビューがオフライン画面を返し、320px／440pxの見た目、第三者サイトからのブラウザ実埋め込み拒否、セッション利用後の端末ストレージ、および単体版PC／スマホの見た目は目視未確認。CSP応答・ブリッジ・権限の自動試験と区別する。Webの公開後に残っている確認として、Moto指定の試験社員2名と試験ルームで `https://funergy-plus.com/?ftm-embed=pilot` を使い、PC ChromeとiPhone Safariで再ログイン不要の起動、送受信、重なり・折りたたみ・タブ非表示中の未読、アカウント交代後の画像・下書きの消去、通常画面への復帰を確認する。全員向けフラグは別判断。
 
 
 ## FTM Talkへの切り替え
