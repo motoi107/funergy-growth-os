@@ -52111,7 +52111,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1249';
+const APP_VERSION = '1250';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -123241,11 +123241,22 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
 /* ==== FUNERGY_FTM_LOGIN_ENTRY end ==== */
 
 /* ==== FUNERGY_FTM_TALK ==== */
+/* v1250（UI案111・Moto さん 12/2 14:44 HST：D1 はい・D2 A・D3 重くならないように・D4 B・D5 A）：
+   ftm-connect/talk.json の embed が true（または試しの印）のとき、チャットは同じ画面の上の小窓（PC）・手前のパネル（スマホ）で FTM を開く。
+   中は FTM の iframe 1 つ（FTM 側の embed の表示・docs/FTM_EMBED_SPEC_JA.md）。たたんでも消さない（書きかけ・選んだ会話が残る）。ログアウトで消す。
+   ログインは Funergy＋ の本人の印を ftm-login（action embed）に渡し、FTM の使い切りのコードを iframe に postMessage で渡す（URL に出さない）。
+   未読の丸は一度開いてから（D3：開く前に裏で読み込まない）。別ウィンドウは無い（D2 A）。申請から開いても Talk の一覧（D4 B）。スマホは 58%（D5 A）。
+   embed が false のときは今まで（v1249：PC は別の小さいウィンドウ・スマホは別タブ）。 */
 (function (W, D) {
   'use strict';
   if (fgReviewDemo()) return;
-  const talk = 'https://ftm-crew.m-kubota1984.chatgpt.site/?from=funergy-plus#talk';
+  const FTM = 'https://ftm-crew.m-kubota1984.chatgpt.site';
+  const talk = FTM + '/?from=funergy-plus#talk';
+  const EMBED = FTM + '/?from=funergy-plus&embed=1#talk';
+  const LOGIN_FN = 'https://tgbhgxzehzeouopklhje.supabase.co/functions/v1/ftm-login';
+  const PILOT = '_ftm_embed_pilot', GEO = '_ftm_panel_v1';
   let popup = null, epoch = 0, retired = false, retirement = null;
+  let embedOn = null, embedP = null, openAfter = false;
   function personal() {
     return !!W._hwSession && !!curRole && !curStoreLogin;
   }
@@ -123264,9 +123275,39 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     D.body.appendChild(box);
     if (box.showModal) box.showModal(); else box.setAttribute('open', '');
   }
+
+  /* ---------- 小窓を使うか（ftm-connect/talk.json・試しの印） ---------- */
+  // 試し：https://funergy-plus.com/?ftm-embed=pilot で、この端末だけ小窓にする（?ftm-embed=off で戻す）。FTM 側の embed ができてから使う。
+  (function pilotParam() {
+    try {
+      const u = new URL(W.location.href), v = u.searchParams.get('ftm-embed');
+      if (v === null) return;
+      if (v === 'pilot') W.localStorage.setItem(PILOT, '1'); else if (v === 'off') W.localStorage.removeItem(PILOT);
+      u.searchParams.delete('ftm-embed');
+      W.history.replaceState(W.history.state, '', u.href);
+    } catch (_) {}
+  })();
+  function pilot() { try { return W.localStorage.getItem(PILOT) === '1'; } catch (_) { return false; } }
+  function loadEmbedFlag() {
+    if (embedOn !== null) return Promise.resolve(embedOn);
+    if (pilot()) { embedOn = true; return Promise.resolve(true); }
+    if (W.location.origin !== 'https://funergy-plus.com' || typeof fetch !== 'function') { embedOn = false; return Promise.resolve(false); }
+    embedP = embedP || fetch('/ftm-connect/talk.json', {cache:'no-store', credentials:'omit', redirect:'error'})
+      .then(r => (r.ok && (r.headers.get('content-type') || '').includes('application/json')) ? r.json() : null)
+      .then(j => { embedOn = !!(j && j.version === 1 && j.embed === true); return embedOn; })
+      .catch(() => { embedOn = false; return false; })
+      .finally(() => { embedP = null; });
+    return embedP;
+  }
+
   // A mobile anchor keeps the current page in its tab. On a computer request
   // a compact, separate window. A blocked popup falls through to the anchor.
   W.ftmTalkClick = function (event) {
+    if (embedOn === true && personal()) {
+      if (event && event.preventDefault) event.preventDefault();
+      const pr = D.getElementById('ftm-talk-prompt'); if (pr) { try { pr.close(); } catch (_) {} }
+      panelShow(); return false;
+    }
     if (event.button > 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         !W.matchMedia('(min-width: 821px) and (pointer: fine)').matches) return true;
     if (popup && !popup.closed) { popup.focus(); return false; }
@@ -123289,12 +123330,278 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   };
   function openTalk() {
     if (!personal()) return;
+    if (embedOn === true) { panelShow(); return; }
     const link = D.createElement('a');
     link.href = talk; link.target = '_blank'; link.rel = 'noopener noreferrer';
     link.onclick = W.ftmTalkClick;
     D.body.appendChild(link);
     link.click(); link.remove();
   }
+
+  /* ---------- 小窓（PC：右下 440×660・動かす・大きさ・たたむ・前面に固定／スマホ：下から 58%・広げる・下へ引いてたたむ） ---------- */
+  const P = { el:null, frame:null, owner:null, shown:false, mode:'panel', full:false, big:false, pinned:false, geo:null,
+    unread:0, signedIn:false, nonce:'', asking:false, readyT:null, note:'', gen:0 };
+  function css() {
+    if (D.getElementById('ftm-panel-css') || typeof D.createElement !== 'function') return;
+    const s = D.createElement('style'); s.id = 'ftm-panel-css';
+    s.textContent = '.ftm-panel{position:fixed;z-index:150;background:var(--surface,#fff);color:var(--tm,inherit);border:1px solid var(--border,#d6d1c7);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden}'
+      + '.ftm-panel[hidden]{display:none}.ftm-panel.pinned{z-index:10050}'
+      + '.ftm-pbar{flex:none;display:flex;align-items:center;gap:4px;min-height:44px;padding:0 6px 0 10px;border-bottom:1px solid var(--border,#e6e2da);cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}'
+      + '.ftm-pbar-t{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ftm-pbar-t i{color:var(--muted,#9ca3af)}'
+      + '.ftm-pbar-sp{flex:1}.ftm-pb{width:36px;height:36px;border:0;background:transparent;border-radius:8px;color:var(--tm,#374151);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:17px}'
+      + '.ftm-pb:hover{background:var(--surface2,#f3f4f6)}.ftm-pb.on{color:var(--accent,#a63b13);background:var(--surface2,#f3f4f6)}'
+      + '.ftm-pbody{position:relative;flex:1;min-height:0;background:#fbf7f0}.ftm-pbody iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#fbf7f0}'
+      + '.ftm-pnote{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:#fbf7f0;color:#3a2a20;font-size:13px;line-height:1.6}'
+      + '.ftm-pnote[hidden]{display:none}.ftm-pnote b{font-size:14px}.ftm-spin{width:28px;height:28px;border-radius:50%;border:3px solid #eadfcb;border-top-color:#e97a3c;animation:ftmspin 1s linear infinite}@keyframes ftmspin{to{transform:rotate(360deg)}}'
+      + '.ftm-prz{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none}.ftm-prz::after{content:"";position:absolute;right:3px;bottom:3px;width:10px;height:10px;border-right:2px solid #c9c1b4;border-bottom:2px solid #c9c1b4;border-radius:0 0 6px 0}'
+      + '.ftm-panel.sheet{left:0;right:0;bottom:0;top:auto;width:auto;height:58dvh;border-radius:16px 16px 0 0;border-bottom:0;box-shadow:0 -10px 34px rgba(0,0,0,.25)}'
+      + '.ftm-panel.sheet.full{top:0;height:auto;border-radius:0}.ftm-panel.sheet .ftm-prz,.ftm-panel.big .ftm-prz{display:none}'
+      + '.ftm-panel.sheet .ftm-pbar{cursor:default;flex-wrap:wrap;padding-top:14px;position:relative}.ftm-handle{position:absolute;left:50%;top:5px;width:40px;height:5px;margin-left:-20px;border-radius:3px;background:#c9c1b4}'
+      + '.ftm-panel.sheet .ftm-pbody{padding-bottom:env(safe-area-inset-bottom,0px)}'
+      + '#ftm-talk-fab .ftm-n{background:#fff;color:#a63b13;border-radius:10px;padding:0 7px;font-size:11px;min-width:20px;text-align:center;font-weight:700}'
+      + 'body:has(.ftm-panel:not([hidden])) #ftm-talk-fab{display:none}';
+    const root = D.head || D.documentElement || D.body; if (root) root.appendChild(s);
+  }
+  function phone() { try { return W.matchMedia('(max-width: 820px), (pointer: coarse)').matches; } catch (_) { return (W.innerWidth || 1280) <= 820; } }
+  function zoomOf() { try { const z = parseFloat(W.getComputedStyle(D.body).zoom); return z > 0 && z < 5 ? z : 1; } catch (_) { return 1; } }
+  function prefGet() { try { const v = JSON.parse(W.localStorage.getItem(GEO) || 'null'); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } }
+  function prefSet(o) { try { W.localStorage.setItem(GEO, JSON.stringify(Object.assign(prefGet(), o))); } catch (_) {} }
+  function geoDef() {
+    const z = zoomOf(), vw = (W.innerWidth || 1280) / z, vh = (W.innerHeight || 800) / z, w = Math.min(440, vw - 32), h = Math.min(660, vh - 96);
+    return { x:Math.max(8, vw - w - 20), y:Math.max(56, vh - h - 20), w:w, h:h };
+  }
+  function geoFix(g) {
+    const z = zoomOf(), vw = (W.innerWidth || 1280) / z, vh = (W.innerHeight || 800) / z;
+    g = g && typeof g === 'object' ? g : geoDef();
+    const w = Math.max(320, Math.min(Number(g.w) || 440, vw - 16)), h = Math.max(360, Math.min(Number(g.h) || 660, vh - 16));
+    const x = Math.max(8, Math.min(Number.isFinite(Number(g.x)) ? Number(g.x) : vw - w - 20, vw - w - 8)), y = Math.max(8, Math.min(Number.isFinite(Number(g.y)) ? Number(g.y) : vh - h - 20, vh - h - 8));
+    return { x:Math.round(x), y:Math.round(y), w:Math.round(w), h:Math.round(h) };
+  }
+  function geoBig() {
+    const z = zoomOf(), vw = (W.innerWidth || 1280) / z, vh = (W.innerHeight || 800) / z;
+    return { x:24, y:56, w:Math.max(320, Math.round(vw - 48)), h:Math.max(360, Math.round(vh - 76)) };
+  }
+  function applyGeo() {
+    const el = P.el; if (!el) return;
+    if (P.mode === 'sheet') { el.style.left = el.style.top = el.style.width = el.style.height = ''; fitVV(); return; }
+    el.style.bottom = ''; el.style.maxHeight = '';
+    if (!P.geo) P.geo = geoFix(prefGet().geo);
+    const g = P.big ? geoBig() : (P.geo = geoFix(P.geo));
+    el.style.left = g.x + 'px'; el.style.top = g.y + 'px'; el.style.width = g.w + 'px'; el.style.height = g.h + 'px';
+  }
+  // スマホ：キーボードが出ても送信の欄が隠れないように（見えている高さに合わせる）
+  function fitVV() {
+    const el = P.el, vv = W.visualViewport; if (!el || P.mode !== 'sheet' || !P.shown || !vv) return;
+    const kb = Math.max(0, Math.round((W.innerHeight || 0) - vv.height - vv.offsetTop));
+    el.style.bottom = kb + 'px';
+    el.style.maxHeight = Math.round(vv.height) + 'px';
+  }
+  function ic(n) { return '<i class="ti ti-' + n + '" aria-hidden="true"></i>'; }
+  function barHtml() {
+    const title = '<span class="ftm-pbar-t">' + (P.mode === 'sheet' ? '' : ic('grip-vertical')) + 'FTM Talk</span><span class="ftm-pbar-sp"></span>';
+    if (P.mode === 'sheet') {
+      return '<span class="ftm-handle" aria-hidden="true"></span>' + title
+        + (P.full ? '<button type="button" class="ftm-pb" data-act="full0" title="' + t('たたむ','Collapse') + '" aria-label="' + t('たたむ','Collapse') + '">' + ic('chevrons-down') + '</button>'
+                  : '<button type="button" class="ftm-pb" data-act="full1" title="' + t('広げる','Expand') + '" aria-label="' + t('広げる','Expand') + '">' + ic('chevrons-up') + '</button>')
+        + '<button type="button" class="ftm-pb" data-act="min" title="' + t('閉じる（元の画面に戻る）','Close (back to the screen)') + '" aria-label="' + t('閉じる（元の画面に戻る）','Close (back to the screen)') + '">' + ic('x') + '</button>';
+    }
+    return title
+      + '<button type="button" class="ftm-pb" data-act="big" title="' + (P.big ? t('元の大きさに戻す','Restore size') : t('大きくする','Enlarge')) + '" aria-label="' + (P.big ? t('元の大きさに戻す','Restore size') : t('大きくする','Enlarge')) + '">' + ic(P.big ? 'arrows-minimize' : 'arrows-maximize') + '</button>'
+      + '<button type="button" class="ftm-pb' + (P.pinned ? ' on' : '') + '" data-act="pin" aria-pressed="' + (P.pinned ? 'true' : 'false') + '" title="' + (P.pinned ? t('前面の固定を外す','Unpin') : t('アプリの中で前面に固定','Keep in front in the app')) + '" aria-label="' + t('前面に固定','Keep in front') + '">' + ic('pin') + '</button>'
+      + '<button type="button" class="ftm-pb" data-act="min" title="' + t('たたむ（右下のボタンで戻る。書きかけは残る）','Minimize (the button brings it back; drafts stay)') + '" aria-label="' + t('たたむ','Minimize') + '">' + ic('minus') + '</button>'
+      + '<button type="button" class="ftm-pb" data-act="close" title="' + t('閉じる','Close') + '" aria-label="' + t('閉じる','Close') + '">' + ic('x') + '</button>';
+  }
+  function paintBar() {
+    const el = P.el; if (!el) return;
+    el.className = 'ftm-panel ' + P.mode + (P.full && P.mode === 'sheet' ? ' full' : '') + (P.big && P.mode === 'panel' ? ' big' : '') + (P.pinned && P.mode === 'panel' ? ' pinned' : '');
+    const bar = el.querySelector('.ftm-pbar'); if (bar) bar.innerHTML = barHtml();
+  }
+  function noteHtml(kind) {
+    if (kind === 'wait') return '<div class="ftm-spin" aria-hidden="true"></div>' + t('FTM につないでいます…','Connecting to FTM…');
+    if (kind === 'unlinked') return '<b>' + t('まだ FTM につながっていません','Not connected to FTM yet') + '</b><div>' + t('本部に「FTM の従業員マスターの紐付け」と「Funergy＋への招待」を頼んでください。','Ask HQ to link you in the FTM employee master and send the Funergy＋ invitation.') + '</div>'
+      + '<button type="button" class="btn btn-secondary btn-sm" data-act="min">' + t('閉じる','Close') + '</button>';
+    if (kind === 'offline') return '<b>' + t('FTM につながりません','Cannot reach FTM') + '</b><div>' + t('書きかけのメッセージは残っています。','Your draft is still here.') + '</div>'
+      + '<button type="button" class="btn btn-primary btn-sm" data-act="retry">' + t('もう一度','Try again') + '</button>';
+    if (kind === 'notready') return '<b>' + t('FTM の準備ができていません','FTM is not ready here yet') + '</b><div>' + t('FTM を別のタブで開けます。','You can open FTM in another tab.') + '</div>'
+      + '<a class="btn btn-secondary btn-sm" href="' + talk + '" target="_blank" rel="noopener noreferrer">' + t('FTM を開く','Open FTM') + '</a>';
+    if (kind === 'top') return '<b>' + t('この設定は FTM の画面で','Do this in the FTM screen') + '</b><div>' + t('通知の許可などは小窓の中ではできません。終わったらこのタブに戻ってください。','Notification permission and similar settings cannot be done inside this window. Come back to this tab when done.') + '</div>'
+      + '<a class="btn btn-primary btn-sm" href="' + FTM + '/?from=funergy-plus" target="_blank" rel="noopener noreferrer" data-act="topgo">' + t('FTM を開く','Open FTM') + '</a>'
+      + '<button type="button" class="btn btn-secondary btn-sm" data-act="note0">' + t('戻る','Back') + '</button>';
+    return '';
+  }
+  function setNote(kind) {
+    P.note = kind || '';
+    const n = P.el && P.el.querySelector('.ftm-pnote'); if (!n) return;
+    if (!P.note) { n.hidden = true; n.innerHTML = ''; return; }
+    n.innerHTML = noteHtml(P.note); n.hidden = false;
+  }
+  // 人（名前と社員）で決める。FTM で入った人の印は数分ごとに作り直すので、印では比べない
+  function owner() { let id = ''; try { id = (typeof loginPerson !== 'undefined' && loginPerson && loginPerson.id) ? String(loginPerson.id) : ''; } catch (_) {} return String(curUserName || '') + '|' + id; }
+  function build() {
+    css();
+    const el = D.createElement('div');
+    el.id = 'ftm-panel'; el.className = 'ftm-panel panel'; el.hidden = true;
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'FTM Talk');
+    el.innerHTML = '<div class="ftm-pbar"></div><div class="ftm-pbody"><div class="ftm-pnote" role="status" aria-live="polite" hidden></div></div><div class="ftm-prz" aria-hidden="true"></div>';
+    const fr = D.createElement('iframe');
+    fr.id = 'ftm-frame'; fr.title = 'FTM Talk';
+    fr.setAttribute('allow', 'clipboard-write; fullscreen');
+    fr.setAttribute('referrerpolicy', 'no-referrer');
+    fr.src = EMBED;
+    el.querySelector('.ftm-pbody').insertBefore(fr, el.querySelector('.ftm-pnote'));
+    el.addEventListener('click', onClick);
+    el.querySelector('.ftm-pbar').addEventListener('pointerdown', barDown);
+    el.querySelector('.ftm-prz').addEventListener('pointerdown', rzDown);
+    (D.body || D.documentElement).appendChild(el);
+    Object.assign(P, { el:el, frame:fr, owner:owner(), signedIn:false, unread:0, nonce:'', asking:false, note:'', gen:P.gen + 1, pinned:!!prefGet().pinned });
+    setNote('wait');
+    clearTimeout(P.readyT);
+    const g = P.gen;
+    P.readyT = setTimeout(() => { if (g === P.gen && !P.signedIn && P.note === 'wait') setNote('notready'); }, 15000);
+  }
+  function destroy() {
+    if (P.readyT) clearTimeout(P.readyT);
+    if (P.frame) post('logout', {});
+    if (P.el) P.el.remove();
+    Object.assign(P, { el:null, frame:null, owner:null, shown:false, full:false, big:false, unread:0, signedIn:false, nonce:'', asking:false, note:'', gen:P.gen + 1 });
+    fabPaint();
+  }
+  function panelShow() {
+    if (!personal()) return;
+    if (P.el && P.owner !== owner()) destroy();   // 人が替わったら前の人の小窓は使わない
+    if (!P.el) build();
+    P.mode = phone() ? 'sheet' : 'panel';
+    if (P.mode === 'sheet') P.big = false; else P.full = false;
+    P.el.hidden = false; P.shown = true;
+    paintBar(); applyGeo(); fabPaint(); vis();
+    setTimeout(fitVV, 0);
+  }
+  function panelHide(toList) {
+    if (!P.el) return;
+    P.shown = false; P.full = false;
+    if (P.big) { P.big = false; }
+    P.el.hidden = true;
+    if (toList) post('open', {});
+    vis(); fabPaint();
+  }
+  function panelToggle() { if (P.shown) panelHide(false); else panelShow(); }
+  W.ftmPanel = { show:panelShow, hide:panelHide, toggle:panelToggle, reset:destroy, state:() => ({ shown:P.shown, mode:P.mode, full:P.full, big:P.big, pinned:P.pinned, unread:P.unread, signedIn:P.signedIn, note:P.note, geo:P.geo ? Object.assign({}, P.geo) : null, frame:!!P.frame }) };
+  function onClick(ev) {
+    const b = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null; if (!b) return;
+    const a = b.getAttribute('data-act');
+    if (a === 'min') panelHide(false);
+    else if (a === 'close') panelHide(true);
+    else if (a === 'big') { P.big = !P.big; paintBar(); applyGeo(); }
+    else if (a === 'pin') { P.pinned = !P.pinned; prefSet({ pinned:P.pinned }); paintBar(); }
+    else if (a === 'full1' || a === 'full0') { P.full = a === 'full1'; paintBar(); fitVV(); }
+    else if (a === 'retry') { setNote('wait'); askCode(); }
+    else if (a === 'note0') setNote('');
+    else if (a === 'topgo') setTimeout(() => setNote(''), 0);
+  }
+  /* 動かす・大きさを変える（PC だけ）・スマホは持ち手を上下（上へ＝広げる・下へ＝たたむ／閉じる） */
+  function barDown(ev) {
+    if (!P.el || !ev || ev.button > 0) return;
+    const tg = ev.target; if (tg && tg.closest && tg.closest('button,a')) return;
+    const sx = ev.clientX, sy = ev.clientY, g0 = Object.assign({}, P.geo || geoDef()), pid = ev.pointerId, z = zoomOf(), cur = ev.currentTarget;
+    let moved = false;
+    try { cur.setPointerCapture(pid); } catch (_) {}
+    function mv(e) {
+      if (e.pointerId !== pid || P.mode !== 'panel' || P.big) return;
+      const dx = (e.clientX - sx) / z, dy = (e.clientY - sy) / z;
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      P.geo = geoFix({ x:g0.x + dx, y:g0.y + dy, w:g0.w, h:g0.h });
+      P.el.style.left = P.geo.x + 'px'; P.el.style.top = P.geo.y + 'px';
+    }
+    function up(e) {
+      if (e.pointerId !== pid) return;
+      cur.removeEventListener('pointermove', mv); cur.removeEventListener('pointerup', up); cur.removeEventListener('pointercancel', up);
+      if (P.mode === 'panel') { if (moved) prefSet({ geo:P.geo }); return; }
+      const dy = e.clientY - sy;
+      if (dy < -40 && !P.full) { P.full = true; paintBar(); fitVV(); }
+      else if (dy > 60) { if (P.full) { P.full = false; paintBar(); fitVV(); } else panelHide(false); }
+    }
+    cur.addEventListener('pointermove', mv); cur.addEventListener('pointerup', up); cur.addEventListener('pointercancel', up);
+  }
+  function rzDown(ev) {
+    if (!P.el || P.mode !== 'panel' || P.big || !ev) return;
+    ev.preventDefault();
+    const sx = ev.clientX, sy = ev.clientY, g0 = Object.assign({}, P.geo || geoDef()), pid = ev.pointerId, cur = ev.currentTarget, z = zoomOf();
+    try { cur.setPointerCapture(pid); } catch (_) {}
+    function mv(e) {
+      if (e.pointerId !== pid) return;
+      P.geo = geoFix({ x:g0.x, y:g0.y, w:g0.w + (e.clientX - sx) / z, h:g0.h + (e.clientY - sy) / z });
+      P.el.style.left = P.geo.x + 'px'; P.el.style.top = P.geo.y + 'px'; P.el.style.width = P.geo.w + 'px'; P.el.style.height = P.geo.h + 'px';
+    }
+    function up(e) { if (e.pointerId !== pid) return; cur.removeEventListener('pointermove', mv); cur.removeEventListener('pointerup', up); cur.removeEventListener('pointercancel', up); prefSet({ geo:P.geo }); }
+    cur.addEventListener('pointermove', mv); cur.addEventListener('pointerup', up); cur.addEventListener('pointercancel', up);
+  }
+  if (typeof W.addEventListener === 'function') W.addEventListener('resize', () => {
+    if (!P.el || !P.shown) return;
+    const m = phone() ? 'sheet' : 'panel';
+    if (m !== P.mode) { P.mode = m; P.full = false; P.big = false; paintBar(); }
+    applyGeo();
+  });
+  if (W.visualViewport) { W.visualViewport.addEventListener('resize', fitVV); W.visualViewport.addEventListener('scroll', fitVV); }
+  if (typeof D.addEventListener === 'function') D.addEventListener('visibilitychange', vis);
+
+  /* ---------- FTM とのやりとり（docs/FTM_EMBED_SPEC_JA.md の 9） ---------- */
+  function post(type, extra) {
+    try { if (P.frame && P.frame.contentWindow) P.frame.contentWindow.postMessage(Object.assign({ source:'ftm-embed', v:1, type:type }, extra || {}), FTM); } catch (_) {}
+  }
+  function vis() { if (P.frame) post('visibility', { visible:!!(P.shown && D.visibilityState !== 'hidden') }); }
+  function rnd() {
+    const a = new Uint8Array(32); W.crypto.getRandomValues(a);
+    let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  async function askCode() {
+    if (!P.frame || P.asking || !personal()) return;
+    const g = P.gen, who = P.owner, tok = W._hwSession, nonce = rnd();
+    P.asking = true; P.nonce = nonce;
+    let r = null, j = null;
+    try {
+      r = await fetch(LOGIN_FN, { method:'POST', headers:{ 'Content-Type':'application/json' }, credentials:'omit', redirect:'error',
+        body:JSON.stringify({ action:'embed', pin_session:tok, nonce:nonce }) });
+      j = await r.json().catch(() => null);
+    } catch (_) { r = null; }
+    if (g !== P.gen || who !== owner()) return;   // 待つあいだに人が替わった・小窓を消した
+    P.asking = false;
+    if (r && r.ok && j && typeof j.code === 'string' && /^[A-Za-z0-9_-]{43}$/.test(j.code)) { post('code', { code:j.code, nonce:nonce }); return; }
+    const err = j && j.error;
+    if (r && r.status === 403 && err === 'unavailable_identity') setNote('unlinked');
+    else if (r && r.status === 503 && err === 'not_ready') setNote('notready');
+    else setNote('offline');
+  }
+  if (typeof W.addEventListener === 'function') W.addEventListener('message', e => {
+    if (e.origin !== FTM || !P.frame || e.source !== P.frame.contentWindow) return;
+    const m = e.data;
+    if (!m || typeof m !== 'object' || m.source !== 'ftm-embed' || m.v !== 1 || typeof m.type !== 'string') return;
+    if (m.type === 'ready' || m.type === 'need-code') { if (P.note === 'notready') setNote('wait'); askCode(); vis(); }
+    else if (m.type === 'signed-in') { P.signedIn = true; clearTimeout(P.readyT); if (P.note === 'wait' || P.note === 'notready' || P.note === 'offline') setNote(''); vis(); }
+    else if (m.type === 'unread') { const n = Number(m.rooms); P.unread = Number.isInteger(n) && n >= 0 && n < 100000 ? n : 0; fabPaint(); }
+    else if (m.type === 'close') panelHide(false);
+    else if (m.type === 'size') {
+      const want = m.want === 'expand';
+      if (P.mode === 'sheet') { if (P.full !== want) { P.full = want; paintBar(); fitVV(); } }
+      else if (P.big !== want) { P.big = want; paintBar(); applyGeo(); }
+    }
+    else if (m.type === 'error') {
+      if (m.kind === 'unavailable_identity') setNote('unlinked');
+      else if (m.kind === 'expired') askCode();
+      else if (m.kind === 'network') setNote('offline');
+    }
+    else if (m.type === 'open-top') setNote('top');
+  });
+
+  /* ---------- 右下のボタン ---------- */
+  function fabPaint() {
+    const fab = D.getElementById('ftm-talk-fab'); if (!fab) return;
+    const n = embedOn === true ? P.unread : 0;
+    const h = '<i class="ti ti-messages" aria-hidden="true"></i><span>' + (embedOn === true ? t('チャット','Chat') : 'FTM Talk') + '</span>' + (n ? '<span class="ftm-n">' + (n > 99 ? '99+' : n) + '</span>' : '');
+    if (fab.innerHTML !== h) fab.innerHTML = h;
+    fab.setAttribute('aria-label', (embedOn === true ? t('チャット','Chat') : t('FTMでトークを開く','Open FTM Talk')) + (n ? ' ' + n : ''));
+  }
+
   W.ftmOpenTalk = openTalk;
   W.chatFab = W.chatGo = W.chatOpen = W.chatOpenCase = W.chatToPage = W.chatOpenLatest = openTalk;
   W.chatWorkTab = () => personal() ? anchorMarkup() : '<p>' + t('個人アカウントでログインするとFTMを開けます。','Sign in with a personal account to open FTM.') + '</p>';
@@ -123317,6 +123624,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   }
   W.chatStart = function () {
     if (!personal()) return;
+    if (P.el && P.owner !== owner()) destroy();
     const shell = D.getElementById('app-shell');
     if (shell && !D.getElementById('ftm-talk-fab')) {
       const link = D.createElement('a');
@@ -123326,10 +123634,18 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       link.innerHTML = '<i class="ti ti-messages" aria-hidden="true"></i><span>FTM Talk</span>';
       shell.appendChild(link);
     }
+    const ep = epoch;
+    loadEmbedFlag().then(on => {
+      if (ep !== epoch) return;
+      if (on) css();
+      fabPaint();
+      if (on && openAfter && personal()) { openAfter = false; panelShow(); }
+    });
     if (!retired && !retirement) retirement = retireLegacyPush().catch(() => {}).finally(() => { retirement = null; });
   };
   W.chatReset = function () {
     epoch++;
+    destroy();
     const fab = D.getElementById('ftm-talk-fab'), prompt = D.getElementById('ftm-talk-prompt');
     if (fab) fab.remove();
     if (prompt) prompt.remove();
@@ -123357,13 +123673,14 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   // An already-open older worker may still relay a click. Only a real user
   // gesture opens another window, and existing forms stay mounted.
   W.navigator.serviceWorker?.addEventListener('message', e => {
-    if (e.data?.type === 'funergy-chat-open') alertLink();
+    if (e.data?.type === 'funergy-chat-open') { if (embedOn === true && personal()) panelShow(); else alertLink(); }
   });
   const old = new URL(W.location.href);
   if (old.searchParams.get('chat') === '1') {
     old.searchParams.delete('chat');
     W.history.replaceState(W.history.state, '', old.href);
-    alertLink();
+    // 小窓のときも、まず押して開く案内（押すと小窓・押さなければ何もしない）。試しの印の端末はすぐ小窓に
+    if (pilot()) { embedOn = true; if (personal()) panelShow(); else openAfter = true; } else alertLink();
   }
 })(window, document);
 /* ==== FUNERGY_FTM_TALK end ==== */

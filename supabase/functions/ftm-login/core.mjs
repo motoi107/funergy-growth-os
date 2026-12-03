@@ -51,7 +51,7 @@ export async function assertFtmStaffMark(rawMark, verifiedClaims, {store,ftm,ena
   if(account?.kind!=="staff") fail(403,"unavailable_identity");
 }
 
-export function createHandler({store,ftm,who=null,signMark,verifyMark,enabled,now=Date.now}) {
+export function createHandler({store,ftm,who=null,staffWho=null,signMark,verifyMark,enabled,now=Date.now}) {
   return async req=>{
     try {
       if(req.headers.get("origin")!==appOrigin) return out({error:"forbidden"},403);
@@ -69,6 +69,18 @@ export function createHandler({store,ftm,who=null,signMark,verifyMark,enabled,no
         if(!m || !["ceo","gm"].includes(m.role)) fail(403,"forbidden");
         await ftm("ready",{});
         return out({ok:true});
+      }
+      if(d.action==="embed") {
+        // v1250：Funergy＋ の小窓の中の FTM へ（docs/FTM_EMBED_SPEC_JA.md の 3）。いまログインしている本人の印を
+        // work-requests の whoami で確かめ（PIN・端末・FTM の印。店舗の共用ログイン・退職は断られる）、その社員 ID で
+        // FTM に使い切りのコードを頼む。返すのはコードだけ（社員 ID・名前は返さない）。
+        if(typeof d.pin_session!=="string" || d.pin_session.length>4000 || !/^(v1|f1)\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(d.pin_session)) fail(400,"invalid_request");
+        valid(d.nonce);
+        const me = typeof staffWho==="function" ? await staffWho(d.pin_session) : null;
+        if(!me || typeof me.emp!=="string" || !/^[A-Za-z0-9_.:-]{1,64}$/.test(me.emp)) fail(403,"unavailable_identity");
+        const r=await ftm("embed-code",{employee:me.emp,via:d.pin_session.startsWith("f1.")?"ftm":"pin",nonce:d.nonce});
+        if(!r || !opaque.test(r.code||"") || !Number.isSafeInteger(r.expires) || r.expires<=now()) fail(503,"service_unavailable");
+        return out({code:r.code,expires:Math.min(r.expires,now()+60000)});
       }
       if(d.action==="begin") {
         const state=newSecret(), receipt=newSecret(), verifier=newSecret();
@@ -123,9 +135,10 @@ export function runtimeDeps(env,signMark,verifyMark) {
     return r.json();
   };
   const ftm=async (op,p)=>{
-    if(!["token","check","ready"].includes(op)) fail(500,"invalid_operation");
+    if(!["token","check","ready","embed-code"].includes(op)) fail(500,"invalid_operation");
     const r=await fetch(ftmOrigin+"/api/plus/"+op,{method:"POST",redirect:"error",
       headers:{authorization:"Bearer "+secret,"content-type":"application/json"},body:JSON.stringify(p),signal:AbortSignal.timeout(7000)});
+    if(r.status===404) fail(503,"not_ready");   // FTM 側にまだ無い（v1250 の embed-code など）
     if(!r.ok) fail(r.status>=500?503:403,r.status>=500?"service_unavailable":"unavailable_identity");
     return r.json();
   };
@@ -138,7 +151,17 @@ export function runtimeDeps(env,signMark,verifyMark) {
     if(!u || typeof u.id!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(u.id)) return null;
     return store("manager",{user:u.id});
   };
-  return {store,ftm,who,signMark,verifyMark,cache:new Map(),enabled:Boolean(base&&service&&/^[a-f0-9]{64}$/.test(secret||"")&&env("FTM_PROTECTED_ROUTES_READY")==="1")};
+  // v1250：いまの Funergy＋ の本人の印を work-requests の whoami に確かめてもらう（secure-state・google-reviews と同じ）。
+  // 断られた印（店舗の共用ログイン・期限切れ・退職・書き換え）は null。
+  const staffWho=async tok=>{
+    const r=await fetch(base+"/functions/v1/work-requests",{method:"POST",redirect:"error",
+      headers:{apikey:anon,authorization:"Bearer "+anon,"content-type":"application/json"},body:JSON.stringify({action:"whoami",pin_session:tok}),signal:AbortSignal.timeout(7000)});
+    if(r.status===401 || r.status===403){ await r.text().catch(()=>""); return null; }
+    if(!r.ok) fail(503,"service_unavailable");
+    const j=await r.json().catch(()=>null), me=j && j.me;
+    return me && typeof me.emp==="string" ? {emp:me.emp} : null;
+  };
+  return {store,ftm,who,staffWho,signMark,verifyMark,cache:new Map(),enabled:Boolean(base&&service&&/^[a-f0-9]{64}$/.test(secret||"")&&env("FTM_PROTECTED_ROUTES_READY")==="1")};
 }
 
 // The client key is the Edge secret FTM_PLUS_CLIENT_SECRET when one is set; otherwise the Vault secret

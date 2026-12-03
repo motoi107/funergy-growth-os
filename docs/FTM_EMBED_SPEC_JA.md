@@ -162,7 +162,15 @@ iframe ──FTM の API（Authorization: Bearer token）──▶ FTM サーバ
 2. 未読の丸のために、小窓を開く前に裏で FTM を読み込むか。読み込むなら `visible:false` のまま。初めの画面の重さとの兼ね合い。
 3. `embed-code` の `via:"pin"`（Funergy＋ の PIN のログイン）も認めてよいか。Moto さんの答えは「Funergy＋ のログインで自動」なので、認める前提で書いた。店舗の共用ログインは Funergy＋ 側で頼まない。
 
-## 13. Funergy＋ 側（Claude・参考）
+## 12b. 決まったこと（Moto さん 12/2 14:44 HST・UI案111）
+
+- D1 はい：小窓は以前のチャットと同じ（右下 440×660・動かす・大きさ・たたむ・前面に固定・位置を覚える）。
+- D2 A：「別ウィンドウ（いつも前面）」は無くす。
+- D3「重くならないように」：小窓を開く前に FTM を裏で読み込まない。未読の丸は一度開いてから（たたんでも FTM は残るので、そのあとは数が出る）。
+- D4 B：申請のチャットから開いても Talk の一覧（`ref` は使わない）。§12 の 1 は今は不要。
+- D5 A：スマホは下から 58%。
+
+## 13. Funergy＋ 側（Claude・v1250・作った）
 
 - **小窓**：以前のチャットの小窓と同じ動きにする。
   - PC：右下に 440×660、上の帯で動かす、右下で大きさを変える、たたむ（右下のボタンで戻る）、アプリの中で前面に固定、閉じる。
@@ -172,3 +180,18 @@ iframe ──FTM の API（Authorization: Bearer token）──▶ FTM サーバ
   - Funergy＋ の本人を確かめる（スタッフの印は署名・期限・FTM の印の確かめ、管理者はメールのログインと manager_auth）。
   - そのあと FTM の `/api/plus/embed-code` を呼び、コードだけを返す。
 - **出さないとき**：店舗の共用ログイン・審査用デモ。
+
+### 13-1. 小窓を使い始める旗と試し
+
+- `ftm-connect/talk.json` が `{"version":1,"embed":true}` のときだけ、チャットは小窓。`false`（今）のあいだは v1249 のまま（PC は別の小さいウィンドウ、スマホは別タブ）。
+- 試し：その端末で `https://funergy-plus.com/?ftm-embed=pilot` を開くと、その端末だけ小窓になる（`?ftm-embed=off` で戻す）。FTM 側の embed ができたら、Codex と Moto さんはこれで試す。
+- FTM が 15 秒たっても `ready` を送らないときは「FTM の準備ができていません」と「FTM を開く」（別のタブ）を出す。
+
+### 13-2. サーバー（ftm-login の action `embed`）
+
+- 本文：`{ action:"embed", pin_session:<いまの本人の印>, nonce:<43 文字> }`
+- 本人の確かめ：work-requests の `whoami` に印を渡して、社員 ID を受け取る（secure-state・google-reviews と同じ）。店舗の共用ログイン・期限切れ・退職・書き換えた印は断られる。
+- そのあと FTM の `/api/plus/embed-code` を呼ぶ。本文は `{employee, via:"pin"|"ftm", nonce}`。
+- 返すのは `{code, expires}` だけ（60 秒まで）。社員 ID・名前は返さない。
+- FTM が 404（まだ無い）なら 503 `not_ready`、断ったら 403 `unavailable_identity`。
+
