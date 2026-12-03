@@ -141,8 +141,10 @@ test("connection key: the Edge secret when set, else the Vault key read by the s
     d=await load();assert.equal(d.enabled,true);assert.deepEqual(rpc,[{op:"client_key",p:{}}]);
     await d.ftm("ready",{});assert.equal(sentKeys.at(-1),"Bearer "+hex);
     await load();t+=599000;await load();assert.equal(rpc.length,1,"kept within keyMs");
-    vault.body={key:other};t+=2000;d=await load();assert.equal(rpc.length,2);
-    await d.ftm("ready",{});assert.equal(sentKeys.at(-1),"Bearer "+other,"a new key takes effect without a redeploy");
+    vault.body={key:other};t+=2000;d=await load();assert.equal(rpc.length,2,"read again after keyMs");
+    await d.ftm("ready",{});assert.equal(sentKeys.at(-1),"Bearer "+hex,"v1251: that request is answered with the key it had (no wait)");
+    await new Promise(r=>setTimeout(r,0));d=await load();assert.equal(rpc.length,2);
+    await d.ftm("ready",{});assert.equal(sentKeys.at(-1),"Bearer "+other,"a new key takes effect without a redeploy (from the next request)");
     // 3. No key, a malformed key, an unreachable database or no ready switch: not_ready, and the next request tries again.
     const status=async load=>(await serveHandler(load)(new Request("https://x.invalid",{method:"POST",
       headers:{origin:"https://funergy-plus.com","content-type":"application/json"},body:"{}"}))).status;
@@ -156,6 +158,12 @@ test("connection key: the Edge secret when set, else the Vault key read by the s
     // Preflight works before anything is ready.
     const pre=await serveHandler(async()=>{throw new Error("down");})(new Request("https://x.invalid",{method:"OPTIONS",headers:{origin:"https://funergy-plus.com"}}));
     assert.equal(pre.status,204);
+    // v1251：下見は鍵の読み込みを待たない（起動直後の遅い読み込みでもすぐ 204）・ほかのサイトは今までどおり 403・起動したら読み始める
+    let calls=0;const slow=()=>{calls++;return new Promise(()=>{});};
+    const h=serveHandler(slow);assert.equal(calls,1,"starts reading the key at boot");
+    const t0=Date.now();const quick=await h(new Request("https://x.invalid",{method:"OPTIONS",headers:{origin:"https://funergy-plus.com"}}));
+    assert.equal(quick.status,204);assert.ok(Date.now()-t0<200,"preflight does not wait");
+    assert.equal((await h(new Request("https://x.invalid",{method:"OPTIONS",headers:{origin:"https://evil.invalid"}}))).status,403);
   } finally {globalThis.fetch=realFetch;}
 });
 test("小窓（v1250）：embed は本人の印を whoami で確かめ、その社員 ID で FTM に使い切りのコードを頼む（コードだけ返す）",async()=>{

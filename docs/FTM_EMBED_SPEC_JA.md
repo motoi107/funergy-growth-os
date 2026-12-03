@@ -191,6 +191,11 @@ iframe ──FTM の API（Authorization: Bearer token）──▶ FTM サーバ
 - FTM が 15 秒たっても `ready` を送らないときは「FTM の準備ができていません」と「FTM を開く」（別のタブ）を出す。
 - 旗（`talk.json`）を確かめているあいだ（ログイン直後・遅い回線）に押されたら、何も開かずに待ち、結果が出てから一度だけ正しい画面を開く（`true`＝小窓、`false`＝今まで）。続けて押しても 1 回。待つのは最大 8 秒（それより遅いと今まで）。押してから時間がたってブラウザが新しい窓を止める場合は、勝手に開かず「FTMでトークを開く」を押す案内を出す（2026-12-02 Codex の指摘 2）。
 - インストール版（Capacitor・`capacitor://localhost`・`https://localhost`）では、試しの印があっても小窓にしない（§1）。
+- 全員に出す：`talk.json` を `{"version":1,"embed":true}` にする（PR #257）。戻すときは `false` に戻すだけ。
+  - Service Worker は `/ftm-connect/` を通さず、アプリは `no-store` で読む。
+  - すでに開いている小窓は、閉じて開き直すかログインし直すまでそのまま。
+  - 出す前の確認と測った結果：`docs/FTM_EMBED_ROLLOUT_CHECK_JA.md`。
+- v1251：小窓を開いたら、FTM の読み込みと同時にコードを頼んでおく（FTM の `ready` のあとに同じ nonce で 1 回だけ渡す。40 秒より古いものは使わない）。
 
 ### 13-2. サーバー（ftm-login の action `embed`）
 

@@ -174,8 +174,7 @@ export function runtimeDeps(env,signMark,verifyMark) {
 export function runtimeLoader(env,signMark,verifyMark,{keyMs=10*60_000,now=Date.now}={}) {
   let deps=null, at=0, pending=null;
   const cache=new Map();
-  return ()=>{
-    if(deps && now()-at<keyMs) return Promise.resolve(deps);
+  const refresh=()=>{
     pending ||= (async()=>{
       try {
         let key=env("FTM_PLUS_CLIENT_SECRET")||"";
@@ -190,11 +189,22 @@ export function runtimeLoader(env,signMark,verifyMark,{keyMs=10*60_000,now=Date.
     })();
     return pending;
   };
+  return ()=>{
+    if(deps && now()-at<keyMs) return Promise.resolve(deps);
+    // v1251：読み直しの時期でも、前の鍵で答えながら裏で読み直す（10 分ごとに 1 人を待たせない）。新しい鍵は次の頼みから。
+    if(deps) { refresh().catch(()=>{}); return Promise.resolve(deps); }
+    return refresh();
+  };
 }
 
 // Deno.serve entry: a request waits for the deps (the first one, or after keyMs); a failed read is not_ready.
 export function serveHandler(load) {
+  // v1251：起動したらすぐ鍵を読み始める。CORS の下見（OPTIONS）は鍵を待たずに答える（origin の確かめは同じ）。
+  // 小窓を初めて開くとき、下見と本番の頼みのあいだに鍵の読み込みが進む（12/2 の本番：起動直後の下見に 3.5 秒）。
+  const warm=()=>{ try { const p=load(); if(p && typeof p.catch==="function") p.catch(()=>{}); } catch {} };
+  warm();
   return async req=>{
+    if(req.method==="OPTIONS") { warm(); return createHandler({enabled:false})(req); }
     let d;
     try { d=await load(); } catch { d={enabled:false}; }
     return createHandler(d)(req);

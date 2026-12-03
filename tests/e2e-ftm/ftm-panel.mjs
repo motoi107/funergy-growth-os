@@ -76,12 +76,12 @@ async function device(tag, opts = {}) {
     });
   }
   const st = { mode: opts.ftmMode || 'talk', loginAnswer: opts.loginAnswer || { status: 200 } };
-  await ctx.route(FTM + '/**', r => { hits.ftm.push(r.request().url()); r.fulfill({ status: 200, contentType: 'text/html', body: ftmPage(st.mode) }); });
+  await ctx.route(FTM + '/**', async r => { hits.ftm.push(r.request().url()); hits.ftmAt = Date.now(); if (opts.ftmDelay) await sleep(opts.ftmDelay); hits.ftmDone = Date.now(); r.fulfill({ status: 200, contentType: 'text/html', body: ftmPage(st.mode) }); });
   await ctx.route('https://tgbhgxzehzeouopklhje.supabase.co/functions/v1/ftm-login', async r => {
     const req = r.request();
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, OPTIONS' } });
     let b = null; try { b = JSON.parse(req.postData() || 'null'); } catch (e) {}
-    hits.login.push(b);
+    hits.login.push(b); hits.loginAt = hits.loginAt || Date.now();
     const a = st.loginAnswer;
     const body = a.status === 200 ? { code: 'C'.repeat(43), expires: Date.now() + 60000 } : { error: a.error };
     r.fulfill({ status: a.status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
@@ -300,7 +300,8 @@ try {
     await page.click('#ftm-talk-fab');
     await page.waitForFunction(() => window.ftmPanel.state().note === 'notready', null, { timeout: 25000 });
     const p = await panel(page);
-    ok('⑥ FTM 側がまだ（ready が来ない）：準備ができていない案内と「FTM を開く」', /準備ができていません/.test(p.note) && hits.login.length === 0, { note: p.note, login: hits.login.length });
+    const gotN = await frameOf(page).evaluate(() => window.__got.filter(m => m.type === 'code').length);
+    ok('⑥ FTM 側がまだ（ready が来ない）：準備ができていない案内と「FTM を開く」・コードは渡さない（v1251：先に頼んだコードは使わずに捨てる）', /準備ができていません/.test(p.note) && hits.login.length <= 1 && gotN === 0, { note: p.note, login: hits.login.length, code: gotN });
     await ctx.close();
   }
   {
@@ -362,6 +363,19 @@ try {
     await page.waitForFunction(() => window.ftmPanel && window.ftmPanel.state().signedIn, null, { timeout: 20000 });
     const p = await panel(page);
     ok('指摘2：スマホも同じ：遅い回線の最初のタップで別タブを開かず、旗のあとに手前のパネル', !p.hidden && p.st.mode === 'sheet' && hits.popups === 0 && ctx.pages().length === 1, { popups: hits.popups, mode: p.st.mode });
+    await ctx.close();
+  }
+  /* ---------------- v1251：開いたら FTM の読み込みと同時に本人のコードを頼む（初めて開くときの待ちを短く） ---------------- */
+  {
+    const { ctx, page, hits } = await device('prefetch', { ftmDelay: 1500 });
+    await login(page, who(L.crew));
+    const t0 = Date.now();
+    await page.click('#ftm-talk-fab');
+    await page.waitForFunction(() => window.ftmPanel.state().signedIn, null, { timeout: 20000 });
+    const ms = Date.now() - t0;
+    const got = await frameOf(page).evaluate(() => window.__got.filter(m => m.type === 'code'));
+    const lg = hits.login[0] || {};
+    ok('v1251：FTM の画面が届く前に ftm-login に頼む（並べて待つ）・コードは ready のあとに同じ nonce で 1 回だけ渡す', hits.login.length === 1 && hits.loginAt < hits.ftmDone && got.length === 1 && got[0].nonce === lg.nonce, { loginBeforeFtm: hits.ftmDone - hits.loginAt, login: hits.login.length, codes: got.length, ms });
     await ctx.close();
   }
   /* ---------------- 全員に公開（リポジトリの ftm-connect/talk.json をそのまま配る・試しの印なし） ---------------- */
