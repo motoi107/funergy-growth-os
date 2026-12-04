@@ -22,7 +22,7 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
 1. 済（Claude・ブランチ `claude/fin-sync-timeout`）：調べ・直し・試験（`docs/FIN_SYNC_TIMEOUT_JA.md`）。
    - 直し：`supabase/migrations/20261225090000_sync_save_cost.sql`
    - 確かめ・戻す・作り直し・効き目の SQL：`db/sync-save-cost-*.sql`・`db/app-state-digest-rebuild.sql`
-1b. 済（Claude 12/3）：Codex の事前レビュー（`2b9bf33`・保留を推奨・高 2・中 2）を直した。
+1b. 済（Claude 12/3・`37a9492`）：Codex の事前レビュー（`2b9bf33`・保留を推奨・高 2・中 2）を直した。
    - 保存の結果はすべて未確認に（番号だけで決める・`db/fin-receipt-by-id.sql`）
    - 実験の同期をアプリと同じ順にして、一覧失敗・代替取得・最終的な同期失敗を別々に測り直した
    - 入れ直しで読み込みを止めない・入れる／戻す／片づけを 1 つの取引に（`db/sync-save-cost-cleanup.sql`）
