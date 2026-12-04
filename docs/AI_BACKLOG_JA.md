@@ -27,7 +27,7 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
    - 実験の同期をアプリと同じ順にして、一覧失敗・代替取得・最終的な同期失敗を別々に測り直した
    - 入れ直しで読み込みを止めない・入れる／戻す／片づけを 1 つの取引に（`db/sync-save-cost-cleanup.sql`）
    - 実験は試験用の印のある DB だけで動く（`tests/perf/fin-sync/lab-guard.mjs`）
-1c. 済（Claude 12/3）：Codex の再レビュー（`2ac2bb9`・保留を推奨・高 2・中 2）を直した。
+1c. 済（Claude 12/3・`52b6f59`）：Codex の再レビュー（`2ac2bb9`・保留を推奨・高 2・中 2）を直した。
    - 片づけは先にロックを取ってから確かめる・本物の PostgreSQL で重なりの試験（`tests/sync-save-cost-pg.test.mjs`）
    - 安全の試験は実行ごとに新しい DB・負荷の試験は統計を消さず前後の差
    - 番号の取り出し `db/fin-request-ids-from-device.js`（getState と IndexedDB）・「照会時点で記録なし」
