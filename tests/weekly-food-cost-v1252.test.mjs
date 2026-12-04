@@ -351,16 +351,17 @@ test('前のカードの原因（再現）：原価率の行は 目標÷実績×
   assert.match(ser, /if \(ov\.actual != null\) \{[\s\S]*w\.food \+= \(ov\.foodCost != null\) \? \(Number\(ov\.foodCost\)\|\|0\) : dayCostReal\(storeId, dd\.date\);/);
 });
 
-test('ダッシュボードの「週ごとの達成率」から原価率の行を外し、店舗カードに「週の原価率」の段を出す（会議タブの表は今のまま）', () => {
+test('「週ごとの達成率」の原価率の行は今までのまま（Moto さん 12/4：集計の進み具合の指標）。店舗カードにはその下に「週の原価率」の段', () => {
   const c = vm.createContext({});
   run(c, between('var MD_HM_ROWS = ', ';') + '\n' + fnSrc('mdWeekHeatHtml') + `
     function mdWeekRates(){ return [{ sun:'2026-12-01', sales:100, guests:100, ppa:100, labor_rate:100, cost_rate:530 }]; }`);
   const dash = run(c, `mdWeekHeatHtml('F02','2026-12')`), meet = run(c, `mdWeekHeatHtml('F02','2026-12',true)`);
-  assert.doesNotMatch(dash, /原価率/); assert.doesNotMatch(dash, />530</);
+  assert.match(dash, /原価率/); assert.match(dash, />530</, 'the dashboard heatmap keeps the index row as before');
   assert.match(meet, /原価率/);
   const card = fnSrc('mdStoreCardHtml');
   assert.match(card, /h \+= mdWeekHeatHtml\(storeId, ym\);\n\s*h \+= mdWeekFcHtml\(storeId, ym\);/);
-  assert.match(fnSrc('mdStoreCardsHtml'), /原価率は下の「週の原価率」/);
+  assert.match(fnSrc('mdStoreCardsHtml'), /人件費率・原価率は「目標÷実績」で反転/);
+  assert.match(fnSrc('mdStoreCardsHtml'), /原価率の実績（％）は下の「週の原価率」/);
   // 月の原価（棚卸・確定）の計算はこの版で変えない
   const code = (fnSrc('mdWeekFoodCost') + fnSrc('mdFcDayMap') + fnSrc('_mdFcInvByDay')).replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(code, /foodCostOf\(|setFcMonthly\(|lsSet\(/);

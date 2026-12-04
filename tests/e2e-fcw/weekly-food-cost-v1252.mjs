@@ -66,7 +66,7 @@ ok('F04-K：$600 → 30.0%［達成］・差 0.0pt', /原価率\s*30\.0%\s*［�
 const t05 = await panelText(page, 'F05', '2026-12');
 ok('F05：確認待ちがある週は「未集計」（確認済みだけの小さい率で達成と言わない）', /原価率\s*未集計/.test(t05 || '') && /確認待ちの invoice 1 件 \$1,720/.test(t05 || '') && /今週の仕入れ（確認済み） \$113\.20 ／ 今週の売上 \$2,000/.test(t05 || '') && !/\b530\b/.test(t05 || ''), t05);
 const heat = await page.evaluate(() => [...document.querySelectorAll('.md-sc .md-hm .rl')].map(e => e.textContent));
-ok('ダッシュボードの「週ごとの達成率」に原価率の行が無い', heat.length > 0 && !heat.includes('原価率'), [...new Set(heat)]);
+ok('ダッシュボードの「週ごとの達成率」の原価率の行は今までのまま（Moto さん 12/4）', heat.length > 0 && heat.includes('原価率'), [...new Set(heat)]);
 await shotEl(page, cardSel('F02'), 'card-F02-dec');
 await shotEl(page, cardSel('F05'), 'card-F05-dec');
 
