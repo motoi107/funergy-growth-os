@@ -5,7 +5,7 @@ import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { seedLab } from './gen-data.mjs';
 import { same } from './bench.mjs';
-const CONN = { host: '127.0.0.1', port: 55432, user: 'postgres', database: process.env.DB || 'lab' };
+import { CONN, assertLab } from './lab-guard.mjs';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const admin = new pg.Client(CONN); await admin.connect();
 await seedLab(admin);

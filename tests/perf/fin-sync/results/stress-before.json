@@ -2,32 +2,65 @@
  "stress": {
   "label": "before ⑤混んだとき（90秒・保存 3 台・同期 6 台）",
   "fin": {
-   "n": 100,
-   "p50": 1436,
-   "p90": 2952,
-   "max": 3014,
-   "fail": 17,
+   "n": 83,
+   "p50": 1544,
+   "p90": 2887,
+   "max": 3034,
+   "fail": 25,
    "codes": [
     "57014"
    ]
   },
   "sync": {
-   "n": 0,
-   "p50": null,
-   "p90": null,
-   "max": null,
-   "fail": 54,
+   "n": 55,
+   "index_fail": 54,
+   "keys_list": {
+    "n": 54,
+    "fail": 0
+   },
+   "fallback_full": {
+    "n": 54,
+    "ok": 53,
+    "fail": 1
+   },
+   "final_fail": 1,
+   "secure_fail": 0,
+   "all_ok": 54,
+   "ms_done": {
+    "n": 54,
+    "p50": 9609,
+    "p90": 10338,
+    "max": 10619
+   },
+   "ms_exact": {
+    "n": 1,
+    "p50": 6406,
+    "p90": 6406,
+    "max": 6406
+   },
+   "ms_fallback": {
+    "n": 53,
+    "p50": 9609,
+    "p90": 10338,
+    "max": 10619
+   },
    "index_anon": {
-    "n": 0,
-    "p50": null,
-    "p90": null,
-    "max": null
+    "n": 1,
+    "p50": 2090,
+    "p90": 2090,
+    "max": 2090
    },
    "index_secure": {
-    "n": 108,
-    "p50": 3240,
-    "p90": 3343,
-    "max": 3400
+    "n": 110,
+    "p50": 3548,
+    "p90": 4468,
+    "max": 4790
+   },
+   "full_ms": {
+    "n": 53,
+    "p50": 2096,
+    "p90": 2673,
+    "max": 2929
    },
    "codes": [
     "57014"
@@ -36,134 +69,134 @@
   "breakdown": {
    "statements": [
     {
-     "calls": "108",
-     "total_ms": 342449,
-     "mean_ms": 3170.8,
+     "calls": "110",
+     "total_ms": 396557,
+     "mean_ms": 3605.1,
      "toplevel": true,
      "q": "select * from public.app_state_index($1::text[]) order by key limit $3 offset $2"
     },
     {
-     "calls": "108",
-     "total_ms": 342189,
-     "mean_ms": 3168.4,
+     "calls": "110",
+     "total_ms": 396205,
+     "mean_ms": 3601.9,
      "toplevel": false,
      "q": "select s.key::text, s.updated_at::timestamptz, md5(s.value::text), octet_length(s.value::text) from public.app"
     },
     {
-     "calls": "100",
-     "total_ms": 157316,
-     "mean_ms": 1573.2,
+     "calls": "83",
+     "total_ms": 132199,
+     "mean_ms": 1592.8,
      "toplevel": true,
      "q": "select public.financial_web_commit(b.p_request_id, b.p_action, b.p_store, b.p_expected, b.p_writes) as ack fro"
     },
     {
-     "calls": "214",
-     "total_ms": 145982,
-     "mean_ms": 682.2,
+     "calls": "53",
+     "total_ms": 104085,
+     "mean_ms": 1963.9,
+     "toplevel": true,
+     "q": "(非公開の関数の中の文)"
+    },
+    {
+     "calls": "168",
+     "total_ms": 103005,
+     "mean_ms": 613.1,
      "toplevel": false,
      "q": "(非公開の関数の中の文)"
     },
     {
-     "calls": "214",
-     "total_ms": 133530,
-     "mean_ms": 624,
+     "calls": "168",
+     "total_ms": 91221,
+     "mean_ms": 543,
      "toplevel": false,
-     "q": "SELECT public.fp_note(tg_table_name, r.k, sec, case when sec then public.fp_sec_cat(r.k) end, case when sec th"
+     "q": "(非公開の関数の中の文)"
+    },
+    {
+     "calls": "84",
+     "total_ms": 90175,
+     "mean_ms": 1073.5,
+     "toplevel": false,
+     "q": "(非公開の関数の中の文)"
     },
     {
      "calls": "108",
-     "total_ms": 131951,
-     "mean_ms": 1221.8,
-     "toplevel": false,
-     "q": "select coalesce(jsonb_agg(x.k order by x.k), $6::jsonb) from ( select u.k from ( select e.key as k from jsonb_"
-    },
-    {
-     "calls": "117",
-     "total_ms": 9628,
-     "mean_ms": 82.3,
+     "total_ms": 11174,
+     "mean_ms": 103.5,
      "toplevel": false,
      "q": "(非公開の関数の中の文)"
-    },
-    {
-     "calls": "54",
-     "total_ms": 6443,
-     "mean_ms": 119.3,
-     "toplevel": true,
-     "q": "select key, value, updated_at from public.app_state where key = any($1)"
     }
    ],
    "functions": [
     {
      "f": "public.app_state_index",
-     "calls": "108",
-     "total_ms": 342209,
-     "self_ms": 342209
+     "calls": "111",
+     "total_ms": 398258,
+     "self_ms": 398209
     },
     {
      "f": "public.fp_parts",
-     "calls": "214",
-     "total_ms": 133139,
-     "self_ms": 133139
+     "calls": "168",
+     "total_ms": 90911,
+     "self_ms": 90911
     },
     {
      "f": "financial_web_private.prepare",
-     "calls": "117",
-     "total_ms": 23396,
-     "self_ms": 23358
-    },
-    {
-     "f": "financial_web_private.finish",
-     "calls": "100",
-     "total_ms": 9204,
-     "self_ms": 9170
+     "calls": "108",
+     "total_ms": 26668,
+     "self_ms": 26638
     },
     {
      "f": "public.ss_secret_key",
-     "calls": "39699",
-     "total_ms": 4616,
-     "self_ms": 4616
+     "calls": "110126",
+     "total_ms": 9783,
+     "self_ms": 9783
     },
     {
-     "f": "public.financial_web_commit",
-     "calls": "100",
-     "total_ms": 153943,
-     "self_ms": 4192
+     "f": "financial_web_private.finish",
+     "calls": "83",
+     "total_ms": 8565,
+     "self_ms": 8511
     },
     {
      "f": "native_atomic_private.observe_write",
-     "calls": "223",
-     "total_ms": 4220,
-     "self_ms": 4131
+     "calls": "192",
+     "total_ms": 5125,
+     "self_ms": 4952
+    },
+    {
+     "f": "public.financial_web_commit",
+     "calls": "83",
+     "total_ms": 128558,
+     "self_ms": 4183
     },
     {
      "f": "financial_web_private.enforce",
-     "calls": "224",
-     "total_ms": 2526,
-     "self_ms": 2487
+     "calls": "192",
+     "total_ms": 2912,
+     "self_ms": 2842
     },
     {
      "f": "public.fp_sig_kv",
-     "calls": "214",
-     "total_ms": 135709,
-     "self_ms": 1560
+     "calls": "168",
+     "total_ms": 93395,
+     "self_ms": 1728
     },
     {
      "f": "public.fp_note",
-     "calls": "214",
-     "total_ms": 549,
-     "self_ms": 549
+     "calls": "168",
+     "total_ms": 609,
+     "self_ms": 609
     },
     {
      "f": "financial_web_private.actor",
-     "calls": "447",
-     "total_ms": 111,
-     "self_ms": 111
+     "calls": "384",
+     "total_ms": 154,
+     "self_ms": 154
     },
     {
-     "f": "native_atomic_private.valid_table",
-     "calls": "224",
-     "total_ms": 83,
-     "self_ms": 83
+     "f": "native_atomic_private.physical_slot",
+     "calls": "576",
+     "total_ms": 91,
+     "self_ms": 91
     }
    ]
   }

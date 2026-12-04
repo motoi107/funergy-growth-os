@@ -1,0 +1,47 @@
+[
+ {
+  "name": "seed: database without the marker stops",
+  "pass": true,
+  "note": "fin-lab: this database has no lab marker (fin_lab.marker). Stopped before changing anything."
+ },
+ {
+  "name": "apply: database without the marker stops",
+  "pass": true,
+  "note": ""
+ },
+ {
+  "name": "seed: a different marker stops",
+  "pass": true,
+  "note": ""
+ },
+ {
+  "name": "seed: no token file stops (even on the real lab)",
+  "pass": true,
+  "note": ""
+ },
+ {
+  "name": "seed: a non-local host stops before connecting",
+  "pass": true,
+  "note": ""
+ },
+ {
+  "name": "setup: a non-local host stops",
+  "pass": true,
+  "note": ""
+ },
+ {
+  "name": "setup: an existing database with a different marker is not dropped",
+  "pass": true,
+  "note": ""
+ },
+ {
+  "name": "setup: refuses the postgres database",
+  "pass": true,
+  "note": ""
+ },
+ {
+  "name": "the marked lab passes",
+  "pass": true,
+  "note": ""
+ }
+]

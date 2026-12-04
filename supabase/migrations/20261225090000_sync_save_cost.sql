@@ -11,10 +11,21 @@
 --    → jsonb_each を両方 1 回ずつ並べて比べる（同じ答え：項目の名前の並び・最大 51・null の扱い）。
 --
 -- 変えないもの：財務の保存（financial_web_commit・prepare・finish・enforce）・版の照らし合わせ・監査の記録（ledger）・
---   app_state の RLS・見張り（trigger）・「変わった」の合図（sync_signal・change_log）の書き方・アプリ・関数。
--- 2 回流しても同じ。戻すとき：db/sync-save-cost-rollback.sql。確かめ：db/sync-save-cost-check.sql（読むだけ）。
+--   app_state の RLS・ほかの見張り（trigger）・「変わった」の合図（sync_signal・change_log）の書き方・アプリ・関数。
+--
+-- 入れ方（Codex の事前レビュー 12/3 の 3）：ファイル全体が 1 つの取引（begin … commit）。途中で止まれば何も変わらない。
+--   app_state には「書き込みだけを待たせる」ロック（share row exclusive）しか取らない＝読み込み・同期の一覧は止まらない。
+--   drop trigger・drop policy・RLS の切り替えは使わない（app_state・印の表の読み込みまで止める強いロックになる）。
+--   見張りは create or replace trigger（書き込みを待たせるだけ）。印の表の RLS と決まりは、無いときだけ作る。
+--   印を作り直すのは、印が無い行と updated_at が違う行だけ（初めて入れるときは全部の行で 1〜2 秒。流し直しはほぼ 0 行）。
+-- 2 回流しても同じ。戻すとき：db/sync-save-cost-rollback.sql（読み込み・書き込みとも止めない）。
+--   印の表と見張りを消すのは db/sync-save-cost-cleanup.sql（空いている時間に・数ミリ秒だけ app_state を止める）。
+-- 確かめ：db/sync-save-cost-check.sql（読むだけ）。
 
-set local lock_timeout = '5s';   -- 見張りを足すあいだ app_state への書き込みを少し待たせる。長く待つなら止める（もう一度流せばよい）
+begin;
+set local lock_timeout = '5s';   -- 書き込みが終わるのを最大 5 秒待つ。待てなければ止まる（何も変わらない・もう一度流せばよい）
+-- 書き込みだけを待たせる（読み込みは通す）。この取引のあいだの書き込みを取りこぼさないため、最初に 1 回だけ取る
+lock table public.app_state in share row exclusive mode;
 
 -- ---------------------------------------------------------------- ① 印の表
 create schema if not exists app_state_private;
@@ -30,13 +41,21 @@ create table if not exists app_state_private.digest (
 comment on table app_state_private.digest is
   '2026-12-03: app_state の印（md5(value::text)・バイト数）。app_state の見張り app_state_digest だけが書く。app_state_index が読む。';
 
-alter table app_state_private.digest enable row level security;
 revoke all on app_state_private.digest from public, anon, authenticated, service_role;
 grant select on app_state_private.digest to anon, authenticated, service_role;
+-- RLS と決まりは無いときだけ（あるときに触ると印の表の読み込みまで止める）。
 -- 印は、その人が app_state で見られる行の分だけ（app_state の RLS をそのまま使う。秘密の行の印は anon に見えない）
-drop policy if exists digest_read on app_state_private.digest;
-create policy digest_read on app_state_private.digest for select to anon, authenticated
-  using (exists (select 1 from public.app_state s where s.key = digest.key));
+do $$
+begin
+  if not (select relrowsecurity from pg_class where oid = 'app_state_private.digest'::regclass) then
+    alter table app_state_private.digest enable row level security;
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'app_state_private' and tablename = 'digest' and policyname = 'digest_read') then
+    create policy digest_read on app_state_private.digest for select to anon, authenticated
+      using (exists (select 1 from public.app_state s where s.key = digest.key));
+  end if;
+end
+$$;
 
 create or replace function app_state_private.digest_write() returns trigger
 language plpgsql
@@ -59,13 +78,16 @@ end
 $$;
 revoke all on function app_state_private.digest_write() from public, anon, authenticated, service_role;
 
-drop trigger if exists app_state_digest on public.app_state;
-create trigger app_state_digest after insert or update or delete on public.app_state
+-- 見張り：create or replace（drop はしない＝読み込みを止めない）
+create or replace trigger app_state_digest after insert or update or delete on public.app_state
   for each row execute function app_state_private.digest_write();
 
--- 今ある行の印（見張りを足したのと同じ取引の中なので、あいだの書き込みを取りこぼさない）
+-- 印の無い行・updated_at が違う行だけ作る（書き込みは上のロックで止めているので、あいだの書き込みを取りこぼさない）
 insert into app_state_private.digest as d (key, at, h, n)
-select s.key::text, s.updated_at, md5(s.value::text), octet_length(s.value::text) from public.app_state s
+select s.key::text, s.updated_at, md5(s.value::text), octet_length(s.value::text)
+  from public.app_state s
+  left join app_state_private.digest x on x.key = s.key::text
+ where x.key is null or x.at is distinct from s.updated_at
 on conflict (key) do update set at = excluded.at, h = excluded.h, n = excluded.n;
 delete from app_state_private.digest d where not exists (select 1 from public.app_state s where s.key = d.key);
 
@@ -130,3 +152,5 @@ end
 $$;
 -- 権限は v1151 と同じ（アプリの鍵では呼べない。create or replace は今の権限を残すが、念のため）
 revoke all on function public.fp_parts(jsonb, jsonb) from public, anon, authenticated;
+
+commit;

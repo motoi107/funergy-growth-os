@@ -1,7 +1,10 @@
--- 戻す（2026-12-03 の supabase/migrations/20261225090000_sync_save_cost.sql）。2 回流しても同じ。行（app_state）は触らない。
--- 戻したあとは前と同じ：一覧は毎回その場で md5 を計算し、fp_parts は項目ごとに引く。
--- 順番：一覧を前の形に戻す（印の表を読まなくする）→ 見張りを外す → 表・関数・スキーマを消す → fp_parts を前の形に戻す。
+-- 戻す（2026-12-03 の supabase/migrations/20261225090000_sync_save_cost.sql）。1 つの取引・2 回流しても同じ。行（app_state）は触らない。
+-- 戻すのは関数 2 つだけ（一覧は毎回その場で md5 を計算・fp_parts は項目ごとに引く＝前と同じ答え）。
+-- app_state のロックは取らない＝読み込みも書き込みも止めない（Codex の事前レビュー 12/3 の 3）。
+-- 印の表と見張りは残る（見張りは書くたびに印を作り続ける・1 行 2〜3ms。害はない。入れ直すと続きから使う）。
+-- 消すときは、あとで空いている時間に db/sync-save-cost-cleanup.sql。
 
+begin;
 set local lock_timeout = '5s';
 
 create or replace function public.app_state_index(p_skip_prefix text[] default '{}'::text[])
@@ -25,10 +28,6 @@ $$;
 comment on function public.app_state_index(text[]) is
   'v1098: app_state の key・updated_at・md5(value::text)・バイト数（読むだけ）。アプリが変わった行だけを取るために使う。p_skip_prefix の接頭辞の行は返さない。';
 
-drop trigger if exists app_state_digest on public.app_state;
-drop function if exists app_state_private.digest_write();
-drop table if exists app_state_private.digest;
-drop schema if exists app_state_private;
 
 create or replace function public.fp_parts(ov jsonb, nv jsonb) returns jsonb
 language plpgsql immutable set search_path = public, pg_temp as $$
@@ -60,3 +59,5 @@ begin
   end if;
   return '[]'::jsonb;
 end $$;
+
+commit;

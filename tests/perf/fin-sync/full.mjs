@@ -2,7 +2,7 @@
 import pg from 'pg';
 import { seedLab } from './gen-data.mjs';
 import { syncOnce } from './bench.mjs';
-const CONN = { host: '127.0.0.1', port: 55432, user: 'postgres', database: 'lab' };
+import { CONN, assertLab } from './lab-guard.mjs';
 const now = () => Number(process.hrtime.bigint() / 1000n) / 1000;
 const FILTER = "key not like 'invoice\\_purchase\\_%' and key not like 'lunch\\_photo\\_%'";
 async function asAnon(c, sql, args) {

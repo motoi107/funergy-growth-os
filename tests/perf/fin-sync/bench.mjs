@@ -1,9 +1,9 @@
-// Lab benchmark (2026-12-03): financial saves and shared-data sync on a lab PostgreSQL with copies of the production objects (synthetic data only). See README_JA.md.
-// node bench.mjs <scenario> [label]   scenario: fin | sync | both | same | all
+// Lab benchmark: financial saves and shared-data sync against the lab copy of the production schema (synthetic data only).
+// node bench.mjs <scenario> [label]   scenario: fin | sync | both | same | stress | all
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { seedLab } from './gen-data.mjs';
-const CONN = { host: '127.0.0.1', port: 55432, user: 'postgres', database: process.env.DB || 'lab' };
+import { CONN, assertLab } from './lab-guard.mjs';
 const STORES = ['F01','F02','F03','F03-G','F04-A','F04-K','F04-P','F05','F06'];
 const SECURE_CALLS = Number(process.env.SECURE_CALLS || 2);   // secure-state: 2 index calls per pull today (the second returns 0 rows)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -58,23 +58,34 @@ async function indexCall(c, role, skip, offset = 0) {
     return { ok: true, ms: now() - t0, n: r.rowCount };
   } catch (e) { return { ok: false, ms: now() - t0, code: e.code }; }
 }
-// One device sync = the app's index call, then (about 1 s later in production) secure-state's index calls, while the app fetches the changed rows.
+// One device sync, in the app's order (index.html _kvPullRows, v1251). Codex pre-review 12/3, item 2.
+//   1. secure-state's pull starts first and runs alongside (the function's index: pages until an empty page = 2 calls today; service_role,
+//      which in production has no timeout of its own and runs under the authenticator's 8 s)
+//   2. the app's index (rpc/app_state_index, pages of 1000)
+//   3. if the index failed: the key,updated_at list (supaFetchAll) → not exact
+//   4. wait for secure-state
+//   5. exact → only the changed rows (here the 9 daily_actuals rows, _kvFetchKeys)
+//      not exact, or that fetch failed → the whole app_state again (supaFetchAll: key,value,updated_at, order key, pages of 1000)
+// Counted separately: the index failed / the fallback full pull worked / the sync ended with no rows (the only case where the app has nothing to apply) /
+// secure-state failed (the app still applies the rows it got and reports this on its own).
+const SKIP = ['invoice_purchase_', 'lunch_photo_'];
+const NOT_SKIP = "key not like 'invoice\\_purchase\\_%' and key not like 'lunch\\_photo\\_%'";
+async function timed(c, role, sql, args = []) {
+  const t = now();
+  try { const r = await withRole(c, role, role === 'anon' ? '3s' : '8s', () => c.query(sql, args)); return { ok: true, ms: now() - t, n: r.rowCount }; }
+  catch (e) { return { ok: false, ms: now() - t, code: e.code }; }
+}
 export async function syncOnce(c1, c2) {
   const t0 = now();
-  const a = await indexCall(c1, 'anon', ['invoice_purchase_', 'lunch_photo_']);
-  if (!a.ok && process.env.FALLBACK === '1') {
-    // the app (_kvPullRows): no list → the key,updated_at list → not exact → the whole app_state again (one request, json built in the database)
-    const t = now();
-    try {
-      await withRole(c1, 'anon', '3s', () => c1.query("select key, updated_at from public.app_state where key not like 'invoice\\_purchase\\_%' and key not like 'lunch\\_photo\\_%' order by key"));
-      await withRole(c1, 'anon', '3s', () => c1.query("select coalesce(json_agg(t), '[]')::text from (select key, value, updated_at from public.app_state where key not like 'invoice\\_purchase\\_%' and key not like 'lunch\\_photo\\_%' order by key limit 1000) t"));
-      a.full = { ok: true, ms: now() - t };
-    } catch (e) { a.full = { ok: false, ms: now() - t, code: e.code }; }
-  }
-  const sec = (async () => { const out = []; let off = 0; for (let i = 0; i < SECURE_CALLS; i++) { const r = await indexCall(c2, 'service_role', ['invoice_purchase_', 'lunch_photo_', 'spl_lss_history_'], off); out.push(r); if (!r.ok || r.n < 1000 && SECURE_CALLS === 1) break; off += r.n || 0; } return out; })();
-  const rows = (async () => { const t = now(); try { await withRole(c1, 'anon', '3s', () => c1.query("select key, value, updated_at from public.app_state where key = any($1)", [STORES.map(s => 'daily_actuals_' + s)])); return { ok: true, ms: now() - t }; } catch (e) { return { ok: false, ms: now() - t, code: e.code }; } })();
-  const [s, f] = await Promise.all([sec, rows]);
-  return { ms: now() - t0, index: a, secure: s, fetch: f, ok: a.ok && s.every(x => x.ok) && f.ok };
+  const sec = (async () => { const out = []; let off = 0; for (let i = 0; i < SECURE_CALLS; i++) { const r = await indexCall(c2, 'service_role', [...SKIP, 'spl_lss_history_'], off); out.push(r); if (!r.ok || r.n < 1000 && SECURE_CALLS === 1) break; off += r.n || 0; } return out; })();
+  const index = await indexCall(c1, 'anon', SKIP);
+  const keys = index.ok ? null : await timed(c1, 'anon', `select coalesce(json_agg(t), '[]')::text from (select key, updated_at from public.app_state where ${NOT_SKIP} order by key limit 1000) t`);
+  const secure = await sec;
+  const fetch = index.ok ? await timed(c1, 'anon', "select coalesce(json_agg(t), '[]')::text from (select key, value, updated_at from public.app_state where key = any($1)) t", [STORES.map(s => 'daily_actuals_' + s)]) : null;
+  const full = (!index.ok || !fetch.ok) ? await timed(c1, 'anon', `select coalesce(json_agg(t), '[]')::text from (select key, value, updated_at from public.app_state where ${NOT_SKIP} order by key limit 1000) t`) : null;
+  const rows_ok = !!((fetch && fetch.ok) || (full && full.ok));
+  const secure_ok = secure.every(x => x.ok);
+  return { ms: now() - t0, index, keys, secure, fetch, full, rows_ok, secure_ok, ok: rows_ok && secure_ok };
 }
 const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * (s.length - 1) + .5))].toFixed(0); };
 const stat = a => ({ n: a.length, p50: pct(a, .5), p90: pct(a, .9), max: a.length ? +Math.max(...a).toFixed(0) : null });
@@ -104,8 +115,25 @@ async function scenSync(cs, rounds = 6) {
 async function report(label, fin, sync, extra = {}) {
   const out = { label };
   if (fin) { const ok = fin.filter(x => x.ok); out.fin = { ...stat(ok.map(x => x.ms)), fail: fin.length - ok.length, codes: [...new Set(fin.filter(x => !x.ok).map(x => x.code))] }; }
-  if (sync) { const ok = sync.filter(x => x.ok); out.sync = { ...stat(ok.map(x => x.ms)), fail: sync.length - ok.length, index_anon: stat(sync.filter(x => x.index.ok).map(x => x.index.ms)), index_secure: stat(sync.flatMap(x => x.secure).filter(x => x.ok).map(x => x.ms)), codes: [...new Set(sync.flatMap(x => [x.index, ...x.secure, x.fetch]).filter(x => !x.ok).map(x => x.code))],
-    full_pull: { n: sync.filter(x => x.index.full).length, fail: sync.filter(x => x.index.full && !x.index.full.ok).length } }; }
+  if (sync) {
+    const done = sync.filter(x => x.rows_ok), idxFail = sync.filter(x => !x.index.ok), fb = sync.filter(x => x.full);
+    out.sync = {
+      n: sync.length,
+      index_fail: idxFail.length,                                    // 一覧失敗（アプリの一覧）
+      keys_list: { n: sync.filter(x => x.keys).length, fail: sync.filter(x => x.keys && !x.keys.ok).length },
+      fallback_full: { n: fb.length, ok: fb.filter(x => x.full.ok).length, fail: fb.filter(x => !x.full.ok).length },   // 代替取得（全部の取り込み）
+      final_fail: sync.length - done.length,                          // 最終的な同期失敗（取り込む行が無い）
+      secure_fail: sync.filter(x => !x.secure_ok).length,             // secure-state の失敗（行は取り込む・別に知らせる）
+      all_ok: sync.filter(x => x.ok).length,
+      ms_done: stat(done.map(x => x.ms)),                             // 行を取れた同期の時間（全部の取り込みを含む）
+      ms_exact: stat(done.filter(x => x.index.ok && x.fetch && x.fetch.ok).map(x => x.ms)),
+      ms_fallback: stat(done.filter(x => x.full && x.full.ok).map(x => x.ms)),
+      index_anon: stat(sync.filter(x => x.index.ok).map(x => x.index.ms)),
+      index_secure: stat(sync.flatMap(x => x.secure).filter(x => x.ok).map(x => x.ms)),
+      full_ms: stat(fb.filter(x => x.full.ok).map(x => x.full.ms)),
+      codes: [...new Set(sync.flatMap(x => [x.index, x.keys, ...x.secure, x.fetch, x.full]).filter(x => x && !x.ok).map(x => x.code))],
+    };
+  }
   Object.assign(out, extra);
   return out;
 }

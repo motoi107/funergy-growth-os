@@ -17,6 +17,7 @@ const SIGNAL = rd('supabase/migrations/20261118090000_change_signal.sql');
 const MIG = process.env.FUNERGY_SYNC_COST_MIG ? fs.readFileSync(process.env.FUNERGY_SYNC_COST_MIG, 'utf8') : rd('supabase/migrations/20261225090000_sync_save_cost.sql');   // env: a broken copy, to see the test fail
 const CHECK = rd('db/sync-save-cost-check.sql');
 const ROLLBACK = rd('db/sync-save-cost-rollback.sql');
+const CLEANUP = rd('db/sync-save-cost-cleanup.sql');
 const REBUILD = rd('db/app-state-digest-rebuild.sql');
 // the versions in production before this change, under other names (to compare answers)
 const OLD_INDEX = INDEX_V1098.replaceAll('public.app_state_index(', 'public.app_state_index_v1098(');
@@ -171,19 +172,61 @@ test('the change log records the same parts through a real app write (daily obje
   await pg.close();
 });
 
-test('the rollback runs twice and gives back the v1098 list and the v1151 fp_parts; rows are untouched', async () => {
+test('the rollback (functions only, no lock on app_state) runs twice and gives back the v1098 list and the v1151 fp_parts; the cleanup removes the rest', async () => {
   const pg = await setup();
   const before = (await pg.query('select key, value::text v, updated_at from public.app_state order by key')).rows;
   const marks = rowsOf(await pg.query(`select * from public.app_state_index(${SKIP})`));
+  await assert.rejects(pg.exec(CLEANUP), /STOP: app_state_index still reads/, 'the cleanup refuses while the list still reads the digest');
+  await pg.exec('rollback');   // the failed transaction ends (a tool that keeps the session needs this too)
+  assert.equal((await pg.query(`select count(*)::int n from pg_trigger where tgname = 'app_state_digest'`)).rows[0].n, 1, 'nothing changed by the refused cleanup');
   await pg.exec(ROLLBACK); await pg.exec(ROLLBACK);
   assert.deepEqual((await pg.query('select key, value::text v, updated_at from public.app_state order by key')).rows, before, 'no row touched');
   assert.deepEqual(rowsOf(await pg.query(`select * from public.app_state_index(${SKIP})`)), marks, 'the app gets the same marks after the rollback');
-  assert.equal((await pg.query(`select to_regnamespace('app_state_private') is null as gone`)).rows[0].gone, true);
-  assert.equal((await pg.query(`select count(*)::int n from pg_trigger where tgname = 'app_state_digest'`)).rows[0].n, 0);
   const body = name => pg.query(`select regexp_replace(prosrc, '\\s+', '', 'g') s from pg_proc where proname = $1`, [name]).then(r => r.rows[0].s);
   assert.equal(await body('fp_parts'), await body('fp_parts_v1151'), 'fp_parts is the v1151 body again');
   assert.equal(await body('app_state_index'), await body('app_state_index_v1098'), 'app_state_index is the v1098 body again');
-  await pg.exec(MIG);   // and it can be put in again
+  assert.equal((await pg.query(`select count(*)::int n from pg_trigger where tgname = 'app_state_digest'`)).rows[0].n, 1, 'the rollback keeps the watcher (no strong lock on app_state)');
+  await pg.query(`update public.app_state set value = '{"after":"rollback"}', updated_at = now() where key = 'meetings'`);
+  await sameAsV1098(pg, 'after the rollback');
+  await pg.exec(MIG);   // put in again on top of the kept table and watcher
+  assert.equal((await check(pg))['3'].ok, 'OK', 'the marks written while rolled back are used again');
+  await sameAsV1098(pg, 'after putting it in again');
+  await pg.exec(ROLLBACK); await pg.exec(CLEANUP); await pg.exec(CLEANUP);
+  assert.equal((await pg.query(`select to_regnamespace('app_state_private') is null as gone`)).rows[0].gone, true);
+  assert.equal((await pg.query(`select count(*)::int n from pg_trigger where tgname = 'app_state_digest'`)).rows[0].n, 0);
+  assert.deepEqual((await pg.query('select key from public.app_state order by key')).rows.map(r => r.key), before.map(r => r.key));
+  await pg.exec(MIG);   // and from nothing again
   assert.equal((await check(pg))['3'].ok, 'OK');
+  await pg.close();
+});
+
+// Codex の事前レビュー（12/3）の 3：入れる・流し直す・戻すときに app_state の読み込みを止める強いロックを取らない
+const strip = sql => sql.replace(/^\s*(begin|commit)\s*;\s*$/gim, '');
+async function locksOf(pg, sql) {
+  await pg.exec('begin'); await pg.exec(strip(sql));
+  const r = (await pg.query(`select c.relname, l.mode from pg_locks l join pg_class c on c.oid = l.relation
+    where (l.pid = pg_backend_pid() or l.pid is null) and c.relname = 'app_state'`)).rows.map(x => x.mode);   // PGlite: one session, pid is null
+  await pg.exec('rollback');
+  return r;
+}
+test('putting it in, putting it in again and rolling back never take a lock that stops reading app_state', async () => {
+  const pg = await setup({ mig: false });
+  for (const [what, sql] of [['first time', MIG]]) {
+    const l = await locksOf(pg, sql);
+    assert.ok(!l.includes('AccessExclusiveLock') && !l.includes('ExclusiveLock'), what + ': ' + l.join(','));
+    assert.ok(l.includes('ShareRowExclusiveLock'), what + ': writes wait (so no write is missed)');
+  }
+  await pg.exec(MIG);
+  const again = await locksOf(pg, MIG);
+  assert.ok(!again.includes('AccessExclusiveLock') && !again.includes('ExclusiveLock'), 'again: ' + again.join(','));
+  const back = await locksOf(pg, ROLLBACK);
+  assert.deepEqual(back.filter(m => m !== 'AccessShareLock'), [], 'rollback: ' + back.join(','));
+  const clean = await locksOf(pg, ROLLBACK + '\n' + CLEANUP);
+  assert.ok(clean.includes('AccessExclusiveLock'), 'the cleanup is the only step with the strong lock (documented: a quiet time, 2 s at most)');
+  for (const [name, sql] of [['migration', MIG], ['rollback', ROLLBACK], ['cleanup', CLEANUP], ['rebuild', REBUILD]]) {
+    assert.match(sql, /^begin;$/m, name + ' is one transaction (begin)');
+    assert.match(sql, /^commit;$/m, name + ' is one transaction (commit)');
+    if (name !== 'cleanup') assert.doesNotMatch(sql.replace(/--[^\n]*/g, ''), /\bdrop\s+(trigger|policy)\b/i, name + ': no drop trigger / drop policy');
+  }
   await pg.close();
 });

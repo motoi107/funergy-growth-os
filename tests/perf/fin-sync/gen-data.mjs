@@ -1,6 +1,7 @@
 // Synthetic app_state with the production size profile of 2026-12-03 (958 rows, ~28 MB as text, ~5.9 MB stored).
 // No real data: every value is generated from a fixed seed.
 import pg from 'pg';
+import { assertLab, CONN as LAB_CONN } from './lab-guard.mjs';
 const STORES = ['F01','F02','F03','F03-G','F04-A','F04-K','F04-P','F05','F06'];
 const DA_BYTES = { F01:228617, F02:246709, F03:155206, 'F03-G':154884, 'F04-A':246243, 'F04-K':241693, 'F04-P':230739, F05:233088, F06:72722 };
 const BUD_BYTES = { F01:20166, F02:18290, F03:5503, 'F03-G':4318, 'F04-A':14533, 'F04-K':31646, 'F04-P':20663, F05:14400, F06:13225, F07:107 };
@@ -34,6 +35,7 @@ const task = i => ({ id: 't' + i, title: word() + ' ' + word() + ' ' + word(), s
 const misc = i => ({ id: 'm' + i, k: word(), v: ri(0, 1e6), s: word() + ' ' + word(), at: '2026-11-' + String(ri(1, 30)).padStart(2, '0') });
 
 export async function seedLab(client, { scale = 1 } = {}) {
+  await assertLab(client);   // only the lab database (stops before the delete below)
   seed = 1234567;
   const rows = [];
   for (const s of STORES) rows.push(['daily_actuals_' + s, dailyActuals(DA_BYTES[s] * scale)]);
@@ -65,6 +67,6 @@ export async function seedLab(client, { scale = 1 } = {}) {
   return r.rows[0];
 }
 if (import.meta.url === 'file://' + process.argv[1]) {
-  const c = new pg.Client({ host: '127.0.0.1', port: 55432, user: 'postgres', database: process.argv[2] || 'lab' });
+  const c = new pg.Client({ ...LAB_CONN, database: process.argv[2] || LAB_CONN.database });
   await c.connect(); console.log(await seedLab(c)); await c.end();
 }

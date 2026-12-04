@@ -1,0 +1,42 @@
+{
+ "label": "after",
+ "idle": {
+  "one": {
+   "n": 5,
+   "ok": 5,
+   "p50": 291,
+   "max": 377,
+   "fail": 0,
+   "worst_page_ms": 0
+  },
+  "paged": {
+   "n": 5,
+   "ok": 5,
+   "p50": 294,
+   "max": 319,
+   "fail": 0,
+   "worst_page_ms": 149
+  },
+  "bytes": 25796204
+ },
+ "load": {
+  "one": {
+   "n": 5,
+   "ok": 5,
+   "p50": 618,
+   "max": 762,
+   "fail": 0,
+   "worst_page_ms": 0
+  },
+  "paged": {
+   "n": 5,
+   "ok": 5,
+   "p50": 741,
+   "max": 826,
+   "fail": 0,
+   "worst_page_ms": 395
+  },
+  "syncs": 194,
+  "sync_fail": 0
+ }
+}
