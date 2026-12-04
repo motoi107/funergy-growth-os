@@ -8076,8 +8076,9 @@ function mdWeekRates(storeId, ym, meeting){
    ・売上は日次実績（ov.actual）＋その日のイベント出店（予実の原価率と同じ）。
    ・目標は 予実 ＞ KPI設定 でその店・その月に効いている原価率の上限（KPI設定の表と同じ値）。対象外・無いときは判定しない。
    ・判定は KPI のしきい値（会議・KPI設定と同じ getMeetThreshold('fc')：達成 100%・注意 108% まで）。丸める前の値で比べる。
-   ・未集計：売上が無い営業日がある／仕入れの集計がまだ届いていない／経理の確認待ち（集計の C）の invoice がある。
-     算出不可：売上が $0。判定保留：目標が無い（対象外を含む）。仕入れが確認済みで $0 なら 0.0%。 */
+   ・未集計：売上が無い営業日がある／仕入れの集計がまだ届いていない／経理の確認待ち（集計の C）の invoice がある／
+     売上があるのに仕入れの記録が 1 件も無い（締めた月でなければ、取り込み前かもしれないので $0 と読まない）。
+     算出不可：売上が $0。判定保留：目標が無い（対象外を含む）。仕入れが確認済みで $0（締めた月で記録なし、または $0 の記録）なら 0.0%。 */
 var MD_FCW_DOW = ['日','月','火','水','木','金','土'];
 function _mdFcIso(v){
   var m = String(v == null ? '' : v).match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
@@ -8088,7 +8089,7 @@ function _mdFcIso(v){
    all＝すべて／app＝Drive の取込の写しを除いたもの（確認済みの集計を使う店・月はこちら） */
 function _mdFcInvByDay(ym){
   var make = function(){
-    var o = { all:{}, app:{} };
+    var o = { all:{}, app:{}, allN:{}, appN:{} };
     var add = function(m, sid, iso, v){ var x = m[sid] || (m[sid] = {}); x[iso] = (x[iso] || 0) + v; };
     (lsSplitRO('invoices') || []).forEach(function(v){
       if (!v || v.docType === 'Receipt' || v.docType === 'Reimburse') return;
@@ -8097,7 +8098,10 @@ function _mdFcInvByDay(ym){
       var iso = isoLocalDate(d); if (iso.slice(0,7) !== ym) return;
       var sids = _invStoreIds(v); if (!sids.length) return;
       var share = (Number(v.total) || 0) / sids.length;
-      sids.forEach(function(sid){ add(o.all, sid, iso, share); if (v.src !== 'drive-intake') add(o.app, sid, iso, share); });
+      sids.forEach(function(sid){
+        add(o.all, sid, iso, share); add(o.allN, sid, iso, 1);
+        if (v.src !== 'drive-intake') { add(o.app, sid, iso, share); add(o.appN, sid, iso, 1); }
+      });
     });
     return o;
   };
@@ -8106,20 +8110,24 @@ function _mdFcInvByDay(ym){
 /* その店・その月の日ごとの仕入れ（原価対象）と、確認待ち・集計保留の invoice。描画 1 回のあいだだけ覚える */
 function mdFcDayMap(storeId, ym){
   var make = function(){
-    var o = { inv:{}, buy:{}, tr:{}, pend:{}, pendN:{}, held:{}, heldN:{}, why:'' };
+    /* recN：その日の仕入れの記録の件数（invoice・買い出し・食材移動。$0 の記録も数える） */
+    var o = { inv:{}, buy:{}, tr:{}, recN:{}, pend:{}, pendN:{}, held:{}, heldN:{}, why:'', final:false };
     var add = function(m, iso, v){ m[iso] = (m[iso] || 0) + v; };
     var link = null; try { link = (typeof ipsLink === 'function') ? ipsLink(storeId, ym) : null; } catch(e) { link = null; }
     if (link && !link.ok && link.why === 'not_loaded') o.why = 'not_loaded';
     var useIps = !!(link && link.ok);
+    /* その月を締めた印（確認済みの仕入れ集計の「締め」、または予実の期末棚卸の入力）。締めた月は、記録の無い週を仕入れ $0 と読む */
+    try { if (useIps && link.closed === true) o.final = true; } catch(e) {}
+    try { var _fcm = (typeof fcKey === 'function') ? (ls(fcKey(storeId, ym), null) || {}) : {}; if ((parseFloat(_fcm.endInv) || 0) > 0) o.final = true; } catch(e) {}   /* 読むだけ（getFcMonthly の古い記録の移し替えは通さない） */
     /* invoice。確認済みの集計を使う店・月は、Drive の取込の写しを数えない（集計に置き換わる・二重にしない） */
-    var byDay = _mdFcInvByDay(ym), mine = (useIps ? byDay.app : byDay.all)[storeId] || {};
-    Object.keys(mine).forEach(function(iso){ add(o.inv, iso, mine[iso]); });
+    var byDay = _mdFcInvByDay(ym), mine = (useIps ? byDay.app : byDay.all)[storeId] || {}, mineN = (useIps ? byDay.appN : byDay.allN)[storeId] || {};
+    Object.keys(mine).forEach(function(iso){ add(o.inv, iso, mine[iso]); add(o.recN, iso, mineN[iso] || 0); });
     if (useIps) {
       var mm = ipsMonth(ym), s = (mm && _ipsHas(mm.stores, storeId)) ? mm.stores[storeId] : null;
       ((s && Array.isArray(s.docs)) ? s.docs : []).forEach(function(x){
         if (!x || !/^\d{4}-\d{2}-\d{2}/.test(String(x.d || ''))) return;
         var iso = String(x.d).slice(0,10), c = (Number(x.cost) || 0) / 100;
-        if (x.cat === 'A') add(o.inv, iso, c);
+        if (x.cat === 'A') { add(o.inv, iso, c); add(o.recN, iso, 1); }
         else if (x.cat === 'C') { add(o.pend, iso, c); add(o.pendN, iso, 1); }
         else if (x.cat === 'E') { add(o.held, iso, c); add(o.heldN, iso, 1); }
       });
@@ -8128,14 +8136,14 @@ function mdFcDayMap(storeId, ym){
     try { (getPurchases(storeId) || []).forEach(function(p){
       if (!p || !_fcInCost(p.purpose)) return;
       var iso = _mdFcIso(p.date); if (!iso || iso.slice(0,7) !== ym) return;
-      add(o.buy, iso, parseFloat(p.amount) || 0);
+      add(o.buy, iso, parseFloat(p.amount) || 0); add(o.recN, iso, 1);
     }); } catch(e) {}
     /* 食材移動（monthTransferNetYm と同じ：借入＋・貸出−） */
     try { ((typeof getIngTransfers === 'function') ? getIngTransfers() : []).forEach(function(t){
       if (!t) return;
       var iso = _mdFcIso(t.date); if (!iso || iso.slice(0,7) !== ym) return;
-      if (t.to === storeId) add(o.tr, iso, Number(t.amount) || 0);
-      if (t.from === storeId) add(o.tr, iso, -(Number(t.amount) || 0));
+      if (t.to === storeId) { add(o.tr, iso, Number(t.amount) || 0); add(o.recN, iso, 1); }
+      if (t.from === storeId) { add(o.tr, iso, -(Number(t.amount) || 0)); add(o.recN, iso, 1); }
     }); } catch(e) {}
     return o;
   };
@@ -8181,7 +8189,7 @@ function mdWeekFoodCost(storeId, ym){
         nDays:days.length, nAll:all.length, current:(today >= all[0] && today <= all[all.length-1]) || days.length < all.length,
         sales:0, ev:0, missing:[], inv:sum(map.inv, days), buy:sum(map.buy, days), tr:sum(map.tr, days),
         pend:sum(map.pend, days), pendN:sum(map.pendN, days), held:sum(map.held, days), heldN:sum(map.heldN, days),
-        target:tg.v, off:tg.off, why:map.why };
+        recN:sum(map.recN, days), final:!!map.final, target:tg.v, off:tg.off, why:map.why };
       days.forEach(function(dt){
         var ov = acts[dt];
         if (ov && ov.actual != null) {
@@ -8195,7 +8203,10 @@ function mdWeekFoodCost(storeId, ym){
       seg.purch = seg.inv + seg.buy + seg.tr;
       seg.salesAll = seg.sales + seg.ev;
       seg.rate = null; seg.diff = null;
-      if (seg.missing.length || seg.why === 'not_loaded' || seg.pendN > 0) seg.state = 'pending';
+      /* 売上があって仕入れの記録が 1 件も無い週は、締めた月でなければ「まだ取り込まれていない」かもしれないので未集計（$0 と読まない）。
+         締めた月（集計の締め・期末棚卸の入力）なら、仕入れ $0 が確定した週として 0.0% を出す */
+      seg.noRec = (seg.salesAll > 0 && seg.recN === 0 && seg.pendN === 0 && seg.heldN === 0 && !seg.final);
+      if (seg.missing.length || seg.why === 'not_loaded' || seg.pendN > 0 || seg.noRec) seg.state = 'pending';
       else if (!(seg.salesAll > 0)) seg.state = 'nocalc';
       else {
         seg.rate = seg.purch * 100 / seg.salesAll;   /* 掛けてから割る（$600 ÷ $2,000 がちょうど 30 になるように） */
@@ -8273,6 +8284,7 @@ function mdWeekFcHtml(storeId, ym){
     if (s.missing.length) notes.push('売上がまだ届いていない日：' + s.missing.map(_mdFcMd).join('・'));
     if (s.why === 'not_loaded') notes.push('仕入れの集計（Invoice取込）がまだこの端末に届いていません');
     if (s.pendN > 0) notes.push('経理の確認待ちの invoice ' + s.pendN + ' 件 ' + _mdFcUsd(s.pend) + '（確認が済むと入ります）');
+    if (s.noRec) notes.push(wk + 'の仕入れの記録がまだ 1 件もありません（請求書の取り込み前かもしれません。月を締めると $0 として出します）');
   }
   if (s.state === 'nocalc') notes.push(wk + 'の売上が $0 のため計算できません');
   if (s.heldN > 0) notes.push('集計保留の invoice ' + s.heldN + ' 件 ' + _mdFcUsd(s.held) + ' は入っていません');

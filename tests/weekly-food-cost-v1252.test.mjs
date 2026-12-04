@@ -66,12 +66,13 @@ function device(o = {}) {
       if (IPS_WHY[sid + '|' + ym]) return { ok:false, why:IPS_WHY[sid + '|' + ym] };
       var d = IPS[ym]; if (!d || !d.stores[sid]) return { ok:false, why:'not_intake' };
       var a = 0; d.stores[sid].docs.forEach(function(x){ if (x.cat === 'A') a += x.cost; });
-      return { ok:true, confirmed:a/100, manual:monthInvoiceCostYm(sid, ym, { noDrive:true }) };
+      return { ok:true, confirmed:a/100, manual:monthInvoiceCostYm(sid, ym, { noDrive:true }), closed:d.closed === true };
     }
     function ipsMonth(ym){ return IPS[ym] || null; }
     function _ipsHas(o, k){ return !!o && Object.prototype.hasOwnProperty.call(o, k); }
     function k2Actuals(sid, ym){ var v = K2ACT[sid + '|' + ym]; return v == null ? null : { rows:[{ key:'foodCost', tgt:v }] }; }
     function isDrinkRateStore(){ return false; } function isTotoyaStore(){ return false; }
+    function fcKey(sid, ym){ return 'fc_monthly_' + sid + '_' + ym; }
     var document = { els:{}, getElementById:function(id){ return this.els[id] || null; } };
   `);
   // escapeHtml は正規表現の中に引用符があり fnSrc で切り出せないので、本物の 1 行をそのまま読む
@@ -85,7 +86,7 @@ function device(o = {}) {
 }
 const set = (c, k, v) => run(c, `STORE[${JSON.stringify(k)}] = ${JSON.stringify(v)};`);
 const acts = (c, sid, days) => run(c, `ACTS[${JSON.stringify(sid)}] = ${JSON.stringify(days)};`);
-const ips = (c, ym, stores) => run(c, `IPS[${JSON.stringify(ym)}] = { stores: ${JSON.stringify(stores)} };`);
+const ips = (c, ym, stores, closed) => run(c, `IPS[${JSON.stringify(ym)}] = { closed: ${!!closed}, stores: ${JSON.stringify(stores)} };`);
 const doc = (d, dollars, cat = 'A') => ({ d, cost: Math.round(dollars * 100), cat });
 const target = (c, sid, per, v) => { const k = 'kpi_man_' + per; const all = run(c, `ls(${JSON.stringify(k)}, {})`) || {}; all[sid] = Object.assign(all[sid] || {}, { tgt_foodCost: v }); set(c, k, all); };
 const weeks = (c, sid, ym) => plain(run(c, `mdWeekFoodCost(${JSON.stringify(sid)}, ${JSON.stringify(ym)})`));
@@ -284,11 +285,23 @@ test('欠けているときの区別：算出不可（売上 $0）・未集計�
   target(f, 'F02', '2026.12', 30); run(f, `STORE['kpi_man_2026.12'].F02.off_foodCost = true;`);
   s = weeks(f, 'F02', '2026-12').pop();
   assert.equal(s.state, 'hold'); assert.match(text(html(f, 'F02', '2026-12')), /目標 なし（予実 ＞ KPI設定で原価率は対象外）/);
-  // 売上があって、仕入れが確認済みで $0：0.0%（達成）
+  // 売上があって仕入れの記録が 1 件も無い週：締めていない月は「取り込み前かもしれない」ので未集計（$0 と読まない）
   const o = base([]);
   s = weeks(o, 'F02', '2026-12').pop();
+  assert.equal(s.state, 'pending'); assert.equal(s.noRec, true); assert.equal(s.rate, null);
+  assert.match(text(html(o, 'F02', '2026-12')), /原価率未集計[\s\S]*今週の仕入れの記録がまだ 1 件もありません/);
+  // 仕入れが確認済みで $0：締めた月（集計の締め）なら 0.0%（達成）
+  const oc = base([]); ips(oc, '2026-12', { F02: { docs: [] } }, true);
+  s = weeks(oc, 'F02', '2026-12').pop();
   assert.equal(s.rate, 0); assert.equal(s.state, 'ok');
-  assert.match(text(html(o, 'F02', '2026-12')), /原価率0\.0%［達成］[\s\S]*今週の仕入れ \$0 ／ 今週の売上 \$2,000/);
+  assert.match(text(html(oc, 'F02', '2026-12')), /原価率0\.0%［達成］[\s\S]*今週の仕入れ \$0 ／ 今週の売上 \$2,000/);
+  // 期末棚卸を入れた月（予実の確定）も同じ
+  const oe = base([]); set(oe, 'fc_monthly_F02_2026-12', { endInv: 1234 });
+  assert.equal(weeks(oe, 'F02', '2026-12').pop().rate, 0);
+  // $0 の記録が 1 件ある週（確認済みで $0）も 0.0%
+  const o0 = base([doc('2026-12-07', 0)]);
+  s = weeks(o0, 'F02', '2026-12').pop();
+  assert.equal(s.rate, 0); assert.equal(s.state, 'ok');
   // 集計保留（E）は止めないが、入っていないことを書く
   const e = base([doc('2026-12-07', 530), doc('2026-12-08', 75, 'E')]);
   s = weeks(e, 'F02', '2026-12').pop();
