@@ -6,6 +6,10 @@
 2. 次：PR（下書き）→ Codex → Moto さんが画面で確かめてマージ（SQL・関数なし）→ 端末を 1252 に。
 3. 決める（Moto さん）：確認待ちの週を未集計にするか（または確認済みだけの参考の率）／会議タブの表の原価率の行（指数のまま）／月の「原価率」タイル（目標が無い店は業態の初期値 30%・確認待ちは入らない）を同じ決まりにするか。
 
+## 2026-12-03　DB安定性の検証
+
+ClaudeがPR #258の変更検出・再実行・権限を確認。P1・P2なし。P3の対応と再確認を同PRに記録。定期取込の実績とData APIのタイムアウトを引き続き照合し、DB再起動の直接の引き金はホストの時系列と照合する。
+
 ## FTM Talk
 
 **FTM Web版28（12/2 18:20 HST）**　送信欄の高さ・新着待機・トークン更新時の表示をFTM本番へ反映。隔離2アカウントの受信API測定は完了。全員向け切替の前に、ClaudeがPR #257 §1の方法で画面描画まで再測定し、PC小窓・別窓・iPhone Safariで送信欄を実機確認する。コマンドと数値は同日の共通記録「FTM Web版28の送信欄と新着反映」を参照。
@@ -26,6 +30,34 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
 4. 次：`https://funergy-plus.com/ftm-connect/#pilot` で PC と iPhone（アプリと Safari）の往復・Talk・本人の情報だけ・別の人／招待なし／退職／取消し／期限切れ／ログアウト直後／共有の端末の切り替えで断られること → 合格したら status.json を `{"version":1,"enabled":true}`。
 
 
+
+## 2026-12-03 財務の保存・同期のタイムアウト
+
+- 12/4（Codex・#259）：端末記録の読取不能と正常0件の区別、切り戻し中の実在行更新・0件時の失敗を検証する回帰試験を追加。GitHub のマージと本番 migration の承認・実施は分ける。
+
+1. 済（Claude・ブランチ `claude/fin-sync-timeout`）：調べ・直し・試験（`docs/FIN_SYNC_TIMEOUT_JA.md`）。
+   - 直し：`supabase/migrations/20261225090000_sync_save_cost.sql`
+   - 確かめ・戻す・作り直し・効き目の SQL：`db/sync-save-cost-*.sql`・`db/app-state-digest-rebuild.sql`
+1b. 済（Claude 12/3・`37a9492`）：Codex の事前レビュー（`2b9bf33`・保留を推奨・高 2・中 2）を直した。
+   - 保存の結果はすべて未確認に（番号だけで決める・`db/fin-receipt-by-id.sql`）
+   - 実験の同期をアプリと同じ順にして、一覧失敗・代替取得・最終的な同期失敗を別々に測り直した
+   - 入れ直しで読み込みを止めない・入れる／戻す／片づけを 1 つの取引に（`db/sync-save-cost-cleanup.sql`）
+   - 実験は試験用の印のある DB だけで動く（`tests/perf/fin-sync/lab-guard.mjs`）
+1c. 済（Claude 12/3・`52b6f59`）：Codex の再レビュー（`2ac2bb9`・保留を推奨・高 2・中 2）を直した。
+   - 片づけは先にロックを取ってから確かめる・本物の PostgreSQL で重なりの試験（`tests/sync-save-cost-pg.test.mjs`）
+   - 安全の試験は実行ごとに新しい DB・負荷の試験は統計を消さず前後の差
+   - 番号の取り出し `db/fin-request-ids-from-device.js`（getState と IndexedDB）・「照会時点で記録なし」
+   - 「ロック待ちではない」を実証と推定に分けた（1 秒以上の待ちは app_state・財務の表に無し・1 秒未満は未確認）
+2. GitHub：PR #259 の下書きを12/4に解除。最新の head のレビューと CI を確認してマージ。本番 DB は別途 Moto さんの OK → 空いている時間に migration（SQL エディタか psql・文書の §4・入れると戻すを同時に流さない）→ `db/sync-save-cost-check.sql`（1〜10 が OK）。
+2b. 決める（Moto さん・任意）：12/3 に失敗した財務の保存 19 件を 1 件ずつ確かめるか。確かめるなら、その端末で `db/fin-request-ids-from-device.js` を使って要求番号だけを出し、`db/fin-receipt-by-id.sql`（読むだけ）。「照会時点で記録なし」や未確認を理由に再送しない。
+3. 次（Codex）：入れて半日〜1 日たったら、次の 2 つを流して文書の §4 の「前の値」と比べ、結果を記録する。
+   - `db/sync-save-cost-effect.sql`
+   - edge logs の集計（文書の §4 の SQL）
+4. あとで（決める・UI 案から）：
+   - Realtime の対象から app_state を外す（購読は 3 つのキーだけ）
+   - 全部の取り込みの作り（週ごと・失敗のたびに繰り返す）
+   - 自動の保存が毎回 daily_actuals 全体を送る形
+   - 1 台からの約 70 の同時の書き込み（spl_skill）
 
 ## 2026-12-01 棚卸しの入力順・キャリア設定・Q4 の本人評価と承認（v1246）
 

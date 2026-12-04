@@ -1353,3 +1353,71 @@ test('v1129 ④: a person’s save shows the bar only when it takes longer than 
   assert.equal(g.api.getState().status, 'unknown');
   assert.match(dom2.text() || '', /保存/, 'the bar is shown without waiting');
 });
+
+// 2026-12-03 Codex re-review (2ac2bb9) item 3: the procedure for finding which saves reached the server starts from the request ids
+// kept on the device. db/fin-request-ids-from-device.js reads them from the app's real records (getState() and IndexedDB
+// funergy_os_kv / financial_save_recovery_v2/…) and prints only the time, the kind and the id — never the amounts or the input.
+test('12/3: the device snippet gives only times, kinds and request ids from the real IndexedDB records; it creates nothing', { timeout: 20000 }, async () => {
+  const snippet = readFileSync(new URL('../db/fin-request-ids-from-device.js', import.meta.url), 'utf8');
+  const dev = idbDevice();
+  const A = idbTab(dev, { timeoutMs: 20, commit: () => new Promise(() => {}) });
+  await A.api.refresh(ALL);
+  await A.context.openDayMemo('F01', '2026-10-01', '木'); A.set('dm-memo', 'SECRET memo 98765');
+  await A.context.saveDayMemo('F01', '2026-10-01');
+  assert.equal(A.api.getState().status, 'unknown');
+  const id = A.commits[0].requestId;
+  await wait(50);
+  assert.ok((await diskRecs(dev.factory)).some(r => r.reason === 'pending_request' && r.request?.requestId === id && JSON.stringify(r).includes('98765')),
+    'the device record holds the request and its content');
+  const quiet = { log() {} };
+  // in the app's tab: the id of the save waiting now, and the device record
+  A.context.console = quiet;
+  const text = await vm.runInContext(snippet, A.context);
+  assert.ok(text.includes(id), 'the request id is printed');
+  assert.match(text, /now:unknown/);
+  assert.match(text, /pending_request/);
+  assert.doesNotMatch(text, /98765|SECRET|daily_actuals|F01|expected|writes|value/, 'no amount, input, key or store');
+  for (const line of text.split('\n').slice(1)) assert.match(line, /^[^\t]+\t[a-z_:]+\t[0-9a-f-]{36}$/, 'each line is time, kind, id');
+  // a page without the app (only the device's database) finds the same record
+  const bare = vm.createContext({ indexedDB: dev.factory, IDBKeyRange: FakeIDBKeyRange, console: quiet });
+  const t2 = await vm.runInContext(snippet, bare);
+  assert.ok(t2.includes(id)); assert.doesNotMatch(t2, /98765|SECRET/);
+  // a device that never had the app: nothing is created, and it says there is no record
+  const empty = new FakeIDBFactory();
+  const t3 = await vm.runInContext(snippet, vm.createContext({ indexedDB: empty, IDBKeyRange: FakeIDBKeyRange, console: quiet }));
+  assert.match(t3, /記録はありません/);
+  assert.deepEqual((await empty.databases()).map(d => d.name), [], 'no database was created');
+});
+
+test('device diagnosis distinguishes empty, denied, blocked, and an interrupted scan without leaking input', async () => {
+  const src = readFileSync(new URL('../db/fin-request-ids-from-device.js', import.meta.url), 'utf8');
+  const scan = indexedDB => vm.runInNewContext(src, { indexedDB, IDBKeyRange: FakeIDBKeyRange, console: { log() {} } });
+  const id = '12345678-1234-1234-1234-123456789abc';
+  const empty = new FakeIDBFactory();
+  await new Promise((resolve, reject) => {
+    const r = empty.open('funergy_os_kv');
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => { r.result.close(); resolve(); }; r.onerror = reject;
+  });
+  assert.match(await scan(empty), /記録はありません/);
+  const denied = await scan({ open() { throw new Error('SECRET'); } });
+  assert.match(denied, /確認不能/); assert.doesNotMatch(denied, /記録はありません|SECRET/);
+  let req, closed = false;
+  const blocked = scan({ open() {
+    req = { result: { close() { closed = true; } } };
+    queueMicrotask(() => req.onblocked()); return req;
+  } });
+  assert.match(await blocked, /確認不能/);
+  req.onsuccess(); assert.ok(closed, 'a late connection after a blocked open is closed');
+  const interrupted = await scan({ open() {
+    const cursor = { result: { key: 'financial_save_recovery_v2/1765000000000-test',
+      value: JSON.stringify({ reason: 'pending_request', request: { requestId: id, memo: 'SECRET' } }),
+      continue() { queueMicrotask(() => cursor.onerror()); } } };
+    const r = { result: { transaction() { return { objectStore() { return { openCursor() {
+      queueMicrotask(() => cursor.onsuccess()); return cursor;
+    } }; } }; }, close() {} } };
+    queueMicrotask(() => r.onsuccess()); return r;
+  } });
+  assert.match(interrupted, /一部のみ取得/); assert.ok(interrupted.includes(id));
+  assert.doesNotMatch(interrupted, /記録はありません|SECRET/);
+});
