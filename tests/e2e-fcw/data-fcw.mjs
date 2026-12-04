@@ -1,10 +1,10 @@
-// v1252（週の原価率）の確かめ用の合成データ。tests/perf/gen-data.mjs の合成データ（today＝実行日）から作る。名前・金額はすべて作りもの。
+// v1252（ヒートマップの原価率の行）の確かめ用の合成データ。tests/perf/gen-data.mjs の合成データ（today＝実行日）から作る。名前・金額はすべて作りもの。
 //   node tests/e2e-fcw/data-fcw.mjs <合成データ> <書き出す先> <今日（ハワイ）YYYY-MM-DD>
 // 今日が 12/4（金）なら、12 月の W1 は 12/1（火）〜12/5（土）で、前日まで＝12/1〜12/3。
 //   F02  ：売上 $600＋$700＋$700＝$2,000・確認済みの仕入れ $330＋$200＝$530 → 26.5%（目標 30%）
 //   F01  ：売上 $2,000・仕入れ $650 → 32.5%（目標超過）
 //   F04-K：売上 $2,000・仕入れ $600 → 30.0%（差 0.0pt・達成）
-//   F05  ：売上 $2,000・確認済み $113.20・確認待ち $1,720 → 未集計（前の表示なら 30 ÷ 5.66 × 100 ＝ 530）
+//   F05  ：売上 $2,000・確認済み $113.20・確認待ち $1,720 → 5.7%（確認待ちは入らない。前の表示なら 30 ÷ 5.66 × 100 ＝ 530）
 //   F02 の 11 月：週ごとに売上の違う日（手計算と合わせる）
 import fs from 'node:fs';
 const [IN, OUT, TODAY] = process.argv.slice(2);
@@ -50,7 +50,9 @@ for (const sid of SIDS) {
 const A = (d, dollars) => ({ id: 'x' + d + dollars, d, cat: 'A', cost: Math.round(dollars * 100), vn: 'Vendor X' });
 const C = (d, dollars) => ({ id: 'c' + d + dollars, d, cat: 'C', cost: Math.round(dollars * 100), vn: 'Vendor Y' });
 const tot = docs => ({ A: { c: 0, n: docs.filter(x => x.cat === 'A').length, cost: docs.filter(x => x.cat === 'A').reduce((a, x) => a + x.cost, 0), by: {} } });
-const novDocs = sid => [A('2026-11-02', 900), A('2026-11-05', 610.5), A('2026-11-10', 1500), A('2026-11-18', 1234.56), A('2026-11-24', 2100), A('2026-11-30', 444)].map(x => Object.assign({}, x, { id: x.id + sid }));
+// 11 月の仕入れは店ごとに違う（F01 は F02 の 2 倍）。混ざらないことを確かめる
+const NOV_K = { F01: 2 };
+const novDocs = sid => [A('2026-11-02', 900), A('2026-11-05', 610.5), A('2026-11-10', 1500), A('2026-11-18', 1234.56), A('2026-11-24', 2100), A('2026-11-30', 444)].map(x => Object.assign({}, x, { id: x.id + sid, cost: x.cost * (NOV_K[sid] || 1) }));
 const decDocs = {
   F02: [A('2026-12-01', 330), A('2026-12-02', 200)],
   F01: [A('2026-12-01', 650)],

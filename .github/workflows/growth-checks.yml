@@ -95,7 +95,7 @@ jobs:
         run: node --test tests/bonus-s-v1244.test.mjs tests/karte-q4-v1239.test.mjs
       - name: 2027 年の月別予算と Q の重点項目の提出（v1245：2027 年 1〜12 月の選択・下書きと提出した額を分ける・月ごとの承認依頼・重点項目の版・会議の中間レビューは読むだけ・2026 年は今のまま）
         run: node --test tests/budget27-v1245.test.mjs
-      - name: ダッシュボードの週の原価率（v1252：週の仕入れ÷実績売上・KPI設定の目標・会議と同じしきい値・未集計／算出不可／判定保留・合成データ）
+      - name: ダッシュボードのヒートマップの原価率（v1252：その週の仕入れ÷実績売上の％・色は前と同じ・会議タブは今のまま・合成データ）
         run: node --test tests/weekly-food-cost-v1252.test.mjs tests/dashboard-ui41.test.mjs
       - name: 棚卸しの入力順・キャリア設定・2026 Q4 の本人評価と承認（v1246：任意順は店ごと・業者順と品名順はその場だけ・キャリア設定は CEO・GM だけ・本人の提出のあとだけ承認・入れる一式。本物の SQL は PGlite・合成データ）
         run: node --test --test-concurrency=1 tests/inv-order-v1246.test.mjs tests/career-q4-v1246-server.test.mjs tests/career-q4-deploy-v1246.test.mjs

@@ -95,8 +95,7 @@ function cardApp(budMonth) {
     function mdWowTag(){ return ''; }
     function mdSigned(v){ return String(v); }
     function mdSalesChartHtml(){ return ''; }
-    function mdWeekHeatHtml(){ return ''; }
-    function mdWeekFcHtml(){ return ''; }   // v1252：週の原価率の段（この試験では描かない）`, c);
+    function mdWeekHeatHtml(){ return ''; }`, c);
   return c;
 }
 

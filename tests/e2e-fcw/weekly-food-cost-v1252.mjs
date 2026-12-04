@@ -1,4 +1,4 @@
-// v1252（週の原価率）を本物のブラウザ（Chromium）で、ふつうの画面の操作で確かめる。
+// v1252（ヒートマップの原価率の行＝その週の仕入れ ÷ 売上の％）を本物のブラウザ（Chromium）で確かめる。
 // 模擬サーバー（tests/perf/server.mjs・SS_REAL=1）と合成データだけ（本番にはつながない）。
 //   TODAY=$(TZ=Pacific/Honolulu date +%F)
 //   node tests/perf/gen-data.mjs /tmp/fcw/base.json $TODAY
@@ -40,9 +40,18 @@ async function login(page, loc, name) {
   await page.waitForFunction(() => window._heavyPending === false && !window._uxOpsBusy, null, { timeout: 120000, polling: 100 });
   await sleep(1500);
 }
-const panelText = (page, sid, ym) => page.evaluate(([s, m]) => { const el = document.getElementById(_mdFcDomId(s, m)); return el ? el.innerText : null; }, [sid, ym]);
+// その店のカードのヒートマップの、ある行のマス（W1〜）の文字・色・ツールチップ
+const rowCells = (page, sid, label) => page.evaluate(([s, l]) => {
+  const card = [...document.querySelectorAll('.md-sc')].find(c => (c.getAttribute('onclick') || '').indexOf("mdOpenStore('" + s + "')") >= 0);
+  if (!card) return null;
+  const kids = [...card.querySelectorAll('.md-hm > div')];
+  const i = kids.findIndex(d => d.classList.contains('rl') && d.textContent === l);
+  if (i < 0) return null;
+  const out = []; for (let j = i + 1; j < kids.length && kids[j].classList.contains('cel'); j++) out.push({ text: kids[j].textContent, bg: kids[j].style.background || '', na: kids[j].classList.contains('na'), tip: kids[j].title || '' });
+  return out;
+}, [sid, label]);
 async function shotEl(page, sel, name) { if (!SHOTS) return; const el = page.locator(sel).first(); if (await el.count()) await el.screenshot({ path: SHOTS + '/' + name + '.png' }).catch(() => {}); }
-const cardSel = sid => `.md-sc:has(#md-fcw-${sid.replace(/[^A-Za-z0-9_-]/g, '')}-${'2026-12'})`;
+const cardSel = sid => `.md-sc[onclick="mdOpenStore('${sid}')"]`;
 
 const gm = BASE.login.gm;
 let { ctx, page } = await device('gm');
@@ -55,47 +64,44 @@ await page.evaluate(() => go('dashboard')); await sleep(1500);
 await page.waitForFunction(() => { try { return ipsLink('F02', '2026-12').ok && ipsLink('F02', '2026-11').ok; } catch (e) { return false; } }, null, { timeout: 60000, polling: 300 });
 await page.evaluate(() => { mdCacheClear(); renderPage('dashboard'); }); await sleep(1500);
 
-const t02 = await panelText(page, 'F02', '2026-12');
-ok('F02：原価率 26.5%［達成］', /原価率\s*26\.5%\s*［達成］/.test(t02 || ''), t02);
-ok('F02：目標 30.0% ｜ 目標より 3.5pt 低い', /目標 30\.0% ｜ 目標より 3\.5pt 低い/.test(t02 || ''));
-ok('F02：今週の仕入れ $530 ／ 今週の売上 $2,000', /今週の仕入れ \$530 ／ 今週の売上 \$2,000/.test(t02 || ''));
-const t01 = await panelText(page, 'F01', '2026-12');
-ok('F01：$650 → 32.5%［目標超過］・2.5pt 高い', /原価率\s*32\.5%\s*［目標超過］/.test(t01 || '') && /目標より 2\.5pt 高い/.test(t01 || '') && /今週の仕入れ \$650 ／ 今週の売上 \$2,000/.test(t01 || ''), t01);
-const tk = await panelText(page, 'F04-K', '2026-12');
-ok('F04-K：$600 → 30.0%［達成］・差 0.0pt', /原価率\s*30\.0%\s*［達成］/.test(tk || '') && /目標との差 0\.0pt/.test(tk || '') && /今週の仕入れ \$600 ／ 今週の売上 \$2,000/.test(tk || ''), tk);
-const t05 = await panelText(page, 'F05', '2026-12');
-ok('F05：確認待ちがある週は「未集計」（確認済みだけの小さい率で達成と言わない）', /原価率\s*未集計/.test(t05 || '') && /確認待ちの invoice 1 件 \$1,720/.test(t05 || '') && /今週の仕入れ（確認済み） \$113\.20 ／ 今週の売上 \$2,000/.test(t05 || '') && !/\b530\b/.test(t05 || ''), t05);
-const heat = await page.evaluate(() => [...document.querySelectorAll('.md-sc .md-hm .rl')].map(e => e.textContent));
-ok('ダッシュボードの「週ごとの達成率」の原価率の行は今までのまま（Moto さん 12/4）', heat.length > 0 && heat.includes('原価率'), [...new Set(heat)]);
+const c02 = await rowCells(page, 'F02', '原価率');
+ok('F02：ヒートマップの原価率 W1 は「26.5%」（$530 ÷ $2,000）・緑', c02 && c02[0].text === '26.5%' && /green/.test(c02[0].bg) && /仕入れ \$530 ÷ 売上 \$2,000 ＝ 26\.5%/.test(c02[0].tip), c02 && c02.slice(0, 2));
+const c01 = await rowCells(page, 'F01', '原価率');
+ok('F01：$650 → 「32.5%」・赤（目標 30%）', c01 && c01[0].text === '32.5%' && /red/.test(c01[0].bg), c01 && c01[0]);
+const ck = await rowCells(page, 'F04-K', '原価率');
+ok('F04-K：$600 → 「30.0%」・緑（目標ちょうど）', ck && ck[0].text === '30.0%' && /green/.test(ck[0].bg), ck && ck[0]);
+const c05 = await rowCells(page, 'F05', '原価率');
+ok('F05：確認待ちは入らない（集計の進み具合のまま）→「5.7%」・ツールチップに確認待ち', c05 && c05[0].text === '5.7%' && /確認待ち 1 件 \$1,720 は入っていません/.test(c05[0].tip), c05 && c05[0]);
+ok('W2 から先（これからの週）は「—」', c02 && c02.slice(1).every(x => x.text === '—' && x.na), c02 && c02.map(x => x.text));
+const sales02 = await rowCells(page, 'F02', '売上');
+ok('ほかの行（売上など）は今までどおり達成率の数字（％を付けない）', sales02 && sales02.length === c02.length && sales02.every(x => !/%/.test(x.text)), sales02 && sales02.map(x => x.text));
+const anyIdx = await page.evaluate(() => [...document.querySelectorAll('.md-sc .md-hm')].some(hm => { const k = [...hm.children]; const i = k.findIndex(d => d.classList.contains('rl') && d.textContent === '原価率'); for (let j = i + 1; j < k.length && k[j].classList.contains('cel'); j++) if (/^\d+$/.test(k[j].textContent)) return true; return false; }));
+ok('ダッシュボードのどの店の原価率の行にも、単位のない指数（530 など）が出ない', anyIdx === false);
+ok('カードに別の段は増えていない（作りは今までどおり）', await page.evaluate(() => document.querySelectorAll('.md-fcw, [id^="md-fcw-"]').length === 0));
 await shotEl(page, cardSel('F02'), 'card-F02-dec');
 await shotEl(page, cardSel('F05'), 'card-F05-dec');
 
-// 前月（11 月）：週を切り替える（カードを押したときの予実へは行かない）
+// 前月（11 月）：5 週とも手計算の「週の仕入れ合計 ÷ 週の売上合計」
 await page.evaluate(() => mdSetPeriod('prev')); await sleep(1500);
-const nov = await page.evaluate(() => mdWeekFoodCost('F02', '2026-11').map(s => ({ from: s.from, to: s.to, sales: s.salesAll, purch: s.purch, rate: s.rate, target: s.target, state: s.state })));
 const sales = d => 800 + (d % 7) * 150;
 const weeksNov = [[1, 7, 1510.5], [8, 14, 1500], [15, 21, 1234.56], [22, 28, 2100], [29, 30, 444]];
-const hand = weeksNov.map(([a, b, p]) => { let s = 0; for (let d = a; d <= b; d++) s += sales(d); return { s, p, r: p * 100 / s }; });
-ok('11 月の 5 週：表示の率＝手計算の「週の仕入れ合計 ÷ 週の売上合計」・目標は 11 月の 28%', nov.length === 5 && nov.every((w, i) => Math.abs(w.sales - hand[i].s) < 1e-9 && Math.abs(w.purch - hand[i].p) < 1e-9 && Math.abs(w.rate - hand[i].r) < 1e-9 && w.target === 28), { nov, hand });
-const url0 = await page.evaluate(() => curPage);
-await page.locator('#md-fcw-F02-2026-11 .md-fcw-tab', { hasText: 'W2' }).click(); await sleep(500);
-const w2 = await panelText(page, 'F02', '2026-11');
-const exp2 = (Math.round(hand[1].r * 10) / 10).toFixed(1);
-ok('W2 に切り替え：11/8〜11/14 の率・この週の仕入れ・売上に変わる（予実へは行かない）', new RegExp('原価率\\s*' + exp2.replace('.', '\\.') + '%').test(w2 || '') && /この週の仕入れ \$1,500 ／ この週の売上/.test(w2 || '') && /11\/8（日）〜11\/14（土）/.test(w2 || '') && await page.evaluate(() => curPage) === url0, { w2, exp2 });
-const w2pressed = await page.evaluate(() => [...document.querySelectorAll('#md-fcw-F02-2026-11 .md-fcw-tab')].map(b => b.getAttribute('aria-pressed')));
-ok('押した週のボタンだけ aria-pressed=true', w2pressed[1] === 'true' && w2pressed.filter(x => x === 'true').length === 1, w2pressed);
-const f01nov = await panelText(page, 'F01', '2026-11');
-ok('ほかの店（F01）の段は変わらない（初めの週＝いちばん新しい週のまま）', /11\/29（日）〜11\/30（月）/.test(f01nov || ''), f01nov);
-await shotEl(page, '.md-sc:has(#md-fcw-F02-2026-11)', 'card-F02-nov-W2');
-// 今月に戻ると 12 月の値（混ざらない）
+const handK = k => weeksNov.map(([a, b, p]) => { let s = 0; for (let d = a; d <= b; d++) s += sales(d); return (Math.round(p * k * 1000 / s) / 10).toFixed(1) + '%'; });
+const hand = handK(1), hand01 = handK(2);
+const nov = await rowCells(page, 'F02', '原価率');
+ok('11 月の 5 週：表示の％＝手計算', nov && nov.length === 5 && nov.every((x, i) => x.text === hand[i]), { nov: nov && nov.map(x => x.text), hand });
+const nov01 = await rowCells(page, 'F01', '原価率');
+ok('ほかの店（F01・仕入れが 2 倍）の 11 月は F01 の値（混ざらない）', nov01 && nov01.length === 5 && nov01.every((x, i) => x.text === hand01[i]) && hand01[0] !== hand[0], { nov01: nov01 && nov01.map(x => x.text), hand01 });
+await shotEl(page, cardSel('F02'), 'card-F02-nov');
+const meetRow = await page.evaluate(() => { const h = mdWeekHeatHtml('F02', '2026-11', true); const i = h.indexOf('<div class="rl">原価率</div>'); return h.slice(i, i + 200); });
+ok('会議タブの表（meeting）の原価率の行は今までどおり（％を付けない）', /<div class="rl">原価率<\/div>/.test(meetRow) && !/%</.test(meetRow), meetRow);
 await page.evaluate(() => mdSetPeriod('month')); await sleep(1200);
-ok('今月に戻ると 12 月の F02 は 26.5% のまま', /原価率\s*26\.5%/.test(await panelText(page, 'F02', '2026-12') || ''));
+ok('今月に戻ると 12 月の F02 は 26.5% のまま', ((await rowCells(page, 'F02', '原価率')) || [])[0]?.text === '26.5%');
 
 // スマホの幅
 await page.setViewportSize({ width: 390, height: 844 }); await sleep(800);
 await page.evaluate(() => renderPage('dashboard')); await sleep(1200);
-const fit = await page.evaluate(() => { const el = document.getElementById(_mdFcDomId('F02', '2026-12')); if (!el) return null; const r = el.getBoundingClientRect(); return { w: r.width, sw: el.scrollWidth, cw: el.clientWidth }; });
-ok('スマホ（390px）で段が横にはみ出さない', fit && fit.sw <= fit.cw + 1, fit);
+const fit = await page.evaluate(() => { const card = document.querySelector(`.md-sc[onclick="mdOpenStore('F02')"]`); const hm = card && card.querySelector('.md-hm'); if (!hm) return null; const cells = [...hm.querySelectorAll('.cel')]; return { sw: hm.scrollWidth, cw: hm.clientWidth, clipped: cells.filter(c => c.scrollWidth > c.clientWidth + 1).length }; });
+ok('スマホ（390px）でマスの文字がはみ出さない', fit && fit.sw <= fit.cw + 1 && fit.clipped === 0, fit);
 await shotEl(page, cardSel('F02'), 'card-F02-dec-mobile');
 await ctx.close();
 
