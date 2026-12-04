@@ -8,6 +8,64 @@
 - 通常運転を観測した11:20・11:25の照合は各15.9秒、scan_errors と integrity_errors は各0。7店舗で旧式・新式のID集合が一致。代表クエリの一時書込みは1,332ブロックから0。
 - PR #258 `e8575734609434e33c40fc5582d3013eb068136e` をClaudeが独立レビュー（コメント7392781672）。P1・P2なし、P3の4点は配備説明・版の対応・旧DBと障害のテスト・この記録に反映した。この時点でCodexの関連テスト138件成功。
 
+## 2026-12-02　FTM Web版28の送信欄と新着反映（Codex、PR #257 の再測定用）
+
+FTM 側のソース `a712205beeb3aab7b612d9c9c9faa33a9619d95b` を版28として既存の公開範囲へ配信した。公開先は https://ftm-crew.m-kubota1984.chatgpt.site/ 。対象は `claude/ftm-embed-on-1250` の `docs/FTM_EMBED_ROLLOUT_CHECK_JA.md` §1、§3。Funergy＋の全員向けフラグ、Appleへの提出、本番の社員アカウント・トークへの書き込みは行っていない。
+
+- Funergy＋から開くTalkでは、戻る帯・ナビ・会話を同じ縦枠に入れ、送信欄を残して履歴がスクロールする。iframe のサイズ変更と、別窓を含む visualViewport の高さ・スクロール位置に追従する。通常入口のTalk、Moment、プロフィールにはこの高さの制御を適用しない。
+- メッセージ保存後、同じWorkerでその部屋を待つ接続を起こす。取得のたびに会員資格とメッセージの可視性を確認する。別Workerの場合は共有DBを200ミリ秒間隔で照会する。無操作2分後の1.25秒間隔は撤廃。
+- 有効な本人トークンを更新中も会話と下書きを維持する。更新時の一時的な通信失敗では再度コードを要求する。失効・本人確認拒否・ログアウト時は消去する。送信失敗は手動「再送」で同じnonceを再使用する。親への unread は未読総数・未読ルーム数のどちらかが変わったときに送る（初回を含む）。
+
+| FTMソース内の試験・確認 | 結果 |
+|---|---|
+| `node scripts/test-popup-worker.mjs --delivery`（ビルド後、Miniflare、隔離した2人） | POST開始から別人の updates 応答の本文受信まで、通常20通の中央値9 ms・最大13 ms。独立した3ルームで各121秒以上、受信を継続した後の1通目は13、14、19 ms。画面描画・インターネット往復は計測外。 |
+| `node scripts/test-talk-wakeup.mjs` | 保存と照会の競合、2接続の同時起床、他ルーム／審査用環境の分離、中断が通過。共有DBによる照会の代替経路は190 ms（別Workerからの書込みを模擬）。 |
+| `node --experimental-strip-types scripts/test-popup-bridge.mjs` | 更新の応答待ち、503からの復帰、実際の有効期限までの表示判定、期限切れ・ログアウト競合、非表示時の既読抑止が通過。 |
+| `node scripts/test-plus-grants.mjs`、`node scripts/test-crew-workflows.mjs` | 権限、本人認証、失効、同一nonce再送で同じメッセージ番号になること等が通過。 |
+| `node_modules/.bin/tsc --noEmit --incremental false --pretty false`、`npm run build` | 型検査と本番ビルド成功。 |
+| 本番で2つの入口をGETし、配信CSSと未認証APIを照合 | `/?from=funergy-plus` と `/?from=funergy-plus&embed=1` は200。双方で指定の frame-ancestors。新しいレイアウトCSSを取得。`/api/startup` は未認証401。 |
+
+**本番の受け入れ試験は未判定。** ローカルのブラウザプレビューはオフライン画面になり、会話の表示・操作までは確認できなかった。Claudeは全員公開前に、指定の試験用ルームで§1のMutationObserver方式を使い、送信開始から別画面に吹き出しが出るまで通常20回（中央値0.8秒以下・最大1.2秒以下）、2分以上待った後の初回3回（各1.2秒以下）を測る。PC Chromeの440×660・拡張、iPhone実機Safariの58%・拡張・キーボード表示、別窓の `?from=funergy-plus` で、文書を動かさず最初から送信欄に触れ、実際に送信できることを確認する。パイロット入口は https://funergy-plus.com/?ftm-embed=pilot 。
+
+## 2026-12-02　FTM Web 小窓の配信候補と検証（Codex）
+
+Funergy＋ v1250（PR #255、main `4104480`）の `docs/FTM_EMBED_SPEC_JA.md` と親側のコードを照合した。FTM Web 版27を保存。FTM のソースコミットは `ad6daff44448e3fbe06c8a7f36bab744a0940060`。Motoが同日、Webのみ先行公開することを指定。FTM Webの版27を既存公開範囲で本番配信し、成功を確認した。iPhone 1.0.0ビルド4は同じWeb入口を読み込むため、通常の「本部に相談する」の更新はiPhone版にも届く。App Store Connectの提出内容は変更していない。小窓はWeb版Funergy＋の端末限定パイロットで試す。自動確認は米国・日本の一般公開と、その後の試験結果の確認を続ける。
+
+本番HTTP確認（無資格情報・実社員データを使用しない確認）：`/` と `/?from=funergy-plus&embed=1` は200。双方とも `frame-ancestors 'self' https://funergy-plus.com`。未ログインの `/api/startup` は401。接続キーなしの `POST /api/plus/embed-code` とコードなしの `POST /api/plus/embed-session` はいずれも403 `unavailable_identity`。本番URLは https://ftm-crew.m-kubota1984.chatgpt.site/ 。
+
+### 連携内容
+
+- FTM のページは自サイトと Web 版 `https://funergy-plus.com` の親を許可する。ブリッジは Web 版の origin と親 window の両方を照合する。ホーム画面から開いた Web 版も同じ origin。インストール版の連携は次期。
+- 本人ログイン用の既存接続キーで、本人の紐付け・在籍・停止・有効な招待・マスターの新しさを確認する。コードは60秒・1回限り、同じ社員は1分に10回まで。本人確認を拒否した場合は403 `unavailable_identity`。小窓APIは本人の現在の権限で実行する。
+- 親には未読数と対象ルーム数を送る。非表示・非アクティブなタブ・FTM内のダイアログで覆われた会話の既読を抑える。折りたたみ中の下書きはメモリに保持する。ログアウト・人の切り替え・認証失効で前の本人の内容を破棄する。
+- 15分以内のトークンを期限の60秒前に更新する。v1250の親は更新拒否を画面に表示し、子へ拒否メッセージを送らない。FTMは更新中に内容を隠し、15秒間応答がなければトークンと画面を破棄する。更新成功時は同一人物の下書きを保つ。
+- Talk・Moment・その他から単体版の機能を開く。「Funergy＋に戻る」は親へ `close` を送る。案件の外部参照は合意どおりTalk一覧へ進む。
+
+### 小窓からの機能対応（版27の画面・権限に基づく）
+
+| 場所 | 一般スタッフ | 本部・指定担当 | 小窓・端末の条件 |
+|---|---|---|---|
+| Talk | 個人・店舗・グループトーク、履歴・人物検索、メンション、リアクション、送信取消、既読、写真・動画・ファイル、ルーム別通知 | 同じ機能。全社員への発信、グループ編集・招待は設定された権限に従う | 小窓内。音声通話はマイクが許可されない場合、同じ会話を単体版で開く |
+| 案件・タスク・社員リスト | 参加する案件、ハッシュタグ、複数担当者・期限、店舗別社員リスト、個人カレンダー設定 | タスクの運用、権限に応じた担当設定・入社登録の開始 | Talkの＋。Googleカレンダーは個人の外部認証が別途必要 |
+| アナウンス | 自分宛ての告知を読む・理解したことを回答 | 発信権限者が対象を指定し、確認状況を集計 | 小窓内 |
+| Moment | 写真・動画を選んで投稿、タグ、フィード閲覧、リアクション、個人の通知設定 | 一般と同じ閲覧・投稿範囲を基本に、FTMの権限に従う | 小窓内。撮影・ファイル選択は端末の選択画面。写真保存は端末操作 |
+| その他・本部相談 | プロフィール、相談の送信と自分の案件の確認、自分の入社手続き | アクセスできる相談の受付・担当割当、通知先設定、入社手続き設定 | 小窓内。OSの通知許可は `open-top` から単体版へ |
+| 本部設定 | 本部設定は利用不可 | 指定管理者が店舗・肩書・招待・停止・パスワードリセット等を操作。従業員マスター、Bot、外部連携、権限付与はオーナー用 | 同じFTMのサーバー権限を適用 |
+
+### 検証と引き継ぎ
+
+試験は架空の一般・本部ユーザーとローカルDBで実施。各コマンドは終了コード0。
+
+| FTM側で実行したコマンド | 確認内容 |
+|---|---|
+| `node scripts/test-plus-grants.mjs` | コード発行と一度限りの交換、誤った鍵・nonce、未紐付け・停止・退職・同期切れ・取消・期限・回数超過、一般／本部の権限差、送信の重複防止、ルームの既読 |
+| `node --experimental-strip-types scripts/test-popup-bridge.mjs` | origin・親window・メッセージ形式、表示状態の既読条件、永続ストレージに触れないブリッジ、更新の成功・無応答とログアウトの競合 |
+| 本番用ビルド後に `node scripts/test-popup-worker.mjs` | ページ・APIの正確なCSPヘッダー、単体入口、コード交換、本人の初期データ・Moment・ログアウト後の403 |
+| `node_modules/.bin/tsc --noEmit --incremental false --pretty false` | TypeScript型検査 |
+| `node scripts/test-crew-workflows.mjs`、`node scripts/test-apple-push.mjs`、`node scripts/test-task-calendar-sync.mjs`、`node scripts/test-calendar-agenda.mjs`、`node scripts/test-google-calendar-oauth.mjs`、`node scripts/generate-review-schema.mjs --check` | 既存の社員フロー・通知・カレンダー・審査用スキーマの回帰検査 |
+
+ブラウザプレビューがオフライン画面を返し、320px／440pxの見た目、第三者サイトからのブラウザ実埋め込み拒否、セッション利用後の端末ストレージ、および単体版PC／スマホの見た目は目視未確認。CSP応答・ブリッジ・権限の自動試験と区別する。Webの公開後に残っている確認として、Moto指定の試験社員2名と試験ルームで `https://funergy-plus.com/?ftm-embed=pilot` を使い、PC ChromeとiPhone Safariで再ログイン不要の起動、送受信、重なり・折りたたみ・タブ非表示中の未読、アカウント交代後の画像・下書きの消去、通常画面への復帰を確認する。全員向けフラグは別判断。
+
 
 ## FTM Talkへの切り替え
 
