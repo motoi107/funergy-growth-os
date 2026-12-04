@@ -178,7 +178,7 @@ export function createMock(data) {
       for (const k of keys) {
         const cur = ix.has(k) ? T.app_state[ix.get(k)] : null, exp = p.p_expected ? p.p_expected[k] : undefined;
         const same = exp === null ? !cur : (cur && exp && cur.updated_at === exp.updated_at && JSON.stringify(cur.value) === JSON.stringify(exp.value));
-        if (!same) return json(409, { code: '40001', message: 'financial_guard_version_conflict' });
+        if (!same) return json(409, { code: 'PT409', message: 'financial_guard_version_conflict' });   // v1253：本番と同じ（12/4 から PT409）
       }
       const versions = {};
       for (const k of keys) {

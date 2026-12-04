@@ -82,9 +82,16 @@ test('commit never sends cross-store or out-of-scope writes and validates the im
 });
 
 test('only the exact rollback conflict is definite; errors and unknown outcomes are never automatically retried', async () => {
-  const conflict = setup(() => ({ status: 409, data: { code: '40001', message: 'financial_guard_version_conflict' } }));
-  assert.deepEqual(clone(await conflict.transport.commit(body([DAILY]))), { status: 'conflict', requestId: ID });
+  // v1253：本番は PT409（12/4〜・PostgREST がやり直さない）。戻したときの 40001 も同じ扱い
+  for (const code of ['PT409', '40001']) {
+    const conflict = setup(() => ({ status: 409, data: { code, message: 'financial_guard_version_conflict' } }));
+    assert.deepEqual(clone(await conflict.transport.commit(body([DAILY]))), { status: 'conflict', requestId: ID });
+    assert.equal(conflict.requests.length, 1);
+  }
   for (const handler of [() => ({ status: 409, data: { code: '40001', message: 'different_conflict' } }),
+    () => ({ status: 409, data: { code: 'PT409', message: 'financial_guard_write_refused' } }),
+    () => ({ status: 409, data: { code: 'PT409', message: 'financial_guard_write_verification_failed' } }),
+    () => ({ status: 409, data: { code: '23505', message: 'financial_guard_version_conflict' } }),
     () => ({ status: 500, data: { code: 'XX000', message: 'failure' } }), () => new Error('network lost')]) {
     const f = setup(handler); await assert.rejects(() => f.transport.commit(body([DAILY]))); assert.equal(f.requests.length, 1);
   }

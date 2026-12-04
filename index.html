@@ -3760,7 +3760,8 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
         try {
           return ack(await request('rpc/financial_web_commit',{p_request_id:input.requestId,p_action:action,p_store:store,p_expected:input.expected,p_writes:input.writes}),input.requestId,{action,store});
         } catch (error) {
-          if (error.code==='40001' && error.message==='financial_guard_version_conflict') return {status:'conflict',requestId:input.requestId};
+          // v1253：サーバーは版の食い違いを PT409（HTTP 409・PostgREST はやり直さない）で返す。前の 40001 は PostgREST が同じ取引を永久にやり直し、接続を使い切った（12/4）。戻したときのため 40001 も受ける
+          if ((error.code==='PT409' || error.code==='40001') && error.message==='financial_guard_version_conflict') return {status:'conflict',requestId:input.requestId};
           throw error;
         }
       },
@@ -52111,7 +52112,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1251';
+const APP_VERSION = '1253';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。

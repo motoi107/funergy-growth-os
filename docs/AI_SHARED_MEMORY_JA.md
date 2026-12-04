@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-04　ログインできない（全部の API が 504）の原因と直し（Claude・ブランチ `claude/fin-conflict-no-retry`・main `eaa3143` の上・v1253）
+
+- 依頼：Moto さん 12/4 11:28 HST「至急 ログインできません、原因特定して修正してください」。本番 DB の関数の変更は Moto さんの OK（11:4x HST）で Claude が入れた。本番のデータは書いていない。詳しく：`docs/FIN_CONFLICT_NO_RETRY_V1253_JA.md`。
+- 原因（本番のログで確認）：Web の売上・予算の保存の 3 つの関数（`financial_web_commit`・`financial_web_private.prepare`・`finish`）が版の食い違いなどを SQLSTATE 40001 で返していた。PostgREST は 40001 を自動でやり直すので、11:17 HST からの食い違いの保存が永久にやり直され、接続 10 本がふさがった。11:21〜11:41 HST は `/rest/` の 235 件中 169 件が 504（ログインの要求も）。
+- 直し（本番・11:41:03 HST・migration 履歴 `20261204214103 financial_web_conflict_no_retry`）：3 つの関数の errcode を 40001 → PT409（PostgREST はやり直さず 409）。ほかは同じ（PT409 を 40001 に戻すと 12/3 の md5 と一致）。11:41:04 HST が最後の繰り返し。11:41〜11:45 HST は 283 件で 5xx 0・中央値 122 ms・ログインの要求も 200。止める SQL は使っていない。
+- アプリ v1253：版の食い違いを PT409・40001 のどちらでも conflict として扱う（v1251 は PT409 を「保存結果を確認できません」側に出す。接続はふさがない）。`db/sync-save-cost-check.sql` の 10 の md5 を新しい値に。試験：transport 9/9（main では 1 件失敗）・financial-web 88/88・static pass/1253。画面の通しは流していない。
+- 前にもあった（ログ）：同じ繰り返しが 12/2 20:53〜21:00 HST と 12/3 21:xx〜12/4 00:xx HST。影響・12/3 の「9.9〜11 秒の 500」や DB 再起動との関係は未確認。
+- 残り（同じ形・未修正）：`native_atomic_private.observe_write()` の 40001 `native_atomic_protocol_required`（app_state の `ocs_asg_*`・`ocs_ev_*` 334 個が有効・24 時間で 0 件）・`native_financial_commit`・`web_metadata`。`enforce` の 40001 は prepare の PT409 に行き着くので止まらないやり直しにはならない。
+- 版：PR #260（v1252・未マージ）は、この PR のあとにマージするなら 1254 に上げる。
+
 ## 2026-12-03　請求書スキャンのDB負荷（Codex）
 
 既知ファイルの照合をDriveのページ単位に変更。変更があるファイルは従来の個別取込を通す。取得できない親情報は前回値を保持し、明示された空配列は空として保存する。DBの追加関数はワーカーのみ利用可。変更のない行の再書込みと、親情報がJSON nullのときの失敗を合成データで確認。既存の請求書からDrive IDを集めるときは必要なフィールドだけを展開する。新旧の返却値の一致と、一時ファイルへの書込の軽減を確認した。担当者の取込設定、スケジュール、転送条件は従来どおり。

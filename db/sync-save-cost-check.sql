@@ -13,15 +13,17 @@ mism as (
 extra as (select count(*) as n from app_state_private.digest d where not exists (select 1 from public.app_state s where s.key = d.key)),
 idx as (select * from public.app_state_index(array['invoice_purchase_', 'lunch_photo_']::text[])),
 base as (select key from public.app_state where left(key, 17) <> 'invoice_purchase_' and left(key, 12) <> 'lunch_photo_'),
--- 財務の保存の関数（この変更では触らない）。コメントと空白を除いた md5 が 2026-12-03 の本番と同じか
+-- 財務の保存の関数（この変更では触らない）。コメントと空白を除いた md5 が本番と同じか
+-- 2026-12-04：3 つ（enforce 以外）は errcode を 40001 → PT409 にした（db/hotfix-20261204-fin-conflict-no-retry.sql）。
+-- 下の 3 つの値はその後の本番。PT409 を 40001 に戻すと 12/3 の値（commit 05522dd7…・prepare df71a07c…・finish 9b3e1f13…）と同じになることを確かめた
 fin as (
   select p.oid::regprocedure::text as f, md5(regexp_replace(regexp_replace(pg_get_functiondef(p.oid), '--[^\n]*', '', 'g'), '\s+', '', 'g')) as h
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where (n.nspname, p.proname) in (('public', 'financial_web_commit'), ('financial_web_private', 'prepare'), ('financial_web_private', 'finish'), ('financial_web_private', 'enforce'))),
 fin_ok as (
-  select count(*) filter (where (f, h) in (('financial_web_commit(uuid,text,text,jsonb,jsonb)', '05522dd73d8ccb0eb7005fda9dc4e32e'),
-                                            ('financial_web_private.prepare(uuid,text,text,jsonb,jsonb)', 'df71a07c87a5cc0c62959d33c1fcd1c6'),
-                                            ('financial_web_private.finish(uuid)', '9b3e1f134a120a9b30cee9475c143b69'),
+  select count(*) filter (where (f, h) in (('financial_web_commit(uuid,text,text,jsonb,jsonb)', 'ee893b428887e63892e81a3df80d8e8f'),
+                                            ('financial_web_private.prepare(uuid,text,text,jsonb,jsonb)', '916c7e0638e515ff5c8de587d646a792'),
+                                            ('financial_web_private.finish(uuid)', '0436d5a03aba74397076a7acf26f668c'),
                                             ('financial_web_private.enforce()', '2c5910126d1bd8d0ed4dc4b8a76207f9'))) as same, count(*) as n from fin),
 samples(o, nv, want) as (values
   ('{"a":1,"b":{"x":1},"c":null}'::jsonb, '{"a":1,"b":{"x":2},"d":0}'::jsonb, '["b","c","d"]'::jsonb),

@@ -1,5 +1,12 @@
 # 改修・自動化の作業記録
 
+## 2026-12-04　ログインできない（504）の直し（v1253）
+
+1. 済（Claude 12/4 11:41 HST・Moto さんの OK）：本番 DB の Web の保存の 3 関数の errcode を 40001 → PT409（`docs/FIN_CONFLICT_NO_RETRY_V1253_JA.md`）。504 は止まり、ログインの要求も 200。
+2. 次：PR（v1253・アプリが PT409 を conflict として扱う）→ Codex のレビュー → Moto さんがマージ → 端末を 1253 に。PR #260 はそのあと 1254 に上げてマージ。
+3. 次（Codex か Claude・決める）：ほかの 40001（`native_atomic_private.observe_write` の `native_atomic_protocol_required`・`native_financial_commit`・`web_metadata`）も、やり直して通らないものは 40001 以外にする。まず Web が `ocs_asg_`・`ocs_ev_` をどの経路で書くかを確かめる。
+4. 見張り（Codex）：半日〜1 日、`financial_guard_version_conflict` の行が続いていないか、`/rest/` の 504 が出ていないかを postgres_logs と edge_logs で見る。
+
 ## 2026-12-03　DB安定性の検証
 
 ClaudeがPR #258の変更検出・再実行・権限を確認。P1・P2なし。P3の対応と再確認を同PRに記録。定期取込の実績とData APIのタイムアウトを引き続き照合し、DB再起動の直接の引き金はホストの時系列と照合する。
