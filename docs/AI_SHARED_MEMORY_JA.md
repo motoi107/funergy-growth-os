@@ -17,7 +17,7 @@ Funergy＋の業務画面を残したまま、個人でログインした社員�
   - 同期の一覧 `app_state_index` が、呼ばれるたびに全行（958 行・約 28MB）の md5 を計算する。1 回の同期で 3 回呼ばれる（アプリ 1・secure-state 2。2 回目は 0 行でも全部）。本番の平均は 0.9〜1.4 秒。
   - 一覧が失敗すると、アプリは全部の取り込み（約 22MB）に切り替える。edge logs：16 時間で 39 回中 32 回が 5xx。
   - 財務の保存の約半分は `fp_parts`。daily_actuals の 352 日を項目ごとに引くたびに、圧縮された値全体を解く。
-  - ロック待ちではない（55P03 ではなく 57014。同じ店を 2 台で保存しても 40001 で断るだけ）。
+  - ロック待ち：前に書いた「ロック待ちではない」は言い過ぎ（Codex の再レビューで訂正）。57014 でも短いロック待ちが含まれうる。本番は 1 秒以上のロック待ちだけをログに残す（`log_lock_waits=on`）。12/3 00:00〜18:00 HST の 1 秒以上の待ちは 10 件で、app_state・財務の保存の表ではなかった（請求書の取り込み・Realtime の複製スロット・Toast の売上の取り込み）。1 秒未満の待ちの影響は未確認。同じ店を 2 台で保存すると 40001 で断る（合成データ）。
   - 失敗した財務の保存：12/3 の 19 件は**すべて未確認**（下の Codex の事前レビューで訂正）。
     - `2b9bf33` までここに書いた「19 件はどれも書かれていない」「14:04・14:16・14:17 は反映 1 回」「13:42・14:45・14:53 は未反映」は、時刻・端末・大きさで合わせただけで、番号で確かめていない → 取り消す。
     - 「成功 74 件＝ledger 74 行」は 1 件ずつの結果を決めない（同じ番号の再送は前の答えを返し、ledger は増えない）。
@@ -32,7 +32,8 @@ Funergy＋の業務画面を残したまま、個人でログインした社員�
   - 変えていないもの：財務の保存の関数・時間切れ・監査・RLS・Realtime。
 - 試験（合成データ・下の直しのあとの数）：
   - `tests/sync-save-cost-sql.test.mjs` 8/8（PGlite）。わざと壊した 4 通りの写しでは失敗する。`lock table` の行を消すのは気づかない（文書の §3）。
-  - `tests/financial-web-*.test.mjs` 86/86。
+  - `tests/sync-save-cost-pg.test.mjs` 4/4（本物の PostgreSQL の 2 つのつなぎ・再レビューで足した）。
+  - `tests/financial-web-*.test.mjs` 87/87。
   - `app-state-index-sql`・`change-signal-sql` 15/15。static pass/1251。
   - 実験（`tests/perf/fin-sync/`・本番の 14 個の関数の写し＝md5 一致・同期はアプリと同じ順）：
     - ③ 保存と同期を同時に：保存 p50 1,337 → 163ms・同期 p50 3,111 → 153ms
@@ -43,7 +44,12 @@ Funergy＋の業務画面を残したまま、個人でログインした社員�
   - 高 2（「50 回中 42 回失敗」）：実験の同期をアプリの `_kvPullRows` と同じ順に直し、一覧失敗・代替取得の成功／失敗・最終的な同期失敗・secure-state の失敗を別々に数えて前後を測り直した（上の数）。本番の service_role は自分の時間切れを持たず authenticator の 8 秒（`pg_roles` を読むだけで確かめた）。
   - 中 3（入れ直すと読み込みも待つ）：入れる SQL は 1 つの取引・最初に share row exclusive・`create or replace trigger`・RLS と方針は無いときだけ作る・印は合わない行だけ。戻すは関数 2 つだけ（読み書きを止めない）。印の表と見張りを消すのは `db/sync-save-cost-cleanup.sql`（戻す前に流すと STOP）。合成データで、入れ直し中も読む・一覧はでき、書き込みだけ待つ（前の版は全部待った）。
   - 中 4（つなぐ先を間違えると全部消せる）：`tests/perf/fin-sync/lab-guard.mjs`。この機械の DB で、`fin_lab.marker` の印が印のファイル（リポジトリの外）と合うときだけ動く。合わなければつなぐ前・消す前に止まる。`guard-check.mjs` 9/9。
-- 次：Codex の再レビュー（#259 の最新の head）→ Moto さんの OK → 空いている時間に migration（SQL エディタか psql。`apply_migration` の取引の持ち方は確かめていない）→ `db/sync-save-cost-check.sql` → 半日〜1 日あとに `db/sync-save-cost-effect.sql` と edge logs の集計（文書の §4）で前と比べる。失敗した 19 件を 1 件ずつ決めるなら、端末の番号を集めて `db/fin-receipt-by-id.sql`。
+- **Codex の再レビュー（対象 `2ac2bb9`・レビューした人＝Codex・Moto さんが 12/3 18:53 HST に貼った・下書きなので GitHub の判定は無し）**：前回の 4 件の直しは確認。本番 DB への適用はまだ保留を推奨。指摘 4 件（高 2・中 2）。Codex は関連の試験 109 件が成功・static v1251 が通過を確かめた。直した（Claude・12/3）：
+  - 高 1（片づけが確かめてからロックを取る → 入れ直しと重なると一覧が 42P01）：片づけは先に app_state を access exclusive で押さえてから確かめる（見張りのほかに印の表を読む関数が無いこと）。作り直しも押さえたあとで表があるかを確かめる。`tests/sync-save-cost-pg.test.mjs`（本物の PostgreSQL の 2 つのつなぎ・A〜D・4/4・CI は skipped 0）。`2ac2bb9` の片づけでは Codex の順で 42P01 を再現・確かめのあとにロックを取る写しは C で失敗。入れ直しと戻すが重なると、あとのほうが `tuple concurrently updated` で止まる（何も残らない）。
+  - 高 2（安全の試験が `labguard_x` を確かめずに消す・負荷の試験がほかの DB の統計まで消す）：安全の試験は実行ごとに新しい名前の DB（同じ名前があれば止まる・消すのは自分が作った DB だけ・ほかの DB が残ることも確かめる・10/10）。負荷の試験は統計を消さず、試験の DB の前後の差で数える（ほかの DB の統計が残ることを確かめた）。
+  - 中 3（照会の手順が実装と違う）：番号は `getState().requestId` と IndexedDB `funergy_os_kv` の `kv`（`financial_save_recovery_v2/`）。`db/fin-request-ids-from-device.js`（端末のコンソールに貼る・時刻・種類・番号だけ・何も書かない）。照会の SQL は「照会時点で記録なし」。それだけで再送しない。試験は `tests/financial-web-save.test.mjs` に 1（本物の IndexedDB の層・中身が出ない・DB を作らない）。
+  - 中 4（「ロック待ちではない」）：文書の §1-4 で実証と推定を分けた（上の「ロック待ち」）。
+- 次：Codex の再レビュー（#259 の最新の head）→ Moto さんの OK → 空いている時間に migration（SQL エディタか psql。`apply_migration` の取引の持ち方は確かめていない。入れると戻すを同時に流さない）→ `db/sync-save-cost-check.sql` → 半日〜1 日あとに `db/sync-save-cost-effect.sql` と edge logs の集計（文書の §4）で前と比べる。失敗した 19 件を 1 件ずつ決めるなら、端末の番号を集めて `db/fin-receipt-by-id.sql`。
 - 戻し方：`db/sync-save-cost-rollback.sql`（関数だけ）。印の表と見張りを消すのは、そのあと空いている時間に `db/sync-save-cost-cleanup.sql`。
 - まだ（文書の §5）：
   - Realtime が app_state の大きな行を解く（pg_stat_statements で最大）

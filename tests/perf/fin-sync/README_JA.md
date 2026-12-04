@@ -27,7 +27,9 @@
   - DB に印の表 `fin_lab.marker` があり、その値が印のファイル（`~/.fin-lab-token`・`FIN_LAB_TOKEN_FILE` で変えられる・リポジトリの外）と同じ。
 - `setup-lab.mjs`：印のファイルを作り（無ければ）、新しい DB に印を入れる。同じ名前の DB がすでにあるときは、印が合うときだけ消して作り直す。`postgres`・`template0/1` は断る。
 - 行を消す `gen-data.mjs`（`seedLab`）と SQL を流す `apply.mjs`・`lockprobe.mjs` は、印を確かめてから動く。
-- `node guard-check.mjs`：印の無い DB・違う印・印のファイルが無い・この機械の外・印の違う DB の作り直し・`postgres` の 9 通りで止まり、行が残ることを確かめる（`results/guard-check.json`・9/9）。
+- `node guard-check.mjs`：印の無い DB・違う印・印のファイルが無い・この機械の外・印の違う DB の作り直し・`postgres` で止まり、行が残ることを確かめる（`results/guard-check.json`・10/10）。
+  - 確かめに使う DB は実行ごとに新しい名前（`labguard_<乱数>`）。同じ名前があれば何もせず止まる。消すのは自分が作った DB だけで、ほかの DB が残ることも確かめる（Codex の再レビュー 12/3 の高 2）。
+- 統計（Codex の再レビュー 12/3 の高 2）：`bench.mjs` は pg_stat_statements・pg_stat_user_functions を消さない。試験の DB の分だけ、場面の前後の差で数える（関数の統計は各つなぎが送るまで最大 10 秒かかるので、場面のあと 11 秒待つ）。同じ PostgreSQL のほかの DB の統計は触らない。
 
 ## 同期の数え方（Codex の事前レビュー 12/3 の 2）
 
@@ -60,7 +62,7 @@ secure-state が一覧のあとに値を取る分（対象のキーだけ）は�
 
 ```
 FIN_LAB_SCHEMA=~/private/prod-schema.sql node setup-lab.mjs
-node guard-check.mjs                 # 試験用の DB だけで動くこと（9 の確かめ）
+node guard-check.mjs                 # 試験用の DB だけで動くこと（10 の確かめ）
 R=../../..
 node apply.mjs $R/db/sync-save-cost-rollback.sql $R/db/sync-save-cost-cleanup.sql   # 「前」＝本番と同じ定義（印の表・見張りも無い）
 node bench.mjs all before > results/all-before.json      # ①財務保存だけ ②同期だけ ③同時 ④同じ店を 2 台

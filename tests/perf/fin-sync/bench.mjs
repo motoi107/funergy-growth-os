@@ -91,16 +91,31 @@ const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y)
 const stat = a => ({ n: a.length, p50: pct(a, .5), p90: pct(a, .9), max: a.length ? +Math.max(...a).toFixed(0) : null });
 
 async function clients(n) { const out = []; for (let i = 0; i < n; i++) { const c = new pg.Client(CONN); await c.connect(); out.push(c); } return out; }
-async function resetStats(c) { await c.query('select pg_stat_statements_reset()'); await c.query('select pg_stat_reset()'); }
-async function breakdown(c, limit = 14) {
-  const st = await c.query(`select calls, round(total_exec_time::numeric,0)::int as total_ms, round(mean_exec_time::numeric,1)::float as mean_ms, toplevel,
-    left(regexp_replace(query, '\\s+', ' ', 'g'), 110) as q from pg_stat_statements where query not ilike '%pg_stat%' and query not ilike 'set %' and query not in ('begin','commit','rollback')
-    order by total_exec_time desc limit $1`, [limit]);
-  const fn = await c.query(`select schemaname||'.'||funcname as f, calls, round(total_time::numeric,0)::int as total_ms, round(self_time::numeric,0)::int as self_ms from pg_stat_user_functions order by self_time desc limit 12`);
-  return { statements: st.rows, functions: fn.rows };
+// Statistics without resetting anything (Codex re-review 12/3, item 2): take a snapshot of this database's counters before a scenario
+// and report the difference after it. Other databases on the same server are never touched.
+async function snapStats(c) {
+  const st = await c.query(`select userid::text || ':' || queryid::text || ':' || toplevel::text as k, calls::float8 as calls, total_exec_time::float8 as t,
+    left(regexp_replace(query, '\\s+', ' ', 'g'), 110) as q, toplevel
+    from pg_stat_statements where dbid = (select oid from pg_database where datname = current_database())`);
+  const fn = await c.query(`select funcid::text as k, schemaname||'.'||funcname as f, calls::float8 as calls, total_time::float8 as t, self_time::float8 as s from pg_stat_user_functions`);
+  return { st: new Map(st.rows.map(r => [r.k, r])), fn: new Map(fn.rows.map(r => [r.k, r])) };
+}
+async function breakdown(c, before, limit = 14) {
+  // pg_stat_statements counts at once; pg_stat_user_functions is sent by each connection when it has been idle (up to 10 s in PostgreSQL 15+).
+  // Wait so that every connection of the scenario has sent its counts, and the next scenario's "before" starts clean.
+  await sleep(11000);
+  const after = await snapStats(c);
+  const st = [...after.st.values()].map(r => { const b = before.st.get(r.k); return { calls: r.calls - (b ? b.calls : 0), t: r.t - (b ? b.t : 0), toplevel: r.toplevel, q: r.q }; })
+    .filter(r => r.calls > 0 && !/pg_stat|pg_database/i.test(r.q) && !/^set /i.test(r.q) && !['begin', 'commit', 'rollback'].includes(r.q.trim().toLowerCase()))
+    .sort((a, b) => b.t - a.t).slice(0, limit)
+    .map(r => ({ calls: String(r.calls), total_ms: Math.round(r.t), mean_ms: +(r.t / r.calls).toFixed(1), toplevel: r.toplevel, q: r.q }));
+  const fn = [...after.fn.values()].map(r => { const b = before.fn.get(r.k); return { f: r.f, calls: r.calls - (b ? b.calls : 0), total_ms: Math.round(r.t - (b ? b.t : 0)), self_ms: Math.round(r.s - (b ? b.s : 0)) }; })
+    .filter(r => r.calls > 0).sort((a, b) => b.self_ms - a.self_ms).slice(0, 12).map(r => ({ ...r, calls: String(r.calls) }));
+  return { statements: st, functions: fn, counted: 'difference of this database only (no reset)' };
 }
 
-// ① financial saves only: 3 devices, each saving its own stores in turn
+// ① financial saves only: 3 devices, each saving stores in turn. Their store lists overlap (device 0: F01..F05, 1: F03-G.., 2: F04-P..),
+// so two devices can save the same store at the same time; the later one gets 40001 (the version check working, not a timeout).
 async function scenFin(cs, rounds = 8) {
   const res = [];
   await Promise.all(cs.slice(0, 3).map(async (c, i) => { for (let r = 0; r < rounds; r++) { const store = STORES[(i * 3 + r) % STORES.length]; res.push(await finSave(c, store)); } }));
@@ -144,11 +159,11 @@ export async function run(scen, label) {
   await admin.query('vacuum analyze public.app_state');
   const cs = await clients(12);
   const results = {};
-  const doFin = async () => { await resetStats(admin); const f = await scenFin(cs); results.fin = await report(label + ' ①財務保存だけ', f, null, { breakdown: await breakdown(admin) }); };
-  const doSync = async () => { await resetStats(admin); const s = await scenSync(cs); results.sync = await report(label + ' ②同期だけ', null, s, { breakdown: await breakdown(admin) }); };
-  const doBoth = async () => { await resetStats(admin); const [f, s] = await Promise.all([scenFin(cs), scenSync(cs)]); results.both = await report(label + ' ③保存と同期を同時に', f, s, { breakdown: await breakdown(admin) }); };
+  const doFin = async () => { const b0 = await snapStats(admin); const f = await scenFin(cs); results.fin = await report(label + ' ①財務保存だけ', f, null, { breakdown: await breakdown(admin, b0) }); };
+  const doSync = async () => { const b0 = await snapStats(admin); const s = await scenSync(cs); results.sync = await report(label + ' ②同期だけ', null, s, { breakdown: await breakdown(admin, b0) }); };
+  const doBoth = async () => { const b0 = await snapStats(admin); const [f, s] = await Promise.all([scenFin(cs), scenSync(cs)]); results.both = await report(label + ' ③保存と同期を同時に', f, s, { breakdown: await breakdown(admin, b0) }); };
   const doSame = async () => {
-    await resetStats(admin);
+    const b0 = await snapStats(admin);
     const rows = [];
     for (let r = 0; r < 10; r++) {
       const store = STORES[r % STORES.length];
@@ -162,11 +177,11 @@ export async function run(scen, label) {
       const applied = winner ? keys.every(k => same(now1[k].value, winner.writes[k])) : keys.every(k => same(now1[k].value, cur[k].value));
       rows.push({ store, a: a.ok ? 'ok' : a.code, b: b.ok ? 'ok' : b.code, a_ms: +a.ms.toFixed(0), b_ms: +b.ms.toFixed(0), committed: [a, b].filter(x => x.ok).length, ledger_added: ledger1 - ledger0, state_is_one_whole_save: applied });
     }
-    results.same = { label: label + ' ④同じ店を2台で同時に', rows, breakdown: await breakdown(admin, 8) };
+    results.same = { label: label + ' ④同じ店を2台で同時に', rows, breakdown: await breakdown(admin, b0, 8) };
   };
   // ⑤ stress (production-like saturation): 3 devices saving + 6 devices syncing for STRESS_SEC seconds
   const doStress = async () => {
-    await resetStats(admin);
+    const b0 = await snapStats(admin);
     const more = await clients(6); const sec = Number(process.env.STRESS_SEC || 90); const until = Date.now() + sec * 1000;
     const fin = [], sync = [];
     const savers = [0, 1, 2].map(async i => { let r = 0; while (Date.now() < until) { fin.push(await finSave(cs[i], STORES[(i * 3 + r++) % STORES.length])); await sleep(500); } });
@@ -174,7 +189,7 @@ export async function run(scen, label) {
     const syncers = pairs.map(async ([a, b]) => { while (Date.now() < until) { sync.push(await syncOnce(a, b)); await sleep(1000); } });
     await Promise.all([...savers, ...syncers]);
     for (const c of more) await c.end();
-    results.stress = await report(label + ' ⑤混んだとき（' + sec + '秒・保存 3 台・同期 6 台）', fin, sync, { breakdown: await breakdown(admin, 8) });
+    results.stress = await report(label + ' ⑤混んだとき（' + sec + '秒・保存 3 台・同期 6 台）', fin, sync, { breakdown: await breakdown(admin, b0, 8) });
   };
   if (scen === 'stress') await doStress();
   if (scen === 'fin' || scen === 'all') await doFin();

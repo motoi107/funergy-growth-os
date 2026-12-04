@@ -27,8 +27,13 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
    - 実験の同期をアプリと同じ順にして、一覧失敗・代替取得・最終的な同期失敗を別々に測り直した
    - 入れ直しで読み込みを止めない・入れる／戻す／片づけを 1 つの取引に（`db/sync-save-cost-cleanup.sql`）
    - 実験は試験用の印のある DB だけで動く（`tests/perf/fin-sync/lab-guard.mjs`）
-2. 次：Codex の再レビュー（下書き PR #259 の最新の head）→ Moto さんの OK → 空いている時間に migration（SQL エディタか psql・文書の §4）→ `db/sync-save-cost-check.sql`（1〜10 が OK）。
-2b. 決める（Moto さん・任意）：12/3 に失敗した財務の保存 19 件を 1 件ずつ確かめるか。確かめるなら、その端末の要求番号を集めて `db/fin-receipt-by-id.sql`（読むだけ）。未確認を理由に再送しない。
+1c. 済（Claude 12/3）：Codex の再レビュー（`2ac2bb9`・保留を推奨・高 2・中 2）を直した。
+   - 片づけは先にロックを取ってから確かめる・本物の PostgreSQL で重なりの試験（`tests/sync-save-cost-pg.test.mjs`）
+   - 安全の試験は実行ごとに新しい DB・負荷の試験は統計を消さず前後の差
+   - 番号の取り出し `db/fin-request-ids-from-device.js`（getState と IndexedDB）・「照会時点で記録なし」
+   - 「ロック待ちではない」を実証と推定に分けた（1 秒以上の待ちは app_state・財務の表に無し・1 秒未満は未確認）
+2. 次：Codex の再レビュー（下書き PR #259 の最新の head）→ Moto さんの OK → 空いている時間に migration（SQL エディタか psql・文書の §4・入れると戻すを同時に流さない）→ `db/sync-save-cost-check.sql`（1〜10 が OK）。
+2b. 決める（Moto さん・任意）：12/3 に失敗した財務の保存 19 件を 1 件ずつ確かめるか。確かめるなら、その端末で `db/fin-request-ids-from-device.js` を使って要求番号だけを出し、`db/fin-receipt-by-id.sql`（読むだけ）。「照会時点で記録なし」や未確認を理由に再送しない。
 3. 次（Codex）：入れて半日〜1 日たったら、次の 2 つを流して文書の §4 の「前の値」と比べ、結果を記録する。
    - `db/sync-save-cost-effect.sql`
    - edge logs の集計（文書の §4 の SQL）

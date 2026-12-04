@@ -113,5 +113,19 @@
    "list (app_state_index)": "ok",
    "write app_state": "BLOCKED"
   }
+ },
+ {
+  "label": "rollback + cleanup (new, lock first)",
+  "ran_ms": 168,
+  "held_locks": [
+   "app_state:AccessExclusiveLock",
+   "app_state:AccessShareLock"
+  ],
+  "others": {
+   "read app_state": "BLOCKED",
+   "read one row": "BLOCKED",
+   "list (app_state_index)": "BLOCKED",
+   "write app_state": "BLOCKED"
+  }
  }
 ]

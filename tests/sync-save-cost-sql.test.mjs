@@ -176,7 +176,7 @@ test('the rollback (functions only, no lock on app_state) runs twice and gives b
   const pg = await setup();
   const before = (await pg.query('select key, value::text v, updated_at from public.app_state order by key')).rows;
   const marks = rowsOf(await pg.query(`select * from public.app_state_index(${SKIP})`));
-  await assert.rejects(pg.exec(CLEANUP), /STOP: app_state_index still reads/, 'the cleanup refuses while the list still reads the digest');
+  await assert.rejects(pg.exec(CLEANUP), /STOP: (public\.)?app_state_index\(text\[\]\) still reads app_state_private\.digest/, 'the cleanup refuses while the list still reads the digest');
   await pg.exec('rollback');   // the failed transaction ends (a tool that keeps the session needs this too)
   assert.equal((await pg.query(`select count(*)::int n from pg_trigger where tgname = 'app_state_digest'`)).rows[0].n, 1, 'nothing changed by the refused cleanup');
   await pg.exec(ROLLBACK); await pg.exec(ROLLBACK);
@@ -195,6 +195,8 @@ test('the rollback (functions only, no lock on app_state) runs twice and gives b
   assert.equal((await pg.query(`select to_regnamespace('app_state_private') is null as gone`)).rows[0].gone, true);
   assert.equal((await pg.query(`select count(*)::int n from pg_trigger where tgname = 'app_state_digest'`)).rows[0].n, 0);
   assert.deepEqual((await pg.query('select key from public.app_state order by key')).rows.map(r => r.key), before.map(r => r.key));
+  await assert.rejects(pg.exec(REBUILD), /STOP: app_state_private\.digest does not exist/, 'the rebuild stops when the cleanup removed the table');
+  await pg.exec('rollback');
   await pg.exec(MIG);   // and from nothing again
   assert.equal((await check(pg))['3'].ok, 'OK');
   await pg.close();

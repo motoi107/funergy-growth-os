@@ -6,6 +6,12 @@
 begin;
 set local lock_timeout = '5s';
 lock table public.app_state in share row exclusive mode;
+-- 押さえたあとで確かめる（片づけの SQL が先に流れて印の表が無ければ、何も変えずに止まる）
+do $$ begin
+  if to_regclass('app_state_private.digest') is null then
+    raise exception 'STOP: app_state_private.digest does not exist (cleaned up, or the migration is not in). Nothing to rebuild.';
+  end if;
+end $$;
 delete from app_state_private.digest;
 insert into app_state_private.digest (key, at, h, n)
 select s.key::text, s.updated_at, md5(s.value::text), octet_length(s.value::text) from public.app_state s;
