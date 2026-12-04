@@ -6,6 +6,44 @@ Funergy＋の業務画面を残したまま、個人でログインした社員�
 
 
 
+## 2026-12-03 財務の保存・同期のタイムアウト（Claude・ブランチ `claude/fin-sync-timeout`・main `4a6ae6c` の上・下書き PR・本番は読むだけ）
+
+- 依頼：Moto さん 12/3 16:36 HST。
+  - 原因を確かめ、根拠のある直しとテストを下書きの PR にする。
+  - 最優先：保存の漏れ・二重の反映・上書きを防ぐ。
+  - 本番のデータ・設定の変更、マージ、再送はしない。
+- 詳しく：`docs/FIN_SYNC_TIMEOUT_JA.md`。
+- わかったこと：
+  - 同期の一覧 `app_state_index` が、呼ばれるたびに全行（958 行・約 28MB）の md5 を計算する。1 回の同期で 3 回呼ばれる（アプリ 1・secure-state 2。2 回目は 0 行でも全部）。本番の平均は 0.9〜1.4 秒。
+  - 一覧が失敗すると、アプリは全部の取り込み（約 22MB）に切り替える。edge logs：16 時間で 39 回中 32 回が 5xx。
+  - 財務の保存の約半分は `fp_parts`。daily_actuals の 352 日を項目ごとに引くたびに、圧縮された値全体を解く。
+  - ロック待ちではない（55P03 ではなく 57014。同じ店を 2 台で保存しても 40001 で断るだけ）。
+  - 失敗した財務の保存：12/3 の 19 件はどれも書かれていない（ledger 74 行＝成功の答え 74 件・番号 74 種類）。
+    - Codex の 4 件：13:42 は未反映（中身は判定不能）。14:04・14:16・14:17 は同じ番号の再送で 1 回だけ反映。
+    - あとの 2 件（14:45・14:53）：未反映。
+- 直したこと（`supabase/migrations/20261225090000_sync_save_cost.sql`・DB だけ・アプリと関数は同じ）：
+  - ① 印の表 `app_state_private.digest`：見張り `app_state_digest` が書いたときに 1 回だけ印を作る。
+    - 一覧はこの表から印を読む。返す印は同じ md5。
+    - 印が無い行・updated_at が違う行は、その場で計算する。
+    - RLS は app_state を読める行だけ。アプリの鍵では書けない。
+  - ② `fp_parts` を jsonb_each の full join に変えた（答えは同じ）。
+  - 変えていないもの：財務の保存の関数・時間切れ・監査・RLS・Realtime。
+- 試験（合成データ）：
+  - `tests/sync-save-cost-sql.test.mjs` 7/7（PGlite）。わざと壊した 3 通りの写しでは失敗する。
+  - `tests/financial-web-*.test.mjs` 86/86。
+  - `app-state-index-sql`・`change-signal-sql` 15/15。
+  - 実験（`tests/perf/fin-sync/`・本番の 14 個の関数の写し＝md5 一致）：
+    - ③ 保存と同期を同時に：保存 p50 1,179 → 202ms・同期 p50 2,346 → 210ms
+    - ⑤ DB を 1 コアに留めた 90 秒：保存の失敗 17/117 → 0/405・同期の失敗 54/54 → 0/495
+    - 切断・時間切れ・再送・古い版の 40 の確かめ：前も後もすべて OK
+- 次：Codex のレビュー → Moto さんの OK → 空いている時間に migration → `db/sync-save-cost-check.sql` → 半日〜1 日あとに `db/sync-save-cost-effect.sql` と edge logs の集計（文書の §4）で前と比べる。
+- 戻し方：`db/sync-save-cost-rollback.sql`。
+- まだ（文書の §5）：
+  - Realtime が app_state の大きな行を解く（pg_stat_statements で最大）
+  - 全部の取り込みが週ごと・失敗のたびに繰り返す作り
+  - 自動の保存が毎回 daily_actuals 全体を送る
+  - 9.9〜11 秒の 500
+
 ## 2026-12-02 FTM Talk の小窓を全員に出す前の確認（Claude・ブランチ `claude/ftm-embed-on-1250`・PR #257（下書き）・main `4104480` の上）
 
 - 依頼：Moto さん 12/2 17:34 HST の添付。

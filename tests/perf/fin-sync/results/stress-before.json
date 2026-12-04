@@ -1,0 +1,171 @@
+{
+ "stress": {
+  "label": "before ⑤混んだとき（90秒・保存 3 台・同期 6 台）",
+  "fin": {
+   "n": 100,
+   "p50": 1436,
+   "p90": 2952,
+   "max": 3014,
+   "fail": 17,
+   "codes": [
+    "57014"
+   ]
+  },
+  "sync": {
+   "n": 0,
+   "p50": null,
+   "p90": null,
+   "max": null,
+   "fail": 54,
+   "index_anon": {
+    "n": 0,
+    "p50": null,
+    "p90": null,
+    "max": null
+   },
+   "index_secure": {
+    "n": 108,
+    "p50": 3240,
+    "p90": 3343,
+    "max": 3400
+   },
+   "codes": [
+    "57014"
+   ]
+  },
+  "breakdown": {
+   "statements": [
+    {
+     "calls": "108",
+     "total_ms": 342449,
+     "mean_ms": 3170.8,
+     "toplevel": true,
+     "q": "select * from public.app_state_index($1::text[]) order by key limit $3 offset $2"
+    },
+    {
+     "calls": "108",
+     "total_ms": 342189,
+     "mean_ms": 3168.4,
+     "toplevel": false,
+     "q": "select s.key::text, s.updated_at::timestamptz, md5(s.value::text), octet_length(s.value::text) from public.app"
+    },
+    {
+     "calls": "100",
+     "total_ms": 157316,
+     "mean_ms": 1573.2,
+     "toplevel": true,
+     "q": "select public.financial_web_commit(b.p_request_id, b.p_action, b.p_store, b.p_expected, b.p_writes) as ack fro"
+    },
+    {
+     "calls": "214",
+     "total_ms": 145982,
+     "mean_ms": 682.2,
+     "toplevel": false,
+     "q": "(非公開の関数の中の文)"
+    },
+    {
+     "calls": "214",
+     "total_ms": 133530,
+     "mean_ms": 624,
+     "toplevel": false,
+     "q": "SELECT public.fp_note(tg_table_name, r.k, sec, case when sec then public.fp_sec_cat(r.k) end, case when sec th"
+    },
+    {
+     "calls": "108",
+     "total_ms": 131951,
+     "mean_ms": 1221.8,
+     "toplevel": false,
+     "q": "select coalesce(jsonb_agg(x.k order by x.k), $6::jsonb) from ( select u.k from ( select e.key as k from jsonb_"
+    },
+    {
+     "calls": "117",
+     "total_ms": 9628,
+     "mean_ms": 82.3,
+     "toplevel": false,
+     "q": "(非公開の関数の中の文)"
+    },
+    {
+     "calls": "54",
+     "total_ms": 6443,
+     "mean_ms": 119.3,
+     "toplevel": true,
+     "q": "select key, value, updated_at from public.app_state where key = any($1)"
+    }
+   ],
+   "functions": [
+    {
+     "f": "public.app_state_index",
+     "calls": "108",
+     "total_ms": 342209,
+     "self_ms": 342209
+    },
+    {
+     "f": "public.fp_parts",
+     "calls": "214",
+     "total_ms": 133139,
+     "self_ms": 133139
+    },
+    {
+     "f": "financial_web_private.prepare",
+     "calls": "117",
+     "total_ms": 23396,
+     "self_ms": 23358
+    },
+    {
+     "f": "financial_web_private.finish",
+     "calls": "100",
+     "total_ms": 9204,
+     "self_ms": 9170
+    },
+    {
+     "f": "public.ss_secret_key",
+     "calls": "39699",
+     "total_ms": 4616,
+     "self_ms": 4616
+    },
+    {
+     "f": "public.financial_web_commit",
+     "calls": "100",
+     "total_ms": 153943,
+     "self_ms": 4192
+    },
+    {
+     "f": "native_atomic_private.observe_write",
+     "calls": "223",
+     "total_ms": 4220,
+     "self_ms": 4131
+    },
+    {
+     "f": "financial_web_private.enforce",
+     "calls": "224",
+     "total_ms": 2526,
+     "self_ms": 2487
+    },
+    {
+     "f": "public.fp_sig_kv",
+     "calls": "214",
+     "total_ms": 135709,
+     "self_ms": 1560
+    },
+    {
+     "f": "public.fp_note",
+     "calls": "214",
+     "total_ms": 549,
+     "self_ms": 549
+    },
+    {
+     "f": "financial_web_private.actor",
+     "calls": "447",
+     "total_ms": 111,
+     "self_ms": 111
+    },
+    {
+     "f": "native_atomic_private.valid_table",
+     "calls": "224",
+     "total_ms": 83,
+     "self_ms": 83
+    }
+   ]
+  }
+ }
+}

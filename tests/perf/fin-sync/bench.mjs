@@ -1,0 +1,163 @@
+// Lab benchmark (2026-12-03): financial saves and shared-data sync on a lab PostgreSQL with copies of the production objects (synthetic data only). See README_JA.md.
+// node bench.mjs <scenario> [label]   scenario: fin | sync | both | same | all
+import pg from 'pg';
+import { randomUUID } from 'node:crypto';
+import { seedLab } from './gen-data.mjs';
+const CONN = { host: '127.0.0.1', port: 55432, user: 'postgres', database: process.env.DB || 'lab' };
+const STORES = ['F01','F02','F03','F03-G','F04-A','F04-K','F04-P','F05','F06'];
+const SECURE_CALLS = Number(process.env.SECURE_CALLS || 2);   // secure-state: 2 index calls per pull today (the second returns 0 rows)
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
+export const same = (a, b) => canon(a) === canon(b);
+const now = () => Number(process.hrtime.bigint() / 1000n) / 1000;
+
+async function withRole(c, role, timeout, fn) {
+  await c.query('begin');
+  try {
+    await c.query(`set local role ${role}`);
+    await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ role })]);
+    await c.query(`set local statement_timeout = '${timeout}'`);
+    const out = await fn();
+    await c.query('commit');
+    return out;
+  } catch (e) { try { await c.query('rollback'); } catch {} throw e; }
+}
+// Read the current rows the way the app does before a save (anon, select key,value,updated_at).
+async function readFin(c, keys) {
+  const r = await withRole(c, 'anon', '3s', () => c.query("select key, value::text as v, to_json(updated_at)#>>'{}' as at from public.app_state where key = any($1)", [keys]));
+  return Object.fromEntries(r.rows.map(x => [x.key, { value: JSON.parse(x.v), updated_at: x.at }]));
+}
+function modify(key, value, tag) {
+  const v = structuredClone(value);
+  if (key.startsWith('daily_actuals_')) { const days = Object.keys(v).sort(); const d = days[days.length - 1]; v[d] = { ...v[d], memo: 'bench ' + tag, sales: { ...v[d].sales, lunch: (v[d].sales.lunch || 0) + 1 } }; }
+  else { v[0] = { ...v[0], _ts: Date.now(), note: 'bench ' + tag }; }
+  return v;
+}
+// One save = what the web guard sends: full expected rows + full new rows (PostgREST turns the JSON body into jsonb arguments).
+export async function finSave(c, store, action = 'daily-actual.save', opts = {}) {
+  const keys = action === 'daily-actual.save' ? ['daily_actuals_' + store, 'spl_budgets_v2_' + store] : action === 'daily-memo.save' ? ['daily_actuals_' + store] : ['spl_budgets_v2_' + store];
+  const cur = opts.expected || await readFin(c, keys);
+  const expected = {}, writes = {};
+  for (const k of keys) { expected[k] = cur[k] ? { value: cur[k].value, updated_at: cur[k].updated_at } : null; writes[k] = modify(k, cur[k].value, opts.tag || randomUUID().slice(0, 8)); }
+  const id = opts.requestId || randomUUID();
+  const body = JSON.stringify({ p_request_id: id, p_action: action, p_store: store, p_expected: expected, p_writes: writes });
+  const t0 = now();
+  try {
+    const r = await withRole(c, 'anon', opts.timeout || '3s', () => c.query(
+      "select public.financial_web_commit(b.p_request_id, b.p_action, b.p_store, b.p_expected, b.p_writes) as ack from json_to_record($1::json) as b(p_request_id uuid, p_action text, p_store text, p_expected jsonb, p_writes jsonb)", [body]));
+    return { ok: true, ms: now() - t0, ack: r.rows[0].ack, id, bytes: body.length, expected, writes };
+  } catch (e) { return { ok: false, ms: now() - t0, code: e.code, msg: e.message, id, bytes: body.length, expected, writes }; }
+}
+export async function receipt(c, id) {
+  return withRole(c, 'anon', '3s', () => c.query('select public.financial_web_receipt($1::uuid) as r', [id])).then(r => r.rows[0].r);
+}
+async function indexCall(c, role, skip, offset = 0) {
+  const t0 = now();
+  try {
+    const r = await withRole(c, role, role === 'anon' ? '3s' : '8s', () => c.query('select * from public.app_state_index($1::text[]) order by key limit 1000 offset $2', [skip, offset]));
+    return { ok: true, ms: now() - t0, n: r.rowCount };
+  } catch (e) { return { ok: false, ms: now() - t0, code: e.code }; }
+}
+// One device sync = the app's index call, then (about 1 s later in production) secure-state's index calls, while the app fetches the changed rows.
+export async function syncOnce(c1, c2) {
+  const t0 = now();
+  const a = await indexCall(c1, 'anon', ['invoice_purchase_', 'lunch_photo_']);
+  if (!a.ok && process.env.FALLBACK === '1') {
+    // the app (_kvPullRows): no list → the key,updated_at list → not exact → the whole app_state again (one request, json built in the database)
+    const t = now();
+    try {
+      await withRole(c1, 'anon', '3s', () => c1.query("select key, updated_at from public.app_state where key not like 'invoice\\_purchase\\_%' and key not like 'lunch\\_photo\\_%' order by key"));
+      await withRole(c1, 'anon', '3s', () => c1.query("select coalesce(json_agg(t), '[]')::text from (select key, value, updated_at from public.app_state where key not like 'invoice\\_purchase\\_%' and key not like 'lunch\\_photo\\_%' order by key limit 1000) t"));
+      a.full = { ok: true, ms: now() - t };
+    } catch (e) { a.full = { ok: false, ms: now() - t, code: e.code }; }
+  }
+  const sec = (async () => { const out = []; let off = 0; for (let i = 0; i < SECURE_CALLS; i++) { const r = await indexCall(c2, 'service_role', ['invoice_purchase_', 'lunch_photo_', 'spl_lss_history_'], off); out.push(r); if (!r.ok || r.n < 1000 && SECURE_CALLS === 1) break; off += r.n || 0; } return out; })();
+  const rows = (async () => { const t = now(); try { await withRole(c1, 'anon', '3s', () => c1.query("select key, value, updated_at from public.app_state where key = any($1)", [STORES.map(s => 'daily_actuals_' + s)])); return { ok: true, ms: now() - t }; } catch (e) { return { ok: false, ms: now() - t, code: e.code }; } })();
+  const [s, f] = await Promise.all([sec, rows]);
+  return { ms: now() - t0, index: a, secure: s, fetch: f, ok: a.ok && s.every(x => x.ok) && f.ok };
+}
+const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * (s.length - 1) + .5))].toFixed(0); };
+const stat = a => ({ n: a.length, p50: pct(a, .5), p90: pct(a, .9), max: a.length ? +Math.max(...a).toFixed(0) : null });
+
+async function clients(n) { const out = []; for (let i = 0; i < n; i++) { const c = new pg.Client(CONN); await c.connect(); out.push(c); } return out; }
+async function resetStats(c) { await c.query('select pg_stat_statements_reset()'); await c.query('select pg_stat_reset()'); }
+async function breakdown(c, limit = 14) {
+  const st = await c.query(`select calls, round(total_exec_time::numeric,0)::int as total_ms, round(mean_exec_time::numeric,1)::float as mean_ms, toplevel,
+    left(regexp_replace(query, '\\s+', ' ', 'g'), 110) as q from pg_stat_statements where query not ilike '%pg_stat%' and query not ilike 'set %' and query not in ('begin','commit','rollback')
+    order by total_exec_time desc limit $1`, [limit]);
+  const fn = await c.query(`select schemaname||'.'||funcname as f, calls, round(total_time::numeric,0)::int as total_ms, round(self_time::numeric,0)::int as self_ms from pg_stat_user_functions order by self_time desc limit 12`);
+  return { statements: st.rows, functions: fn.rows };
+}
+
+// ① financial saves only: 3 devices, each saving its own stores in turn
+async function scenFin(cs, rounds = 8) {
+  const res = [];
+  await Promise.all(cs.slice(0, 3).map(async (c, i) => { for (let r = 0; r < rounds; r++) { const store = STORES[(i * 3 + r) % STORES.length]; res.push(await finSave(c, store)); } }));
+  return res;
+}
+// ② sync only: 4 devices, each syncing repeatedly
+async function scenSync(cs, rounds = 6) {
+  const res = [];
+  await Promise.all([0, 1, 2, 3].map(async i => { for (let r = 0; r < rounds; r++) { res.push(await syncOnce(cs[3 + i * 2], cs[4 + i * 2])); await sleep(50); } }));
+  return res;
+}
+async function report(label, fin, sync, extra = {}) {
+  const out = { label };
+  if (fin) { const ok = fin.filter(x => x.ok); out.fin = { ...stat(ok.map(x => x.ms)), fail: fin.length - ok.length, codes: [...new Set(fin.filter(x => !x.ok).map(x => x.code))] }; }
+  if (sync) { const ok = sync.filter(x => x.ok); out.sync = { ...stat(ok.map(x => x.ms)), fail: sync.length - ok.length, index_anon: stat(sync.filter(x => x.index.ok).map(x => x.index.ms)), index_secure: stat(sync.flatMap(x => x.secure).filter(x => x.ok).map(x => x.ms)), codes: [...new Set(sync.flatMap(x => [x.index, ...x.secure, x.fetch]).filter(x => !x.ok).map(x => x.code))],
+    full_pull: { n: sync.filter(x => x.index.full).length, fail: sync.filter(x => x.index.full && !x.index.full.ok).length } }; }
+  Object.assign(out, extra);
+  return out;
+}
+
+export async function run(scen, label) {
+  const admin = new pg.Client(CONN); await admin.connect();
+  await seedLab(admin);
+  await admin.query('vacuum analyze public.app_state');
+  const cs = await clients(12);
+  const results = {};
+  const doFin = async () => { await resetStats(admin); const f = await scenFin(cs); results.fin = await report(label + ' ①財務保存だけ', f, null, { breakdown: await breakdown(admin) }); };
+  const doSync = async () => { await resetStats(admin); const s = await scenSync(cs); results.sync = await report(label + ' ②同期だけ', null, s, { breakdown: await breakdown(admin) }); };
+  const doBoth = async () => { await resetStats(admin); const [f, s] = await Promise.all([scenFin(cs), scenSync(cs)]); results.both = await report(label + ' ③保存と同期を同時に', f, s, { breakdown: await breakdown(admin) }); };
+  const doSame = async () => {
+    await resetStats(admin);
+    const rows = [];
+    for (let r = 0; r < 10; r++) {
+      const store = STORES[r % STORES.length];
+      const keys = ['daily_actuals_' + store, 'spl_budgets_v2_' + store];
+      const cur = await readFin(cs[0], keys);              // both devices read the same version
+      const ledger0 = (await admin.query('select count(*)::int n from financial_web_private.ledger')).rows[0].n;
+      const [a, b] = await Promise.all([finSave(cs[0], store, 'daily-actual.save', { expected: cur, tag: 'A' + r }), finSave(cs[1], store, 'daily-actual.save', { expected: cur, tag: 'B' + r })]);
+      const ledger1 = (await admin.query('select count(*)::int n from financial_web_private.ledger')).rows[0].n;
+      const now1 = await readFin(cs[2], keys);
+      const winner = [a, b].find(x => x.ok);
+      const applied = winner ? keys.every(k => same(now1[k].value, winner.writes[k])) : keys.every(k => same(now1[k].value, cur[k].value));
+      rows.push({ store, a: a.ok ? 'ok' : a.code, b: b.ok ? 'ok' : b.code, a_ms: +a.ms.toFixed(0), b_ms: +b.ms.toFixed(0), committed: [a, b].filter(x => x.ok).length, ledger_added: ledger1 - ledger0, state_is_one_whole_save: applied });
+    }
+    results.same = { label: label + ' ④同じ店を2台で同時に', rows, breakdown: await breakdown(admin, 8) };
+  };
+  // ⑤ stress (production-like saturation): 3 devices saving + 6 devices syncing for STRESS_SEC seconds
+  const doStress = async () => {
+    await resetStats(admin);
+    const more = await clients(6); const sec = Number(process.env.STRESS_SEC || 90); const until = Date.now() + sec * 1000;
+    const fin = [], sync = [];
+    const savers = [0, 1, 2].map(async i => { let r = 0; while (Date.now() < until) { fin.push(await finSave(cs[i], STORES[(i * 3 + r++) % STORES.length])); await sleep(500); } });
+    const pairs = [[cs[3], cs[4]], [cs[5], cs[6]], [cs[7], cs[8]], [cs[9], cs[10]], [more[0], more[1]], [more[2], more[3]]];
+    const syncers = pairs.map(async ([a, b]) => { while (Date.now() < until) { sync.push(await syncOnce(a, b)); await sleep(1000); } });
+    await Promise.all([...savers, ...syncers]);
+    for (const c of more) await c.end();
+    results.stress = await report(label + ' ⑤混んだとき（' + sec + '秒・保存 3 台・同期 6 台）', fin, sync, { breakdown: await breakdown(admin, 8) });
+  };
+  if (scen === 'stress') await doStress();
+  if (scen === 'fin' || scen === 'all') await doFin();
+  if (scen === 'sync' || scen === 'all') await doSync();
+  if (scen === 'both' || scen === 'all') await doBoth();
+  if (scen === 'same' || scen === 'all') await doSame();
+  for (const c of cs) await c.end();
+  await admin.end();
+  return results;
+}
+if (import.meta.url === 'file://' + process.argv[1]) {
+  const r = await run(process.argv[2] || 'all', process.argv[3] || 'before');
+  console.log(JSON.stringify(r, null, 1));
+}
