@@ -1501,6 +1501,25 @@ body.mr-wide .btn:disabled { opacity:.45; cursor:not-allowed; }
 .md-hm .cel { height:17px; border-radius:4px; display:flex; align-items:center; justify-content:center;
               font-weight:800; color:#fff; }
 .md-hm .cel.na { background:#f0ebe4; color:#b5aa9d; }
+/* v1252：週の原価率（店舗カード） */
+.md-fcw { margin:0 0 8px; }
+.md-fcw-tabs { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:5px; }
+.md-fcw-tab { font:inherit; font-size:9.5px; font-weight:700; color:var(--muted); background:var(--surface2); border:1px solid transparent;
+              border-radius:7px; padding:3px 6px; cursor:pointer; display:inline-flex; align-items:baseline; gap:3px; line-height:1.3; }
+.md-fcw-tab .d { font-weight:600; }
+.md-fcw-tab b { font-size:10px; }
+.md-fcw-tab.on { background:var(--surface); border-color:var(--accent); color:var(--text); }
+.md-fcw-tab:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.md-fcw-main { background:var(--surface2); border-radius:9px; padding:7px 9px; }
+.md-fcw-v { display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; }
+.md-fcw-v .l { font-size:9.5px; color:var(--muted); font-weight:700; }
+.md-fcw-v b { font-size:18px; font-weight:800; letter-spacing:-.02em; }
+.md-fcw-v b.na { font-size:13px; color:var(--muted); }
+.md-fcw-v .j { font-size:11px; font-weight:800; }
+.md-fcw-t { font-size:10.5px; font-weight:700; margin-top:2px; }
+.md-fcw-a { font-size:10.5px; color:var(--text); margin-top:2px; }
+.md-fcw-n { font-size:9.5px; color:var(--muted); margin-top:3px; line-height:1.5; }
+.md-cards.solo .md-fcw-v b { font-size:22px; }
 /* v1177（UI案85）：会議の KPI推移のスマホ。名前の列は止めたまま、幅を 116px までにして名前を折り返す（月の列が見えるように）。PC は今のまま */
 @media (max-width:767px){
   table td.mkt-n, table th.mkt-n { max-width:116px; min-width:96px !important; white-space:normal !important; }
@@ -7448,6 +7467,9 @@ var MD_HM_ROWS = [['sales','売上'],['guests','客数'],['ppa','客単価'],['l
 function mdWeekHeatHtml(storeId, ym, meeting){
   var rates = mdWeekRates(storeId, ym, meeting) || [];
   if (!rates.length) return '';
+  /* v1252：ダッシュボードの店舗カードは原価率の行を出さない（目標÷実績×100 を単位なしで出していた＝「530」）。
+     原価率はすぐ下の「週の原価率」の段に実績の％で出す（mdWeekFcHtml）。会議タブの表は今のまま */
+  var hmRows = meeting ? MD_HM_ROWS : MD_HM_ROWS.filter(function(row){ return row[0] !== 'cost_rate'; });
   var n = rates.length;
   var col = function(v){ return v==null ? '' : (v>=100 ? 'var(--green)' : (v>=95 ? 'var(--amber)' : 'var(--red)')); };
   var h = '<div class="md-chart"><div class="md-chart-t"><i class="ti ti-grid-dots"></i>週ごとの達成率（100%＝目標）'
@@ -7456,7 +7478,7 @@ function mdWeekHeatHtml(storeId, ym, meeting){
     + '<span class="md-lg"><i style="background:var(--red)"></i>未達</span></div>'
     + '<div class="md-hm" style="grid-template-columns:44px repeat(' + n + ',1fr)"><div></div>';
   rates.forEach(function(r,i){ h += '<div class="hd">W' + (i+1) + '</div>'; });
-  MD_HM_ROWS.forEach(function(row){
+  hmRows.forEach(function(row){
     h += '<div class="rl">' + row[1] + '</div>';
     rates.forEach(function(r){
       var v = r[row[0]];
@@ -7518,6 +7540,7 @@ function mdStoreCardHtml(storeId, ym, solo){
   /* グラフ（案C：累計線＋週ヒートマップ） */
   h += mdSalesChartHtml(ser, unkS ? '#9b938a' : sm.color, solo ? 74 : 46, solo, fc);
   h += mdWeekHeatHtml(storeId, ym);
+  h += mdWeekFcHtml(storeId, ym);   /* v1252：週の原価率（仕入れ ÷ 売上・週を選べる） */
   /* KPI 2×2 */
   h += '<div class="md-sc-kg">';
   MD_CARD_KPIS.forEach(function(k){
@@ -7562,7 +7585,8 @@ function mdStoreCardsHtml(stores, ym){
     + '<i class="ti ti-info-circle"></i> カードを押すとその店の予実へ' + (mdIsAllViewer() ? '（管轄外の店は、ここでその店だけを表示）' : '') + '。左端の色帯＝総合判定。'
     + '売上・客数は本日時点の進捗予算と比べています。<br>'
     + '週の区切りは日曜始まり（人件費のOT判定と同じ週）。'
-    + '人件費率・原価率は「目標÷実績」で反転しているので、<b>ヒートマップは常に緑＝良い</b>です。</div>';
+    + '人件費率は「目標÷実績」で反転しているので、<b>ヒートマップは常に緑＝良い</b>です。'
+    + '原価率は下の「週の原価率」に、その週の仕入れ÷売上（前日まで）を％で出しています（目標は 予実 ＞ KPI設定）。</div>';
   return h + '</div>';
 }
 /* ---------- 今日の売上（Funergy Now）は独立カードに戻す ---------- */
@@ -8037,6 +8061,237 @@ function mdWeekRates(storeId, ym, meeting){
         cost_rate: (w.hasAct && w.food > 0) ? inv(fr, fT) : null };
     });
   });
+}
+/* ============================================================
+   v1252 週の原価率（ダッシュボードの店舗カード・Moto さん 12/4 の依頼）
+   ------------------------------------------------------------
+   前のカードは「週ごとの達成率」の原価率の行に 目標÷実績×100 を単位なしで出していた（例：目標 30%・実績 5.66% → 530）。
+   しかも週の原価は ① 売上の実績がある日の分だけ ② 確認済みの invoice（請求日）だけ ③ 買い出し・食材移動なし で数えていたので、
+   経理の確認待ちが多い週ほど実績が小さく、数字が大きくなっていた（docs/WEEKLY_FOOD_COST_V1252_JA.md）。
+   ここでは週ごとに「仕入れ ÷ 実績売上 × 100」を出す。
+   ・週の区切りは今までどおり（日曜始まり・その月の日だけ＝ laborMonthWeeks と同じ）。売上も仕入れも「前日まで」（同じ締め）。
+   ・仕入れは予実の原価率（foodCostOf）の「仕入」と同じもの（invoice＋買い出し＋食材移動、原価対象の用途だけ）を、日付で週に分ける。
+     invoice は 2026 年 10 月から 確認済み（集計の A・請求日）＋アプリで登録した invoice（Drive の取込の外）。それより前・集計の外の店は今までの数え方。
+     月の原価（棚卸・確定の値）はこの関数では作らない・変えない。
+   ・売上は日次実績（ov.actual）＋その日のイベント出店（予実の原価率と同じ）。
+   ・目標は 予実 ＞ KPI設定 でその店・その月に効いている原価率の上限（KPI設定の表と同じ値）。対象外・無いときは判定しない。
+   ・判定は KPI のしきい値（会議・KPI設定と同じ getMeetThreshold('fc')：達成 100%・注意 108% まで）。丸める前の値で比べる。
+   ・未集計：売上が無い営業日がある／仕入れの集計がまだ届いていない／経理の確認待ち（集計の C）の invoice がある。
+     算出不可：売上が $0。判定保留：目標が無い（対象外を含む）。仕入れが確認済みで $0 なら 0.0%。 */
+var MD_FCW_DOW = ['日','月','火','水','木','金','土'];
+function _mdFcIso(v){
+  var m = String(v == null ? '' : v).match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+  return m ? (m[1] + '-' + String(parseInt(m[2],10)).padStart(2,'0') + '-' + String(parseInt(m[3],10)).padStart(2,'0')) : '';
+}
+/* その月の invoice を店・日ごとに 1 回だけ分ける（全店のカードで使い回す・描画 1 回のあいだだけ覚える）。
+   foodCostOf（monthInvoiceCostYm）と同じ数え方：Receipt・Reimburse を除く・原価対象の用途・計上日＝伝票日付・店で按分。
+   all＝すべて／app＝Drive の取込の写しを除いたもの（確認済みの集計を使う店・月はこちら） */
+function _mdFcInvByDay(ym){
+  var make = function(){
+    var o = { all:{}, app:{} };
+    var add = function(m, sid, iso, v){ var x = m[sid] || (m[sid] = {}); x[iso] = (x[iso] || 0) + v; };
+    (lsSplitRO('invoices') || []).forEach(function(v){
+      if (!v || v.docType === 'Receipt' || v.docType === 'Reimburse') return;
+      if (!_fcInCost(v.purpose)) return;
+      var d = _invDate(v); if (!d) return;
+      var iso = isoLocalDate(d); if (iso.slice(0,7) !== ym) return;
+      var sids = _invStoreIds(v); if (!sids.length) return;
+      var share = (Number(v.total) || 0) / sids.length;
+      sids.forEach(function(sid){ add(o.all, sid, iso, share); if (v.src !== 'drive-intake') add(o.app, sid, iso, share); });
+    });
+    return o;
+  };
+  return (typeof _mdMemo === 'function') ? _mdMemo('fcinv', ym, make) : make();
+}
+/* その店・その月の日ごとの仕入れ（原価対象）と、確認待ち・集計保留の invoice。描画 1 回のあいだだけ覚える */
+function mdFcDayMap(storeId, ym){
+  var make = function(){
+    var o = { inv:{}, buy:{}, tr:{}, pend:{}, pendN:{}, held:{}, heldN:{}, why:'' };
+    var add = function(m, iso, v){ m[iso] = (m[iso] || 0) + v; };
+    var link = null; try { link = (typeof ipsLink === 'function') ? ipsLink(storeId, ym) : null; } catch(e) { link = null; }
+    if (link && !link.ok && link.why === 'not_loaded') o.why = 'not_loaded';
+    var useIps = !!(link && link.ok);
+    /* invoice。確認済みの集計を使う店・月は、Drive の取込の写しを数えない（集計に置き換わる・二重にしない） */
+    var byDay = _mdFcInvByDay(ym), mine = (useIps ? byDay.app : byDay.all)[storeId] || {};
+    Object.keys(mine).forEach(function(iso){ add(o.inv, iso, mine[iso]); });
+    if (useIps) {
+      var mm = ipsMonth(ym), s = (mm && _ipsHas(mm.stores, storeId)) ? mm.stores[storeId] : null;
+      ((s && Array.isArray(s.docs)) ? s.docs : []).forEach(function(x){
+        if (!x || !/^\d{4}-\d{2}-\d{2}/.test(String(x.d || ''))) return;
+        var iso = String(x.d).slice(0,10), c = (Number(x.cost) || 0) / 100;
+        if (x.cat === 'A') add(o.inv, iso, c);
+        else if (x.cat === 'C') { add(o.pend, iso, c); add(o.pendN, iso, 1); }
+        else if (x.cat === 'E') { add(o.held, iso, c); add(o.heldN, iso, 1); }
+      });
+    }
+    /* 買い出し（monthPurchaseCostYm と同じ：原価対象の用途。日付の無いものは週に分けられないので入らない） */
+    try { (getPurchases(storeId) || []).forEach(function(p){
+      if (!p || !_fcInCost(p.purpose)) return;
+      var iso = _mdFcIso(p.date); if (!iso || iso.slice(0,7) !== ym) return;
+      add(o.buy, iso, parseFloat(p.amount) || 0);
+    }); } catch(e) {}
+    /* 食材移動（monthTransferNetYm と同じ：借入＋・貸出−） */
+    try { ((typeof getIngTransfers === 'function') ? getIngTransfers() : []).forEach(function(t){
+      if (!t) return;
+      var iso = _mdFcIso(t.date); if (!iso || iso.slice(0,7) !== ym) return;
+      if (t.to === storeId) add(o.tr, iso, Number(t.amount) || 0);
+      if (t.from === storeId) add(o.tr, iso, -(Number(t.amount) || 0));
+    }); } catch(e) {}
+    return o;
+  };
+  return (typeof _mdMemo === 'function') ? _mdMemo('fcday', String(storeId) + '|' + ym, make) : make();
+}
+/* 予実 ＞ KPI設定 でその店・その月に効いている原価率の目標（KPI設定の表の「目標」と同じ値）。{ v, off } */
+function mdWeekFcTarget(storeId, ym){
+  try { if (typeof k2On === 'function' && !k2On(storeId, ym, 'foodCost')) return { v:null, off:true }; } catch(e) {}
+  var v = null;
+  try { var ex = (typeof k2ExplicitTarget === 'function') ? k2ExplicitTarget(storeId, ym, 'foodCost') : null;
+    if (ex != null && ex > 0) v = Math.round(ex * 10) / 10; } catch(e) {}
+  if (v == null) {   /* 人が決めた目標が無い店は、KPI設定と同じく予算の率（その月の予算の原価 ÷ 売上） */
+    try { var A = (typeof k2Actuals === 'function') ? k2Actuals(storeId, ym) : null;
+      var r = (A && Array.isArray(A.rows)) ? A.rows.filter(function(x){ return x.key === 'foodCost'; })[0] : null;
+      if (r && r.tgt > 0) v = Number(r.tgt); } catch(e) {}
+  }
+  return { v:v, off:false };
+}
+/* 判定（KPI のしきい値に合わせる。独自の幅は作らない）。ok＝達成・warn＝注意・over＝目標超過 */
+function mdWeekFcJudge(rate, tgt){
+  if (!(tgt > 0) || rate == null || !isFinite(rate)) return 'hold';
+  var th = (typeof getMeetThreshold === 'function') ? getMeetThreshold('fc') : { green:100, yellow:108 };
+  var r = rate / tgt * 100, eps = 1e-9;   /* 丸める前の値で比べる（浮動小数の端数だけ許す） */
+  if (r <= Number(th.green) + eps) return 'ok';
+  if (r <= Number(th.yellow) + eps) return 'warn';
+  return 'over';
+}
+/* 週ごとの原価率。今月は前日までの日がある週だけ（これからの週は出さない） */
+function mdWeekFoodCost(storeId, ym){
+  var make = function(){
+    var today = bizToday();
+    var acts = getDailyActuals(storeId) || {};
+    var map = mdFcDayMap(storeId, ym);
+    var tg = mdWeekFcTarget(storeId, ym);
+    var sum = function(m, dts){ var s = 0; dts.forEach(function(dt){ s += Number(m[dt]) || 0; }); return s; };
+    var out = [];
+    (laborMonthWeeks(ym) || []).forEach(function(w){
+      var all = laborWeekDays(w.sun).filter(function(dt){ return dt.slice(0,7) === ym; });
+      if (!all.length) return;
+      var days = all.filter(function(dt){ return dt < today; });   /* 前日まで（cumulativeToToday と同じ締め） */
+      if (!days.length) return;
+      var seg = { idx:out.length, sun:w.sun, from:all[0], to:all[all.length-1], through:days[days.length-1],
+        nDays:days.length, nAll:all.length, current:(today >= all[0] && today <= all[all.length-1]) || days.length < all.length,
+        sales:0, ev:0, missing:[], inv:sum(map.inv, days), buy:sum(map.buy, days), tr:sum(map.tr, days),
+        pend:sum(map.pend, days), pendN:sum(map.pendN, days), held:sum(map.held, days), heldN:sum(map.heldN, days),
+        target:tg.v, off:tg.off, why:map.why };
+      days.forEach(function(dt){
+        var ov = acts[dt];
+        if (ov && ov.actual != null) {
+          seg.sales += Number(ov.actual) || 0;
+          try { (dayEventsFor(storeId, dt) || []).forEach(function(e){ if (e && e.sales) seg.ev += Number(e.sales) || 0; }); } catch(e) {}
+          return;
+        }
+        var mode = null; try { mode = (typeof dayClosureMode === 'function') ? dayClosureMode(storeId, dt, MD_FCW_DOW[new Date(dt + 'T00:00:00').getDay()]) : null; } catch(e) { mode = null; }
+        if (mode !== 'closed') seg.missing.push(dt);   /* 営業日なのに売上がまだ無い */
+      });
+      seg.purch = seg.inv + seg.buy + seg.tr;
+      seg.salesAll = seg.sales + seg.ev;
+      seg.rate = null; seg.diff = null;
+      if (seg.missing.length || seg.why === 'not_loaded' || seg.pendN > 0) seg.state = 'pending';
+      else if (!(seg.salesAll > 0)) seg.state = 'nocalc';
+      else {
+        seg.rate = seg.purch * 100 / seg.salesAll;   /* 掛けてから割る（$600 ÷ $2,000 がちょうど 30 になるように） */
+        seg.state = mdWeekFcJudge(seg.rate, seg.target);
+        if (seg.target > 0) seg.diff = seg.rate - seg.target;
+      }
+      out.push(seg);
+    });
+    return out;
+  };
+  return (typeof _mdMemo === 'function') ? _mdMemo('wfc', String(storeId) + '|' + ym, make) : make();
+}
+var MD_FCW_ST = {
+  ok:['達成','var(--green)'], warn:['注意','var(--amber)'], over:['目標超過','var(--red)'],
+  hold:['判定保留','var(--muted)'], nocalc:['算出不可','var(--muted)'], pending:['未集計','var(--muted)']
+};
+var _mdFcSel = {};   /* 店・月ごとに選んだ週（この画面を開いているあいだだけ） */
+function _mdFcUsd(n){
+  var v = Math.round((Number(n) || 0) * 100) / 100, a = Math.abs(v);
+  var s = (a % 1 === 0) ? a.toLocaleString('en-US') : a.toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 });
+  return (v < 0 ? '−$' : '$') + s;
+}
+function _mdFcMd(iso){ var p = String(iso).split('-'); return parseInt(p[1],10) + '/' + parseInt(p[2],10); }
+function _mdFcMdw(iso){ return _mdFcMd(iso) + '（' + MD_FCW_DOW[new Date(iso + 'T00:00:00').getDay()] + '）'; }
+function _mdFcPct(v){ return (Math.round(v * 10) / 10).toFixed(1) + '%'; }
+function _mdFcDomId(storeId, ym){ return 'md-fcw-' + String(storeId).replace(/[^A-Za-z0-9_-]/g, '') + '-' + String(ym).replace(/[^0-9-]/g, ''); }
+function mdWeekFcHtml(storeId, ym){
+  if (!/^[A-Za-z0-9_-]{1,24}$/.test(String(storeId)) || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
+  var segs = []; try { segs = mdWeekFoodCost(storeId, ym) || []; } catch(e) { segs = null; }
+  var h = '<div class="md-fcw" id="' + _mdFcDomId(storeId, ym) + '">'
+    + '<div class="md-chart-t"><i class="ti ti-meat"></i>週の原価率（仕入れ ÷ 売上）</div>';
+  if (segs === null) return h + '<div class="md-fcw-n">週の原価率を計算できませんでした（もう一度開いてください）</div></div>';
+  if (!segs.length) return h + '<div class="md-fcw-n">まだ前日までの日がありません（この月の 2 日目から出ます）</div></div>';
+  var key = storeId + '|' + ym, sel = _mdFcSel[key];
+  if (!(sel >= 0 && sel < segs.length)) sel = segs.length - 1;   /* 初めは前日までのいちばん新しい週 */
+  h += '<div class="md-fcw-tabs" role="group" aria-label="週を選ぶ">';
+  segs.forEach(function(s, i){
+    var st = MD_FCW_ST[s.state] || MD_FCW_ST.hold;
+    var short = (s.rate != null) ? _mdFcPct(s.rate) : st[0];
+    h += '<button type="button" class="md-fcw-tab' + (i === sel ? ' on' : '') + '" aria-pressed="' + (i === sel) + '"'
+      + ' onclick="mdFcWeekPick(\'' + storeId + '\',\'' + ym + '\',' + i + ',event)">'
+      + 'W' + (i + 1) + ' <span class="d">' + _mdFcMd(s.from) + '〜</span>'
+      + '<b style="color:' + st[1] + '">' + escapeHtml(short) + '</b></button>';
+  });
+  h += '</div>';
+  var s = segs[sel], st = MD_FCW_ST[s.state] || MD_FCW_ST.hold;
+  var wk = s.current ? '今週' : 'この週';
+  h += '<div class="md-fcw-main">';
+  /* 1 行目：原価率と判定 */
+  h += '<div class="md-fcw-v"><span class="l">原価率</span>'
+    + (s.rate != null ? '<b style="color:' + st[1] + '">' + _mdFcPct(s.rate) + '</b>' : '<b class="na">' + escapeHtml(st[0]) + '</b>')
+    + (s.rate != null ? '<span class="j" style="color:' + st[1] + ';border-color:' + st[1] + '">［' + escapeHtml(st[0]) + '］</span>' : '')
+    + '</div>';
+  /* 2 行目：目標と差 */
+  var tl;
+  if (s.off) tl = '目標 なし（予実 ＞ KPI設定で原価率は対象外）';
+  else if (!(s.target > 0)) tl = '目標 未設定（予実 ＞ KPI設定）・判定は保留';
+  else {
+    tl = '目標 ' + _mdFcPct(s.target);
+    if (s.diff != null) {
+      var ad = Math.abs(s.diff), mag = Math.round(ad * 10) / 10;
+      /* 判定は丸める前の値。0.1pt に丸めると 0.0 になる小さな差は、小数 2 桁で出す（「差 0.0pt なのに注意」に見えないように） */
+      var ms = (mag === 0 && ad >= 0.005) ? (Math.round(ad * 100) / 100).toFixed(2) : mag.toFixed(1);
+      tl += ' ｜ ' + (ad < 0.005 ? '目標との差 0.0pt' : ('目標より ' + ms + 'pt ' + (s.diff < 0 ? '低い' : '高い')));
+    }
+  }
+  h += '<div class="md-fcw-t">' + escapeHtml(tl) + '</div>';
+  /* 3 行目：金額 */
+  var pLabel = (s.pendN > 0) ? (wk + 'の仕入れ（確認済み）') : (wk + 'の仕入れ');
+  h += '<div class="md-fcw-a">' + escapeHtml(pLabel) + ' <b>' + _mdFcUsd(s.purch) + '</b> ／ ' + escapeHtml(wk) + 'の売上 <b>'
+    + (s.missing.length && !(s.salesAll > 0) ? '未取得' : _mdFcUsd(s.salesAll)) + '</b></div>';
+  /* 理由と内訳 */
+  var notes = [];
+  if (s.state === 'pending') {
+    if (s.missing.length) notes.push('売上がまだ届いていない日：' + s.missing.map(_mdFcMd).join('・'));
+    if (s.why === 'not_loaded') notes.push('仕入れの集計（Invoice取込）がまだこの端末に届いていません');
+    if (s.pendN > 0) notes.push('経理の確認待ちの invoice ' + s.pendN + ' 件 ' + _mdFcUsd(s.pend) + '（確認が済むと入ります）');
+  }
+  if (s.state === 'nocalc') notes.push(wk + 'の売上が $0 のため計算できません');
+  if (s.heldN > 0) notes.push('集計保留の invoice ' + s.heldN + ' 件 ' + _mdFcUsd(s.held) + ' は入っていません');
+  if (s.buy || s.tr || s.ev) {
+    notes.push('内訳：invoice ' + _mdFcUsd(s.inv) + (s.buy ? '・買い出し ' + _mdFcUsd(s.buy) : '') + (s.tr ? '・食材移動 ' + _mdFcUsd(s.tr) : '')
+      + (s.ev ? '／売上にイベント出店 ' + _mdFcUsd(s.ev) + ' を含む' : ''));
+  }
+  notes.push(_mdFcMdw(s.from) + '〜' + _mdFcMdw(s.to) + (s.nDays < s.nAll ? ' のうち ' + _mdFcMd(s.through) + ' まで（前日まで）' : '')
+    + (s.from !== s.sun ? '・月の初めの週はこの月の日だけ' : ''));
+  h += '<div class="md-fcw-n">' + notes.map(escapeHtml).join('<br>') + '</div>';
+  return h + '</div></div>';
+}
+/* 週を切り替える。カード（押すと予実へ）には伝えない。この店のこの段だけ描き直す */
+function mdFcWeekPick(storeId, ym, i, ev){
+  try { if (ev && ev.stopPropagation) ev.stopPropagation(); } catch(e) {}
+  if (!/^[A-Za-z0-9_-]{1,24}$/.test(String(storeId)) || !/^\d{4}-\d{2}$/.test(String(ym))) return;
+  _mdFcSel[storeId + '|' + ym] = Number(i) || 0;
+  var el = document.getElementById(_mdFcDomId(storeId, ym));
+  if (el) el.outerHTML = mdWeekFcHtml(storeId, ym);
 }
 /* KPI 1件の判定。ym を省略すると当月。 */
 function mdVerdict(storeId, code, ym) {
@@ -52111,7 +52366,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1251';
+const APP_VERSION = '1252';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
