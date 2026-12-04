@@ -22,7 +22,7 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
 1. 済（Claude・ブランチ `claude/fin-sync-timeout`）：調べ・直し・試験（`docs/FIN_SYNC_TIMEOUT_JA.md`）。
    - 直し：`supabase/migrations/20261225090000_sync_save_cost.sql`
    - 確かめ・戻す・作り直し・効き目の SQL：`db/sync-save-cost-*.sql`・`db/app-state-digest-rebuild.sql`
-2. 次：Codex のレビュー（下書き PR の最新の head）→ Moto さんの OK → 空いている時間に migration → `db/sync-save-cost-check.sql`（1〜10 が OK）。
+2. 次：Codex のレビュー（下書き PR #259 の最新の head）→ Moto さんの OK → 空いている時間に migration → `db/sync-save-cost-check.sql`（1〜10 が OK）。
 3. 次（Codex）：入れて半日〜1 日たったら、次の 2 つを流して文書の §4 の「前の値」と比べ、結果を記録する。
    - `db/sync-save-cost-effect.sql`
    - edge logs の集計（文書の §4 の SQL）
