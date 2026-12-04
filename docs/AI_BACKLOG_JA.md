@@ -21,6 +21,34 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
 
 
 
+## 2026-12-03 財務の保存・同期のタイムアウト
+
+- 12/4（Codex・#259）：端末記録の読取不能と正常0件の区別、切り戻し中の実在行更新・0件時の失敗を検証する回帰試験を追加。GitHub のマージと本番 migration の承認・実施は分ける。
+
+1. 済（Claude・ブランチ `claude/fin-sync-timeout`）：調べ・直し・試験（`docs/FIN_SYNC_TIMEOUT_JA.md`）。
+   - 直し：`supabase/migrations/20261225090000_sync_save_cost.sql`
+   - 確かめ・戻す・作り直し・効き目の SQL：`db/sync-save-cost-*.sql`・`db/app-state-digest-rebuild.sql`
+1b. 済（Claude 12/3・`37a9492`）：Codex の事前レビュー（`2b9bf33`・保留を推奨・高 2・中 2）を直した。
+   - 保存の結果はすべて未確認に（番号だけで決める・`db/fin-receipt-by-id.sql`）
+   - 実験の同期をアプリと同じ順にして、一覧失敗・代替取得・最終的な同期失敗を別々に測り直した
+   - 入れ直しで読み込みを止めない・入れる／戻す／片づけを 1 つの取引に（`db/sync-save-cost-cleanup.sql`）
+   - 実験は試験用の印のある DB だけで動く（`tests/perf/fin-sync/lab-guard.mjs`）
+1c. 済（Claude 12/3・`52b6f59`）：Codex の再レビュー（`2ac2bb9`・保留を推奨・高 2・中 2）を直した。
+   - 片づけは先にロックを取ってから確かめる・本物の PostgreSQL で重なりの試験（`tests/sync-save-cost-pg.test.mjs`）
+   - 安全の試験は実行ごとに新しい DB・負荷の試験は統計を消さず前後の差
+   - 番号の取り出し `db/fin-request-ids-from-device.js`（getState と IndexedDB）・「照会時点で記録なし」
+   - 「ロック待ちではない」を実証と推定に分けた（1 秒以上の待ちは app_state・財務の表に無し・1 秒未満は未確認）
+2. GitHub：PR #259 の下書きを12/4に解除。最新の head のレビューと CI を確認してマージ。本番 DB は別途 Moto さんの OK → 空いている時間に migration（SQL エディタか psql・文書の §4・入れると戻すを同時に流さない）→ `db/sync-save-cost-check.sql`（1〜10 が OK）。
+2b. 決める（Moto さん・任意）：12/3 に失敗した財務の保存 19 件を 1 件ずつ確かめるか。確かめるなら、その端末で `db/fin-request-ids-from-device.js` を使って要求番号だけを出し、`db/fin-receipt-by-id.sql`（読むだけ）。「照会時点で記録なし」や未確認を理由に再送しない。
+3. 次（Codex）：入れて半日〜1 日たったら、次の 2 つを流して文書の §4 の「前の値」と比べ、結果を記録する。
+   - `db/sync-save-cost-effect.sql`
+   - edge logs の集計（文書の §4 の SQL）
+4. あとで（決める・UI 案から）：
+   - Realtime の対象から app_state を外す（購読は 3 つのキーだけ）
+   - 全部の取り込みの作り（週ごと・失敗のたびに繰り返す）
+   - 自動の保存が毎回 daily_actuals 全体を送る形
+   - 1 台からの約 70 の同時の書き込み（spl_skill）
+
 ## 2026-12-01 棚卸しの入力順・キャリア設定・Q4 の本人評価と承認（v1246）
 
 1. 済（Claude・ブランチ `claude/career-settings-1246`）：棚卸しの任意順・キャリア設定（CEO・GM）・Q4 の正式フロー（本人評価 → G3 以上 → GM か CEO）・成長カルテの適用期間と点の区別・役割ガイドの公開（`docs/CAREER_SETTINGS_Q4_V1246_JA.md`）。

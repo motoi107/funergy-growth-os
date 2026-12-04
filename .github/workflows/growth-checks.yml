@@ -103,6 +103,13 @@ jobs:
         run: node scripts/build-secure-state-one.mjs --check && node --test --test-concurrency=1 tests/career-tab-acct-v1248.test.mjs tests/career-tab-acct-deploy-v1248.test.mjs
       - name: FTM の Talk と本人ログイン（v1249：Talk の入口・受け取り画面・使い切りのコードと PKCE・FTM の印だけを毎回確かめる・接続キーは Vault・接続確認は CEO・GM。本物の SQL は PGlite・合成データ）
         run: node --test --test-concurrency=1 tests/ftm-talk-launch.test.mjs tests/ftm-login-entry.test.mjs tests/ftm-personal-login.test.mjs tests/ftm-personal-login-db.test.mjs
+      - name: 同期の一覧と変わった項目を軽く（2026-12-03 の財務の保存・同期のタイムアウト：一覧の印は書いたときに 1 回・答えは v1098 と同じ・印の表は app_state の RLS のまま・fp_parts の答えは v1151 と同じ・確かめと戻すと作り直しの SQL。本物の SQL は PGlite・合成データ）
+        run: node --test --test-concurrency=1 tests/sync-save-cost-sql.test.mjs tests/app-state-index-sql.test.mjs tests/change-signal-sql.test.mjs
+      - name: 同期の一覧の SQL が重なったとき（2026-12-03・Codex の再レビュー：片づけは先にロックを取ってから確かめる・入れ直しと重なっても一覧は 42P01 にならない・入れ直しと戻すの重なり。本物の PostgreSQL の 2 つのつなぎ・一時のサーバー・合成データ・skipped 0）
+        run: |
+          set -o pipefail
+          node --test tests/sync-save-cost-pg.test.mjs | tee /tmp/sync-cost-pg.txt
+          grep -q '^# skipped 0$' /tmp/sync-cost-pg.txt
       - name: Check v1169 G1 and G2 screens (no Tip Rate history and no floor focus KPI card for G1, G2, the store tablet and office crew; G3, managers and G4 unchanged; the app's functions in a VM; synthetic data)
         run: node --test tests/g1g2-hide-v1169.test.mjs
       - name: Check v1171 upgrade rate breakdown (through yesterday, week over week, days, bowls and orders from the new read-only tables; the SQL on PGlite and the app module in a VM; synthetic data)
