@@ -35,7 +35,14 @@ export function postgrestDb({ fetch, url, key }) {
       if (!/^invoice_[a-z_]+$/.test(name)) throw new Error('bad_rpc');
       const r = await fetch(`${url}/rest/v1/rpc/${name}`, { method: 'POST', headers: h, body: JSON.stringify({ p: p ?? {} }) });
       const t = await r.text();
-      if (!r.ok) { let m = t; try { m = JSON.parse(t).message || t; } catch { /* keep text */ } const e = new Error(String(m).slice(0, 200)); e.status = r.status; throw e; }
+      if (!r.ok) {
+        let error;
+        try { error = JSON.parse(t); } catch { /* non-JSON gateway response */ }
+        const e = new Error(String(error?.message || t).slice(0, 200));
+        e.code = error?.code;
+        e.status = r.status;
+        throw e;
+      }
       return t ? JSON.parse(t) : null;
     },
   };
@@ -124,6 +131,7 @@ export function createHandler(deps) {
   async function scanStore(store, ctx, stats) {
     const started = new Date(now()).toISOString();
     let n = 0, nStore = 0;
+    let comparePages = true;
     // 00_Upload, and (Moto 2026-10-08) the store folder itself: staff also put invoices right in it. From the store folder
     // only the files directly in it (never the folders in it) that were put there at or after the start are read; the
     // database checks the start again. Nothing is read from the store folder while no start is set.
@@ -138,6 +146,7 @@ export function createHandler(deps) {
         let page = null;
         do {
           const r = await drive.listFolder(folder, page, after ? { createdAfter: after } : undefined);
+          const files = [];
           for (const f of r.files) {
             if (after && !(Date.parse(f.createdTime) >= startMs)) continue;
             // The store folder also holds the store's other files (sheets, documents, shortcuts): only PDFs and photos are taken in.
@@ -145,10 +154,25 @@ export function createHandler(deps) {
             if (appIds && appIds.has(f.id)) { stats.app_saved = (stats.app_saved || 0) + 1; continue; }
             n++; if (after) nStore++;
             const owner = f.owners && f.owners[0] && f.owners[0].emailAddress;
-            const res = await db.rpc('invoice_file_seen', { folder_id: folder, drive_file_id: f.id, name: f.name, mime_type: f.mimeType,
+            files.push({ folder_id: folder, drive_file_id: f.id, name: f.name, mime_type: f.mimeType,
               size: f.size ? Number(f.size) : null, md5: f.md5Checksum || null, created_time: f.createdTime, modified_time: f.modifiedTime,
               parents: f.parents || [], submitter: owner || (f.lastModifyingUser && f.lastModifyingUser.emailAddress) || null });
-            stats[res.action] = (stats[res.action] || 0) + 1;
+          }
+          if (files.length) {
+            let unchanged = new Set();
+            if (comparePages) {
+              try {
+                unchanged = new Set(await db.rpc('invoice_scan_unchanged', { folder_id: folder, files }));
+              } catch (e) {
+                // Older schemas use the original per-file path until the additive migration is present.
+                if (!['PGRST202', '42883'].includes(e.code) || !e.message.includes('invoice_scan_unchanged')) throw e;
+                comparePages = false;
+              }
+            }
+            for (const [index, file] of files.entries()) {
+              const action = unchanged.has(index) ? 'same' : (await db.rpc('invoice_file_seen', file)).action;
+              stats[action] = (stats[action] || 0) + 1;
+            }
           }
           page = r.next;
         } while (page);
