@@ -1388,3 +1388,36 @@ test('12/3: the device snippet gives only times, kinds and request ids from the 
   assert.match(t3, /記録はありません/);
   assert.deepEqual((await empty.databases()).map(d => d.name), [], 'no database was created');
 });
+
+test('device diagnosis distinguishes empty, denied, blocked, and an interrupted scan without leaking input', async () => {
+  const src = readFileSync(new URL('../db/fin-request-ids-from-device.js', import.meta.url), 'utf8');
+  const scan = indexedDB => vm.runInNewContext(src, { indexedDB, IDBKeyRange: FakeIDBKeyRange, console: { log() {} } });
+  const id = '12345678-1234-1234-1234-123456789abc';
+  const empty = new FakeIDBFactory();
+  await new Promise((resolve, reject) => {
+    const r = empty.open('funergy_os_kv');
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => { r.result.close(); resolve(); }; r.onerror = reject;
+  });
+  assert.match(await scan(empty), /記録はありません/);
+  const denied = await scan({ open() { throw new Error('SECRET'); } });
+  assert.match(denied, /確認不能/); assert.doesNotMatch(denied, /記録はありません|SECRET/);
+  let req, closed = false;
+  const blocked = scan({ open() {
+    req = { result: { close() { closed = true; } } };
+    queueMicrotask(() => req.onblocked()); return req;
+  } });
+  assert.match(await blocked, /確認不能/);
+  req.onsuccess(); assert.ok(closed, 'a late connection after a blocked open is closed');
+  const interrupted = await scan({ open() {
+    const cursor = { result: { key: 'financial_save_recovery_v2/1765000000000-test',
+      value: JSON.stringify({ reason: 'pending_request', request: { requestId: id, memo: 'SECRET' } }),
+      continue() { queueMicrotask(() => cursor.onerror()); } } };
+    const r = { result: { transaction() { return { objectStore() { return { openCursor() {
+      queueMicrotask(() => cursor.onsuccess()); return cursor;
+    } }; } }; }, close() {} } };
+    queueMicrotask(() => r.onsuccess()); return r;
+  } });
+  assert.match(interrupted, /一部のみ取得/); assert.ok(interrupted.includes(id));
+  assert.doesNotMatch(interrupted, /記録はありません|SECRET/);
+});

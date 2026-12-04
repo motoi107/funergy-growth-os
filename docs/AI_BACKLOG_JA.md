@@ -19,6 +19,8 @@ PC・iPhone実機で、業務フォームの入力を残したままTalkを開�
 
 ## 2026-12-03 財務の保存・同期のタイムアウト
 
+- 12/4（Codex・#259）：端末記録の読取不能と正常0件の区別、切り戻し中の実在行更新・0件時の失敗を検証する回帰試験を追加。GitHub のマージと本番 migration の承認・実施は分ける。
+
 1. 済（Claude・ブランチ `claude/fin-sync-timeout`）：調べ・直し・試験（`docs/FIN_SYNC_TIMEOUT_JA.md`）。
    - 直し：`supabase/migrations/20261225090000_sync_save_cost.sql`
    - 確かめ・戻す・作り直し・効き目の SQL：`db/sync-save-cost-*.sql`・`db/app-state-digest-rebuild.sql`

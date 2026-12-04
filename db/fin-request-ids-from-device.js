@@ -17,22 +17,28 @@
     const s = FUNERGY_FINANCIAL_SAVE.getState();
     if (s && UUID.test(String(s.requestId || ''))) rows.push(['(今の画面)', 'now:' + String(s.status || ''), String(s.requestId)]);
   } catch (e) { /* not the Funergy+ tab, or an old version */ }
-  const db = await new Promise(resolve => {
-    let r;
-    try { r = indexedDB.open('funergy_os_kv'); } catch (e) { resolve(null); return; }
-    r.onupgradeneeded = () => { try { r.transaction.abort(); } catch (e) { /* stop: do not create a database */ } };
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => resolve(null);
-    r.onblocked = () => resolve(null);
-  });
-  if (db && db.objectStoreNames.contains('kv')) {
-    await new Promise(resolve => {
+  let db, complete = false;
+  try {
+    const opened = await new Promise((resolve, reject) => {
+      const r = indexedDB.open('funergy_os_kv');
+      let missing = false, blocked = false;
+      r.onupgradeneeded = e => { missing = e.oldVersion === 0; r.transaction.abort(); }; // never create a DB
+      r.onsuccess = () => { if (blocked) r.result.close(); else resolve(r.result); };
+      r.onerror = () => { if (missing && r.error?.name === 'AbortError') resolve(null); else reject(); };
+      r.onblocked = () => { blocked = true; reject(); };
+    });
+    db = opened;
+    if (!db) complete = true; // confirmed missing, not an access error
+    else complete = await new Promise((resolve, reject) => {
+      let reachedEnd = false, invalidRecord = false;
       const tx = db.transaction('kv', 'readonly');
+      tx.onabort = tx.onerror = () => reject();
+      tx.oncomplete = () => resolve(reachedEnd && !invalidRecord);
       const cur = tx.objectStore('kv').openCursor(IDBKeyRange.bound(PREFIX, PREFIX + '￿'));
       cur.onsuccess = () => {
         const c = cur.result;
-        if (!c) { resolve(); return; }
-        let x = null; try { x = JSON.parse(c.value); } catch (e) { x = null; }
+        if (!c) { reachedEnd = true; return; }
+        let x = null; try { x = JSON.parse(c.value); } catch (e) { invalidRecord = true; }
         const id = x && (x.requestId || (x.request && x.request.requestId));
         if (id && UUID.test(String(id))) {
           const ms = Number(String(c.key).slice(PREFIX.length, PREFIX.length + 13));
@@ -40,13 +46,16 @@
         }
         c.continue();
       };
-      cur.onerror = () => resolve();
+      cur.onerror = () => reject();
     });
-  }
-  if (db) db.close();
-  const text = rows.length
+  } catch (e) { /* unreadable; never infer that the device has no records */ }
+  finally { if (db) db.close(); }
+  const table = rows.length
     ? '記録した時刻(UTC)\t種類\t要求番号\n' + rows.map(r => r.join('\t')).join('\n')
-    : 'この端末に財務の保存の要求番号の記録はありません（すでに片づいた・別の端末・別のブラウザの可能性）';
+    : '';
+  const text = complete ? table || 'この端末に財務の保存の要求番号の記録はありません（すでに片づいた・別の端末・別のブラウザの可能性）'
+    : (table ? '一部のみ取得：端末の保存記録をすべて読み取れませんでした。\n' + table
+             : '確認不能：端末の保存記録を読み取れませんでした。') + '\nこの結果を理由に再送しないでください。';
   console.log(text);
   return text;
 })();

@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
+import { probeSql, probeKey, checkWrite } from './perf/fin-sync/write-probe.mjs';
 
 const rd = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const FILES = {
@@ -116,6 +117,29 @@ const listWorks = async (C, what) => {
     assert.equal(n, '41', `${what}: the list answers for ${role} (no 42P01)`);
   }
 };
+
+test('rollback permits a real anon update in a second session; a missing row never counts as success', { skip: SKIP }, async t => {
+  const C = await cluster(t);
+  await setup(C, { state: 'applied' });
+  const holder = C.session();
+  await C.one(`insert into public.app_state(key, value, updated_at)
+    values ('${probeKey}', '{}'::jsonb, '2020-01-01T00:00:00Z')`);
+  const held = await holder.send(noCommit(FILES.rollback));
+  assert.doesNotMatch(held.err, /ERROR/);
+  // psql -qAt returns one key per affected row; use the exact SQL/check of the lab probe.
+  const write = async () => {
+    const out = await C.one(`begin; set local lock_timeout = '300ms'; set local role anon;
+      ${probeSql}; rollback;`);
+    const rows = out ? out.split('\n').map(key => ({ key })) : [];
+    checkWrite({ rows, rowCount: rows.length });
+  };
+  await write();
+  assert.equal(await C.one(`select (at = '2020-01-01T00:00:00Z'::timestamptz)::int
+    from app_state_private.digest where key = '${probeKey}'`), '1', 'trigger update was rolled back');
+  await holder.send('rollback;');
+  await C.one(`delete from public.app_state where key = '${probeKey}'`);
+  await assert.rejects(write(), /exactly one fixture row/);
+});
 const readsDigest = async C => (await C.one(`select position('app_state_private.digest' in pg_get_functiondef('public.app_state_index(text[])'::regprocedure)) > 0`)) === 't';
 const digestRows = async C => C.one(`select case when to_regclass('app_state_private.digest') is null then 'none' else (select count(*)::text from app_state_private.digest) end`);
 const checkOk = async C => {
