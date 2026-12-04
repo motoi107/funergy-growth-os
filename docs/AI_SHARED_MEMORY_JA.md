@@ -1,6 +1,6 @@
 # Claude / Codex 共通記録
 
-## 2026-12-04　ログインできない（全部の API が 504）の原因と直し（Claude・ブランチ `claude/fin-conflict-no-retry`・main `eaa3143` の上・v1253）
+## 2026-12-04　ログインできない（全部の API が 504）の原因と直し（Claude・ブランチ `claude/fin-conflict-no-retry`・main `eaa3143` の上・PR #261・v1253）
 
 - 依頼：Moto さん 12/4 11:28 HST「至急 ログインできません、原因特定して修正してください」。本番 DB の関数の変更は Moto さんの OK（11:4x HST）で Claude が入れた。本番のデータは書いていない。詳しく：`docs/FIN_CONFLICT_NO_RETRY_V1253_JA.md`。
 - 原因（本番のログで確認）：Web の売上・予算の保存の 3 つの関数（`financial_web_commit`・`financial_web_private.prepare`・`finish`）が版の食い違いなどを SQLSTATE 40001 で返していた。PostgREST は 40001 を自動でやり直すので、11:17 HST からの食い違いの保存が永久にやり直され、接続 10 本がふさがった。11:21〜11:41 HST は `/rest/` の 235 件中 169 件が 504（ログインの要求も）。
