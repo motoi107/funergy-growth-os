@@ -1,6 +1,7 @@
 // v1242：KPI設定を会議タブの「達成状況カード」と「KPIの推移」の正にする。Google の口コミもほかの KPI と同じ形
 // （月の平均★＝Business Profile の自動、無ければ KPI設定の手入力 gAvg。Places は保存できないので実績に使わない）。Moto さん 11/30。
 // 合成データだけ（本番の数は使わない）。
+// v1256：Google の実績は k2GoogleAct（KPI設定・カード・表で同じ）に移ったので、その関数も VM に入れる（確かめることは同じ）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,12 +46,13 @@ function load({ seed = {}, pub = {}, now = '2026-11-15', on = ON_DEFAULT, onFn =
   vm.createContext(ctx);
   vm.runInContext([line('var MEET_KPI_DEF', '\n];'), line('var MEETING_KGI_SEED_UNTIL'), line('var K2_DEFS = [', '\n];'), line('var MEET_K2 = {', '};\n'), line('var MEET_K2R = '), line('var MEET_ZERO_OK = {', '};\n'), fnSrc('_meetHasAct'), fnSrc('k2Def'), fnSrc('k2Label'), fnSrc('k2YmLabel'), 'var MEETING_KGI_SEED = ' + JSON.stringify(seed) + ';',
     ...['_ymToOffset', '_meetKpiDef', 'getMeetThreshold', '_meetStatus', '_meetStatColor', '_meetStatTint', '_meetDiffStr',
-      '_meetIsConfirmed', '_meetPlProv', '_meetConfirmSrc', '_meetConfirmBadge', '_meetPlKpi', '_meetConfirmState', '_meetApplyPl', '_meetYearMatrix'].map(fnSrc)].join('\n'), ctx);
+      '_meetIsConfirmed', '_meetPlProv', '_meetConfirmSrc', '_meetConfirmBadge', '_meetPlKpi', '_meetConfirmState', '_meetApplyPl', 'k2GoogleAct', '_meetYearMatrix'].map(fnSrc)].join('\n'), ctx);
   return Object.assign(ctx, { calls });
 }
 function rowsOf(h) {
   // 表の各行の最初のセル（KPI 名・目標・実績・速報）と、その行のセル
-  return [...h.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map(c => c[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()));
+  // v1256（12/5）：Google の自動の月の「自動」の印は値ではないので外して比べる
+  return [...h.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map(c => c[1].replace(/<sup data-meet-auto[^>]*>[\s\S]*?<\/sup>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()));
 }
 const kpiNames = h => rowsOf(h).map(r => r[0]).filter(x => /目標$/.test(x)).map(x => x.replace(/目標$/, '').trim());
 const PUB = { '2026-09': { F06: { sales: 20000, cogs: 6000, payroll: 9000 } }, '2026-10': { F06: { sales: 60000, cogs: 18000, payroll: 21000, prov: 1 } } };

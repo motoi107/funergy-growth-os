@@ -1,5 +1,13 @@
 # 改修・自動化の作業記録
 
+## 2026-12-05 会議の KPI推移の Google レビュー（v1256）
+
+1. 済（Claude・ブランチ `claude/meeting-google-kpi`）：原因（口コミの取り込みが 11/30 から毎回 403・保存 0 行）と、カード・表・KPI設定の決まりを 1 つに（`docs/MEETING_GOOGLE_KPI_V1256_JA.md`）。
+2. 次：PR → Codex（最新の head）→ #262（v1255）のあとに Moto さんがマージ → 端末を 1256 に。
+3. 済（Claude 12/5 12:56 HST・Moto さんの OK）：関数 `google-reviews` v11。次：次の取り込みの `gr_runs` の reason を見て Google 側の直しを決める。
+4. 済（Moto さん 12/5 12:52 HST）：手入力は残して自動の月は「自動」と出して自動を優先（PR #263 に入れた）・初回の取り込みは前の月からのまま。待ち（Moto さん）：Google Cloud で Google My Business API（文書の 7）・F04-A・F04-K・F04-P・F06 を Business Profile に結んだら知らせる。
+5. 確かめる（取り込みが成功したら）：本番の会議で結んだ店の 11・12 月の実績＝`gr_kpi` の月の平均、カード＝表。
+
 ## 2026-12-05　Tip の配分表を最後の人まで（v1255）
 
 1. 済（Claude・ブランチ `claude/tip-table-scroll`）：原因の切り分け（データは全部ある・表の箱の高さと止める行で途中から動かない）と表示の直し（`docs/TIP_TABLE_V1255_JA.md`）。合成データで PC・スマホ縦・横・タブレットとも 53 人中 53 人、最終行まで。
