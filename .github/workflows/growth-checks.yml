@@ -97,6 +97,8 @@ jobs:
         run: node --test tests/budget27-v1245.test.mjs
       - name: ダッシュボードのヒートマップの原価率（v1252：その週の仕入れ÷実績売上の％・色は前と同じ・会議タブは今のまま・合成データ）
         run: node --test tests/weekly-food-cost-v1252.test.mjs tests/dashboard-ui41.test.mjs
+      - name: Tip の配分表を最後の人まで（v1255：表の箱の高さを見えている高さに・ホイールで先にページを動かす・止める行は見出しと収まるときだけの ①〜④・期間の合計の列を右に止める・名前は折り返す・縦が短い画面は 1 日ずつ。計算と保存は今のまま・合成の値）
+        run: node --test tests/tip-table-fit-v1255.test.mjs tests/hr-ui88-v1182.test.mjs tests/pay-detail-v1191.test.mjs
       - name: 棚卸しの入力順・キャリア設定・2026 Q4 の本人評価と承認（v1246：任意順は店ごと・業者順と品名順はその場だけ・キャリア設定は CEO・GM だけ・本人の提出のあとだけ承認・入れる一式。本物の SQL は PGlite・合成データ）
         run: node --test --test-concurrency=1 tests/inv-order-v1246.test.mjs tests/career-q4-v1246-server.test.mjs tests/career-q4-deploy-v1246.test.mjs
       - name: PR #250 のレビューの直し（v1247：本人の下書きの点を記録から外す・キャリア設定の保存の前の確かめと置き換えた記録・1 人だけ写す・入れる一式。本物の SQL は PGlite・合成データ）
