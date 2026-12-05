@@ -79,7 +79,7 @@ function fakeGoogle() {
     }
     const m = /^https:\/\/mybusiness\.googleapis\.com\/v4\/(accounts\/\d+)\/(locations\/\d+)\/reviews\?(.*)$/.exec(url);
     if (m) {
-      if (g.reviewsStatus !== 200) return J({ error: {} }, g.reviewsStatus);
+      if (g.reviewsStatus !== 200) return J({ error: g.reviewsError || {} }, g.reviewsStatus);
       if (g.onReviews) await g.onReviews(m[2]);
       const q = new URLSearchParams(m[3]);
       const all = [...(g.reviews[m[2]] || [])].sort((a, b) => Date.parse(b.updateTime) - Date.parse(a.updateTime));
@@ -350,10 +350,22 @@ test('daily sync: reviews by Hawaii month, all of them kept, again is the same; 
   assert.equal(p1, 1, 'one page is enough for S1');
   // 審査待ち（403）：口コミは取れない・状態は pending・前の口コミは残る
   s.g.reviewsStatus = 403;
-  const r3 = await s.worker(k);
+  // v1256（12/5）：Google の答えの理由（決まった印だけ）を取り込みの記録に残す。Google の文やプロジェクトの情報は残さない
+  s.g.reviewsError = { code: 403, message: 'Google My Business API has not been used in project 123456 before or it is disabled.', details: [{ reason: 'SERVICE_DISABLED', metadata: { consumer: 'projects/123456' } }] };
+  const warned = [], cw = console.warn; console.warn = (...a) => warned.push(a.join(' '));
+  let r3; try { r3 = await s.worker(k); } finally { console.warn = cw; }
   assert.equal(r3.body.ok, false);
+  assert.deepEqual(r3.body.stores.map(x => [x.error, x.reason]), r3.body.stores.map(() => ['reviews_403', 'SERVICE_DISABLED']));
+  const run = (await s.ok('E2', { action: 'status' })).run;
+  assert.ok(run.info.stores.length > 0 && run.info.stores.every(x => x.error === 'reviews_403' && x.reason === 'SERVICE_DISABLED'), JSON.stringify(run.info));
+  assert.ok(!JSON.stringify(run).includes('123456') && !JSON.stringify(run).includes('has not been used'), 'only the enum, not Google’s message or project');
+  assert.ok(warned.length > 0 && warned.every(w => /^google-reviews-bp reviews 403 SERVICE_DISABLED$/.test(w)), JSON.stringify(warned));
+  // 決まった印に無い理由は UNCLASSIFIED
+  s.g.reviewsError = { details: [{ reason: 'SOMETHING_NEW' }] };
+  console.warn = () => {}; try { assert.ok((await s.worker(k)).body.stores.every(x => x.reason === 'UNCLASSIFIED')); } finally { console.warn = cw; }
+  s.g.reviewsError = null;
   assert.equal((await s.ok('E2', { action: 'status' })).bp.status, 'pending');
-  assert.equal((await s.ok('E8', { action: 'kpi' })).months['2026-11'].S1.cnt, 1);
+  assert.equal((await s.ok('E8', { action: 'kpi' })).months['2026-11'].S1.cnt, 1, 'the reviews read before stay (the last good actual is kept)');
   s.g.reviewsStatus = 200;
   // GM・CEO の「今すぐ取る」
   assert.equal((await s.ok('E1', { action: 'sync_now' })).ok, true);

@@ -89,6 +89,8 @@ jobs:
         run: node --test tests/kpi-settings-v1153.test.mjs
       - name: KPI設定と会議タブの Google（v1242）
         run: node --test tests/kpi-meeting-google-v1242.test.mjs
+      - name: 会議の KPI推移の Google の実績（v1256：カードと表を同じ 1 つの決まりで・その月の口コミの平均・総合評価を月にコピーしない・未接続と「—」を 0 や未達にしない・取り込みの失敗でも前の値を残す。本物の関数と SQL は PGlite・合成データ）
+        run: node --test --test-concurrency=1 tests/meeting-google-kpi-v1256.test.mjs
       - name: S の等級の権限（v1243：承認のルートの S の役割・画面の表示の S の列・従業員マスターの Career Score 2026 Q4 の欄。本物の SQL は PGlite・合成データ）
         run: node --test tests/ar-s-grade-v1243.test.mjs tests/ar-s-grade-deploy-v1243.test.mjs tests/pv-s-grade-v1243.test.mjs tests/s-grade-app-v1243.test.mjs
       - name: 賞与の表の S Chef・S Office（v1244：S の行の基準額と 4 項目・同じ数字の G の行から始める・グレード履歴の数字を S の等級に・未設定の人は除いて確定・区間ごとの ①）

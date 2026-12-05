@@ -151,8 +151,10 @@ test('the module is in index.html after the chat; version 1157 everywhere; hooks
   assert.match(html, /window\._kpiTab==='google'\)\s*return html \+ \(\(typeof grTabHtml==='function'\) \? grTabHtml\(\) : ''\)/);
   assert.match(html, /function _meetGoogleCard\(store, ym\)\{\n  \/\*[^\n]*\*\/\n  try\{ if\(typeof grCardHtml==='function'\)\{ var _gh=grCardHtml\(store, ym\); if\(_gh\) return _gh; \} \}catch\(e\)\{\}/);
   // KPI の行と年の表：自動の店・月は Google、ほかは手入力
-  assert.match(html, /var _gm=\(typeof grMonthOf==='function'\)\?grMonthOf\(sid, ym\):null;\n\s+if\(_gm\)\{ r\.act=_gm\.avg;/);
-  assert.match(html, /kk==='google'\)\{ try\{ var _gm=\(typeof grMonthOf==='function'\)\?grMonthOf\(sid, ym\):null; if\(_gm\) return _gm\.avg;/);
+  // v1256：KPI の行・年の表・会議のカードは同じ k2GoogleAct（自動の月は Google が先・手入力は後）
+  assert.match(html, /var _ga=k2GoogleAct\(sid, ym\); r\.act=_ga\.v;/);
+  assert.match(html, /kk==='google'\)\{ try\{ return k2GoogleAct\(sid, ym\)\.v; \}/);
+  assert.match(html, /var gm=null; try\{ gm=\(typeof grMonthOf==='function'\)\?grMonthOf\(sid, ym\):null; \}/);
   // 手入力の欄：自動の月は Google の 4 つを出さない（ほかの手入力 KPI は残す）
   assert.match(html, /_grAutoM = \(typeof grAutoYm==='function'\) && grAutoYm\(sid, k2YmOfPeriod\(period\)\)/);
   assert.match(html, /if \(_grAutoM\) \{\n\s+manKpis = manKpis\.filter\(m=>\['gAvg','gCnt','reviewScore','gTotalCnt'\]\.indexOf\(m\[0\]\)<0\)/, 'only for auto months');

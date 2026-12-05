@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-05 v1256：会議 › KPI推移 › Googleレビュー の実績（Claude・ブランチ `claude/meeting-google-kpi`・main `6a7433f` の上・本番未反映）
+
+- 依頼：Moto さん 12/5 09:04 HST（接続済みの店でも会議の KPI推移の Google レビューの実績に点数が出ない・原因と直し・全店で検証）。仕様・試験：`docs/MEETING_GOOGLE_KPI_V1256_JA.md`。
+- 原因（本番は読むだけ・12/5）：Business Profile に結んだ 3 店（F01・F02・F05）の口コミの取り込みが 11/30 から毎回 403（`gr_runs`）。一度も成功していない（`gr_bp.last_ok_at` なし・`gr_reviews` 0 行）→ `gr_kpi` の months が空。ほかの 4 店は Places だけ（月の実績に使えない）。403 の理由は今の関数が残していない（未確認・11/27 はアカウントの API が SERVICE_DISABLED）。
+- 画面の問題（値が来ても起きる）：カードは「自動 → KPI設定の手入力」、表は「会議の手入力 → Excel → 自動」で決まりが違い、取り込みが成功しても表に古い手入力が残る。未接続と記録なしの区別もなかった。
+- 直し（アプリ 1256）：`k2GoogleAct` 1 か所（KPI設定・カード・表）。7 月から 自動 → KPI設定 → 会議の手入力。自動の月に 0 件は「—」。総合評価は月に写さない。結んでいない店は「未接続」、結んでいて記録が無い月は「—」＋理由（0・未達にしない）。状態は `google-reviews` の status（会議と KPI設定だけ・60 秒）。関数（未反映）：403 などの理由の印だけを `gr_runs` とログに（`deploy/google-reviews-v1256/手順.md`）。
+- 試験（合成データ）：`tests/meeting-google-kpi-v1256.test.mjs` 10/10（前の index では 9 件失敗）・Google の関連と kpi-settings 97/97・会議の関連 58/58・Chromium `tests/e2e-gkpi/meeting-google-v1256.mjs` 30/30・pageerror 0（403／次の成功／また失敗・店と月の切り替え・読み込み直し・スマホ 390px・カード＝表）・static pass/1256。本番の画面での目視は未確認（1256 は未公開・口コミの値が本番に無い）。
+- 次：PR → Codex のレビュー → Moto さんがマージ（#262 v1255 のあと・版の行と記録の先頭がぶつかる）→ 関数 `google-reviews` を入れる OK → 次の 4:30 HST の `gr_runs` の reason を見る。Moto さん：Google Cloud で口コミの API（Google My Business API）を有効に・4 店を Business Profile に結ぶか・会議の表の手入力（7〜11 月）を残すか・初回の取り込みを前の月より前から残すか。
+
 ## 2026-12-04　ログインできない（全部の API が 504）の原因と直し（Claude・ブランチ `claude/fin-conflict-no-retry`・main `eaa3143` の上・PR #261・v1253）
 
 - 依頼：Moto さん 12/4 11:28 HST「至急 ログインできません、原因特定して修正してください」。本番 DB の関数の変更は Moto さんの OK（11:4x HST）で Claude が入れた。本番のデータは書いていない。詳しく：`docs/FIN_CONFLICT_NO_RETRY_V1253_JA.md`。

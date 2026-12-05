@@ -5776,6 +5776,44 @@ function k2KstatR(sid, ym){
   return (typeof _mdMemo==='function') ? _mdMemo('k2k', sid+'|'+ym, make) : make();
 }
 function k2Kstat(sid, ym){ var r=k2KstatR(sid, ym); return r ? r.k : null; }
+/* v1256（Moto さん 12/5「会議 ＞ KPI推移 ＞ Googleレビュー」）：Google の口コミの実績を 1 か所で決める。
+   KPI設定の行・会議の達成状況カード・KPI推移の表の 3 つが同じ値・同じ出所を出す（前は表だけ会議の手入力 ✎ を先に見ていた）。
+   決まり（KPI設定の定義＝その月に投稿された口コミの平均★・5 点満点）：
+     7 月から：① Business Profile の自動（その店・その月を取れている＝grMonthOf）② KPI設定の手入力（gAvg）③ 会議の表の手入力（✎）
+       自動で取れている月に口コミが 0 件なら「—」（手入力にも今の総合評価にも落とさない）。
+     6 月まで：今までどおり 会議の表の手入力（✎）→ Excel の会議記録（MEETING_KGI_SEED）→ ①・②。
+   今の総合評価（overall）はどの月の実績にも入れない（メモに出すだけ）。値が無い月は null（0 や未達にしない）。
+   state：'ok'（値あり）・'none'（その月の記録なし＝「—」）・'unlinked'（Business Profile に結んでいない＝「未接続」）。 */
+function k2GoogleAct(sid, ym){
+  var out={ v:null, src:'', cnt:null, state:'none', note:'' };
+  if(!sid || !/^\d{4}-\d{2}$/.test(String(ym||''))) return out;
+  var m=parseInt(String(ym).slice(5),10);
+  var ed=null; try{ var E=(typeof getKgiEdits==='function')?getKgiEdits():{}; var x=E[sid]&&E[sid].google&&E[sid].google['a'+m]; if(x!=null && x!=='' && isFinite(Number(x))) ed=Number(x); }catch(e){}
+  var gm=null; try{ gm=(typeof grMonthOf==='function')?grMonthOf(sid, ym):null; }catch(e){ gm=null; }
+  var man=null; try{ man=_k2Num((getKpiManual(sid, k2Period(ym))||{}).gAvg); }catch(e){}
+  var gc=null, gt=null; try{ var mm=getKpiManual(sid, k2Period(ym))||{}; gc=_k2Num(mm.gCnt); gt=_k2Num(mm.reviewScore); }catch(e){}
+  var ov=null; try{ ov=(typeof grOverallOf==='function')?grOverallOf(sid):null; }catch(e){}
+  var ovNote=(ov && ov.rating!=null) ? t('今の総合評価 ★'+ov.rating.toFixed(1)+'（月の実績には入れない）','Overall now ★'+ov.rating.toFixed(1)+' (not used as a month actual)') : '';
+  var seedUntil=(typeof MEETING_KGI_SEED_UNTIL==='string') ? MEETING_KGI_SEED_UNTIL : '2026-06';
+  var set=function(v, src, note){ out.v=v; out.src=src; out.state='ok'; out.note=note||''; return out; };
+  if(String(ym)<=seedUntil){
+    if(ed!=null) return set(ed, 'edit', t('会議の表の手入力','Entered in the meeting table'));
+    var sd=null; try{ var S=(typeof MEETING_KGI_SEED!=='undefined' && MEETING_KGI_SEED[sid]) ? MEETING_KGI_SEED[sid].google : null; if(S && S.a && S.a[m-1]!=null) sd=Number(S.a[m-1]); }catch(e){}
+    if(sd!=null && isFinite(sd)) return set(sd, 'seed', t('Excel の会議記録','Excel meeting record'));
+  }
+  if(gm){
+    if(gm.avg!=null) return set(gm.avg, 'auto', t('Google（自動）この月 '+gm.cnt+' 件の平均','Google (auto): average of '+gm.cnt+' reviews this month')+(ovNote?'・'+ovNote:''));
+    out.src='auto'; out.cnt=0; out.note=t('Google（自動）この月の口コミはまだありません','Google (auto): no reviews this month yet'); return out;
+  }
+  if(man!=null) return set(man, 'manual', t('KPI設定の手入力','Entered in KPI settings')+(gc!=null?'・'+t('この月 '+gc+' 件の平均','average of '+gc+' reviews this month'):'')+(gt!=null?'・'+t('総合評価 ★'+gt.toFixed(1),'Overall ★'+gt.toFixed(1)):''));
+  if(ed!=null && String(ym)>seedUntil) return set(ed, 'edit', t('会議の表の手入力','Entered in the meeting table'));
+  /* 値が無い：Business Profile に結んでいない店は「未接続」。結んでいるのに取れていない店はその理由 */
+  var ln=null; try{ ln=(typeof grLinkedOf==='function')?grLinkedOf(sid):null; }catch(e){ ln=null; }
+  if(ln===false){ out.state='unlinked'; out.note=t('Google Business Profile の店に結んでいません（KPI設定 › Google の口コミ）','Not linked to a Google Business Profile location (KPI settings › Google reviews)'); return out; }
+  var why=''; try{ why=(typeof grWhyNone==='function')?grWhyNone(sid, ym):''; }catch(e){}
+  out.note=why || t('この月の口コミの記録がありません','No reviews recorded for this month');
+  return out;
+}
 function k2Actuals(sid, ym){
   var f=function(){ return _k2ActualsRaw(sid, ym); };
   return (typeof _mdMemo==='function') ? _mdMemo('k2act', sid+'|'+ym, f) : f();
@@ -5833,12 +5871,8 @@ function _k2ActualsRaw(sid, ym){
       if(d.key==='laborHours' && hrs){ r.hd=hrs; if(hrs.openDays>0){ r.act=hrs.avg;
         r.actNote=(Math.round(hrs.openHours*10)/10).toFixed(1)+'h ÷ '+hrs.openDays+t(' 営業日',' business days')+(hrs.excludedHours>0?t('・業務用アカウント '+hrs.excludedHours+'h を外した',' · system accounts '+hrs.excludedHours+'h excluded'):''); } }
       if(d.key==='reviewScore'){
-        /* v1157：Business Profile に結んで取り終えた店・月は自動（Google）。ほかは今までどおり手入力 */
-        var _gm=(typeof grMonthOf==='function')?grMonthOf(sid, ym):null;
-        if(_gm){ r.act=_gm.avg; var _go=(typeof grOverallOf==='function')?grOverallOf(sid):null;
-          r.actNote=(_gm.cnt>0?t('Google（自動）この月 '+_gm.cnt+' 件の平均','Google (auto): average of '+_gm.cnt+' reviews this month'):t('Google（自動）この月の口コミはまだありません','Google (auto): no reviews this month yet'))+(_go&&_go.rating!=null?'・'+t('総合評価 ★'+_go.rating.toFixed(1),'Overall ★'+_go.rating.toFixed(1)):''); }
-        else { r.act=_k2Num(man.gAvg); var gc=_k2Num(man.gCnt), gt=_k2Num(man.reviewScore);
-        r.actNote=(gc!=null?t('この月 '+gc+' 件の平均','Average of '+gc+' reviews this month'):'')+(gt!=null?((gc!=null?'・':'')+t('総合評価 ★'+gt.toFixed(1),'Overall ★'+gt.toFixed(1))):''); } }
+        /* v1157：Business Profile に結んで取り終えた店・月は自動（Google）。v1256：決まりは k2GoogleAct（会議の表・カードと同じ） */
+        var _ga=k2GoogleAct(sid, ym); r.act=_ga.v; r.actNote=_ga.note; r.gsrc=_ga.src; r.gstate=_ga.state; }
     }
     /* v1176：総労働時間は 1 営業日あたり（平均なので、今月も月の途中で割り戻さない）。前の月間計画は換算しないで横に出す（3A） */
     if(d.hpd){
@@ -5867,7 +5901,9 @@ function _k2ActualsRaw(sid, ym){
       else { r.st=t('確定','Final'); r.sk='final'; }
       if(r.tgt==null){ r.st=t('要設定','Set it')+(r.act!=null && hrs && hrs.pendingDays>0 ? '・'+k2PendingText(hrs) : ''); r.sk='wait'; }
     } else if(d.key==='reviewScore'){
-      if(r.act==null){ r.st=t('未入力（実績入力/対象指定）','Not entered'); r.sk='wait'; }
+      /* v1256：未接続・記録なし・自動・手入力を分ける（どれも 0 や未達にしない） */
+      if(r.act==null){ r.st=(r.gstate==='unlinked') ? t('未接続','Not connected') : (r.gsrc==='auto' ? t('この月の口コミなし','No reviews this month') : t('記録なし','No record')); r.sk='wait'; }
+      else if(r.gsrc==='auto'){ r.st=isCur ? t('Google（自動）・前日まで','Google (auto) · to date') : t('Google（自動）','Google (auto)'); r.sk=isCur?'tent':'final'; }
       else { r.st=t('手入力','Manual'); r.sk='final'; }
       if(r.tgt==null && r.act!=null){ r.st=t('目標未設定','No target'); r.sk='wait'; }
     } else if(r.act==null){
@@ -36292,7 +36328,7 @@ function _meetKpiTile(storeId, ym, key, act, tgt, opts){
     +'<div style="font-size:13px;font-weight:800;color:var(--tm)">'+label+'</div></div>'
     +'<div style="display:flex;gap:8px">'
     +box(t('目標','Target'), fmtT(tgt), 'var(--muted)', 'var(--surface)', '')
-    +box(t('実績','Actual'), (_meetHasAct(key, act)?fmtV(act):'—'), (_meetHasAct(key, act)?col:'var(--muted)'), (st==='none'?'var(--surface)':tint), mark)   /* v1129：リピート率の 0 は 0%、データなし（null）は —。v1184：率の KPI（MEET_ZERO_OK）も */
+    +box(t('実績','Actual'), (_meetHasAct(key, act)?fmtV(act):(opts.actText?escapeHtml(opts.actText):'—')), (_meetHasAct(key, act)?col:'var(--muted)'), (st==='none'?'var(--surface)':tint), mark)   /* v1129：リピート率の 0 は 0%、データなし（null）は —。v1184：率の KPI（MEET_ZERO_OK）も */
     +'</div>'
     +'<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:6px">'
       +(diff?'<span style="font-size:12px;font-weight:800;color:'+col+';white-space:nowrap">'+diff+'</span>':'')
@@ -36522,12 +36558,14 @@ function _meetStoreCard(store, k, ym, isCurrent){
     else if(it.key==='labor'){ ex=_meetSegExtra(k,'labor',store.id,ym,1,''); }     /* v902 */
     else if(it.key==='drink'){ ex=_meetSegExtra(k,'drink',store.id,ym,1,''); }
     else if(it.key==='hours'){ ex=(it.row && it.row.actNote) ? escapeHtml(it.row.actNote) : (it.row && it.row.st ? escapeHtml(it.row.st) : ''); }
+    else if(it.key==='google'){ ex=(it.row && it.row.actNote) ? escapeHtml(it.row.actNote) : ''; }   /* v1256：出所（自動・手入力）か、無い理由 */
     var _d=it.def;
     h+=_meetKpiTile(store.id, ym, it.key, it.act, it.tgt, {unit:it.unit||'', money:it.money, lower:it.lower, extra:ex,
       label:it.label+(it._paced?t('（前日まで）',' (to date)'):''),
       fmt:function(v){ return k2Fmt(_d, v, store.id); },
       icon:(it.hpd?'ti-clock-hour-4':null),
       forceStatus:(it.hpd?_meetCfgStatus(it):null),
+      actText:((it.key==='google' && it.act==null && it.row && it.row.gstate==='unlinked') ? t('未接続','Not connected') : null),   /* v1256 */
       diff:(it.hpd?it.diff:null)}); });
   h+='</div>';   /* v927: meet-kpi-grid を閉じる */
   h+='</div>';   /* v928: meet-card-2col を閉じる */
@@ -36589,7 +36627,7 @@ function _meetYearMatrix(store, y, selYm){
     labor:{f:pct, unit:'%', money:false, lower:true},
     miso:{f:pct, unit:'%', money:false, lower:false},
     ikura:{f:pct, unit:'%', money:false, lower:false},
-    google:{f:function(v){return (Math.round(v*10)/10)+'';}, unit:'', money:false, lower:false},
+    google:{f:function(v){return (Math.round(v*10)/10).toFixed(1);}, unit:'', money:false, lower:false},   /* v1256：小数 1 桁（4.0 も 4.0・カードの ★4.0 と同じ） */
     /* v1176（UI案84）：1営業日あたりの総労働時間。KPI設定と同じ値・目標。計画以内＝達成、超え＝計画超（赤） */
     hours:{f:function(v){ return k2Hpd(v); }, unit:'h', money:false, lower:true, label:t('1営業日あたりの総労働時間','Labor hours per business day')}
   };
@@ -36613,7 +36651,7 @@ function _meetYearMatrix(store, y, selYm){
      （「1〜6月の会議記録の数字は動かさない」A案・Motoさん確認済みを維持）。 */
   function liveA(kk, ym, off){ if(off>0) return null;
     if(kk==='hours'){ try{ if(!k2On(sid, ym, 'laborHours')) return null; var hr=k2HoursDaysM(sid, ym); return (hr.openDays>0)?hr.avg:null; }catch(e){ return null; } }   /* v1176 */
-    if(kk==='google'){ try{ var _gm=(typeof grMonthOf==='function')?grMonthOf(sid, ym):null; if(_gm) return _gm.avg; return _k2Num((getKpiManual(sid, k2Period(ym))||{}).gAvg); }catch(e){ return null; } }   /* v1153（1A）・v1157：自動の店と月は Google */
+    if(kk==='google'){ try{ return k2GoogleAct(sid, ym).v; }catch(e){ return null; } }   /* v1153（1A）・v1157：自動の店と月は Google。v1256：k2GoogleAct（カードと同じ） */
     /* v1184：ドリンク比率は KPI設定と同じ（storeDrinkSales）。前は「ドリンク比率の店」だけ（keyKpiStats の drinkScope） */
     if(kk==='drink'){ try{ var _ds=storeDrinkSales(sid, k2Period(ym)); return (_ds.hasCfg && _ds.total>0) ? Math.round(_ds.drink/_ds.total*1000)/10 : null; }catch(e){ return null; } }
     var k=kks(ym); if(!k) return null;
@@ -36663,8 +36701,11 @@ function _meetYearMatrix(store, y, selYm){
      前の手入力（meeting_kgi_edits の t…）と Excel の 7〜12 月の目標は使わない（消さない）。直すのは KPI設定・予算設定。
      実績は今までどおり（手入力があれば ✎）。1〜6 月は今までどおり（会議記録の数字は動かさない） */
   function cfgTgtMonth(ym){ return ym > MEETING_KGI_SEED_UNTIL; }
+  /* v1256：Google の実績はカード・KPI設定と同じ k2GoogleAct（自動 → KPI設定の手入力 → 会議の表の手入力 ✎。6 月までは ✎ → Excel）。これからの月は出さない */
+  function gAct(ym, off){ if(off>0) return { v:null, src:'', state:'none', note:'' }; try{ return k2GoogleAct(sid, ym); }catch(e){ return { v:null, src:'', state:'none', note:'' }; } }
   function cellV(kk,ta,m,off,ym){
     if(ta==='t' && cfgTgtMonth(ym)) return liveT(kk, ym);
+    if(kk==='google' && ta==='a') return gAct(ym, off).v;
     var e=edits[sid]&&edits[sid][kk]&&edits[sid][kk][ta+m]; if(e!=null&&e!=='') return Number(e);
     if(ym > MEETING_KGI_SEED_UNTIL){ var lv=(ta==='t')?liveT(kk,ym):liveA(kk,ym,off); if(lv!=null || (ta==='t' && ['sales','guests','ppa'].indexOf(kk)>=0)) return lv; }
     var sd=seed[kk]; var base=sd?((ta==='t')?sd.t[m-1]:sd.a[m-1]):null; if(base!=null) return base;
@@ -36697,15 +36738,20 @@ function _meetYearMatrix(store, y, selYm){
     MOS.forEach(function(M){ var bg=M.cur?(';background:'+curBg):'';
       if(!onAt(kk, M.ym)){ body+='<td data-off="1" style="text-align:center;font-size:10px;color:var(--border)'+bg+'">—</td>'; return; }   /* v1184：その月は KPI設定で使っていない */
       var tv=cellV(kk,'t',M.m,M.off,M.ym); var av=cellV(kk,'a',M.m,M.off,M.ym); var ed=isEdited(kk,'a',M.m);
-      if(av==null){ var inner0=(canEd&&kk!=='hours')?('<span onclick="openMeetKgiEdit(\''+sid+'\',\''+kk+'\',\'a\','+M.m+')" style="cursor:pointer;color:var(--border)">—</span>'):'—'; body+='<td style="text-align:center;color:var(--border)'+bg+'">'+inner0+'</td>'; return; }
+      /* v1256：Google は出所（自動・手入力）と「未接続」「—」の理由をマスの title に。✎ は会議の表の手入力を出しているときだけ */
+      var ga=(kk==='google') ? gAct(M.ym, M.off) : null; if(ga){ ed=(ga.src==='edit'); }
+      var gTitle=(ga && ga.note) ? (' title="'+escapeHtml(ga.note)+'"') : '';
+      if(av==null){
+        if(ga && ga.state==='unlinked'){ body+='<td data-meet-g="unlinked"'+gTitle+' style="text-align:center;font-size:10px;color:var(--muted);white-space:nowrap'+bg+'">'+t('未接続','Not connected')+'</td>'; return; }
+        var inner0=(canEd&&kk!=='hours')?('<span onclick="openMeetKgiEdit(\''+sid+'\',\''+kk+'\',\'a\','+M.m+')" style="cursor:pointer;color:var(--border)">—</span>'):'—'; body+='<td'+(ga?' data-meet-g="none"':'')+gTitle+' style="text-align:center;color:var(--border)'+bg+'">'+inner0+'</td>'; return; }
       var st, diff;
       if(kk==='hours'){ st=(tv!=null&&tv>0)?(av<=tv?'ok':'miss'):'none'; diff=(tv!=null&&tv>0)?k2HpdDiff(av, tv):''; }
       else { st=_meetStatus(kk, av, tv, meta.lower); diff=_meetDiffStr(kk, av, tv, meta.lower, meta.unit, meta.money); }
       var col=_meetStatColor(st);
-      var disp=meta.f(av); var inner=(kk==='hours')?('<span onclick="k2HoursOpen(\''+sid+'\',\''+M.ym+'\')" title="'+escapeHtml(t('内訳','Details'))+'" style="cursor:pointer;border-bottom:1px dashed '+col+'">'+disp+'</span>'):canEd?('<span onclick="openMeetKgiEdit(\''+sid+'\',\''+kk+'\',\'a\','+M.m+')" style="cursor:pointer;border-bottom:1px dashed '+col+'">'+disp+'</span>'):disp;
+      var disp=meta.f(av); var inner=(kk==='hours')?('<span onclick="k2HoursOpen(\''+sid+'\',\''+M.ym+'\')" title="'+escapeHtml(t('内訳','Details'))+'" style="cursor:pointer;border-bottom:1px dashed '+col+'">'+disp+'</span>'):(canEd && !(ga && ga.src==='auto'))?('<span onclick="openMeetKgiEdit(\''+sid+'\',\''+kk+'\',\'a\','+M.m+')" style="cursor:pointer;border-bottom:1px dashed '+col+'">'+disp+'</span>'):disp;
       /* v930: そのセルが会計PLの値なら印を付ける。1〜6月のExcel値・手入力には付けない。 */
       var plMark=isPlCell(kk,M.m,M.ym)?'<sup style="font-size:7px;font-weight:800;color:var(--green);margin-left:2px">PL</sup>':'';
-      body+='<td style="text-align:center;padding:6px 16px;white-space:nowrap;background:'+(st==='none'?(M.cur?curBg:''):_meetStatTint(st))+'"><div style="font-size:13px;font-weight:800;color:'+col+'">'+inner+plMark+(ed?'<sup style="font-size:7px;color:var(--accent2)">✎</sup>':'')+'</div>'+(diff?'<div style="font-size:9px;font-weight:800;color:'+col+'">'+diff+'</div>':'')+'</td>'; });
+      body+='<td'+(ga?' data-meet-g="'+escapeHtml(ga.src||'ok')+'"':'')+gTitle+' style="text-align:center;padding:6px 16px;white-space:nowrap;background:'+(st==='none'?(M.cur?curBg:''):_meetStatTint(st))+'"><div style="font-size:13px;font-weight:800;color:'+col+'">'+inner+plMark+(ed?'<sup style="font-size:7px;color:var(--accent2)">✎</sup>':'')+'</div>'+(diff?'<div style="font-size:9px;font-weight:800;color:'+col+'">'+diff+'</div>':'')+'</td>'; });
     body+='</tr>';
     /* v930: 「速報（アプリ）」行。確定月だけ、アプリの日次実績とPLとの差を出す。
        ★sales / fc / labor だけ（PLから作れるのがこの3つだけ）。
@@ -52258,7 +52304,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1254';
+const APP_VERSION = '1256';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -126784,6 +126830,42 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     var r = Number(o.rating), n = Number(o.total);
     return { rating:isFinite(r) ? r : null, total:isFinite(n) ? n : null, at:o.at || null };
   };
+  /* v1256：その店を Business Profile の店に結んでいるか（true・false・null＝まだ分からない）。会議の「未接続」と「—」を分けるため。
+     関数 google-reviews の status（見られる店の分・店の場所の ID は出さない）を 60 秒に 1 回まで読む（会議・KPI設定を開いているときだけ）。
+     status に店が無い：全店を見る役（CEO・GM・経理・事務Crew）なら結んでいない。ほかの役は見られる店だけ返るので決めない（null＝「—」） */
+  var ALL_ROLES = ['ceo','gm','office','office_crew'];
+  W.grLinkedOf = function(sid){
+    if (!sidOk(sid)) return null;
+    try { if (curPage === 'meeting' || curPage === 'kpi_master') loadStatus(false); } catch(e){}
+    var st = G.status;
+    if (st && st.bp && typeof st.bp === 'object') {
+      if (st.bp.connected === false) return false;
+      var x = st.stores && st.stores[sid];
+      if (x && typeof x === 'object') return !!x.loc;
+      try { if (ALL_ROLES.indexOf(curRole) >= 0) return false; } catch(e){}
+      return null;
+    }
+    var k = G.kpi;
+    if (k && k.connected === false) return false;
+    if (k && Array.isArray(k.auto) && k.auto.indexOf(sid) >= 0) return true;
+    return null;
+  };
+  /* v1256：結んでいるのに、その月の値が無い理由（会議のマスの title・カードの下の行）。分からなければ '' */
+  W.grWhyNone = function(sid, ym){
+    var st = G.status, bp = st && st.bp, x = st && st.stores && st.stores[sid];
+    if (!st) return (!G.kpi && G.kpiErr) ? T('Google の実績を読めませんでした（' + esc(G.kpiErr) + '）。保存されている記録は消えていません','Could not read the Google actuals (' + esc(G.kpiErr) + '). The saved records are kept') : '';
+    if (!x || !x.loc) return '';
+    var last = bp && bp.last_ok_at ? hstTime(bp.last_ok_at) : '';
+    var err = (bp && typeof bp.error === 'string' && /^[a-z0-9_]{1,40}$/.test(bp.error)) ? bp.error : '';
+    if (!x.synced_at || !ymOk(x.from)) {
+      var head = (bp && bp.status === 'pending')
+        ? T('Business Profile に結んでいますが、Google が口コミの読み取りを断っています（審査・API の有効化待ち）','Linked to Business Profile, but Google refuses to return the reviews (approval or API not enabled yet)')
+        : T('Business Profile に結んでいますが、口コミをまだ一度も取り終えていません','Linked to Business Profile, but the reviews have not been read yet');
+      return head + (err ? '（' + err + '）' : '') + '・' + T('最後に取れた日：','Last read: ') + (last || T('なし','never'));
+    }
+    if (ymOk(ym) && ym < x.from) return T('Google の記録は ' + x.from + ' から（それより前の月は手入力）','Google records start in ' + x.from + ' (enter earlier months by hand)');
+    return '';
+  };
 
   /* ---------------------------------------------------------------- Places（押したときだけ取る・残さない）
      v1209：前は会議のカードを描くたびに取っていた（Google の料金）。いまは「Google の評価と口コミを見る」を押したときだけ。
@@ -127089,6 +127171,11 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   };
 
   /* ---------------------------------------------------------------- KPI設定 › Google の口コミ */
+  function linkSig(st){
+    if (!st || typeof st !== 'object') return '';
+    var bp = st.bp || {}, ss = st.stores || {};
+    return JSON.stringify([bp.connected === true, bp.status || '', bp.last_ok_at || '', bp.error || '', Object.keys(ss).sort().map(function(id){ var x = ss[id] || {}; return [id, !!x.loc, x.synced_at || '', x.from || '']; })]);
+  }
   function loadStatus(force){
     if (!canUse()) return;
     if (G.statusP || (!force && G.status && nowMs() - G.status._at < 60000)) return;
@@ -127098,7 +127185,10 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     G.statusSt = G.status ? 'ok' : 'loading';
     G.statusP = Promise.all([api({ action:'status' }), G.who ? Promise.resolve(G.who) : api({ action:'whoami' })]).then(function(r){
       if (g !== G.gen) return;
+      var sig0 = linkSig(G.status);
       G.status = r[0] || {}; G.status._at = nowMs(); G.who = r[1] || null; G.statusSt = 'ok'; G.statusErr = ''; G.statusFail = 0;
+      /* v1256：会議の「未接続」「—」の理由は status から。結び方・取れた状態が変わったときだけ描き直す（変わらなければ描き直さない＝繰り返さない） */
+      if (linkSig(G.status) !== sig0) changed();
     }, function(err){
       if (g !== G.gen) return;
       G.statusSt = G.status ? 'stale' : 'err'; G.statusErr = err.code || 'error'; G.statusFail = nowMs();

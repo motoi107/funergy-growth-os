@@ -338,12 +338,15 @@ export function createHandler(deps) {
   }
   // v1230: Google error messages/metadata may contain account or project information.
   // Log only fixed stages, HTTP status and known reason enums for the failed BP request.
+  // v1256: also returns the reason enum so the daily run log (gr_runs) can say why the reviews request failed
+  // (only the fixed enum below or UNCLASSIFIED; never Google's message).
   function logBpFailure(stage, r) {
     const reasons = ['SERVICE_DISABLED', 'BILLING_DISABLED', 'RATE_LIMIT_EXCEEDED', 'QUOTA_EXCEEDED',
       'ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'IAM_PERMISSION_DENIED', 'API_KEY_SERVICE_BLOCKED'];
     const details = obj(r.j && r.j.error) && Array.isArray(r.j.error.details) ? r.j.error.details : [];
     const reason = details.map(x => obj(x) && x.reason).find(x => reasons.includes(x)) || 'UNCLASSIFIED';
     console.warn('google-reviews-bp', stage, Number.isInteger(r.status) ? r.status : 0, reason);
+    return reason;
   }
   // Google の審査が通っていないと、Business Profile の API は 403（使えない）か 429（割り当て 0）を返す
   const pendingStatus = s => s === 403 || s === 429;
@@ -454,14 +457,15 @@ export function createHandler(deps) {
       const prevStart = hstPrevMonthStart(now());
       const since = l.synced_at ? Date.parse(l.synced_at) - 3 * 86400000 : prevStart;
       const rec = Math.min(since, prevStart);
-      let token = '', put = 0, done = false, recDone = false, rating = null, total = null, err = '', pruned = null;
+      let token = '', put = 0, done = false, recDone = false, rating = null, total = null, err = '', pruned = null, reason = '';
       // #155 の Codex（6876878458）の 3：この取り込みを始めた時刻（データベースの時計）。古い取り込みがあとから入れても新しい値を戻さない（gr_reviews_put）
       const started = typeof l.now === 'string' ? { started: l.now } : {};
       const names = [];
       for (let i = 0; i < 20; i++) {
         const r = await timed(BP_REV + l.account + '/' + l.location + '/reviews?' + new URLSearchParams({ pageSize: '50', orderBy: 'updateTime desc', ...(token ? { pageToken: token } : {}) }).toString(),
           { headers: { authorization: 'Bearer ' + t.token } }, 20000);
-        if (!r.ok) { err = 'reviews_' + r.status; if (pendingStatus(r.status)) pending = true; break; }
+        // v1256（12/5）：口コミの取り込みは 11/30 から毎日 403。理由が残っていなかったので、決まった印（SERVICE_DISABLED など）だけ残す
+        if (!r.ok) { err = 'reviews_' + r.status; reason = logBpFailure('reviews', r); if (pendingStatus(r.status)) pending = true; break; }
         const j = r.j || {};
         if (i === 0) { const ar = Number(j.averageRating), tc = Number(j.totalReviewCount); rating = Number.isFinite(ar) ? ar : null; total = Number.isInteger(tc) ? tc : null; }
         const items = [];
@@ -500,11 +504,11 @@ export function createHandler(deps) {
         catch (e) { err = 'prune_' + String(e.message || 'failed').split(/[\s:]/)[0].slice(0, 30); }
       }
       if (!done && !err) err = 'too_many_pages';
-      out.push({ store: l.store, ok: done && !err, put, ...(pruned != null ? { pruned, marked } : {}), ...(!err && done && (!recDone || typeof l.now !== 'string') ? { note: 'prune_skipped' } : {}), error: err || undefined });
+      out.push({ store: l.store, ok: done && !err, put, ...(pruned != null ? { pruned, marked } : {}), ...(!err && done && (!recDone || typeof l.now !== 'string') ? { note: 'prune_skipped' } : {}), error: err || undefined, ...(reason ? { reason } : {}) });
     }
     const allOk = out.every(x => x.ok);
     await db.rpc('gr_bp_mark', { status: pending ? 'pending' : (allOk ? 'ok' : 'error'), error: allOk ? null : (out.find(x => !x.ok) || {}).error || null, synced: allOk && out.length > 0 });
-    await db.rpc('gr_run_log', { kind, ok: allOk, info: { stores: out.map(x => ({ store: x.store, ok: x.ok, put: x.put, pruned: x.pruned, marked: x.marked, note: x.note, error: x.error })) } });
+    await db.rpc('gr_run_log', { kind, ok: allOk, info: { stores: out.map(x => ({ store: x.store, ok: x.ok, put: x.put, pruned: x.pruned, marked: x.marked, note: x.note, error: x.error, reason: x.reason })) } });
     return { ok: allOk, stores: out };
   }
 
