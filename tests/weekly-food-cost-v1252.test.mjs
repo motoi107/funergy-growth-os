@@ -262,7 +262,9 @@ test('変えるのはダッシュボードの原価率の行の数字だけ：�
   assert.doesNotMatch(code, /foodCostOf\(|setFcMonthly\(|lsSet\(/);
 });
 
-test('版：APP_VERSION と SW_BUILD は 1252', () => {
-  assert.match(SRC, /const APP_VERSION = '1252';/);
-  assert.match(SW, /const SW_BUILD = '1252';/);
+test('版：APP_VERSION と SW_BUILD は 1252 以上でそろっている（#261 のあとに出すので 1254）', () => {
+  const a = SRC.match(/const APP_VERSION = '(\d+)';/), s = SW.match(/const SW_BUILD = '(\d+)';/);
+  assert.ok(a && s, 'APP_VERSION と SW_BUILD がある');
+  assert.equal(a[1], s[1]);
+  assert.ok(Number(a[1]) >= 1252, a[1]);
 });

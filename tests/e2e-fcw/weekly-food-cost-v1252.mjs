@@ -56,7 +56,7 @@ const cardSel = sid => `.md-sc[onclick="mdOpenStore('${sid}')"]`;
 const gm = BASE.login.gm;
 let { ctx, page } = await device('gm');
 await login(page, 'OFFICE', gm);
-ok('アプリの版が 1252', await page.evaluate(() => APP_VERSION) === '1252');
+ok('アプリの版が 1252 以上', Number(await page.evaluate(() => APP_VERSION)) >= 1252);
 const today = await page.evaluate(() => bizToday());
 ok('今日（ハワイ）は 12/2〜12/6（12 月の W1 に前日までの日がある）', today >= '2026-12-02' && today <= '2026-12-06', today);
 await page.evaluate(() => go('dashboard')); await sleep(1500);
