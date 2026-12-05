@@ -65,10 +65,27 @@ Moto さん 12/5 09:04 HST の依頼：「Google 口コミと接続済みの店�
   - 会議は Places（料金のかかる呼び出し）を呼ばない
 - `python3 scripts/check-static-release.py`：pass/1256。
 
-## 6. 残り
+## 6. Moto さんの答え（12/5 12:52 HST）と、そのあと
 
-- **Google 側（Moto さん）**：口コミの API が使えるようにする（Google Cloud で Google My Business API を有効に・Business Profile API の利用の申請が通っているか）。関数を入れれば、次の朝の記録に理由が出る。
-- **4 店を Business Profile に結ぶ**（F04-A・F04-K・F04-P・F06）。結ぶまでは「未接続」（会議の表の手入力があればその値）。
-- **初めて取り終えたときに残るのは前の月から**（v1157 の仕様）。7〜10 月は手入力か「—」のまま。もっと前から残すかは Moto さんが決める。
-- 会議の表の手入力（7〜11 月）は、今の総合評価を写したように見える値がある。残すか消すかは Moto さんが決める（今は ✎ 付きで出し、自動で取れた月は自動が先）。
+| 問い | 答え | したこと |
+|---|---|---|
+| 1 関数 google-reviews を入れてよいか | はい | 12/5 12:56 HST に Claude が本番に入れた（v10 → **v11**・Verify JWT は OFF のまま・中身は `deploy/google-places-v1209/4_関数_google-reviews_index.ts`）。読み戻して、変えた行と正規表現の行が同じことを確かめた。次の取り込み（4:30 HST か「今すぐ取る」）の記録に理由が出る |
+| 2 Google Cloud の手順 | 教えてほしい | 下の 7 |
+| 3 4 店を Business Profile に結ぶか | 結んだら知らせる | 待ち |
+| 4 会議の表の手入力（7〜11 月）| 残すが、自動の月は「自動」と出して自動を優先 | 表の自動の月のマスに小さく「自動」（英語 auto）。0 件で「—」の月も。手入力は消さず、隠れた手入力の値は理由の文に「会議の表の手入力 ★4.1 は残しています（自動を優先）」。自動の月は押しても手入力を開かない |
+| 5 初回の取り込みを前の月より前から残すか | 残さない（取り込んだものが正） | 変えない |
+
+## 7. Google Cloud で口コミの API を使えるようにする手順
+
+- 分かっていること（本番は読むだけ）：口コミの読み取り（`mybusiness.googleapis.com/v4/.../reviews`）だけが 403。店の一覧（Account Management・Business Information の API）は読めて、3 店を結べている → Business Profile API の利用の申請（Basic API Access）は通っている見込み。足りないのは **Google My Business API（v4）** の有効化。理由の印は v11 の次の取り込みで確かめる。
+- 手順（Business Profile をつないだ Google Cloud のプロジェクト＝OAuth のクライアントがあるプロジェクトで）：
+  1. Google Cloud Console → そのプロジェクトを選ぶ → 「API とサービス」→「ライブラリ」→「Google My Business API」を探して「有効にする」。
+  2. 見つからない・有効にできないとき：「API とサービス」→ My Business Account Management API →「割り当て」が 300/分なら申請は通っている（0 なら未承認）。通っているのに v4 を有効にできなければ、GBP API の問い合わせフォーム（https://support.google.com/business/contact/api_default ）で、プロジェクト番号を書いて「Google My Business API（v4・口コミの読み取り）を使いたい」と頼む。2026 年 8 月にも、Basic API Access が通っても v4 の口コミだけ有効にできないという開発者の報告がある（Google の公式の説明ではない）。
+  3. 有効にしたら数分待って、GM が KPI設定 › Google の口コミ の「今すぐ取る」（または次の 4:30 HST）。Claude が `gr_runs` の結果と会議の値を確かめる。
+
+## 8. 残り
+
+- **Google 側（Moto さん）**：7 の手順。
+- **4 店を Business Profile に結ぶ**（F04-A・F04-K・F04-P・F06）。Moto さんが結んだら知らせる。結ぶまでは「未接続」（会議の表の手入力があればその値）。
+- 初めて取り終えたときに残るのは前の月から（v1157 の仕様のまま・12/5 の答え 5）。7〜10 月は手入力か「—」。
 - 本番の画面での目視は、1256 の公開と口コミの取り込みの成功のあと。

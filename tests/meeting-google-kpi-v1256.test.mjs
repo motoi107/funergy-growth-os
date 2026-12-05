@@ -58,7 +58,7 @@ function gCells(c, sid, sel = '2026-12') {
   return [...rows[i + 1].matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/g)].slice(0).map(m => ({
     text: m[2].replace(/<sup[^>]*>[\s\S]*?<\/sup>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().split(' ')[0],
     g: (/data-meet-g="([^"]*)"/.exec(m[1]) || [])[1] || '', title: (/title="([^"]*)"/.exec(m[1]) || [])[1] || '',
-    edit: /✎/.test(m[2]), click: /openMeetKgiEdit/.test(m[2]), off: /data-off="1"/.test(m[1]) }));
+    edit: /✎/.test(m[2]), click: /openMeetKgiEdit/.test(m[2]), off: /data-off="1"/.test(m[1]), auto: /data-meet-auto="1"/.test(m[2]) }));
 }
 
 test('v1256：版（ページと SW が同じ・1256 以上）', () => {
@@ -123,6 +123,30 @@ test('v1256：年間の表の Google の行＝k2GoogleAct（値・「未接続�
   const actRow = h.slice(h.lastIndexOf('<tr>'), h.lastIndexOf('</tr>'));
   assert.match(actRow, /実績/);
   assert.doesNotMatch(actRow, /0\.0|var\(--red\)|var\(--yellow\)/, '実績の行に 0 も赤・黄も無い');
+});
+
+test('v1256（Moto さん 12/5 の答え 4）：手入力は残すが、自動の月は「自動」と出して自動を優先（手入力の値は理由の文に）', () => {
+  const c = load({
+    gm: { S1: { '2026-11': { avg: 4.62, cnt: 13 }, '2026-12': { avg: null, cnt: 0 } } },
+    edits: { S1: { google: { a7: 4.1, a10: 4.3, a11: 4.1, a12: 4.1 } } }, man: { S1: { '2026.11': { gAvg: 3.9 } } }, linked: { S1: true },
+  });
+  const nov = c.k2GoogleAct('S1', '2026-11');
+  assert.deepEqual([nov.v, nov.src], [4.62, 'auto'], '11 月：自動を優先');
+  assert.deepEqual(JSON.parse(JSON.stringify(nov.kept)), { edit: 4.1, manual: 3.9 }, '手入力は消さない（どちらも残っている）');
+  assert.match(nov.note, /KPI設定の手入力 ★3\.9・会議の表の手入力 ★4\.1 は残しています（自動を優先）/);
+  const dec = c.k2GoogleAct('S1', '2026-12');
+  assert.deepEqual([dec.v, dec.src, dec.state], [null, 'auto', 'none'], '12 月：自動で 0 件なら「—」（手入力 4.1 にしない）');
+  assert.match(dec.note, /会議の表の手入力 ★4\.1 は残しています（自動を優先）/);
+  assert.equal(c.k2GoogleAct('S1', '2026-10').kept, undefined, '自動の無い月は手入力がそのまま値');
+  const r = gCells(c, 'S1');
+  assert.deepEqual([r[11].text, r[11].auto, r[11].edit, r[11].click], ['4.6', true, false, false], '11 月のマス：「自動」の印・✎ なし・手入力を開かない');
+  assert.deepEqual([r[12].text, r[12].auto, r[12].click], ['—', true, false], '12 月（0 件）：「—」に「自動」の印・手入力を開かない');
+  assert.deepEqual([r[10].text, r[10].auto, r[10].edit], ['4.3', false, true], '10 月：手入力（✎）・「自動」は付けない');
+  assert.deepEqual([r[7].text, r[7].auto, r[7].edit], ['4.1', false, true]);
+  // 英語の画面は auto
+  c.t = (ja, en) => en;
+  const h = c._meetYearMatrix({ id: 'S1', name: 'S1' }, 2026, '2026-12');
+  assert.match(h, /data-meet-auto="1"[^>]*>auto</);
 });
 
 test('v1256：KPI設定で使わない店・月は今までどおり（行を出さない／「対象外」）', () => {

@@ -5802,8 +5802,12 @@ function k2GoogleAct(sid, ym){
     if(sd!=null && isFinite(sd)) return set(sd, 'seed', t('Excel の会議記録','Excel meeting record'));
   }
   if(gm){
-    if(gm.avg!=null) return set(gm.avg, 'auto', t('Google（自動）この月 '+gm.cnt+' 件の平均','Google (auto): average of '+gm.cnt+' reviews this month')+(ovNote?'・'+ovNote:''));
-    out.src='auto'; out.cnt=0; out.note=t('Google（自動）この月の口コミはまだありません','Google (auto): no reviews this month yet'); return out;
+    /* Moto さん 12/5「修正は残すけど、自動と表示して自動を優先」：手入力は消さずに残し、自動の月は自動を出す（手入力の値は理由の文に） */
+    var keep=[]; if(man!=null) keep.push(t('KPI設定の手入力 ★'+man.toFixed(1),'KPI settings entry ★'+man.toFixed(1))); if(ed!=null) keep.push(t('会議の表の手入力 ★'+ed.toFixed(1),'meeting table entry ★'+ed.toFixed(1)));
+    var keepNote=keep.length ? '・'+t(keep.join('・')+' は残しています（自動を優先）', keep.join(', ')+' kept (auto comes first)') : '';
+    out.kept={ edit: ed, manual: man };
+    if(gm.avg!=null){ set(gm.avg, 'auto', t('Google（自動）この月 '+gm.cnt+' 件の平均','Google (auto): average of '+gm.cnt+' reviews this month')+(ovNote?'・'+ovNote:'')+keepNote); out.cnt=gm.cnt; return out; }
+    out.src='auto'; out.cnt=0; out.note=t('Google（自動）この月の口コミはまだありません','Google (auto): no reviews this month yet')+keepNote; return out;
   }
   if(man!=null) return set(man, 'manual', t('KPI設定の手入力','Entered in KPI settings')+(gc!=null?'・'+t('この月 '+gc+' 件の平均','average of '+gc+' reviews this month'):'')+(gt!=null?'・'+t('総合評価 ★'+gt.toFixed(1),'Overall ★'+gt.toFixed(1)):''));
   if(ed!=null && String(ym)>seedUntil) return set(ed, 'edit', t('会議の表の手入力','Entered in the meeting table'));
@@ -36741,9 +36745,11 @@ function _meetYearMatrix(store, y, selYm){
       /* v1256：Google は出所（自動・手入力）と「未接続」「—」の理由をマスの title に。✎ は会議の表の手入力を出しているときだけ */
       var ga=(kk==='google') ? gAct(M.ym, M.off) : null; if(ga){ ed=(ga.src==='edit'); }
       var gTitle=(ga && ga.note) ? (' title="'+escapeHtml(ga.note)+'"') : '';
+      /* Moto さん 12/5：Google から自動で取れた月は「自動」と出す（手入力は残すが自動を優先） */
+      var autoMark=(ga && ga.src==='auto') ? '<sup data-meet-auto="1" style="font-size:7px;font-weight:800;color:var(--blue);margin-left:2px">'+t('自動','auto')+'</sup>' : '';
       if(av==null){
         if(ga && ga.state==='unlinked'){ body+='<td data-meet-g="unlinked"'+gTitle+' style="text-align:center;font-size:10px;color:var(--muted);white-space:nowrap'+bg+'">'+t('未接続','Not connected')+'</td>'; return; }
-        var inner0=(canEd&&kk!=='hours')?('<span onclick="openMeetKgiEdit(\''+sid+'\',\''+kk+'\',\'a\','+M.m+')" style="cursor:pointer;color:var(--border)">—</span>'):'—'; body+='<td'+(ga?' data-meet-g="none"':'')+gTitle+' style="text-align:center;color:var(--border)'+bg+'">'+inner0+'</td>'; return; }
+        var inner0=(canEd&&kk!=='hours'&&!(ga && ga.src==='auto'))?('<span onclick="openMeetKgiEdit(\''+sid+'\',\''+kk+'\',\'a\','+M.m+')" style="cursor:pointer;color:var(--border)">—</span>'):'—'; body+='<td'+(ga?' data-meet-g="none"':'')+gTitle+' style="text-align:center;color:var(--border)'+bg+'">'+inner0+autoMark+'</td>'; return; }
       var st, diff;
       if(kk==='hours'){ st=(tv!=null&&tv>0)?(av<=tv?'ok':'miss'):'none'; diff=(tv!=null&&tv>0)?k2HpdDiff(av, tv):''; }
       else { st=_meetStatus(kk, av, tv, meta.lower); diff=_meetDiffStr(kk, av, tv, meta.lower, meta.unit, meta.money); }
@@ -36751,7 +36757,7 @@ function _meetYearMatrix(store, y, selYm){
       var disp=meta.f(av); var inner=(kk==='hours')?('<span onclick="k2HoursOpen(\''+sid+'\',\''+M.ym+'\')" title="'+escapeHtml(t('内訳','Details'))+'" style="cursor:pointer;border-bottom:1px dashed '+col+'">'+disp+'</span>'):(canEd && !(ga && ga.src==='auto'))?('<span onclick="openMeetKgiEdit(\''+sid+'\',\''+kk+'\',\'a\','+M.m+')" style="cursor:pointer;border-bottom:1px dashed '+col+'">'+disp+'</span>'):disp;
       /* v930: そのセルが会計PLの値なら印を付ける。1〜6月のExcel値・手入力には付けない。 */
       var plMark=isPlCell(kk,M.m,M.ym)?'<sup style="font-size:7px;font-weight:800;color:var(--green);margin-left:2px">PL</sup>':'';
-      body+='<td'+(ga?' data-meet-g="'+escapeHtml(ga.src||'ok')+'"':'')+gTitle+' style="text-align:center;padding:6px 16px;white-space:nowrap;background:'+(st==='none'?(M.cur?curBg:''):_meetStatTint(st))+'"><div style="font-size:13px;font-weight:800;color:'+col+'">'+inner+plMark+(ed?'<sup style="font-size:7px;color:var(--accent2)">✎</sup>':'')+'</div>'+(diff?'<div style="font-size:9px;font-weight:800;color:'+col+'">'+diff+'</div>':'')+'</td>'; });
+      body+='<td'+(ga?' data-meet-g="'+escapeHtml(ga.src||'ok')+'"':'')+gTitle+' style="text-align:center;padding:6px 16px;white-space:nowrap;background:'+(st==='none'?(M.cur?curBg:''):_meetStatTint(st))+'"><div style="font-size:13px;font-weight:800;color:'+col+'">'+inner+plMark+autoMark+(ed?'<sup style="font-size:7px;color:var(--accent2)">✎</sup>':'')+'</div>'+(diff?'<div style="font-size:9px;font-weight:800;color:'+col+'">'+diff+'</div>':'')+'</td>'; });
     body+='</tr>';
     /* v930: 「速報（アプリ）」行。確定月だけ、アプリの日次実績とPLとの差を出す。
        ★sales / fc / labor だけ（PLから作れるのがこの3つだけ）。

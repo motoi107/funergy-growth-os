@@ -7,7 +7,8 @@
 - 画面の問題（値が来ても起きる）：カードは「自動 → KPI設定の手入力」、表は「会議の手入力 → Excel → 自動」で決まりが違い、取り込みが成功しても表に古い手入力が残る。未接続と記録なしの区別もなかった。
 - 直し（アプリ 1256）：`k2GoogleAct` 1 か所（KPI設定・カード・表）。7 月から 自動 → KPI設定 → 会議の手入力。自動の月に 0 件は「—」。総合評価は月に写さない。結んでいない店は「未接続」、結んでいて記録が無い月は「—」＋理由（0・未達にしない）。状態は `google-reviews` の status（会議と KPI設定だけ・60 秒）。関数（未反映）：403 などの理由の印だけを `gr_runs` とログに（`deploy/google-reviews-v1256/手順.md`）。
 - 試験（合成データ）：`tests/meeting-google-kpi-v1256.test.mjs` 10/10（前の index では 9 件失敗）・Google の関連と kpi-settings 97/97・会議の関連 58/58・Chromium `tests/e2e-gkpi/meeting-google-v1256.mjs` 30/30・pageerror 0（403／次の成功／また失敗・店と月の切り替え・読み込み直し・スマホ 390px・カード＝表）・static pass/1256。本番の画面での目視は未確認（1256 は未公開・口コミの値が本番に無い）。
-- 次：PR → Codex のレビュー → Moto さんがマージ（#262 v1255 のあと・版の行と記録の先頭がぶつかる）→ 関数 `google-reviews` を入れる OK → 次の 4:30 HST の `gr_runs` の reason を見る。Moto さん：Google Cloud で口コミの API（Google My Business API）を有効に・4 店を Business Profile に結ぶか・会議の表の手入力（7〜11 月）を残すか・初回の取り込みを前の月より前から残すか。
+- PR #263。Moto さんの答え（12/5 12:52 HST）：1 関数を入れる＝はい → **12/5 12:56 HST に Claude が本番の google-reviews を v11 に**（Verify JWT OFF・読み戻して確かめた）／2 Google Cloud の手順＝文書の 7／3 4 店を結んだら Moto さんが知らせる／4 会議の表の手入力は残すが自動の月は「自動」と出して自動を優先 → 表のマスに「自動」・隠れた手入力は理由の文に（単体 11/11・Chromium 33/33）／5 初回の取り込みは前の月からのまま（取り込んだものが正）。
+- 次：次の取り込み（4:30 HST か GM の「今すぐ取る」）の `gr_runs.info.stores[].reason` を見る → Google 側の手順を決める。PR #263 は Codex → #262 のあとにマージ。
 
 ## 2026-12-04　ログインできない（全部の API が 504）の原因と直し（Claude・ブランチ `claude/fin-conflict-no-retry`・main `eaa3143` の上・PR #261・v1253）
 

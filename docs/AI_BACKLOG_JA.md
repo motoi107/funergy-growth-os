@@ -4,8 +4,8 @@
 
 1. 済（Claude・ブランチ `claude/meeting-google-kpi`）：原因（口コミの取り込みが 11/30 から毎回 403・保存 0 行）と、カード・表・KPI設定の決まりを 1 つに（`docs/MEETING_GOOGLE_KPI_V1256_JA.md`）。
 2. 次：PR → Codex（最新の head）→ #262（v1255）のあとに Moto さんがマージ → 端末を 1256 に。
-3. 次（Moto さんの OK）：関数 `google-reviews` を入れる（`deploy/google-reviews-v1256/手順.md`）→ 次の 4:30 HST の `gr_runs` の reason を見て Google 側の直しを決める。
-4. 決める（Moto さん）：Google Cloud で口コミの API を有効に／F04-A・F04-K・F04-P・F06 を Business Profile に結ぶか／会議の表の手入力（7〜11 月）を残すか／初回の取り込みを前の月より前から残すか。
+3. 済（Claude 12/5 12:56 HST・Moto さんの OK）：関数 `google-reviews` v11。次：次の取り込みの `gr_runs` の reason を見て Google 側の直しを決める。
+4. 済（Moto さん 12/5 12:52 HST）：手入力は残して自動の月は「自動」と出して自動を優先（PR #263 に入れた）・初回の取り込みは前の月からのまま。待ち（Moto さん）：Google Cloud で Google My Business API（文書の 7）・F04-A・F04-K・F04-P・F06 を Business Profile に結んだら知らせる。
 5. 確かめる（取り込みが成功したら）：本番の会議で結んだ店の 11・12 月の実績＝`gr_kpi` の月の平均、カード＝表。
 
 ## 2026-12-04　ログインできない（504）の直し（v1253）

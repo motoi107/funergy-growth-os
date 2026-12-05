@@ -114,7 +114,7 @@ const read = (page, sid) => page.evaluate(sid => {
   if (card) {
     const rows = [...card.querySelectorAll('tr')];
     const i = rows.findIndex(r => /Googleレビュー/.test(r.innerText) && /目標/.test(r.innerText));
-    if (i >= 0) cells = [...rows[i + 1].querySelectorAll('td')].slice(1).map(td => ({ text: td.innerText.replace(/✎/g, '').split('\n')[0].trim(), g: td.getAttribute('data-meet-g') || '', title: td.getAttribute('title') || '', edit: /✎/.test(td.innerText), off: td.getAttribute('data-off') === '1' }));
+    if (i >= 0) cells = [...rows[i + 1].querySelectorAll('td')].slice(1).map(td => ({ text: td.innerText.replace(/✎|自動|auto/g, '').split('\n')[0].trim(), g: td.getAttribute('data-meet-g') || '', title: td.getAttribute('title') || '', edit: /✎/.test(td.innerText), auto: !!td.querySelector('[data-meet-auto]'), off: td.getAttribute('data-off') === '1' }));
   }
   const tile = document.querySelector('[data-meet-tiles="' + sid + '"] [data-meet-kpi="google"]');
   let act = null, st = null, note = '';
@@ -151,6 +151,7 @@ try {
   ok('P：F01 の 7〜9 月は「—」（記録なし・0 や未達にしない）', r.cells.slice(6, 9).every(c => c.text === '—' && c.g === 'none'), r.cells.slice(6, 9));
   ok('P：F01 の 12 月は「—」・理由は口コミの読み取りが断られている（reviews_403）', r.cells[11].text === '—' && /断っています/.test(r.cells[11].title) && /reviews_403/.test(r.cells[11].title), r.cells[11]);
   ok('P：F01 の 10・11 月は会議の表の手入力（✎）', r.cells[9].text === '4.3' && r.cells[9].edit && r.cells[10].text === '4.1' && r.cells[10].edit, [r.cells[9], r.cells[10]]);
+  ok('P：自動の値が無いあいだは「自動」の印はどの月にも無い', r.cells.every(c => !c.auto), r.cells.filter(c => c.auto));
   ok('P：F01 の 12 月：カード＝表（「—」）・カードに理由', same(r, '2026-12') && /断っています/.test(r.note), { act: r.act, note: r.note.slice(0, 120) });
   row('P（今の本番と同じ）', 'F01', '2026-12', r, 'なし（口コミ 0 件・403）');
   await pickStore(page, 'F04-K'); await settle(page);
@@ -168,6 +169,8 @@ try {
   r = await read(page, 'F01');
   ok('S：F01 の 12 月＝4.5（この月 4 件の平均）', r.cells[11].text === '4.5' && r.cells[11].g === 'auto' && /4 件の平均/.test(r.cells[11].title), r.cells[11]);
   ok('S：F01 の 11 月＝4.6（自動 4.62・会議の手入力 4.1 より先）・✎ なし', r.cells[10].text === '4.6' && !r.cells[10].edit && r.cells[10].g === 'auto', r.cells[10]);
+  ok('S（12/5 の答え 4）：11・12 月に「自動」の印・11 月の手入力 4.1 は消さずに理由の文に（自動を優先）', r.cells[10].auto && r.cells[11].auto && /会議の表の手入力 ★4\.1 は残しています（自動を優先）/.test(r.cells[10].title), [r.cells[10], r.cells[11]]);
+  ok('S：手入力の 10 月は「自動」の印なし・✎ のまま', !r.cells[9].auto && r.cells[9].edit, r.cells[9]);
   ok('S：F01 の 10 月は記録の始まり（2026-11）より前なので会議の手入力 4.3 のまま', r.cells[9].text === '4.3' && r.cells[9].edit, r.cells[9]);
   ok('S：F01 の 7〜9 月は「—」・理由は記録の始まり', r.cells.slice(6, 9).every(c => c.text === '—' && /2026-11 から/.test(c.title)), r.cells.slice(6, 9));
   ok('S：今の総合評価 4.1 を 11・12 月にコピーしない', r.cells[10].text !== '4.1' && r.cells[11].text !== '4.1');
@@ -185,7 +188,7 @@ try {
   await pickStore(page, 'F02'); await settle(page);
   r = await read(page, 'F02');
   ok('S：F02 の 11 月＝4.8（目標なしでも実績は出す・判定の色なし）', r.cells[10].text === '4.8', r.cells[10]);
-  ok('S：F02 の 12 月は口コミ 0 件＝「—」（手入力にも総合評価にも落とさない）', r.cells[11].text === '—' && /まだありません/.test(r.cells[11].title), r.cells[11]);
+  ok('S：F02 の 12 月は口コミ 0 件＝「—」と「自動」（手入力にも総合評価にも落とさない）', r.cells[11].text === '—' && r.cells[11].auto && /まだありません/.test(r.cells[11].title), r.cells[11]);
   ok('S：F02 の 12 月：カード＝表（「—」）', same(r, '2026-12'), { act: r.act });
   row('S（次の取り込みが成功）', 'F02', '2026-12', r, 'なし（この月 0 件）');
   await pickMonth(page, '2026-11');
