@@ -2265,6 +2265,10 @@ i.ti-loader, i.ti-loader-2 { display:inline-block; animation:uxSpin 1s linear in
 .u11-tdt td { min-height:44px; height:44px; }
 .u11-tipday .tip-cash-input, .u11-tipday input { min-height:40px; font-size:14px !important; }
 .u11-tipwrap { overflow:auto; max-height:calc(100vh - 140px); }
+/* v1255：配分表（期間の表）。表の箱の高さは u11TipFit が「上のバーの下に見えている高さ」に合わせる（上の値は合わせる前の仮の値）。
+   期間の合計の列は右に止める（横に動かしても 1 人の支給額が見える）・名前は折り返して全部読める（左に止める列が広がりすぎない） */
+.u11-tipm td.u11-tnm { white-space:normal; overflow-wrap:anywhere; min-width:13em; max-width:18em; }
+.u11-tipm .u11-tot { position:sticky; right:0; z-index:2; background:var(--surface); box-shadow:inset 1px 0 0 var(--border); }
 .u11-shtabs { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:4px; margin:0 0 10px; }
 .u11-shtabs > .btn { display:flex; flex-direction:column; align-items:center; gap:0; min-height:48px; padding:4px 2px; font-size:12px; }
 .u11-shtabs > .btn > span { font-size:11px; font-weight:400; }
@@ -48897,7 +48901,9 @@ function renderTipPeriodMatrix(storeId, store, info){
     html += '</div>';
   }
   /* v1182（UI案88 の 3）：スマホは 1 日ずつ（日付を左右で送る）。計算・保存・押したときの関数は今と同じ */
-  var _u11Sp = (typeof u9Mode === 'function' && typeof u11TipDay === 'function' && u9Mode() === 'sp');
+  /* v1255：横向きのスマホなど縦が短い画面も 1 日ずつ（期間の表では、止まる見出しと ①〜④ が表の中を埋めて名前が 1 行も見えなかった） */
+  var _u11Sp = (typeof u9Mode === 'function' && typeof u11TipDay === 'function' && (u9Mode() === 'sp' || (typeof u11TipShort === 'function' && u11TipShort())));
+  window._u11TipSpNow = !!_u11Sp;
   if (_u11Sp) return html + _u11TipDayHtml();
   function _u11TipDayHtml(){
     _rateCache = _rateCache || {};   /* 下の _rateBadge が使う（この道は return が先なので、ここで用意する） */
@@ -48931,7 +48937,7 @@ function renderTipPeriodMatrix(storeId, store, info){
       if (r) { sl += r.lunch || 0; sd += r.dinner || 0; }
       if (!r && !ptot) return;
       nIn++;
-      h += '<tr><td style="' + sk + '">' + escapeHtml(nm) + _rateBadge(nm) + '</td>' + tipCellHtml(storeId, dt, nm, 'lunch', r, '') + tipCellHtml(storeId, dt, nm, 'dinner', r, '') + '<td style="text-align:right;font-weight:700;color:var(--green)">$' + ptot.toFixed(2) + '</td></tr>';
+      h += '<tr data-u11nm="' + escapeHtml(nm) + '"><td style="' + sk + '">' + escapeHtml(nm) + _rateBadge(nm) + '</td>' + tipCellHtml(storeId, dt, nm, 'lunch', r, '') + tipCellHtml(storeId, dt, nm, 'dinner', r, '') + '<td style="text-align:right;font-weight:700;color:var(--green)">$' + ptot.toFixed(2) + '</td></tr>';
     });
     if (!nIn) h += '<tr><td colspan="4" class="u9-empty">' + t('この日の配分はありません','No distribution on this day') + '</td></tr>';
     try {   /* No Tip（Training中）の勤務時間（PC の表と同じ・配分対象外） */
@@ -48942,7 +48948,7 @@ function renderTipPeriodMatrix(storeId, store, info){
           h += '<tr><td style="' + sk + ';color:var(--muted)">' + escapeHtml(nm) + ' <span class="tag tag-red u10-tag">No Tip</span></td><td style="text-align:right;color:var(--muted)">' + (l ? l.toFixed(1) + 'h' : '') + '</td><td style="text-align:right;color:var(--muted)">' + (d ? d.toFixed(1) + 'h' : '') + '</td><td></td></tr>'; });
       }
     } catch (e) {}
-    h += '<tr style="border-top:2px solid var(--border);font-weight:700"><td style="' + sk + '">' + t('配分合計','Distribution total') + '</td><td style="text-align:right">' + (sl ? sl.toFixed(2) : '—') + '</td><td style="text-align:right">' + (sd ? sd.toFixed(2) : '—') + '</td><td style="text-align:right;color:var(--green)">$' + (sl + sd).toFixed(2) + '</td></tr>';
+    h += '<tr class="u11-sum" style="border-top:2px solid var(--border);font-weight:700"><td style="' + sk + '">' + t('配分合計','Distribution total') + '</td><td style="text-align:right">' + (sl ? sl.toFixed(2) : '—') + '</td><td style="text-align:right">' + (sd ? sd.toFixed(2) : '—') + '</td><td style="text-align:right;color:var(--green)">$' + (sl + sd).toFixed(2) + '</td></tr>';
     h += '</tbody></table></div><div style="font-size:12px;color:var(--muted);margin-top:6px">' + t('L・D のセルを押すと、そのシフトを Tip 対象外にする／戻す。期間計＝この期間の支給額。','Tap an L/D cell to exclude (or restore) that shift from tips. Period = payout for this period.') + '</div></div>';
     return h;
   }
@@ -48951,10 +48957,11 @@ function renderTipPeriodMatrix(storeId, store, info){
   /* v1182（UI案88 の 3）：PC は日付・L/D の見出しと ①〜④ を上に止める（表の中で縦に動く・名前の列は今どおり左に止まる） */
   html += `<div class="u11-tipwrap"><table class="inv-table u11-tipm" style="font-size:11px;min-width:${150+M.dists.length*78}px">
     <thead>
-      <tr class="u11-st"><th style="${stick}">${t('従業員','Staff')}</th>${dayTh}<th style="text-align:right">${t('合計','Total')}</th></tr>
-      <tr class="u11-st"><th style="${stick}"></th>${ldTh}<th></th></tr>
+      <tr class="u11-st"><th style="${stick}">${t('従業員','Staff')}</th>${dayTh}<th class="u11-tot" style="text-align:right">${t('合計','Total')}</th></tr>
+      <tr class="u11-st"><th style="${stick}"></th>${ldTh}<th class="u11-tot"></th></tr>
     </thead><tbody>`;
   setTimeout(function(){ try { if (typeof u11TipStick === 'function') u11TipStick(); } catch (e) {} }, 0);
+  setTimeout(function(){ try { if (typeof u11TipStick === 'function') u11TipStick(); } catch (e) {} }, 400);   /* v1255：フォントの読み込みのあとの行の高さで止め直す */
   // 実チップ額の計算内訳：① クレジット ② -3.5%手数料 ③ キャッシュ ④ 実チップ額
   function tipBreakRow(label, color, val, neg, clickable){
     var cells='', g=0;
@@ -48965,7 +48972,7 @@ function renderTipPeriodMatrix(storeId, store, info){
       var _lM = (+_adj.lAdj) ? '<span title="調整あり" style="color:var(--accent);font-weight:800"> *</span>' : '';
       var _dM = (+_adj.dAdj) ? '<span title="調整あり" style="color:var(--accent);font-weight:800"> *</span>' : '';
       cells+=`<td ${_oc} style="text-align:right;${bl};color:${color};${_cs}">${l?(neg?'-':'')+l.toFixed(2):'—'}${_lM}</td><td ${_oc} style="text-align:right;color:${color};${_cs}">${d?(neg?'-':'')+d.toFixed(2):'—'}${_dM}</td>`; });
-    return `<tr class="u11-st" style="font-size:10px"><td style="${stick};font-size:10px;color:${color}">${label}</td>${cells}<td style="text-align:right;color:${color};font-size:10px">${g?(neg?'-':'')+'$'+g.toFixed(2):''}</td></tr>`;
+    return `<tr class="u11-st" style="font-size:10px"><td style="${stick};font-size:10px;color:${color}">${label}</td>${cells}<td class="u11-tot" style="text-align:right;color:${color};font-size:10px">${g?(neg?'-':'')+'$'+g.toFixed(2):''}</td></tr>`;
   }
   html += tipBreakRow(t('① クレジット','① Credit')+((typeof creditTipAdjCanEdit==='function'&&creditTipAdjCanEdit()&&storeId!=='ALL')?' <i class="ti ti-pencil" style="font-size:9px"></i>':''),'var(--muted)', function(t,k){return k==='l'?(t.lunchCredit||0):(t.dinnerCredit||0);}, false, true);
   html += tipBreakRow(t('② -3.5%手数料','② -3.5% fee'),'var(--red)', function(t,k){return (k==='l'?(t.lunchCredit||0):(t.dinnerCredit||0))*TIP_CC_FEE;}, true);
@@ -48975,12 +48982,12 @@ function renderTipPeriodMatrix(storeId, store, info){
     var _tt=x.dist.tip||{}; _cashG+=(_tt.lunchCash||0)+(_tt.dinnerCash||0);
     _cashCells+=tipCashCellHtml(storeId, x.date, 'l', bl)+tipCashCellHtml(storeId, x.date, 'd', '');
   });
-  html += '<tr class="u11-st" style="font-size:10px"><td style="'+stick+';font-size:10px;color:var(--accent2)">'+t('③ キャッシュ','③ Cash')+(_tipCashCanEdit(storeId)?' <i class="ti ti-pencil" style="font-size:9px"></i>':'')+'</td>'+_cashCells+'<td style="text-align:right;color:var(--accent2);font-size:10px">'+(_cashG?'$'+_cashG.toFixed(2):'')+'</td></tr>';
+  html += '<tr class="u11-st" style="font-size:10px"><td style="'+stick+';font-size:10px;color:var(--accent2)">'+t('③ キャッシュ','③ Cash')+(_tipCashCanEdit(storeId)?' <i class="ti ti-pencil" style="font-size:9px"></i>':'')+'</td>'+_cashCells+'<td class="u11-tot" style="text-align:right;color:var(--accent2);font-size:10px">'+(_cashG?'$'+_cashG.toFixed(2):'')+'</td></tr>';
   // ④ 実チップ額（= ①×(1-3.5%) + ③）
   var tipGrand=0, tipCells='';
   M.dists.forEach(function(x){ var t=x.dist.tip||{}; tipGrand+=(t.lunchTotal||0)+(t.dinnerTotal||0);
     tipCells+=`<td style="text-align:right;${bl}">${t.lunchTotal?t.lunchTotal.toFixed(2):'—'}</td><td style="text-align:right">${t.dinnerTotal?t.dinnerTotal.toFixed(2):'—'}</td>`; });
-  html += `<tr class="u11-st" style="background:var(--surface2)"><td style="${stick};background:var(--surface2);font-weight:700">${t('④ 実チップ額','④ Actual tips')}</td>${tipCells}<td style="text-align:right;font-weight:700">$${tipGrand.toFixed(2)}</td></tr>`;
+  html += `<tr class="u11-st" style="background:var(--surface2)"><td style="${stick};background:var(--surface2);font-weight:700">${t('④ 実チップ額','④ Actual tips')}</td>${tipCells}<td class="u11-tot" style="text-align:right;font-weight:700;background:var(--surface2)">$${tipGrand.toFixed(2)}</td></tr>`;
   /* v623: 名前の横に Tip Rate（No Tip / 80% / 90% / 100%）を表示。配分表を見たまま誰が何%かを判断できるようにする。
      色は tipRateColor() ＝マイページ・チップ率ページと同じ配色。
      effectiveTipRate() は毎回 getEmployees()/ls('tip_requests') を読むため、この表の中でキャッシュする。 */
@@ -49007,7 +49014,7 @@ function renderTipPeriodMatrix(storeId, store, info){
       var l=r?(r.lunch||0):0, dd=r?(r.dinner||0):0; ptot+=l+dd;
       cells+=tipCellHtml(storeId, x.date, nm, 'lunch', r, bl)+tipCellHtml(storeId, x.date, nm, 'dinner', r, '');
     });
-    html+=`<tr><td style="${stick};font-size:11px;white-space:nowrap">${escapeHtml(nm)}${_rateBadge(nm)}</td>${cells}<td style="text-align:right;font-weight:700;color:var(--green)">$${ptot.toFixed(2)}</td></tr>`;
+    html+=`<tr data-u11nm="${escapeHtml(nm)}"><td class="u11-tnm" style="${stick};font-size:11px" title="${escapeHtml(nm)}">${escapeHtml(nm)}${_rateBadge(nm)}</td>${cells}<td class="u11-tot" style="text-align:right;font-weight:700;color:var(--green)">$${ptot.toFixed(2)}</td></tr>`;
   });
   // No Tip（Tip Rate 0%）スタッフの勤務時間 — 配分対象外シフトの消化確認用（管理者・本人向け）
   try{
@@ -49032,7 +49039,7 @@ function renderTipPeriodMatrix(storeId, store, info){
           var l = v? v.l:0, dd = v? v.d:0; tot += l+dd;
           cells += `<td style="text-align:right;${bl};color:var(--muted);font-size:10px">${l?l.toFixed(1)+'h':''}</td><td style="text-align:right;color:var(--muted);font-size:10px">${dd?dd.toFixed(1)+'h':''}</td>`;
         });
-        html += `<tr><td style="${stick};font-size:11px;color:var(--muted)">${escapeHtml(nm)} <span class="tag tag-red" style="font-size:8px">No Tip</span></td>${cells}<td style="text-align:right;color:var(--muted);font-size:10px">${tot?tot.toFixed(1)+'h':''}</td></tr>`;
+        html += `<tr><td class="u11-tnm" style="${stick};font-size:11px;color:var(--muted)" title="${escapeHtml(nm)}">${escapeHtml(nm)} <span class="tag tag-red" style="font-size:8px">No Tip</span></td>${cells}<td class="u11-tot" style="text-align:right;color:var(--muted);font-size:10px">${tot?tot.toFixed(1)+'h':''}</td></tr>`;
       });
     }
   }catch(e){}
@@ -49040,7 +49047,7 @@ function renderTipPeriodMatrix(storeId, store, info){
   var grand=0, sumCells='';
   M.dists.forEach(function(x){ var l=0,dd=0; (x.dist.list||[]).forEach(function(r){l+=r.lunch||0; dd+=r.dinner||0;}); grand+=l+dd;
     sumCells+=`<td style="text-align:right;${bl}">${l?l.toFixed(2):'—'}</td><td style="text-align:right">${dd?dd.toFixed(2):'—'}</td>`; });
-  html+=`<tr style="border-top:2px solid var(--border);font-weight:700"><td style="${stick}">${t('配分合計','Distribution total')}</td>${sumCells}<td style="text-align:right;color:var(--green)">$${grand.toFixed(2)}</td></tr>`;
+  html+=`<tr class="u11-sum" style="border-top:2px solid var(--border);font-weight:700"><td style="${stick}">${t('配分合計','Distribution total')}</td>${sumCells}<td class="u11-tot" style="text-align:right;color:var(--green)">$${grand.toFixed(2)}</td></tr>`;
   html+=`</tbody></table></div>
     <div style="font-size:11px;color:var(--muted);margin-top:6px">${t('L=ランチ配分 / D=ディナー配分（$・セント単位）。最終列＝期間合計（支給額）。詳細・差額確認は「日別」。','L=lunch share / D=dinner share (in $ and cents). Last column = period total (payout). See the Daily tab for details/discrepancies.')}</div></div>`;
   return html;
@@ -96746,20 +96753,88 @@ function u11HbAdminHtml(chs, reads, R, k){
 /* ===== 3 チップ › 配分表 ===== */
 function u11TipUmToggle(){ window._u11TipUm = !window._u11TipUm; renderPage(curPage); }
 function u11TipDay(v){ window._u11TipDay = v; renderPage(curPage); }
+/* v1255（12/5「配分表が途中で固定されたようになり、全員の氏名と配分額を確認できない」）：
+   ① 表の箱の高さを「上のバー（--stk）の下に見えている高さ」に合わせる。前は calc(100vh - 140px) で、表の位置と PC の
+      body{zoom:1.1} を見ていなかったので、箱が画面より 1 割以上高く、下の人と配分合計が画面の下に隠れたまま箱の中が
+      いちばん下まで動いて止まった（ページを動かすと、こんどは日付の見出しが上のバーの下に隠れた）。
+   ② 止める行の位置は、表の中のその行のもとの位置を zoom で割った値（小数のまま・0.5px 重ねる）にする。前は getBoundingClientRect
+      （zoom のあとの値）の高さを足していたので、止まる行のあいだにすき間ができ（下の行の字が見えた）、止まる段が 1 割高かった。
+   ③ ①〜④ も止めるのは、止まる段が箱の 4 割までのときだけ（日付と L/D の見出しはいつも止める）。
+   ④ マウスのホイール・トラックパッドで、箱が画面からはみ出しているあいだはページを先に動かす（箱がぜんぶ見えてから箱の中が動く）。
+   計算・対象者・保存は変えない（見え方だけ） */
+function u11TipZoom(el){ var z = Number(el && el.currentCSSZoom); if (z > 0) return z; try { var h = el.offsetHeight; return h > 0 ? (el.getBoundingClientRect().height / h) || 1 : 1; } catch (e) { return 1; } }
+function u11TipStk(){ try { var sh = document.getElementById('app-shell'); return parseFloat(sh ? getComputedStyle(sh).getPropertyValue('--stk') : '') || 52; } catch (e) { return 52; } }
+/* 縦が短い画面（横向きのスマホなど）：期間の表では名前の行の場所が足りない → 1 日ずつ */
+function u11TipShort(){ try { var z = u11TipZoom(document.body); return (window.innerHeight / z - u11TipStk()) < 380; } catch (e) { return false; } }
+function u11TipFit(w){
+  try {
+    var z = u11TipZoom(w), r = w.getBoundingClientRect();
+    var below = Math.max(0, (document.documentElement.scrollHeight - (r.bottom + (window.scrollY || window.pageYOffset || 0))) / z);
+    var avail = Math.floor(window.innerHeight / z - u11TipStk() - Math.min(below, 160) - 12);
+    w.style.maxHeight = Math.max(240, avail) + 'px';
+    if (!w._u11Wheel) { w._u11Wheel = 1; w.addEventListener('wheel', u11TipWheel, { passive:false }); }
+  } catch (e) {}
+}
+function u11TipWheel(e){
+  try {
+    if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    var w = e.currentTarget, r = w.getBoundingClientRect(), vh = window.innerHeight;
+    var se = document.scrollingElement || document.documentElement, y = se.scrollTop, max = se.scrollHeight - vh;
+    var dy = e.deltaY * (e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? vh : 1));
+    var top = u11TipStk() * u11TipZoom(w);
+    if (dy > 0 && r.bottom > vh + 1 && y < max - 1) { e.preventDefault(); window.scrollBy(0, Math.min(dy, r.bottom - vh)); return; }
+    if (dy < 0 && r.top < top - 1 && y > 0 && w.scrollTop <= 0) { e.preventDefault(); window.scrollBy(0, Math.max(dy, r.top - top)); }
+  } catch (x) {}
+}
 function u11TipStick(){
   try {
     var tb = document.querySelector('#main-content table.u11-tipm'); if (!tb) return;
-    var top = 0;
-    tb.querySelectorAll('tr.u11-st').forEach(function(tr){
+    var w = tb.closest ? tb.closest('.u11-tipwrap') : null;
+    if (w) u11TipFit(w);
+    var rows = [].slice.call(tb.querySelectorAll('tr.u11-st'));
+    var head = rows.filter(function(tr){ return tr.parentNode && tr.parentNode.tagName === 'THEAD'; });
+    if (!rows.length) return;
+    /* 行の箱（tr）は止まらないので、もとの位置のまま。zoom で割って CSS の px に（小数のまま＝すき間を作らない） */
+    var z = u11TipZoom(tb), r0 = rows[0].getBoundingClientRect().top;
+    var offs = rows.map(function(tr, i){ var v = (tr.getBoundingClientRect().top - r0) / z; return i ? Math.max(0, v - 0.5) : 0; });
+    var last = rows[rows.length - 1];
+    var all = (last.getBoundingClientRect().bottom - r0) / z;
+    var use = (!w || all <= w.clientHeight * 0.4) ? rows : head;
+    rows.forEach(function(tr, i){
+      var on = use.indexOf(tr) >= 0, top = offs[i];
       tr.querySelectorAll('th,td').forEach(function(c){
-        c.style.position = 'sticky'; c.style.top = top + 'px';
-        c.style.zIndex = (c.style.left !== '' && c.style.left !== 'auto') ? '4' : '3';
-        if (!c.style.background && !c.style.backgroundColor) c.style.background = 'var(--surface)';
+        var side = (c.style.left !== '' && c.style.left !== 'auto') || (c.classList && c.classList.contains('u11-tot'));
+        if (on) {
+          c.style.position = 'sticky'; c.style.top = top + 'px';
+          c.style.zIndex = side ? '4' : '3';
+          if (!c.style.background && !c.style.backgroundColor) c.style.background = 'var(--surface)';
+        } else {
+          c.style.top = ''; c.style.zIndex = side ? '2' : '';
+          if (!side) c.style.position = '';
+        }
       });
-      top += tr.getBoundingClientRect().height;
     });
+    tb.setAttribute('data-u11stick', use === rows ? 'all' : 'head');
   } catch (e) {}
 }
+/* 画面の大きさ・向きが変わったら合わせ直す（1 日ずつ ↔ 期間の表が変わるときだけ描き直す。入力中は描き直さない） */
+(function(){
+  var t = 0;
+  function onR(){
+    clearTimeout(t);
+    t = setTimeout(function(){
+      try {
+        if (typeof curPage === 'undefined' || curPage !== 'tip' || typeof tipPeriodView === 'undefined' || tipPeriodView !== 'matrix') return;
+        var mc = document.getElementById('main-content'); if (!mc || !mc.querySelector('table.u11-tipm, .u11-tipday')) return;
+        var sp = (typeof u9Mode === 'function') && (u9Mode() === 'sp' || u11TipShort());
+        var ae = document.activeElement, typing = ae && mc.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName);
+        if (sp !== !!window._u11TipSpNow && !typing) { renderPage('tip'); return; }
+        u11TipStick();
+      } catch (e) {}
+    }, 150);
+  }
+  try { window.addEventListener('resize', onR, { passive:true }); window.addEventListener('orientationchange', onR, { passive:true }); } catch (e) {}
+})();
 
 /* ===== 4 シフト作成（スマホ：1 日ずつ） ===== */
 function u11ShDay(i){ window._u11ShDay = i; renderPage(curPage); }
