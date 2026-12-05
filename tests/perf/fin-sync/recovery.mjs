@@ -105,7 +105,7 @@ out.stages = stages;
   const ra = await send(c1, qa); const rb = await send(c2, qb);
   const now = await read(qa.keys);
   const lb = (await admin.query('select count(*)::int n from financial_web_private.ledger where request_id = $1', [qb.id])).rows[0].n;
-  check('R5 stale base is refused', ra.ok && !rb.ok && rb.code === '40001' && qa.keys.every(k => same(now[k].value, qa.writes[k])) && lb === 0, { a: ra.ok ? 'ok' : ra.code, b: rb.ok ? 'ok' : rb.code });
+  check('R5 stale base is refused', ra.ok && !rb.ok && ['40001', 'PT409'].includes(rb.code) && qa.keys.every(k => same(now[k].value, qa.writes[k])) && lb === 0, { a: ra.ok ? 'ok' : ra.code, b: rb.ok ? 'ok' : rb.code });
 }
 out.failed = bad;
 console.log(JSON.stringify(out, null, 1));
