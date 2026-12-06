@@ -162,7 +162,9 @@ test('② the meeting (keyKpiStats) reads the month targets: the source passes t
   assert.doesNotMatch(ks, /getStoreKpiTargets\(s\.id, ofst\)/);
   // the year table: Google uses the month target and the manual month average
   const ym = fnSrc('_meetYearMatrix');
-  assert.match(ym, /kk==='google'\)\{ try\{ var _gm=\(typeof grMonthOf==='function'\)\?grMonthOf\(sid, ym\):null; if\(_gm\) return _gm\.avg; return _k2Num\(\(getKpiManual\(sid, k2Period\(ym\)\)\|\|\{\}\)\.gAvg\)/);
+  // v1256：Google の実績は k2GoogleAct（自動 → KPI設定の手入力 gAvg → 会議の表の手入力）。カード・KPI設定と同じ
+  assert.match(ym, /kk==='google'\)\{ try\{ return k2GoogleAct\(sid, ym\)\.v; \}/);
+  assert.match(SRC, /if\(man!=null\) return set\(man, 'manual'/, 'the KPI settings hand entry (gAvg) is still used when there is no automatic month');
   assert.match(ym, /kk==='google'\)\{ try\{ return k2ExplicitTarget\(sid, ym, 'reviewScore'\)/);
   assert.match(ym, /var KEYS=ORDER\.filter\(function\(k\)\{ return onAt\(k, selYm\); \}\);/, 'v1184：年間の表の行は KPI設定の「使う」（Google も使うときだけ）');
   /* v1242：Google は別のカードをやめ、KPI設定の行（タイル・年間の表）に入る */
