@@ -8,7 +8,7 @@
 - ③ 退職手続き中 → 復職／休職：一覧の行・記録の画面の「復職・休職」。権限は「在籍に戻す」と同じ（CEO・GM・AM 担当店・経理・GM／CEO の人は GM／CEO）。同じ ID・復職＝在籍・休職＝休職・退職予定日を消す・記録は取消＋`resolution`（誰が・いつ・何に）・承認待ちは取り下げ・`approveItem` は記録が申請中のときだけ。退職まで進んだ人は auth-pin の restore（メールの認証）。途中で止まったら「変更が途中の人」→続ける。
 - ④ 月次締めチェックリスト：経理ホームのカード・前月の未完了の自動チェック（`ecDetClose`）を外した。`office_close` は残す。
 - 試験（合成データ）：`tests/daily-cleanup-v1257.test.mjs` 10/10・直した既存の試験 8 つ・関連の単体は通る（`perf-v1098` の 2 つ・`employee-resign-mutations` の 8 つは main でも落ちる）・Chromium `tests/e2e-v1257/v1257-check.mjs` 51/51・pageerror 0（PC 1440・スマホ 390・読み込み直し・別の端末・保存の失敗 2 通り）・static pass/1257。本番の画面・実機・本物のメールの認証は未確認。
-- 次：PR（#263 のあと）→ Codex のレビュー → Moto さんがマージ（SQL・関数なし）→ 端末を 1257 に。
+- PR #264（base main・#263 のあとにマージ）。次：Codex のレビュー → Moto さんがマージ（SQL・関数なし）→ 端末を 1257 に。
 
 ## 2026-12-05 v1256：会議 › KPI推移 › Googleレビュー の実績（Claude・ブランチ `claude/meeting-google-kpi`・main `6a7433f` の上・本番未反映）
 
