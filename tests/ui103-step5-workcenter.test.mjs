@@ -58,7 +58,9 @@ test('今日タブにあったものは、ほかのタブから開ける', () =>
   assert.match(note, /t\('チャット'/);
   assert.match(note, /chatWorkTab\(\)/);
   assert.match(SRC, /if \(page === 'chat' && navPageAllowed\('tasks'\)\)/);
-  assert.match(SRC, /children:\['tasks','lala'\]/);
+  assert.match(SRC, /children:\['tasks'\]\},   \/\* v1227：DM はワークセンターの「通知とチャット」 \/ v1257：LaLa オープン準備は外した \*\//);   // v1257（Moto さん 12/6 ②）
+  assert.doesNotMatch(SRC, /\{id:'lala',/);
+  assert.match(SRC, /lala:'tasks' \};/);
   assert.match(SRC, /\{id:'g_chat', label:'チャット', icon:'ti-messages', children:\['chat'\]\}/);
   assert.doesNotMatch(SRC, /children:\['tasks','chat'/);
 });

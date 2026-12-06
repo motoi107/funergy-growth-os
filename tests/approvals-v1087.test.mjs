@@ -466,17 +466,9 @@ test('after waiting for the cloud, the approval page is redrawn only if it is st
   assert.deepEqual(c.rendered, ['approval']);
 });
 
-test('monthly close: 在庫の締め opens inventory only for roles that can open it', () => {
-  const mk = role => {
-    const ctx = { curRole: role, done: {}, escapeHtml: s => String(s), progBar: () => '', ymLabelJP: y => y, getOfficeClose: () => ({}), navPageAllowed: p => role !== 'office_crew' };
-    vm.createContext(ctx);
-    vm.runInContext(objSrc('var OFFICE_CLOSE_ITEMS=[') + ';\nvar officeCloseMonth="2026-10";\n' + fnSrc('renderOfficeCloseCard'), ctx);
-    return vm.runInContext('renderOfficeCloseCard()', ctx);
-  };
-  assert.match(mk('office'), /在庫の締め[\s\S]*?go\('inventory'\)/);
-  assert.doesNotMatch(mk('office_crew'), /go\('inventory'\)/);
-  assert.match(mk('office_crew'), /在庫の締め/);
-  assert.match(mk('office_crew'), /go\('monthly'\)/);   // the other items keep their links
+test('monthly close: the checklist was removed in v1257 (Moto 12/6 ④); its records (office_close) are still synced', () => {
+  assert.doesNotMatch(SRC, /var OFFICE_CLOSE_ITEMS=|function renderOfficeCloseCard\(|function toggleOfficeClose\(|function ecDetClose\(/);
+  assert.match(SRC, /'lala_tasks','office_close'/);
 });
 
 test('approval center: a press reads the cloud first and stops if another device already decided', async () => {
@@ -1320,7 +1312,8 @@ test('④ the 食材管理「発注」 tab is gone; old links go to 棚卸し; i
   assert.doesNotMatch(SRC, /'経理 発注'/);
   assert.match(SRC, /var NAV_RETIRED = \{[^}]*\border:'inventory'[^}]*\}/);
   assert.match(SRC, /supply_order:'inventory'/);
-  assert.match(SRC, /\{id:'order',\s+label:'在庫の締め', page:'inventory'\}/);
+  // v1257（Moto さん 12/6 ④）：月次締めチェックリスト（「在庫の締め」の項目を含む）は外した
+  assert.doesNotMatch(SRC, /\{id:'order',\s+label:'在庫の締め'/);
   assert.match(SRC, /'orders_': \{ merge: mergeStampedList/);   // the records still merge per order
   assert.match(SRC, /'order_lists','order_templates'/);         // still synced
   // navResolvePage sends the old page to inventory, or home when inventory is not open to the role.

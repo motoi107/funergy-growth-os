@@ -233,6 +233,29 @@ export function createMock(data) {
     if (opts.bcReal && name === 'bonus-close') return bonusClose(body, headers);
     if (opts.ssReal && name === 'secure-state') return secureState(body);
     if (opts.ssReal && name === 'work-requests' && p.action === 'whoami') { const me = whoami(p.pin_session); return me ? json(200, { me, live: false, fn: 3 }) : json(401, { error: 'unauthorized' }); }
+    // v1257：「在籍に戻す」（auth-pin の restore）は本番の employee_restore と同じことをする（合成データだけ）：
+    // 退職・停止の人を在籍に（退職日を消す・OS 無効を外す・版を進める）、keepOffboard でなければ、その人の退職記録（offboardings）を取消に
+    if (name === 'auth-pin' && p.action === 'restore') {
+      const e = T.employees.find(x => String(x.id) === String(p.emp));
+      if (!e) return json(200, { ok: false, error: 'not_found' });
+      const d = e.data || (e.data = {});
+      const at = new Date().toISOString(), blocked = (d.status || e.status) === '退職' || d.osDisabled === true;
+      if (blocked) {
+        Object.assign(d, { status: '在籍', resignDate: '', osDisabled: false, _stV: (Number(d._stV) || 0) + 1, _stBy: 'mock-restore' });
+        if (!p.keepOffboard) Object.assign(d, { _restoreAt: at, _restoreBy: 'mock-restore' });
+        if ('status' in e) e.status = '在籍';
+      }
+      if (!p.keepOffboard) {
+        for (const r of T.app_state) {
+          if (!(r.key === 'offboardings' || /^spl_offboardings_/.test(r.key)) || !Array.isArray(r.value)) continue;
+          let hit = false;
+          r.value = r.value.map(x => (x && x.empId === String(p.emp) && x.status !== '取消' && !x._deleted) ? (hit = true, Object.assign({}, x, { status: '取消', _stAt: at, _stBy: 'mock-restore', _mut: Date.now() })) : x);
+          if (hit) r.updated_at = nowTs();
+        }
+      }
+      ss.restores = (ss.restores || 0) + 1;
+      return json(200, { ok: true, already: !blocked, data: d, state: { found: true, blocked: false, pin: 'open', manager: 'n/a' } });
+    }
     switch (name) {
       case 'auth-pin': return p.action === 'verify' ? (String(p.pin) === '9999' ? json(200, { ok: false }) : json(200, { ok: true, token: opts.ssReal && p.scope === 'staff' && p.emp ? 'perf-session:' + p.emp : 'perf-session' })) : json(200, { ok: true });   // v1127：9999 は「違う PIN」
       case 'emp-private': return json(200, { ok: true, private: {} });

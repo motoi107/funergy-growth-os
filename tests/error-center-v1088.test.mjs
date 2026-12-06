@@ -47,7 +47,7 @@ function varSrc(name) { const m = new RegExp('^var ' + name + '\\b[^\\n]*$', 'm'
 function bodyOf(name) { const i = SRC.search(new RegExp('^(async )?function ' + name + '\\(', 'm')); if (i < 0) throw new Error('not found: ' + name); return SRC.slice(i, SRC.indexOf('\n}', i) + 2); }
 const has = name => new RegExp('^(async )?function ' + name + '\\(', 'm').test(SRC);
 
-const EC = ['cashTipValueOk', 'cashTipInvalid', 'ecLogCashTipUnset', '_ecYmd', '_ecRecentDates', '_ecClosedDates', '_ecEmpAlive', 'ecDetEmpMaster', 'ecDetCashTip', 'ecDetClock', 'ecDetOnboard', 'ecDetClose',
+const EC = ['cashTipValueOk', 'cashTipInvalid', 'ecLogCashTipUnset', '_ecYmd', '_ecRecentDates', '_ecClosedDates', '_ecEmpAlive', 'ecDetEmpMaster', 'ecDetCashTip', 'ecDetClock', 'ecDetOnboard',
   'ecDetInventory', 'ecDetOverwork', '_ecNorm', 'ecCollect', 'ecWhyLabel', 'ecCanView', 'ecCanResolve', 'ecResAll', '_ecResLive', 'ecResOf', 'ecOpenIssues',
   '_ecResSave', 'ecPullLatest', '_ecOnPage', '_ecRerender', 'ecAutoPull', 'ecSetSort', 'ecSetStore', 'ecSetCat', '_ecStoreName', '_ecStoresOf',
   '_ecDateLabel', '_ecAtLabel', '_ecMeta', '_ecStoreRank', 'ecSortIssues', 'ecFilterIssues', '_ecBarHtml', '_ecHeadRow', '_ecSevBadge', '_ecCells',
@@ -128,7 +128,8 @@ test('every detector gives each issue a key, a fingerprint, its store and date',
   assert.equal(by('emp|resign|e3').fp, '2026-10-01|在籍');
   assert.equal(by('emp|dob|e2').store, 'F02');
   assert.equal(by('ob|ob1').fp, '提出完了'); assert.equal(by('ob|ob1').store, 'F02');
-  assert.ok(by('close|2026-09')); assert.equal(by('close|2026-09').store, '');
+  assert.equal(by('close|2026-09'), undefined, 'v1257（Moto さん 12/6 ④）：月次締めチェックリストを外したので、前月の締めの自動チェックも出ない');
+  assert.ok(!all.some(x => x.cat === '月次締め'));
   const inv = by('inv|F01|m|i1'); assert.ok(inv); assert.equal(inv.fp, '2026-09|-1|10|-11'); assert.equal(inv.date, '2026-09-01');
   // Duplicate names: the fingerprint is the count (a third person with the same name shows again).
   const dup = app({ fns: [] });
@@ -256,6 +257,8 @@ test('clearing: only CEO / GM / accounting / office crew; no "not applicable" fo
     assert.equal(c.S.ec_resolutions, undefined, role + ' cannot save');
   }
   const c = app({ role: 'gm', user: 'Moto' });
+  // v1257：前は前月の月次締め（店の無い不備）で確かめていた。月次締めチェックリストを外したので、店の無い不備を 1 つ足して同じことを確かめる
+  run(c, 'EC_DETECTORS.push(function(){ return [{ sev:"mid", cat:"従業員", title:"store-less issue", detail:"x", key:"close|2026-09", fp:"", store:"" }]; })');
   run(c, 'renderErrorCenter(true)');
   const i = plain(run(c, '_ecShown')).findIndex(x => x.key === 'close|2026-09');
   run(c, 'ecOpenResolve(' + i + ')');

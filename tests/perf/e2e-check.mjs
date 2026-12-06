@@ -137,21 +137,13 @@ console.log('cloud changes', JSON.stringify(changes));
   });
   ok('F どのページも読むだけの写し（Invoice・立替）を書き換えない', Object.values(roF.out).every(x => x.same), roF);
 
-  // H) LaLa のページにいるあいだ、取り直し → 描き直し → 始め直し…が続かない（v1097 まで：10 秒で約 165 回の取り直しと 181 本の接続）
-  await a.page.evaluate(() => go('lala')); await sleep(1500);
-  await ctl('/__log?reset'); await sleep(6000);
-  const LH = (await ctl('/__log')).log;
-  const hReq = LH.filter(e => /app_state/.test(e.p)).length, hWs = LH.filter(e => /realtime/.test(e.p)).length;
-  await a.page.evaluate(() => go('dashboard')); await sleep(300);
-  ok('H LaLa のページに 6 秒いても、取り直しと接続が続かない', hReq <= 3 && hWs <= 2, { appState: hReq, websocket: hWs });
-  const hOff = await a.page.evaluate(() => ({ timer: !!_lalaPollTimer, channel: !!_lalaRtChannel }));
-  ok('H 離れたら LaLa の見張り（タイマー・購読）が止まる', !hOff.timer && !hOff.channel, hOff);
+  // H) v1257（Moto さん 12/6 ②）：LaLa オープン準備のタブは外した。古い行き先（go('lala')）は今の画面へ寄り、見張り（取り直し・購読）は始まらない
   await ctl('/__log?reset');
   await a.page.evaluate(() => go('lala')); await sleep(1500);
-  const hOn = await a.page.evaluate(() => ({ timer: !!_lalaPollTimer, channel: !!_lalaRtChannel }));
+  const hOn = await a.page.evaluate(() => ({ page: curPage, timer: !!_lalaPollTimer, channel: !!_lalaRtChannel }));
   const hPull = (await ctl('/__log')).log.filter(e => /key=eq\.lala_tasks/.test(decodeURIComponent(e.p))).length;
   await a.page.evaluate(() => go('dashboard')); await sleep(300);
-  ok('H もう一度開くと始め直し、すぐ取り直す', hOn.timer && hOn.channel && hPull >= 1, Object.assign(hOn, { pulls: hPull }));
+  ok('H 古い LaLa の行き先は今の画面へ寄り、見張りは始まらない', hOn.page !== 'lala' && !hOn.timer && !hOn.channel && hPull === 0, Object.assign(hOn, { pulls: hPull }));
   ok('ページの例外なし（2 回目）', a.errors.length === 0, a.errors.slice(0, 3));
   await a.ctx.close();
   const ka = Object.keys(stateA).sort(), kb = Object.keys(stateB).sort();
