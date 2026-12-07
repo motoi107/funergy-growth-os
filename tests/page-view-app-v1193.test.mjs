@@ -118,7 +118,8 @@ test('the initial document is today\'s view for every column (with per-grade hid
   const GH = { G1: ['tiprate'], G2: ['tasks', 'hiring'], G3: ['labor'], G4: [], G5: ['purchase'], G6: [], _v1084: true };
   const doc = initialDoc(GH);
   const ACCT_NEW = run(app('e11'), 'FUNERGY_PV.ACCT_NEW');
-  assert.equal(ACCT_NEW.length, 16);
+  assert.equal(ACCT_NEW.length, 15);   // v1257（Moto さん 12/6 ②）：LaLa オープン準備（lala）を外したので 16 → 15
+  assert.ok(!ACCT_NEW.includes('lala'));
   for (const [id, col] of Object.entries(EMP_COL)) {
     if (col === 'g1' || col === 'acct') continue;
     const today = new Set(flatNav(app(id, { gh: GH })));

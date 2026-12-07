@@ -490,7 +490,7 @@ test('the app keeps chat off the device and is wired into the navigation, logout
   assert.deepEqual([...code.matchAll(/uiSave\(\{ (\w+):/g)].map(m => m[1]).sort(), ['geo', 'geo', 'pinned'], 'only the panel place and the pin');
   assert.match(html, /\{id:'chat',\s+label:'DM・チャット', icon:'ti-messages',\s+roles:\['ceo','gm','office','am','sl','crew','office_crew','chef'\]\}/);
   assert.match(html, /\{id:'g_chat', label:'チャット', icon:'ti-messages', children:\['chat'\]\}/, 'G1 (crew) menu');
-  assert.match(html, /children:\['tasks','lala'\]\},   \/\* v1227：DM はワークセンターの「通知とチャット」 \*\//);
+  assert.match(html, /children:\['tasks'\]\},   \/\* v1227：DM はワークセンターの「通知とチャット」 \/ v1257：LaLa オープン準備は外した \*\//);   // v1257（Moto さん 12/6 ②）
   assert.equal(html.split("case 'chat':         el.innerHTML = (typeof renderChatPage==='function') ? renderChatPage() : ''; break;").length - 1, 2, 'both renderPage copies');
   assert.equal(html.split("if(typeof chatReset==='function') chatReset();").length - 1, 2, 'both logout copies');
   assert.match(html, /if\(typeof chatStart==='function'\) chatStart\(\); \}, 3000\)/);

@@ -29,17 +29,18 @@ test('版は 1228 以上で揃っている', () => {
   assert.match(SW, new RegExp("const SW_BUILD = '" + v + "'"));
 });
 
-test('経理ホームはあなたの作業が先、締め・出力・取り込み、本日の勤怠は右', () => {
+test('経理ホームはあなたの作業が先、出力・取り込み、本日の勤怠は右（v1257：月次締めチェックリストは外した）', () => {
   const d = grab('function renderOfficeDash(inCenter)');
   const iWork = d.indexOf('あなたの作業');
-  const iGrp = d.indexOf('締め・出力・取り込み');
+  const iGrp = d.indexOf('出力・取り込み・採用事務');
   const iClock = d.indexOf('本日の勤怠');
   assert.ok(iWork > 0 && iGrp > iWork && iClock > iGrp);
   assert.match(d, /if \(inCenter\)/);
   assert.match(d, /setOfficeMgrTab\('report'\)/);
   assert.match(d, /invInGoIntake\(\)/);
   assert.match(d, /officeClockCard\(\)/);
-  assert.match(d, /renderOfficeCloseCard\(\)/);
+  assert.doesNotMatch(d, /renderOfficeCloseCard\(|締め・出力/);   // v1257（Moto さん 12/6 ④）
+  assert.doesNotMatch(SRC, /function renderOfficeCloseCard\(|var OFFICE_CLOSE_ITEMS|function toggleOfficeClose\(/);
 });
 
 test('今の 10 個の中タブは、種類か過去の記録から同じ関数で開ける', () => {

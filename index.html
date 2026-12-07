@@ -741,13 +741,24 @@ body.shift-wide .main { max-width:1900px; }
 .bud-dk.watch{color:#A16207}
 .bud-day-split{display:flex;gap:12px;align-items:flex-start}
 .bud-day-main{flex:1;min-width:0}
-.bud-day-side{width:280px;flex-shrink:0;position:sticky;top:calc(var(--stk, 52px) + 12px)}
+/* v1257（Moto さん 12/6 ①）：日の詳細は、日を選んだときだけ出す（選ぶ前は表が幅いっぱい）。閉じると元の一覧 */
+.bud-day-side{width:300px;flex-shrink:0;max-height:calc(100vh - var(--stk, 52px) - 24px);overflow:auto;z-index:5;position:sticky;top:calc(var(--stk, 52px) + 12px)}
+.bud-day-side>.card{margin-bottom:0}
+.bud-dd-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.bud-dd-h .card-title{margin:0;flex:1}
+.bud-dd-x{flex-shrink:0;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.bud-dd-day{font-weight:800;font-size:15px;margin-bottom:8px}
+.bud-dd-g{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:12px;align-items:baseline}
+.bud-dd-g>dt{color:var(--muted);font-weight:600}
+.bud-dd-g>dd{margin:0;font-weight:700;text-align:right}
+.bud-dd-sec{font-size:12px;line-height:1.6;margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}
+.bud-dd-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .bud-day-on td{outline:2px solid var(--accent);outline-offset:-2px}
 .bud-dl-sum{margin:0 0 8px;border:1px solid var(--border);border-radius:12px;overflow:auto}
 .card.bud-dl:not([data-ld]) .bud-ld{display:none}
 .bud-ld-box{margin-top:10px}
 .bud-ld-box>summary{cursor:pointer;font-weight:700;font-size:13px;padding:8px 2px}
-@media (max-width:900px){ .bud-day-split{flex-direction:column} .bud-day-side{width:100%;position:static} }
+@media (max-width:900px){ .bud-day-split{display:block} .bud-day-side{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom, 0px));width:auto;max-height:55vh;z-index:320;border-radius:16px;box-shadow:0 -10px 32px rgba(40,25,10,.22)} .bud-day-side>.card{border-radius:16px} }
 .card.bud-dl > table > thead > tr > th:first-child,
 .card.bud-dl > table > tbody > tr > td:first-child{position:sticky;left:0;z-index:2;background:var(--surface)}
 .card.bud-dl > table > thead > tr > th:first-child{z-index:4}
@@ -8437,7 +8448,8 @@ const NAV_ITEMS = [
   {id:'tasks',       label:'ワークセンター', icon:'ti-layout-kanban', roles:['ceo','gm','office','am','sl','office_crew','chef']},
   /* v1156：DM・グループ・申請のチャット（UI案69 の 3A：全スタッフ）。G1（crew）も開ける。だれが読める・書けるかはサーバーが決める。店のタブレットは使えない */
   {id:'chat',        label:'DM・チャット', icon:'ti-messages',   roles:['ceo','gm','office','am','sl','crew','office_crew','chef']},
-  {id:'lala',        label:'LaLa オープン準備', icon:'ti-sparkles',      roles:['ceo','gm','office','am','sl','chef','office_crew']},
+  /* v1257（Moto さん 12/6 ②）：「LaLa オープン準備」（id:'lala'）のタブは外した。古い行き先は NAV_RETIRED でワークセンターへ。
+     LaLa の店の情報・営業のデータ・準備の記録（lala_tasks）はそのまま */
   {id:'biz_guide',   label:'業務ガイド',    icon:'ti-book-2',           roles:['ceo','gm','office','am','sl','office_crew']},
   {id:'required',    label:'必須チェック',    icon:'ti-alert-circle',     roles:['ceo','gm','office','am','sl','chef']},
   {id:'cc_plan',     label:'月間行動計画', icon:'ti-clipboard-check',  roles:['ceo','gm','chef']},   /* v767 */
@@ -8499,7 +8511,7 @@ const MENU_GROUPS = [
     /* v1196（UI案96 の 5B・Moto 11/18）：月間行動計画（cc_plan）は予実の中タブ。開ける人は今のまま（NAV_ITEMS の roles＝CEO・GM・Head Chef） */
     children:['budget','mid_review','meeting','labor','purchase','kpi_master','cc_plan']},
   {id:'g_tasks', label:'ワークセンター', icon:'ti-layout-kanban', roles:['ceo','gm','office','am','sl'],
-    children:['tasks','lala']},   /* v1227：DM はワークセンターの「通知とチャット」 */
+    children:['tasks']},   /* v1227：DM はワークセンターの「通知とチャット」 / v1257：LaLa オープン準備は外した */
   {id:'g_hr', label:'人材管理', icon:'ti-users', roles:['ceo','gm','office','am','sl'],
     /* v891: mileage を追加。NAV_ITEMS の roles には全役職が書いてあったのに、
       children に載せているのが ACCT_GROUPS だけだったため、経理以外の誰の画面にも
@@ -8576,7 +8588,7 @@ const CHEF_GROUPS = [
   {id:'gc_budget', label:'予実', icon:'ti-chart-bar',
     children:['budget','mid_review','meeting','labor','purchase','kpi_master']},   /* v1072: 中間レビュー（Head Chef・Corporate Chef） / v1084: 会議・仕入れ */
   {id:'gc_tasks', label:'ワークセンター', icon:'ti-layout-kanban',
-    children:['tasks','lala']},   /* v1227：DM はワークセンターの「通知とチャット」 */
+    children:['tasks']},   /* v1227：DM はワークセンターの「通知とチャット」 / v1257：LaLa オープン準備は外した */
   {id:'gc_food', label:'食材管理', icon:'ti-tools-kitchen-2',
     children:['menu','recipe','ingredient_master','ing_transfer','vendor_master',
               'inventory','purchase_detail','invoice']},   /* v1084: 日次食材差異・備品発注は廃止 / v1087: 発注も廃止 */
@@ -8891,7 +8903,8 @@ function navAcctLanding(){
    ・原価率(FC)→仕入れ、日次食材差異→棚卸し、備品発注→発注、管理統括→ワークセンター、対応依頼→マイページ。
    ・v1087: 発注（食材管理）も廃止（Moto 10/16 ④）→棚卸し。備品発注も棚卸しへ（前は発注へ寄せていた）。
      寄せ先を開けない役職なら、その人のホーム。寄せることで見える人は増えない。 */
-var NAV_RETIRED = { foodcost:'purchase', fv_variance:'inventory', supply_order:'inventory', order:'inventory', mgmt_ctrl:'tasks', mc_requests:'mypage', profile:'mypage' };   /* v1191：profile は中身が無かった */
+var NAV_RETIRED = { foodcost:'purchase', fv_variance:'inventory', supply_order:'inventory', order:'inventory', mgmt_ctrl:'tasks', mc_requests:'mypage', profile:'mypage', lala:'tasks' };   /* v1257：lala（LaLa オープン準備）はワークセンターへ（開けない役職はその人のホーム） */
+/* v1191：profile は中身が無かった */
 function navResolvePage(page){
   /* v1216（A-2-3）：旧の OJT・成長管理は止めた。OJTマップ（廃止）・OJT管理・成長管理への古い行き先（通知・お気に入り・ブックマーク）はキャリア・育成へ。
      旧の OJT管理・成長管理は「過去の記録」から押したときだけ読むだけで開く（crOpenOldPage）。保存は crFrozen で止める */
@@ -41933,7 +41946,17 @@ function yoyAllCard(stores, ym){
 var _budNeedOnly = false, _budLdOpen = false, _budDayPick = '';
 function budNeedToggle(){ _budNeedOnly=!_budNeedOnly; renderPage('budget'); }
 function budLdToggle(){ _budLdOpen=!_budLdOpen; renderPage('budget'); }
-function budPickDay(iso){ _budDayPick = (_budDayPick===iso)?'':iso; renderPage('budget'); }
+function budPickDay(iso){ _budDayPick = (_budDayPick===iso)?'':iso; renderPage('budget'); if(_budDayPick && typeof setTimeout==='function') setTimeout(_budDayKeepRow, 30); }
+/* v1257 ①：スマホは日の詳細を下から出すので、選んだ行を上のほう（見出しの下）へ送る（詳細に隠れない） */
+function _budDayKeepRow(){
+  try{
+    if(!(window.matchMedia && window.matchMedia('(max-width:900px)').matches)) return;
+    var tr=document.querySelector('.card.bud-dl tr.bud-day-on'); if(!tr) return;
+    var stk=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stk'))||52, top=tr.getBoundingClientRect().top, want=stk+72;
+    if(Math.abs(top-want)>8) window.scrollBy(0, top-want);
+  }catch(e){}
+}
+function budDayClose(){ if(!_budDayPick) return; _budDayPick=''; renderPage('budget'); }
 function budGuestPacePlan(monthGuests, dayBudgets, today){
   if(monthGuests==null || !(Number(monthGuests)>0)) return { plan:null, share:null, mid:false, full:false };
   var all=0, to=0, monthOver=true;
@@ -42051,15 +42074,50 @@ function budCheckBar(c){
     +'<button type="button" class="btn btn-sm '+(_budNeedOnly?'btn-primary':'btn-secondary')+'" onclick="budNeedToggle()">'+t('要確認の日だけ','Only days to check')+'</button>'
     +'<span class="bud-ck off">'+t('定休は数えません','Closed days are not counted')+'</span></div>';
 }
-function budDayPanel(scan){
-  var iso=_budDayPick, kind=(scan&&iso&&scan.kinds)?(scan.kinds[iso]||''):'';
-  var w=kind?budDayWhy(kind):null;
-  var h='<aside class="bud-day-side"><div class="card"><div class="card-title">'+t('日の詳細','Day detail')+'</div>';
-  if(!w) h+='<div style="font-size:12px;color:var(--muted);line-height:1.6">'+t('日を押すと、理由と確かめることを出します。','Tap a day for the reason and what to check.')+'</div>';
-  else h+='<div style="font-weight:800;margin-bottom:6px">'+escapeHtml(iso)+' '+budDayMark(kind)+'</div>'
-    +'<div style="font-size:12px;line-height:1.6"><b>'+t('理由','Reason')+'</b><br>'+w.why+'</div>'
-    +'<div style="font-size:12px;line-height:1.6;margin-top:8px"><b>'+t('確かめること','What to check')+'</b><br>'+w.check+'</div>';
-  return h+'</div></aside>';
+/* v1257（Moto さん 12/6 ①）：日を選んだときだけ出す。選ぶ前の案内カード・空き列は出さない。× で閉じると元の一覧（表は幅いっぱい）。
+   x：その日の行と同じ数（renderBudgetDaily が選んだ日の分だけ集める）。計算・保存は変えない */
+function budDayPanel(scan, x){
+  if(!x) return '';
+  var iso=x.date, kind=(scan&&scan.kinds)?(scan.kinds[iso]||''):'';
+  var w=budDayWhy(kind);
+  var dash='<span style="color:var(--muted);font-weight:400">—</span>';
+  var row=function(lab, val){ return '<dt>'+lab+'</dt><dd>'+val+'</dd>'; };
+  var guest=(x.gv && x.gv.total!=null) ? (Number(x.gv.total)||0).toLocaleString() : null;
+  var ppa=(guest!=null && x.hasAct && Number(x.gv.total)>0) ? fmtUSD2(x.act/Number(x.gv.total)) : null;
+  var rateTag=(x.rate!=null) ? ' <span class="tag '+(x.rate>=100?'tag-green':x.rate>=90?'tag-yellow':'tag-red')+'" style="font-size:9px">'+x.rate+'%</span>' : '';
+  var g='<dl class="bud-dd-g">'
+    + row(t('予算','Budget'), fmtUSD2(x.bud))
+    + row(t('実績','Actual'), (x.hasAct ? fmtUSD2(x.act) : dash)+rateTag)
+    + row(t('累計達成率','Cum. achievement'), x.cumRate+'%')
+    + (x.isAgg ? '' : row(escapeHtml(x.guestLabel||t('客数','Guests')), guest!=null ? guest : dash))
+    + (x.isAgg ? '' : row(t('客単価','Avg. check'), ppa!=null ? ppa : dash))
+    + (x.isAgg ? '' : row(t('チップ率','Tip %'), x.tipRate!=null ? x.tipRate.toFixed(1)+'%' : dash))
+    + row(t('労働 h','Labor h'), x.laborH>0 ? x.laborH.toFixed(1) : dash)
+    + row(t('人件費','Labor $'), x.laborCost>0 ? fmtUSD2(x.laborCost) : dash)
+    + row(t('人件費率','Labor %'), x.laborRate!=null ? x.laborRate.toFixed(1)+'%' : dash)
+    + (x.isAgg || !x.evCount ? '' : row(t('イベント出店','Pop-up'), fmtUSD2(x.evSales)+'<div style="font-size:10px;color:var(--muted);font-weight:400">'+escapeHtml(x.evLabel)+'</div>'))
+    + '</dl>';
+  var notes=[];
+  if(!x.isAgg && x.weather) notes.push(t('天気','Weather')+' '+weatherIcon(x.weather));
+  if(x.hol) notes.push(escapeHtml(x.hol));
+  if(x.memo) notes.push(t('メモ','Memo')+'：'+escapeHtml(x.memo));
+  if(x.manBy) notes.push(t('手入力','Manual')+'：'+escapeHtml(x.manBy));
+  var btns='';
+  if(!x.isAgg && x.canEdit && x.storeId){
+    btns='<div class="bud-dd-btns">'
+      +'<button type="button" class="btn btn-secondary btn-sm" onclick="openDailyActualModal(\''+x.storeId+'\',\''+iso+'\',\''+x.dow+'\')"><i class="ti ti-edit"></i> '+t('この日の実績を直す','Edit this day')+'</button>'
+      +'<button type="button" class="btn btn-secondary btn-sm" onclick="openDayMemo(\''+x.storeId+'\',\''+iso+'\',\''+x.dow+'\')"><i class="ti ti-note"></i> '+t('メモ','Memo')+'</button></div>';
+  }
+  return '<aside class="bud-day-side" data-bud-day="'+escapeHtml(iso)+'" role="dialog" aria-label="'+t('日の詳細','Day detail')+'"><div class="card">'
+    +'<div class="bud-dd-h"><div class="card-title"><i class="ti ti-calendar-event" style="color:var(--accent)"></i> '+t('日の詳細','Day detail')+'</div>'
+    +'<button type="button" class="btn btn-secondary btn-sm bud-dd-x" onclick="budDayClose()" title="'+t('閉じる（一覧に戻る）','Close (back to the list)')+'"><i class="ti ti-x"></i> '+t('閉じる','Close')+'</button></div>'
+    +'<div class="bud-dd-day">'+escapeHtml(x.label)+' '+budDayMark(kind)+'</div>'
+    + g
+    + (notes.length ? '<div class="bud-dd-sec">'+notes.join('<br>')+'</div>' : '')
+    +'<div class="bud-dd-sec"><b>'+t('理由','Reason')+'</b><br>'+w.why+'</div>'
+    +'<div class="bud-dd-sec" style="border-top:0;padding-top:0;margin-top:6px"><b>'+t('確かめること','What to check')+'</b><br>'+w.check+'</div>'
+    + btns
+    +'</div></aside>';
 }
 
 function renderBudgetDaily() {
@@ -42241,7 +42299,7 @@ function renderBudgetDaily() {
       <th>${t('日','Day')}</th>${isAgg?'':'<th class="d-wx">'+t('天気','Wx')+'</th><th class="d-wx">'+t('イベント','Event')+'</th>'}<th>${t('予算','Budget')}</th><th>${t('実績','Actual')}</th>${isAgg?'':'<th style="color:var(--accent2)">'+t('イベント出店','Pop-up')+'</th>'}${isAgg?'':'<th class="bud-ld">'+t('L売上','L Sales')+'</th><th class="bud-ld">'+t('D売上','D Sales')+'</th><th>'+guestLabel+'</th>'}${showRR?'<th>'+t('リピート率','Repeat %')+'<div style="font-size:9px;color:var(--tm);font-weight:500">'+t('1日／L・D','Day / L·D')+'</div></th>':''}<th>${t('達成','Ach.')}</th><th>${t('累計達成','Cum. Ach.')}</th>${isAgg?'':'<th>'+t('チップ率','Tip %')+'<div style="font-size:9px;color:var(--tm);font-weight:500">'+t('1日／L・D','Day / L·D')+'</div></th>'}<th>${t('労働h','Labor h')}<div style="font-size:9px;color:var(--tm);font-weight:500">${t('1日／L・D','Day / L·D')}</div></th><th>${t('人件費','Labor $')}</th><th>${t('人件費率*','Labor %*')}<div style="font-size:9px;color:var(--tm);font-weight:500">${t('1日／L・D','Day / L·D')}</div></th>${(!isAgg&&canEdit)?'<th></th>':''}
     </tr></thead><tbody>`;
 
-  var cumB=0, cumA=0;
+  var cumB=0, cumA=0, _dayInfo=null;
   /* v1177（UI案85-1A）：今月（_dOff===0）だけ、まだ来ていない日をたたむ。過去の月・先の月は全部の日を出す */
   var _futFold = (_dOff===0) && days.some(function(dd){ return dd.date>todayStr; });
   var _futOpen = _futFold && budFutIsOpen(), _futRows = '', _futBud = 0, _futN = 0, _futFrom = null, _futTo = null;
@@ -42313,6 +42371,9 @@ function renderBudgetDaily() {
     var _isFut = _futFold && d.date>todayStr;   /* v1177（UI案85-1A）：今月のまだ来ていない日（明日から先・ハワイ時間） */
     var _kind = (_budScan && _budScan.kinds[d.date]) || '';
     var _skipRow = _budNeedOnly && !budIsCheck(_kind);
+    if (_budDayPick===d.date) _dayInfo = { date:d.date, dow:d.dow, label:t((Number(d.date.slice(5,7)))+'月'+d.day+'日（'+d.dow+'）', d.date), bud:dayBud, act:dayAct, hasAct:hasAct, rate:rate, cumRate:cumRate,
+      gv:gv, guestLabel:guestLabel, tipRate:tipRate, laborH:dayLaborH, laborCost:dayLaborCost, laborRate:dayLaborRate, weather:weather, hol:dayHol, memo:dayMemo, manBy:_manBy,
+      evCount:dayEv.count, evSales:dayEv.sum.sales, evLabel:dayEv.label, isAgg:isAgg, canEdit:canEdit, storeId:(!isAgg && scopeStores[0]) ? scopeStores[0].id : '' };   /* v1257 ①：日の詳細 */
     var _rowH = `<tr style="${rowBg}" class="${(_isFut?'bud-fut ':'')+(_budDayPick===d.date?'bud-day-on':'')}"${_isFut&&!_futOpen?' hidden':''}>
       <td style="white-space:nowrap;cursor:pointer" onclick="budPickDay('${d.date}')">${d.day}<span style="color:${isWeekend?'var(--red)':'var(--muted)'};font-size:10px">(${d.dow})</span>${budDayMark(_kind)}</td>
       ${isAgg?'':`<td class="d-wx" style="font-size:14px">${weatherIcon(weather)}</td><td class="d-wx" style="font-size:10px;color:var(--muted);min-width:92px;max-width:140px;cursor:${canEdit?'pointer':'default'}"${canEdit?` onclick="openDayMemo('${scopeStores[0].id}','${d.date}','${d.dow}')" title="${t('タップでメモ編集','Tap to edit memo')}"`:''}>${dayHol?`<span style="color:var(--accent);font-weight:600">${dayHol}</span>`:''}${(dayHol&&dayMemo)?'<br>':''}${dayMemo?escapeHtml(dayMemo):''}${(!dayHol&&!dayMemo)?(canEdit?'<span style="opacity:.4">'+t('＋メモ','+Memo')+'</span>':'-'):''}</td>`}
@@ -42356,7 +42417,8 @@ function renderBudgetDaily() {
      L/D の振り分けは hyper-worker v1032 が行う（0時を過ぎた会計＝その営業日のディナー）。 */
   html += `<p style="font-size:11px;color:var(--muted);margin-top:4px">${t('* 1日＝Toast の営業日（締め時刻で区切ります）。0時を過ぎた会計は、前の日の営業日のディナーに入ります。','* One day = Toast business day (split at the closeout time). Checks after midnight count toward the previous business day, as dinner.')}</p>`;
   if (isAgg) html += `<p style="font-size:11px;color:var(--muted);margin-top:6px">${t('集計ビューでは天気・イベントは各店ビューで確認・入力できます','In aggregate view, weather/events are viewed and entered per store')}</p>`;
-  html += '</div></div>'+budDayPanel(_budScan)+'</div>';
+  if (_budDayPick && !_dayInfo) _budDayPick = '';   /* v1257 ①：月・店を変えて、選んだ日がこの一覧に無い：閉じる */
+  html += '</div></div>'+budDayPanel(_budScan, _dayInfo)+'</div>';
   /* v1023: イベント出店（明細）。店舗売上とは別枠。 */
   html += eventListCard(scopeStores, days, canEdit, isAgg);
   /* v1046→v1047: ランチ・ディナーのまとめ（UI案32-1）。ページのいちばん下（Motoさんの依頼 10/5「日次進捗のランチディナーまとめはページ下部に」）。
@@ -42390,7 +42452,9 @@ function budDlFit(){
         var off = (td.getBoundingClientRect().left - cr.left) / k + c.scrollLeft + (parseFloat(getComputedStyle(td).paddingLeft) || 0);
         fi.style.maxWidth = Math.max(160, Math.floor(c.clientWidth - Math.max(12, off) - 12)) + 'px';
       }
-      if (window.matchMedia && window.matchMedia('(min-width:1024px)').matches && tb.scrollWidth <= c.clientWidth + 1) c.setAttribute('data-fits','');
+      /* v1257 ①：表の中身がはみ出していないか（カードの scrollWidth）も見る。日の詳細を開いて一覧が狭くなったとき、
+         表の幅だけを見ると「入る」と決めて overflow を外し、右の列がカードの外（日の詳細の下）へはみ出していた */
+      if (window.matchMedia && window.matchMedia('(min-width:1024px)').matches && tb.scrollWidth <= c.clientWidth + 1 && c.scrollWidth <= c.clientWidth + 1) c.setAttribute('data-fits','');
     });
   }catch(e){}
 }
@@ -52317,7 +52381,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1256';
+const APP_VERSION = '1257';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -67041,7 +67105,7 @@ function renderStaffMaster() {
   }
 
   var html = `<div class="section-header">
-    <div><div class="section-title">従業員マスター</div><div class="section-sub">在籍 ${active.length}名 / 退職 ${resigned.length}名${empStoreFilter!=='all'||empSearchQ?' · 該当 '+list.length+'名':''}</div></div>
+    <div><div class="section-title">従業員マスター</div><div class="section-sub">在籍 ${active.length}名${(function(){ var _lv=active.filter(function(e){ return e.status==='休職'; }).length; return _lv?'（うち休職 '+_lv+'名）':''; })()} / 退職 ${resigned.length}名${empStoreFilter!=='all'||empSearchQ?' · 該当 '+list.length+'名':''}</div></div>
     <div style="display:flex;gap:6px">
       ${canViewPins()?`<button class="btn btn-secondary btn-sm" onclick="openPinListModal()"><i class="ti ti-lock"></i> PIN一覧</button>`:''}
       ${(curRole==='gm')?`<button class="btn btn-secondary btn-sm" onclick="FUNERGY_PK.admin()"><i class="ti ti-fingerprint"></i> ${t('ログインの方式','Login method')}</button>`:''}
@@ -67840,6 +67904,7 @@ function openOffboardingModal(obId){
     +'<div style="font-size:11px;color:var(--muted);margin-top:2px">'+escapeHtml(storeName)+(o.title?' · '+escapeHtml(o.title):'')+' · 区分：'+escapeHtml(o.reason)+' · 最終出勤：'+escapeHtml(o.lastWorkDate||'-')+'</div>'
     +(o.reasonNote?'<div style="font-size:11px;color:var(--muted);margin-top:3px">メモ：'+escapeHtml(o.reasonNote)+'</div>':'')
     +(o.initiatedBy?'<div style="font-size:10px;color:var(--muted);margin-top:2px">起票：'+escapeHtml(o.initiatedBy)+(o.approvedBy?' / 承認：'+escapeHtml(o.approvedBy):'')+'</div>':'')
+    +offboardResolutionLine(o)   /* v1257 ③：誰が・いつ・何に（復職・休職） */
     +(o.pinShared?'<div style="font-size:11px;color:var(--red);margin-top:3px"><i class="ti ti-alert-triangle"></i> '+t('PIN は止めていません（同じ名前の在籍者がいるため。その方の PIN を変えてもらう）','The PIN was not stopped (a namesake is in service; ask them to change their PIN)')+'</div>':'')   /* v1085 */
     +'</div></div>';
 
@@ -67847,14 +67912,17 @@ function openOffboardingModal(obId){
     +'<div style="height:7px;background:var(--border);border-radius:4px;overflow:hidden"><div style="height:100%;width:'+pr.pct+'%;background:'+(pr.pct>=100?'var(--green)':'var(--accent)')+'"></div></div></div>';
 
   var foot;
+  /* v1257 ③：手続きをやめる（復職・休職）。変更が途中の人は続きから */
+  var rsBtn=(offboardCanResolve(o) && (_obResolveOpen(o) || _obResolvePending(o)))
+    ? '<button class="btn btn-secondary" data-ob-rs-btn="'+obId+'" onclick="closeModalDirect();openOffboardResolveModal(\''+obId+'\')"><i class="ti ti-arrow-back-up"></i> '+(_obResolvePending(o)?t('変更を続ける','Continue the change'):t('復職・休職に変える','Return / leave'))+'</button>' : '';
   if(o.status==='進行中' && editable){
-    foot = '<div class="btn-row" style="margin-top:12px"><button class="btn btn-secondary" onclick="closeModalDirect()">閉じる</button>'
+    foot = '<div class="btn-row" style="margin-top:12px"><button class="btn btn-secondary" onclick="closeModalDirect()">閉じる</button>'+rsBtn
       +'<button class="btn btn-primary" id="ob-complete-btn" onclick="completeOffboarding(\''+obId+'\')"><i class="ti ti-circle-check"></i> 退職手続きを完了</button></div>';
   } else if(o.status==='申請中'){
     foot = '<div style="font-size:12px;color:var(--accent);margin-top:10px"><i class="ti ti-clock"></i> 上長の承認待ちです。承認されると手続きを開始できます。</div>'
-      +'<div class="btn-row" style="margin-top:8px"><button class="btn btn-secondary" onclick="closeModalDirect()">閉じる</button></div>';
+      +'<div class="btn-row" style="margin-top:8px"><button class="btn btn-secondary" onclick="closeModalDirect()">閉じる</button>'+rsBtn+'</div>';
   } else {
-    foot = '<div class="btn-row" style="margin-top:12px"><button class="btn btn-secondary" onclick="closeModalDirect()">閉じる</button></div>';
+    foot = '<div class="btn-row" style="margin-top:12px"><button class="btn btn-secondary" onclick="closeModalDirect()">閉じる</button>'+rsBtn+'</div>';
   }
 
   openModal(
@@ -68003,6 +68071,190 @@ async function restoreEmployee(empId, fresh){
   renderPage('staff_master');
 }
 
+/* ===== v1257（Moto さん 12/6 ③）：退職手続き中の人を「復職」「休職」に変える =====
+   ・変えられるのは、今「在籍に戻す」ができる人（CEO・GM・AM（担当の店）・経理）。GM・CEO の人は GM・CEO だけ（サーバーも同じ決まり）。
+   ・同じ従業員 ID のまま。復職＝在籍、休職＝今の休職の人と同じ（status '休職'）。退職予定日（resignDate）は消す。
+   ・退職手続きの記録は消さず「取消」にし、何に・誰が・いつ変えたか（resolution）を残す。チェック・清算・承認の記録もそのまま。
+     承認待ちの退職の申請は取り下げる（あとから承認しても退職にしない：approveItem も記録が「申請中」かを確かめる）。
+   ・退職・ログイン停止まで進んでいる人は、サーバー（auth-pin の「在籍に戻す」）で在籍に戻す（ログインも戻り、記録もサーバーが取消にする）。
+     メールの認証が要る（今の「在籍に戻す」と同じ）。休職は、そのあとサーバーのいまの版の上で「休職」にする。
+   ・順番（どこで止まっても、一覧と従業員マスターが食い違わない）：
+     退職のまま（申請中）：① 記録を取消＋変更の印（途中）→ ② 従業員の状態 → ③ 印を「済」
+     退職・停止：① 変更の印（途中）→ ② サーバーで在籍に戻す（ここで記録も取消）→ ③ 休職なら休職に → ④ 印を「済」
+     ② より前で止まったら何も変わらない（印は消す）。② のあとで止まったら、在籍・取消のまま「変更が途中の人」に出て、「続ける」で続きから */
+function offboardCanResolve(o){
+  if(!o || o._deleted) return false;
+  if(['ceo','gm','am','office'].indexOf(curRole)<0) return false;
+  if(curRole==='am'){ var ms=(typeof myAmStores==='function') ? myAmStores() : []; if(ms.indexOf(o.store)<0) return false; }
+  var e=getEmployees().find(function(x){ return x.id===o.empId; });
+  var rk=String((e && e.role) || o.role || '').toLowerCase();
+  if(['ceo','gm'].indexOf(curRole)<0 && (rk==='gm' || rk==='ceo')) return false;
+  return true;
+}
+function _obResolveOpen(o){ return !!(o && (o.status==='申請中' || o.status==='進行中')); }
+function _obResolvePending(o){ return !!(o && o.status==='取消' && o.resolution && o.resolution.state==='pending' && (o.resolution.to==='復職' || o.resolution.to==='休職')); }
+function _obResolveLabel(to){ return to==='休職' ? t('休職','On leave') : t('復職','Return to work'); }
+function _obResolveWhen(iso){ if(!iso) return ''; var d=new Date(iso); if(isNaN(d)) return ''; return fmtJP(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+/* 誰が・いつ・何に（記録の 1 行） */
+function offboardResolutionLine(o){
+  var r=o && o.resolution; if(!r || !r.to) return '';
+  var done=(r.state==='done');
+  return '<div class="ob-rs-line" data-ob-rs="'+escapeHtml(r.to)+'" style="font-size:11.5px;margin-top:4px;color:'+(done?'var(--tm)':'var(--red)')+'">'
+    +'<i class="ti '+(r.to==='休職'?'ti-player-pause':'ti-user-check')+'"></i> '
+    +(done ? t('退職手続き → '+r.to+'（取消）','Offboarding → '+_obResolveLabel(r.to)+' (cancelled)') : t(r.to+'への変更が途中です（退職手続きは取消済み・続けてください）','Change to '+_obResolveLabel(r.to)+' is unfinished (offboarding already cancelled; continue it)'))
+    +' · '+escapeHtml(_obResolveWhen(r.doneAt||r.at))+(r.by?' · '+escapeHtml(r.by):'')
+    +(r.from?' <span style="color:var(--muted)">（'+t('変更前：','from ')+escapeHtml(r.from)+'）</span>':'')
+    +'</div>';
+}
+function openOffboardResolveModal(obId){
+  var o=offboardById(obId); if(!o){ showToast(t('退職記録が見つかりません','The record was not found'),'danger'); return; }
+  if(!offboardCanResolve(o) || !(_obResolveOpen(o) || _obResolvePending(o))){ showToast(t('この退職手続きは変えられません（権限か、もう終わっています）','This offboarding cannot be changed (permission, or it has ended)'),'danger'); return; }
+  var e=getEmployees().find(function(x){ return x.id===o.empId; });
+  var sObj=STORES.find(function(s){ return s.id===o.store; });
+  var blocked=!!(e && empBlocked(e));
+  var pend=_obResolvePending(o), pre=pend ? o.resolution.to : '';
+  var opt=function(v, title, desc, icon, col){
+    return '<label class="ob-rs-opt" style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1.5px solid var(--border);border-radius:12px;margin-bottom:8px;cursor:pointer">'
+      +'<input type="radio" name="ob-rs" value="'+v+'"'+(pre===v?' checked':'')+(pend && pre!==v?' disabled':'')+' onchange="obResolvePicked()" style="margin-top:3px">'
+      +'<div style="flex:1"><div style="font-weight:800;font-size:14px"><i class="ti '+icon+'" style="color:'+col+'"></i> '+title+'</div>'
+      +'<div style="font-size:11.5px;color:var(--muted);line-height:1.55;margin-top:2px">'+desc+'</div></div></label>';
+  };
+  openModal(
+    '<div class="modal-title"><i class="ti ti-arrow-back-up" style="color:var(--accent)"></i> '+t('退職手続きをやめる（復職・休職）','Stop the offboarding (return / leave)')+' <button class="modal-close" onclick="closeModalDirect()">×</button></div>'
+    +'<div style="font-size:12px;color:var(--muted);margin-bottom:10px"><b style="color:var(--tm)">'+escapeHtml(o.empName)+'</b>'
+    +(sObj?' · '+escapeHtml(sObj.name):'')+' · '+t('退職手続き ','Offboarding ')+escapeHtml(o.status)+(o.lastWorkDate?' · '+t('最終出勤 ','last day ')+escapeHtml(o.lastWorkDate):'')+'</div>'
+    +(pend?'<div class="alert alert-warning" style="padding:8px 10px;font-size:12px;margin-bottom:10px"><i class="ti ti-alert-triangle"></i> '+t('「'+pre+'」への変更が途中です。保存すると続きから行います。','The change to "'+_obResolveLabel(pre)+'" is unfinished. Save to continue.')+'</div>':'')
+    +opt('復職', t('復職','Return to work'), t('同じ従業員 ID のまま、在籍に戻します（通常の在籍者と同じ扱い）。','Same employee ID; back to in service (treated like any active employee).'), 'ti-user-check', 'var(--green)')
+    +opt('休職', t('休職','On leave'), t('同じ従業員 ID のまま、休職にします（今の休職の人と同じ扱い）。','Same employee ID; set to on leave (same as current on-leave staff).'), 'ti-player-pause', 'var(--yellow)')
+    +'<div style="font-size:11.5px;color:var(--muted);line-height:1.6;margin:4px 2px 0">'
+    +t('保存すると：この退職手続きは「取消」になり、退職手続き中の一覧から外れます。退職予定日（最終出勤日）は消え、あとから退職の確定・ログインの停止はできなくなります（もう一度退職にするときは、新しく手続きを始めます）。チェック・清算・承認の記録、勤怠・給与の記録は消しません。承認待ちの退職の申請は取り下げます。',
+       'On save: this offboarding becomes "cancelled" and leaves the in-progress list. The planned last day is cleared, and the resignation cannot be completed or sign-in stopped later (start a new offboarding to resign again). Checklist, settlement, approval, attendance and payroll records are kept. A pending resignation request is withdrawn.')
+    +(blocked?'<div style="margin-top:6px;color:var(--accent)"><i class="ti ti-lock-open"></i> '+t('この人は退職・ログイン停止まで進んでいるので、サーバーで在籍に戻します（メールの認証が要ります。ログインも使えるようになります）。','This person is already resigned with sign-in stopped, so the server restores them (email sign-in is required; sign-in works again).')+'</div>':'')
+    +'</div>'
+    +'<div class="btn-row" style="margin-top:12px"><button class="btn btn-secondary" onclick="closeModalDirect()">'+t('キャンセル','Cancel')+'</button>'
+    +'<button class="btn btn-primary" id="ob-rs-save" '+(pre?'':'disabled')+' onclick="offboardResolveSave(\''+obId+'\')"><i class="ti ti-device-floppy"></i> '+t('保存','Save')+'</button></div>'
+  );
+}
+function obResolvePicked(){ var b=document.getElementById('ob-rs-save'); if(b && !b.dataset._busy) b.disabled=!document.querySelector('input[name="ob-rs"]:checked'); }
+function offboardResolveSave(obId){
+  var r=document.querySelector('input[name="ob-rs"]:checked'); if(!r) return;
+  offboardResolve(obId, r.value);
+}
+var _obResolving={};
+function _obResolveBusy(on){
+  try{ var b=document.getElementById('ob-rs-save'); if(!b) return; b.disabled=!!on; if(on){ b.dataset._busy='1'; if(!b.dataset._t) b.dataset._t=b.innerHTML; b.innerHTML='<i class="ti ti-loader"></i> '+t('サーバーに送っています…','Sending to the server…'); } else { delete b.dataset._busy; if(b.dataset._t) b.innerHTML=b.dataset._t; } }catch(e){}
+}
+/* 変更の印を消す（サーバーで何も変わらなかったとき）。送れなくても、記録の状態は「申請中・進行中」のまま */
+async function _obResolveForget(obId){
+  try{
+    var arr=getOffboardings(), o=arr.find(function(x){ return x.id===obId; });
+    if(o && o.resolution && o.resolution.state==='pending' && _obResolveOpen(o)){ delete o.resolution; setOffboardings(arr); await offboardPushNow(); }
+  }catch(e){}
+}
+async function offboardResolve(obId, to, fresh){
+  if(to!=='復職' && to!=='休職') return;
+  if(_obResolving[obId]) return;
+  var o=offboardById(obId); if(!o){ showToast(t('退職記録が見つかりません','The record was not found'),'danger'); return; }
+  if(!offboardCanResolve(o)){ showToast(t('復職・休職に変えられるのは CEO・GM・AM（担当の店）・経理です（GM・CEO の人は GM・CEO だけ）。','Only CEO, GM, AM (own stores) or accounting can do this (GM/CEO staff: GM or CEO only).'),'danger'); return; }
+  _obResolving[obId]=true; _obResolveBusy(true);
+  var who=(curUserName||''), id=String(o.empId), want=(to==='休職') ? '休職' : '在籍';
+  var title=t(to+'に変える', _obResolveLabel(to)), again=function(){ offboardResolve(obId, to, true); };
+  var fail=function(msg, keepOpen){ _obResolveBusy(false); showToast(t('保存できませんでした。','Could not save.')+' '+(msg||''), 'danger'); if(!keepOpen){ try{ renderPage(curPage); }catch(e){} } };
+  try{
+    /* ⓪ ほかの端末で完了・取消になっていないか */
+    if(!(await offboardPullNow())){ fail(t('退職記録をサーバーで確かめられませんでした（通信）。もう一度押してください。','Could not check the record on the server (network). Press again.'), true); return; }
+    var arr=getOffboardings(); o=arr.find(function(x){ return x.id===obId; });
+    if(!o){ fail(t('退職記録が見つかりません。','The record was not found.'), true); return; }
+    var resume=_obResolvePending(o);
+    if(resume && o.resolution.to!==to){ fail(t('「'+o.resolution.to+'」への変更が途中です。同じものを選んで続けてください。','A change to "'+_obResolveLabel(o.resolution.to)+'" is unfinished. Pick the same to continue.'), true); return; }
+    if(!resume && !_obResolveOpen(o)){ fail(t('この退職手続きは、ほかの端末で「'+o.status+'」になっています。','This offboarding is already "'+o.status+'" on another device.')); try{ closeModalDirect(); }catch(e){} return; }
+    var rows=await _empFetchByIds([id]);
+    if(!rows){ fail(t('従業員をサーバーで確かめられませんでした（通信）。もう一度押してください。','Could not check the employee on the server (network). Press again.'), true); return; }
+    var c=rows[id];
+    if(!c){ fail(t('サーバーにこの従業員の行がありません（'+id+'）。','The server has no row for this employee ('+id+').'), true); return; }
+    var blocked=empBlocked(c);
+    if(resume && blocked){ fail(t('この人はサーバーで退職・停止になっています。従業員マスターで確かめてください（推測で戻しません）。','The server shows this person as resigned / stopped. Check the staff master (not restored by guess).')); return; }
+    var now=new Date().toISOString();
+    if(!resume){
+      var mark={ to:to, from:o.status, by:who, byRole:curRole, at:now, state:'pending' };
+      if(blocked){
+        /* 退職・停止：メールの認証を先に（印を書いてから認証の画面で止まらないように） */
+        if(!(await secAuthEnsure())){ _obResolveBusy(false); delete _obResolving[obId]; secAuthLoginModal(title, again); return; }
+        o.resolution=mark; setOffboardings(arr);
+      } else {
+        /* 退職のまま（申請中など）：記録を取消にして、承認待ちの申請を取り下げる（このあと承認しても退職にしない） */
+        o.resolution=mark; o.status='取消'; setOffboardings(arr);
+        try{ if(typeof apWithdrawByRef==='function' && apWithdrawByRef('退職', obId) && typeof opMergePush==='function') await opMergePush('approvals', _lsRaw('approvals', null)); }catch(e){}
+      }
+      if(!(await offboardPushNow())){
+        /* 送れなかった：この端末の記録を元に戻す（サーバーに届いていれば、次の読み込みで「変更が途中の人」に出る） */
+        try{ var a2=getOffboardings(), o2=a2.find(function(x){ return x.id===obId; }); if(o2){ delete o2.resolution; if(!blocked && o2.status==='取消') o2.status=mark.from; setOffboardings(a2); } }catch(e){}
+        fail(t('記録をサーバーに送れませんでした（通信）。何も変えていません。もう一度押してください。','Could not send the record (network). Nothing was changed. Press again.'), true); return;
+      }
+      if(blocked){
+        var rr=await empRestoreServer(id, false, title, again, fresh);
+        if(rr.pending){ await _obResolveForget(obId); _obResolveBusy(false); delete _obResolving[obId]; return; }
+        if(!rr.ok){
+          /* 答えが届かなかっただけで、サーバーでは戻っていることがある：読み直して決める */
+          var chk=await _empFetchByIds([id]), c2=chk && chk[id];
+          if(!(c2 && !empBlocked(c2))){ await _obResolveForget(obId); fail(t('在籍に戻せませんでした（何も変えていません）。','Could not restore (nothing was changed).')+' '+(rr.reason||'')); return; }
+        }
+        await offboardPullNow();   /* サーバーが記録を取消にした */
+        arr=getOffboardings(); o=arr.find(function(x){ return x.id===obId; });
+        if(o && o.status!=='取消'){ o.status='取消'; setOffboardings(arr); }
+      }
+    }
+    /* ② 従業員の状態：復職＝在籍・休職＝休職。退職予定日は消す（サーバーのいまの版の上で・入ったかを確かめる） */
+    var st=await empSetStateNow(id, function(cur){ var f={ status:want }; if(cur.resignDate) f.resignDate=''; return f; }, 'open');
+    if(!st.ok){
+      fail(t('退職手続きは取消になり在籍に戻りましたが、「'+to+'」にできませんでした：','The offboarding is cancelled and the person is in service, but could not be set to "'+_obResolveLabel(to)+'": ')+(st.reason||'')
+        +' '+t('「退職手続き」の「変更が途中の人」から続けてください。','Continue from "Unfinished changes" in Offboarding.'));
+      try{ closeModalDirect(); }catch(e){}
+      return;
+    }
+    /* ③ 変更の印を「済」に（誰が・いつ・何に）。承認待ちの退職の申請は取り下げ */
+    arr=getOffboardings(); o=arr.find(function(x){ return x.id===obId; });
+    if(o){
+      if(o.status!=='取消') o.status='取消';
+      o.resolution=Object.assign({ to:to, by:who, at:now }, o.resolution||{}, { state:'done', doneAt:new Date().toISOString(), doneBy:who, empStatus:want });
+      setOffboardings(arr);
+    }
+    try{ if(typeof apWithdrawByRef==='function' && apWithdrawByRef('退職', obId) && typeof opMergePush==='function') opMergePush('approvals', _lsRaw('approvals', null)); }catch(e){}
+    var sent=await offboardPushNow();
+    try{ addNotif({ type:'offboard', title:t('退職手続きを取消（'+to+'）：','Offboarding cancelled ('+_obResolveLabel(to)+'): ')+(o?o.empName:''), text:t(to+'に変更しました','Changed to '+_obResolveLabel(to))+'（'+who+'）', toStore:o?o.store:'', toRoles:['office','gm','ceo','am'], page:'staff_master', refId:obId }); }catch(_){}
+    _obResolveBusy(false);
+    try{ closeModalDirect(); }catch(e){}
+    showToast((o?o.empName:'')+' '+t('を「'+to+'」にしました（退職手続きは取消）','is now "'+_obResolveLabel(to)+'" (offboarding cancelled)')
+      +(sent?'':t('。記録の送信はあとで自動で行います',' — the record will be sent automatically later')), sent ? 'success' : 'warn');
+    renderPage(curPage);
+  } catch(err){ console.warn('offboardResolve', err); fail(String((err && err.message) || err), true); }
+  finally { delete _obResolving[obId]; }
+}
+/* 一覧の下：変更が途中の人（続ける）と、最近の復職・休職（誰が・いつ・何に）。am は担当の店だけ */
+function offboardResolveListsHtml(){
+  if(['ceo','gm','am','office'].indexOf(curRole)<0) return '';
+  var all=(getOffboardings()||[]).filter(function(o){ return o && !o._deleted && o.resolution && o.resolution.to; });
+  if(curRole==='am'){ var ms=myAmStores(); all=all.filter(function(o){ return ms.indexOf(o.store)>=0; }); }
+  var pend=all.filter(_obResolvePending);
+  var done=all.filter(function(o){ return o.status==='取消' && o.resolution.state==='done'; })
+    .sort(function(a,b){ return String(b.resolution.doneAt||b.resolution.at||'').localeCompare(String(a.resolution.doneAt||a.resolution.at||'')); }).slice(0,20);
+  var h='';
+  if(pend.length){
+    h+='<div data-ob-rs-pending style="margin-top:8px;padding:8px 10px;border:1px solid var(--red);border-radius:10px;background:rgba(220,38,38,.05)">'
+      +'<div style="font-size:12px;font-weight:700;color:var(--red)"><i class="ti ti-alert-triangle"></i> '+t('復職・休職への変更が途中の人','Unfinished return / leave changes')+'</div>'
+      + pend.map(function(o){ return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border)"><div style="flex:1;min-width:0"><b style="font-size:13px">'+escapeHtml(o.empName)+'</b>'+offboardResolutionLine(o)+'</div>'
+        +(offboardCanResolve(o)?'<button class="btn btn-primary btn-sm" onclick="openOffboardResolveModal(\''+o.id+'\')">'+t('続ける','Continue')+'</button>':'')+'</div>'; }).join('')
+      +'</div>';
+  }
+  if(done.length){
+    h+='<details data-ob-rs-history style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--muted)">'+t('退職手続きをやめた人（復職・休職）','Offboardings stopped (return / leave)')+' '+done.length+'</summary>'
+      + done.map(function(o){ return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border)"><div style="flex:1;min-width:0"><b style="font-size:13px">'+escapeHtml(o.empName)+'</b>'+offboardResolutionLine(o)+'</div>'
+        +'<button class="btn btn-secondary btn-sm" style="padding:3px 10px" onclick="openOffboardingModal(\''+o.id+'\')"><i class="ti ti-history"></i> '+t('記録','Record')+'</button></div>'; }).join('')
+      +'</details>';
+  }
+  return h;
+}
+
 /* ===== v1085 退職の記録と食い違う人（退職手続きが「完了」なのに在籍に戻っている人）。GM・CEO が 1 人ずつ直す（推測で退職にしない） ===== */
 function resignRepairCandidates(){
   var latest={};
@@ -68070,14 +68322,16 @@ function renderOffboardingCard(){
         +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
         +'<div style="min-width:0"><div style="font-weight:600;font-size:13px">'+escapeHtml(o.empName)+' '+stTag+'</div>'
         +'<div style="font-size:11px;color:var(--muted)">'+badge+escapeHtml(o.reason)+' · 最終 '+escapeHtml(o.lastWorkDate||'-')+'</div></div>'
-        +'<button class="btn btn-secondary btn-sm" style="padding:3px 10px;white-space:nowrap" onclick="openOffboardingModal(\''+o.id+'\')"><i class="ti ti-clipboard-check"></i> 開く '+(o.status==='進行中'?pr.pct+'%':'')+'</button></div>'
+        +'<div style="display:flex;gap:6px;flex-shrink:0">'+(offboardCanResolve(o)?'<button class="btn btn-secondary btn-sm" data-ob-rs-btn="'+o.id+'" style="padding:3px 10px;white-space:nowrap" onclick="openOffboardResolveModal(\''+o.id+'\')"><i class="ti ti-arrow-back-up"></i> '+t('復職・休職','Return / leave')+'</button>':'')
+        +'<button class="btn btn-secondary btn-sm" style="padding:3px 10px;white-space:nowrap" onclick="openOffboardingModal(\''+o.id+'\')"><i class="ti ti-clipboard-check"></i> 開く '+(o.status==='進行中'?pr.pct+'%':'')+'</button></div></div>'
         +(o.status==='進行中'?'<div style="height:5px;background:var(--border);border-radius:3px;overflow:hidden;margin-top:6px"><div style="height:100%;width:'+pr.pct+'%;background:'+(pr.pct>=100?'var(--green)':'var(--accent)')+'"></div></div>':'')
         +'</div>';
     }).join('');
   }
-  return '<div class="card"'+(all.length?'':' data-clear')+' style="border-left:3px solid var(--red)">'
+  var _rsH=offboardResolveListsHtml();   /* v1257 ③：変更が途中の人・復職／休職にした人 */
+  return '<div class="card" data-ob-card'+((all.length||_rsH.indexOf('data-ob-rs-pending')>=0)?'':' data-clear')+' style="border-left:3px solid var(--red)">'
     +'<div class="card-title" style="display:flex;justify-content:space-between;align-items:center"><span><i class="ti ti-user-off" style="color:var(--red)"></i> 退職手続き'+(all.length?' <span class="tag tag-yellow" style="font-size:10px">'+all.length+'件</span>':'')+'</span>'+tplBtn+'</div>'
-    + body + '</div>';
+    + body + _rsH + '</div>';
 }
 
 /* ===== チェックリスト テンプレ編集（共通＋店舗別） ===== */
@@ -68169,7 +68423,8 @@ function renderOffboardHiringSection(){
         +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
         +'<div style="min-width:0"><div style="font-weight:600;font-size:13px">'+escapeHtml(o.empName)+' '+stTag+'</div>'
         +'<div style="font-size:11px;color:var(--muted)">'+badge+escapeHtml(o.reason)+' · 最終 '+escapeHtml(o.lastWorkDate||'-')+'</div></div>'
-        +'<button class="btn btn-secondary btn-sm" style="padding:3px 10px;white-space:nowrap" onclick="openOffboardingModal(\''+o.id+'\')"><i class="ti ti-clipboard-check"></i> 開く'+(o.status==='進行中'?' '+pr.pct+'%':'')+'</button></div>'
+        +'<div style="display:flex;gap:6px;flex-shrink:0">'+(offboardCanResolve(o)?'<button class="btn btn-secondary btn-sm" data-ob-rs-btn="'+o.id+'" style="padding:3px 10px;white-space:nowrap" onclick="openOffboardResolveModal(\''+o.id+'\')"><i class="ti ti-arrow-back-up"></i> '+t('復職・休職','Return / leave')+'</button>':'')
+        +'<button class="btn btn-secondary btn-sm" style="padding:3px 10px;white-space:nowrap" onclick="openOffboardingModal(\''+o.id+'\')"><i class="ti ti-clipboard-check"></i> 開く'+(o.status==='進行中'?' '+pr.pct+'%':'')+'</button></div></div>'
         +(o.status==='進行中'?'<div style="height:5px;background:var(--border);border-radius:3px;overflow:hidden;margin-top:6px"><div style="height:100%;width:'+pr.pct+'%;background:'+(pr.pct>=100?'var(--green)':'var(--accent)')+'"></div></div>':'')
         +'</div>';
     }).join('');
@@ -68177,7 +68432,7 @@ function renderOffboardHiringSection(){
   return '<div class="section-header" style="margin-top:20px;border-top:1px solid var(--border);padding-top:14px">'
     +'<div><div class="section-title" style="font-size:16px"><i class="ti ti-user-off" style="color:var(--red)"></i> 退職手続き</div>'
     +'<div class="section-sub">'+(isSL?'自店スタッフの退職を申請（上長の承認後に確定）':'退職の起票・進行管理')+'</div></div>'+startBtn+'</div>'
-    +'<div class="card" style="border-left:3px solid var(--red)">'+body+'</div>';
+    +'<div class="card" data-ob-card style="border-left:3px solid var(--red)">'+body+offboardResolveListsHtml()+'</div>';   /* v1257 ③ */
 }
 
 
@@ -70134,18 +70389,8 @@ function ecDetOnboard(){
 }
 
 
-/* — 月次締め未完了（前月） — */
-function ecDetClose(){
-  var issues=[]; var d=new Date(); d.setMonth(d.getMonth()-1);
-  var ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
-  if(ym < EC_MIN_DATE.slice(0,7)) return issues; // 運用開始(7月)以前の前月締めは対象外
-  if(typeof OFFICE_CLOSE_ITEMS==='undefined') return issues;
-  var done=getOfficeClose(ym), total=OFFICE_CLOSE_ITEMS.length;
-  var doneN=OFFICE_CLOSE_ITEMS.filter(function(it){return done[it.id];}).length;
-  /* v1088: その月ごと（済んだ項目が増えても、解除したものはまた出さない） */
-  if(doneN<total) issues.push({sev:'mid',cat:'月次締め',title:ymLabelJP(ym)+'の締めが未完了（'+doneN+'/'+total+'）',detail:'前月の月次締めチェックリストに未完了の項目があります。',fix:{label:'Office',action:"go('office_mgr')"},key:'close|'+ym,fp:'',store:'',date:ym});
-  return issues;
-}
+/* v1257（Moto さん 12/6 ④）：月締めチェックリストを外したので、「前月の締めが未完了（n/10）」の自動チェック（ecDetClose）も外した。
+   これまでの自動チェックの記録（月次締めの行）と月締めの記録（office_close）は残す */
 
 /* — 棚卸の異常値（各店の最新スナップショット） — */
 function ecDetInventory(){
@@ -70172,7 +70417,7 @@ function ecDetInventory(){
   return issues;
 }
 
-var EC_DETECTORS=[ecDetCashTip, ecDetClock, ecDetOverwork, ecDetEmpMaster, ecDetOnboard, ecDetClose, ecDetInventory];   /* v793: オーバーワーク / v1084: 備品発注の承認待ち（ecDetApproval）は備品発注と一緒に廃止 */
+var EC_DETECTORS=[ecDetCashTip, ecDetClock, ecDetOverwork, ecDetEmpMaster, ecDetOnboard, ecDetInventory];   /* v1257：月次締め（ecDetClose）は外した / v793: オーバーワーク / v1084: 備品発注の承認待ち（ecDetApproval）は備品発注と一緒に廃止 */
 /* v1088: 1 件ずつに key（どの不備か）と fp（中身）を付ける。検知が付けていなければ、種類＋題名と説明から作る */
 function _ecNorm(x){
   if(!x || typeof x!=='object') return null;
@@ -70756,48 +71001,8 @@ function officeTodayBoard(){
   });
   return html+'</div>';
 }
-var OFFICE_CLOSE_ITEMS=[
-  {id:'inv',      label:'請求書（Invoice取込）の確認（全店）', fn:'invInGoIntake()'},
-  {id:'card',     label:'カード明細の照合（社員別レシート）', page:'acct_export'},
-  {id:'review',   label:'経理区分の確定・承認', page:'acct_review'},
-  {id:'attend',   label:'勤怠の確定（Toast打刻チェック）', tab:'attend'},
-  {id:'tip',      label:'キャッシュチップの確定', page:'tip'},
-  {id:'payStore', label:'給与CSV出力（店舗）', page:'acct_export'},
-  {id:'payOffice',label:'給与CSV出力（Office・月給/時給）', tab:'attend'},
-  {id:'summary',  label:'月次サマリー（KPI）確認', page:'monthly'},
-  {id:'order',    label:'在庫の締め', page:'inventory'},   /* v1084: 備品発注は廃止 / v1087: 発注も廃止（12A）。id はそのまま（済みの記録を残す）。棚卸しを開けない役職（事務Crew）には矢印を出さない */
-  {id:'tax',      label:'DOH・税務 対応事項の確認'}
-];
-var officeCloseMonth=(function(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); })();
-function shiftOfficeCloseMonth(delta){ var p=officeCloseMonth.split('-'); var d=new Date(parseInt(p[0]),parseInt(p[1])-1+delta,1); officeCloseMonth=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); renderPage('office_mgr'); }
-function getOfficeCloseAll(){ return ls('office_close',{})||{}; }
-function getOfficeClose(ym){ var a=getOfficeCloseAll(); return a[ym]||{}; }
-function toggleOfficeClose(ym,id){ var a=getOfficeCloseAll(); if(!a[ym]) a[ym]={}; if(a[ym][id]) delete a[ym][id]; else a[ym][id]=true; lsSet('office_close',a); renderPage('office_mgr'); }
-function ymLabelJP(ym){ var p=ym.split('-'); return p[0]+'年'+parseInt(p[1],10)+'月'; }
-
-function renderOfficeCloseCard(){
-  var ym=officeCloseMonth, done=getOfficeClose(ym), items=OFFICE_CLOSE_ITEMS;
-  var doneN=items.filter(function(it){return done[it.id];}).length;
-  var pct=Math.round(doneN/items.length*100);
-  var h='<div class="card"><div class="card-title"><i class="ti ti-calendar-check" style="color:var(--accent)"></i>月次締めチェックリスト'
-    +'<span style="margin-left:auto;display:flex;align-items:center;gap:5px">'
-    +'<button class="btn btn-secondary btn-sm" onclick="shiftOfficeCloseMonth(-1)" style="padding:2px 7px"><i class="ti ti-chevron-left"></i></button>'
-    +'<span style="font-size:12px;font-weight:600;min-width:72px;text-align:center">'+ymLabelJP(ym)+'</span>'
-    +'<button class="btn btn-secondary btn-sm" onclick="shiftOfficeCloseMonth(1)" style="padding:2px 7px"><i class="ti ti-chevron-right"></i></button>'
-    +'</span></div>';
-  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">'+'<div style="flex:1">'+progBar(pct,{h:8,color:pct===100?'var(--green)':'var(--accent)'})+'</div>'+'<span style="font-size:12px;font-weight:700;color:'+(pct===100?'var(--green)':'var(--tm)')+'">'+doneN+'/'+items.length+'</span></div>';
-  if(pct===100) h+='<div class="alert alert-success" style="padding:7px 10px;margin-bottom:8px;font-size:12px"><i class="ti ti-circle-check"></i> '+ymLabelJP(ym)+'の締め項目が完了しています</div>';
-  items.forEach(function(it){
-    var on=!!done[it.id];
-    h+='<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--border)">'
-      +'<div onclick="toggleOfficeClose(\''+ym+'\',\''+it.id+'\')" style="cursor:pointer;width:22px;height:22px;border-radius:6px;border:1.5px solid '+(on?'var(--green)':'var(--border)')+';background:'+(on?'var(--green)':'transparent')+';display:flex;align-items:center;justify-content:center;flex-shrink:0">'+(on?'<i class="ti ti-check" style="color:#fff;font-size:14px"></i>':'')+'</div>'
-      +'<div style="flex:1;font-size:13px;'+(on?'color:var(--muted);text-decoration:line-through':'')+'">'+escapeHtml(it.label)+'</div>'
-      +(it.fn?'<button class="btn btn-secondary btn-sm" onclick="'+it.fn+'" style="padding:3px 8px;font-size:11px"><i class="ti ti-arrow-right"></i></button>':(it.page && !(it.id==='order' && typeof navPageAllowed==='function' && !navPageAllowed(it.page)))?'<button class="btn btn-secondary btn-sm" onclick="go(\''+it.page+'\')" style="padding:3px 8px;font-size:11px"><i class="ti ti-arrow-right"></i></button>':(it.tab?'<button class="btn btn-secondary btn-sm" onclick="setOfficeMgrTab(\''+it.tab+'\')" style="padding:3px 8px;font-size:11px"><i class="ti ti-arrow-right"></i></button>':''))
-      +'</div>';
-  });
-  h+='</div>';
-  return h;
-}
+/* v1257（Moto さん 12/6 ④）：経理センター（本部ホーム）の「月次締めチェックリスト」（OFFICE_CLOSE_ITEMS・renderOfficeCloseCard）は外した。
+   これまでの記録（app_state の office_close）は消さない（同期の対象のまま）。勤怠・経理出力・請求書などの画面は今までどおり */
 
 function renderOfficeObStatus(){
   var obs=ls('onboardings',[])||[];
@@ -70834,8 +71039,7 @@ function renderOfficeDash(inCenter){
       + '<div onclick="setOfficeMgrTab(\'report\')" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border);cursor:pointer"><div style="flex:1"><b>' + t('承認待ち','Waiting') + '</b><div style="font-size:11px;color:var(--muted)">' + t('経理レビュー','Accounting review') + '</div></div><b style="color:' + (appr>0?'var(--yellow)':'var(--muted)') + '">' + appr + '</b></div>'
       + '<div onclick="setOfficeMgrTab(\'attend\')" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border);cursor:pointer"><div style="flex:1"><b>' + t('出勤中','On duty') + '</b><div style="font-size:11px;color:var(--muted)">Office</div></div><b>' + onduty + ' / ' + mem.length + '</b></div></div>';
     try { if (typeof acWorkLinksHtml === 'function') work += acWorkLinksHtml(); } catch(e){}
-    var grp = '<div class="ac-home-grp"><div class="ac-home-h">' + t('締め・出力・取り込み','Close, export, intake') + ' · ' + ym + '</div>';
-    try { grp += renderOfficeCloseCard(); } catch(e){}
+    var grp = '<div class="ac-home-grp"><div class="ac-home-h">' + t('出力・取り込み・採用事務','Export, intake, hiring admin') + '</div>';   /* v1257：月次締めチェックリストを外したので、見出しから「締め」と月を外した */
     grp += '<div class="card"><div class="card-title"><i class="ti ti-bolt" style="color:var(--accent)"></i> ' + t('出力・取り込み','Export and intake') + '</div><div style="display:flex;gap:8px;flex-wrap:wrap">'
       + '<button class="btn btn-secondary btn-sm" onclick="invInGoIntake()">' + t('請求書（取り込み）','Invoices (intake)') + '</button>'
       + '<button class="btn btn-secondary btn-sm" onclick="setOfficeMgrTab(\'export\')">' + t('出力センター','Export') + '</button>'
@@ -70849,7 +71053,7 @@ function renderOfficeDash(inCenter){
   html+='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">'
     + tile('出勤中','<span style="font-size:18px">'+onduty+'</span> / '+mem.length+'名', 'Officeメンバー', onduty>0?'var(--green)':'var(--muted)', "setOfficeMgrTab('attend')")
     + tile('承認待ち', appr, '経理レビュー', appr>0?'var(--yellow)':'var(--muted)', "setOfficeMgrTab('report')")
-    + tile('今月', ym, '締め・出力の対象月', 'var(--accent2)', "setOfficeMgrTab('export')")
+    + tile('今月', ym, '出力の対象月', 'var(--accent2)', "setOfficeMgrTab('export')")   /* v1257：月次締めチェックリストは外した */
     + '</div>';
   // 本日の出勤状況（Office全員）
   html+=officeTodayBoard();
@@ -70860,8 +71064,7 @@ function renderOfficeDash(inCenter){
     + officeLaunch('acct_review',{icon:'ti-checklist',title:'経理レビュー',sub:'区分・承認'})
     + '<div class="quick-card" onclick="setOfficeMgrTab(\'export\')" style="cursor:pointer;border:1px solid var(--border);border-radius:12px;padding:14px;text-align:center"><i class="ti ti-file-export" style="font-size:22px;color:var(--accent)"></i><div style="font-size:13px;font-weight:600;margin-top:6px">出力センター</div><div style="font-size:11px;color:var(--muted)">CSV/帳票</div></div>'
     + '</div></div>';
-  // 月次締め + 採用事務
-  html+=renderOfficeCloseCard();
+  // 採用事務（v1257：月次締めチェックリストは外した）
   html+=renderOfficeObStatus();
   /* v1088: 直近タスクは廃止（UI案52 5A） */
   return html;
@@ -93785,6 +93988,22 @@ async function approveItem(id, status, reason, opt) {
       +(_rsOld?t('（申請の記録をクラウドで確かめられなかったので、この端末の記録で合わせました）',' (the request could not be checked in the cloud, so this device’s copy was used)'):''), _rsOld?'warning':'info');
     _apRerender(); return;
   }
+  /* v1257（Moto さん 12/6 ③）：退職の申請は、退職の記録がまだ「申請中」のときだけ決める。
+     「復職」「休職」に変えて記録を取消にしたあと（ほかの端末を含む）の承認で、退職にしない・ログインを止めない */
+  if (a.type==='退職' && a.ref) {
+    try{ if(typeof offboardPullNow==='function') await offboardPullNow(); }catch(e){}
+    approvals = ls('approvals', []); a = approvals.find(function(x){ return x && x.id===id; });
+    if (!a) return;
+    if (a.status!=='pending') { _apRerender(); return; }
+    var _obg = (typeof offboardById==='function') ? offboardById(a.ref) : null;
+    if (_obg && _obg.status!=='申請中') {
+      _apMarkDecided(a, 'withdrawn'); lsSet('approvals', approvals);
+      var _obgTo = (_obg.resolution && _obg.resolution.to) ? _obg.resolution.to : '';
+      showToast(t('この退職の申請は、もう「'+_obg.status+(_obgTo?'・'+_obgTo:'')+'」になっています。承認センターは取り下げにしました',
+        'This resignation request is already "'+_obg.status+(_obgTo?' / '+_obgTo:'')+'". The approval center now shows it as withdrawn'), 'info');
+      _apRerender(); return;
+    }
+  }
   /* v1087: スキルは、反映できるかを先に確かめてから決める。
      前は「承認」を保存してから確かめ、だめなら「承認待ち」に戻していたので、そのあいだに送られた「承認」が残ることがあった。 */
   var _sreqs=null, _sr=null, _sid='';
@@ -93848,7 +94067,7 @@ async function approveItem(id, status, reason, opt) {
   if (a.type==='退職' && a.ref) {
     try {
       var _obs=getOffboardings(); var _ob=_obs.find(function(x){return x.id===a.ref;});
-      if(_ob){
+      if(_ob && _ob.status==='申請中'){   /* v1257：申請中のときだけ（取消・復職・休職のあとに退職にしない） */
         if(status==='approved'){
           _ob.status='進行中'; _ob.approvedBy=(curUserName||''); _ob.approvedAt=new Date().toISOString(); _ob.approvalId=a.id;
           var _emps=getEmployees(); var _e=_emps.find(function(x){return x.id===_ob.empId;});
@@ -120892,7 +121111,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   /* 固定（いつもの決まりで出す・中身に入れない）。マイページ・中間レビュー（担当の決まり）・承認センター（v1165 で外した）・承認・閲覧設定・成長カルテ */
   var FIXED = { mypage:1, mid_review:1, approval:1, ar_settings:1, growth_karte:1 };
   /* 5A：経理・事務共通に新しく出す 16 画面（見るだけ）。店舗マスターは経理 M・L だけ（事務Crew はコードの守りで出ない） */
-  var ACCT_NEW = ['dashboard','store_cmd','lala','staff_master','shift_admin','totoya_docs','skill','ojt_admin','growth_mgr','leadership',
+  var ACCT_NEW = ['dashboard','store_cmd','staff_master','shift_admin','totoya_docs','skill','ojt_admin','growth_mgr','leadership',
     'menu','recipe','ing_transfer','inventory','store_master','required'];
   var CARDS = [['times','FUNERGY TIMES','FUNERGY TIMES'], ['exp','経費の申請（マイページ）','Expense requests (My Page)']];
   /* どの木にも同じ大タブが無い画面の置き場所（MENU_GROUPS に無い画面） */
