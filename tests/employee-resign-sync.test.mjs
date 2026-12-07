@@ -74,6 +74,14 @@ async function server({ guard = true, extra = [] } = {}) {
       if (S.down) throw new TypeError('Failed to fetch');
       const u = new URL(url), path = u.pathname, method = (init.method || 'GET').toUpperCase();
       S.calls.push(method + ' ' + path + u.search);
+      if (path === '/rest/v1/rpc/ftm_confirm_retirement') {
+        const form = JSON.parse(init.body);
+        if (init.headers.Authorization !== 'Bearer tok-gm') return res(403, {message:'manager required'});
+        if (S.failRetirementAttestation) return res(503, {});
+        S.retirementAttestations ??= [];
+        S.retirementAttestations.push(form);
+        return res(200,{ok:true});
+      }
       if (path === '/rest/v1/employees' && method === 'GET') {
         const sel = u.searchParams.get('select'), inl = u.searchParams.get('id');
         let rows;
@@ -160,6 +168,7 @@ function device(S, src, { user = 'Gus Sample', role = 'gm', me = null, idb = tru
   const parts = [x.varBlock('SUPA_MASTER_MAP', '\n};'), 'var TEST_STAFF_PREFIX = "tst_";', 'var LOGIN_PIN_TIMEOUT = 30000, LOGIN_PING_TIMEOUT = 8000;',
     x.line('var LS_DEVICE_LOCAL = '), 'var _SPLIT_KEYS = {\n' + x.line('  offboardings:     {type:') + '\n};'];
   for (const n of FNS) parts.push(x.fn(n));
+  if (x.has('async function attestFtmRetirement(')) parts.push(x.fn('attestFtmRetirement'),x.fn('invInAuthFetch'));
   // v1128：同じキーの送信の順（_pushWithOutbox・flushOutbox が使う）。前の版の index.html には無い
   for (const n of ['_pushQOf', '_pushBusy', '_pushRun']) if (x.has('\nfunction ' + n + '(')) parts.push(x.fn(n));
   if (v1085) {
@@ -178,7 +187,7 @@ function device(S, src, { user = 'Gus Sample', role = 'gm', me = null, idb = tru
   const c = { console, LSMAP, TOASTS: [], ALERTS: [], OUTBOX: new Set(), LOGOUTS: 0, MODALS: 0, fetch: (...a) => S.fetch(...a), Response, URL, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
     curUserName: user, curRole: role, curStoreLogin: false, loginPerson: me, navigator: { onLine: true }, CONFIRM: true, DOMV: {}, SESSION: null, LS_FULL: false, IDB_ON: idb, SECURE: 0 };
   vm.createContext(c);
-  vm.runInContext(`var window = this; var document = { getElementById: function(id){ if (id === 'modal-overlay') return { classList: { contains: function(){ return false; } } }; return Object.prototype.hasOwnProperty.call(DOMV, id) ? { value: DOMV[id], checked: false, classList: { contains: function(){ return false; } } } : null; }, querySelectorAll: function(){ return []; }, hidden: false, activeElement: null };
+  vm.runInContext(`var window = this; function fgReviewDemo(){return false;} var document = { getElementById: function(id){ if (id === 'modal-overlay') return { classList: { contains: function(){ return false; } } }; return Object.prototype.hasOwnProperty.call(DOMV, id) ? { value: DOMV[id], checked: false, classList: { contains: function(){ return false; } } } : null; }, querySelectorAll: function(){ return []; }, hidden: false, activeElement: null };
     var localStorage = { getItem: function(k){ return LSMAP.has(k) ? LSMAP.get(k) : null; }, setItem: function(k, v){ if (LS_FULL) throw new Error('QuotaExceededError'); LSMAP.set(k, String(v)); }, removeItem: function(k){ LSMAP.delete(k); }, key: function(i){ return Array.from(LSMAP.keys())[i]; }, get length(){ return LSMAP.size; } };
     var _idbState = IDB_ON ? 'ready' : 'unavailable', _IDB_MEM = IDB_ON ? new Map() : null, _idbQ = new Map(), _idbTimer = null; function _idbFlush(){} function _lskBump(){}
     var SUPABASE_URL = 'https://db.test', SUPABASE_ANON = 'anon-key', SUPA_SYNC_ENABLED = true, _supaBooting = false, _lsEscalatedAt = 0, _LS_SAVE_FAIL = {}, _lastSupaError = null;
@@ -530,7 +539,7 @@ test('v1085: a load that started before the resignation was sent does not bring 
   await tick(); await tick();
   S.hold = null;
   a.run(OB({ id: 'ob1', empId: 'e1', empName: 'Ann Sample', store: 'OFFICE', status: '進行中', lastWorkDate: '2026-10-14', initiatedAt: '2026-10-10T00:00:00Z', checklist: [], settlement: { pay: true, tip: true } }));
-  await a.run("completeOffboarding('ob1')");
+  a.signIn(); await a.run("completeOffboarding('ob1')");
   assert.equal(a.run("offboardById('ob1').status"), '完了');
   release(); await roster; await S.settle();
   assert.equal(a.emp('e1').status, '退職', 'the late answer of the old load does not overwrite the newer state');
@@ -543,18 +552,18 @@ test('v1085: 退職手続きを完了 — completes only after the server has th
   a.run(OB({ id: 'ob1', empId: 'e1', empName: 'Ann Sample', store: 'OFFICE', status: '進行中', lastWorkDate: '2026-10-14', initiatedAt: '2026-10-10T00:00:00Z', checklist: [], settlement: { pay: true, tip: true }, accountDisabled: false }));
   await S.settle();
   S.down = true;
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   S.down = false;
   assert.equal(a.run("offboardById('ob1').status"), '進行中');
   assert.ok(a.TOASTS.some(([m, k]) => k === 'danger' && /完了にできませんでした/.test(m)));
   // the completion record cannot be sent: not completed either (the resignation itself is on the server)
   S.failAppState = true;
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(a.run("offboardById('ob1').status"), '進行中');
   assert.equal((await S.emp('e1')).data.status, '退職');
   assert.ok(a.TOASTS.at(-1)[0].includes('完了の記録を送れませんでした'));
   S.failAppState = false;
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   const ob = a.run("offboardById('ob1')");
   assert.equal(ob.status, '完了'); assert.equal(ob.completedBy, 'Gus Sample'); assert.match(ob.completedAt, /^2\d{3}-/); assert.ok(ob._stAt);
   assert.equal((await S.records()).find(x => x.id === 'ob1').status, '完了', 'the record is on the server');
@@ -563,7 +572,7 @@ test('v1085: 退職手続きを完了 — completes only after the server has th
   assert.equal((await S.pins())['Ann Sample'], '!blocked');
   assert.equal((await S.pg.query("select role from manager_auth where emp_id='e1'")).rows[0].role, 'suspended');
   assert.equal(a.TOASTS.at(-1)[1], 'success');
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(a.run("offboardById('ob1').status"), '完了');
 });
 
@@ -574,7 +583,7 @@ test('v1085: completing when this device already shows 退職 but the cloud does
   a.run("var L = ls('m_employees', []); L.find(function(e){ return e.id==='e1'; }).status = '退職'; put('m_employees', L);");
   assert.equal(a.run('empDirtyCount()'), 0);
   a.run(OB({ id: 'ob1', empId: 'e1', empName: 'Ann Sample', store: 'OFFICE', status: '進行中', lastWorkDate: '2026-10-14', checklist: [], settlement: { pay: true, tip: true } }));
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(a.run("offboardById('ob1').status"), '完了');
   assert.equal((await S.emp('e1')).data.status, '退職');
   assert.equal((await S.pins())['Ann Sample'], '!blocked');
@@ -585,13 +594,13 @@ test('v1085: the completion is not shown when the server could not stop the mana
   await S.pg.exec("alter table manager_auth add constraint role_ok check (role in ('ceo','gm','office','office_crew'))");
   const a = await pulled(S, NOW);
   a.run(OB({ id: 'ob1', empId: 'e1', empName: 'Ann Sample', store: 'OFFICE', status: '進行中', lastWorkDate: '2026-10-14', checklist: [], settlement: { pay: true, tip: true } }));
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(a.run("offboardById('ob1').status"), '進行中');
   assert.match(a.TOASTS.at(-1)[0], /管理者のアカウント：active/);
   assert.equal((await S.emp('e1')).data.status, '退職');
   assert.ok((await S.pg.query("select 1 from employee_status_log where kind='apply_failed'")).rows.length > 0);
   await S.pg.exec('alter table manager_auth drop constraint role_ok');
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(a.run("offboardById('ob1').status"), '完了');
   assert.equal((await S.pg.query("select role from manager_auth where emp_id='e1'")).rows[0].role, 'suspended');
 });
@@ -600,7 +609,7 @@ test('v1085: without the server guard the completion is refused (the sign-in sto
   const S = await server({ guard: false });
   const a = await pulled(S, NOW);
   a.run(OB({ id: 'ob1', empId: 'e2', empName: 'Bob Sample', store: 'F01', status: '進行中', lastWorkDate: '2026-10-14', checklist: [], settlement: { pay: true, tip: true } }));
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(a.run("offboardById('ob1').status"), '進行中');
   assert.match(a.TOASTS.at(-1)[0], /20261023090000.*入っていないため/);
 });
@@ -611,11 +620,11 @@ test('v1085: a namesake in service: the PIN cannot be stopped; completing asks f
   a.run(OB({ id: 'ob1', empId: 'e1', empName: 'Ann Sample', store: 'OFFICE', status: '進行中', lastWorkDate: '2026-10-14', checklist: [], settlement: { pay: true, tip: true } }));
   let asked = 0;
   a.CONFIRM = () => (++asked === 1);                                  // "items are not done" → yes; the namesake question → no
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(a.run("offboardById('ob1').status"), '進行中');
   assert.match(a.TOASTS.at(-1)[0], /同じ名前の在籍者/);
   a.CONFIRM = true;
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   const ob = a.run("offboardById('ob1')");
   assert.equal(ob.status, '完了'); assert.ok(ob.pinShared && ob.pinShared.by === 'Gus Sample');
   assert.equal(a.TOASTS.at(-1)[1], 'warn');
@@ -626,8 +635,9 @@ test('v1085: restore (在籍に戻す) goes through the server with e-mail sign-
   const S = await server();
   const a = await pulled(S, NOW);
   a.run(OB({ id: 'ob1', empId: 'e1', empName: 'Ann Sample', store: 'OFFICE', status: '進行中', lastWorkDate: '2026-10-14', checklist: [], settlement: { pay: true, tip: true } }));
-  await a.run("completeOffboarding('ob1')"); await S.settle();
+  a.signIn(); await a.run("completeOffboarding('ob1')"); await S.settle();
   a.curRole = 'crew';
+  a.SESSION = null;
   await a.run("restoreEmployee('e1')"); await S.settle();
   assert.equal((await S.emp('e1')).data.status, '退職', 'not allowed for crew');
   a.curRole = 'gm';
@@ -701,7 +711,7 @@ test('v1085: a record that was cancelled on another device (restored) is not com
   a.signIn(); await a.run("restoreEmployee('e1', true)"); await S.settle();   // A restores her (the record becomes 取消 on the server)
   assert.equal((await S.records())[0].status, '取消');
   assert.equal(b.run("offboardById('ob1').status"), '進行中', 'B still shows the old copy');
-  await b.run("completeOffboarding('ob1')"); await S.settle();
+  b.signIn(); await b.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(b.run("offboardById('ob1').status"), '取消');
   assert.match(b.TOASTS.at(-1)[0], /取消/);
   assert.equal((await S.emp('e1')).data.status, '在籍', 'B did not resign her again');
@@ -740,7 +750,7 @@ test('v1085: undoing an offboarding approval re-reads the record (completed else
   a.run(OB({ id: 'ob1', empId: 'e1', empName: 'Ann Sample', store: 'OFFICE', status: '進行中', lastWorkDate: '2026-10-14', checklist: [], settlement: { pay: true, tip: true } }));
   a.run("deleteEmp('e1')"); a.run(`put('approvals', [{ id:'ap1', type:'退職', ref:'ob1', status:'approved' }])`); await S.settle();
   await b.run("offboardPullNow()"); await b.run("loginBootstrapPull()"); await S.settle();
-  await b.run("completeOffboarding('ob1')"); await S.settle();
+  b.signIn(); await b.run("completeOffboarding('ob1')"); await S.settle();
   assert.equal(b.run("offboardById('ob1').status"), '完了');
   // A still shows 進行中: the undo reads the server first and refuses
   assert.equal(a.run("offboardById('ob1').status"), '進行中');
@@ -1022,4 +1032,29 @@ test('v1144: a form opened before the fields were read (inputs stopped) sends no
   b.run("saveEmp('e2')"); await S.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('PIISAVES', b))), []);
   assert.equal((await S.emp('e2')).data.dob, '2000-01-01');
+});
+
+
+test('FTM retirement needs the registered manager session and a durable acknowledgement', async () => {
+  const S = await server();
+  const a = await pulled(S, NOW);
+  a.run(OB({id:'ob1',empId:'e1',empName:'Ann Sample',store:'OFFICE',status:'進行中',
+    lastWorkDate:'2027-02-08',checklist:[],settlement:{pay:true,tip:true}}));
+  await S.settle();
+  await a.run("completeOffboarding('ob1')");
+  assert.equal((await S.emp('e1')).status,'在籍');
+  assert.equal(S.retirementAttestations,undefined);
+  a.signIn('tok-crew');
+  await a.run("completeOffboarding('ob1')");
+  assert.equal(a.run("offboardById('ob1').status"),'進行中');
+  assert.equal(S.retirementAttestations,undefined);
+  a.signIn();
+  S.failRetirementAttestation=true;
+  await a.run("completeOffboarding('ob1')");
+  assert.equal(a.run("offboardById('ob1').status"),'進行中');
+  S.failRetirementAttestation=false;
+  await a.run("completeOffboarding('ob1')");
+  await S.settle();
+  assert.deepEqual(S.retirementAttestations,[{p_record:'ob1',p_employee:'e1',p_last_work_date:'2027-02-08'}]);
+  assert.equal((await S.records()).find(o=>o.id==='ob1').status,'完了');
 });
