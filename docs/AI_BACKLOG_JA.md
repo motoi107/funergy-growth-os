@@ -3,7 +3,7 @@
 ## 2026-12-06 メニュー › 注文の傾向（v1259・UI案112 の実装）
 
 1. 済（Claude・ブランチ `claude/menu-trend-1259`）：アプリ 1259（タブ・A・幅・B・料理のまとめ方・Totoya と Marujuu の始まりの形）・段階 2 の SQL と hyper-worker v1259 の差分・試験（`docs/MENU_TREND_V1259_JA.md`）。
-2. 次：PR → Codex（最新の head）→ Moto さんがマージ → 端末を 1259 に。
+2. 次：PR #267 → Codex（最新の head）→ Moto さんがマージ → 端末を 1259 に（#266 とどちらかを 1260 に）。
 3. 待ち（Moto さんの OK）：`deploy/order-mix-v1259/` の ① SQL → ② hyper-worker v1259 → 次の取り込みで `確認_読むだけ.sql`（1〜8）。
 4. 決める（Moto さん）：前の日（6/26〜）を期間一括取り込みで取り込み直すか・どの店から（まず Totoya と Marujuu でよい）。
 5. 確かめる（本番・実機）：PC とスマホで Totoya・Marujuu の注文の傾向・始まりの形が本番の名前で合うか・料理のまとめ方の保存。

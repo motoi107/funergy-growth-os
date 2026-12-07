@@ -9,7 +9,7 @@
 - 試験（合成データ）：`menu-trend-v1259` 12/12（壊した写し 4 通りで落ちる）・`menu-trend-sql-v1259` 4/4・`order-mix-v1259` 3/3・Chromium `tests/e2e-v1259/menu-trend-check.mjs` 43/43・pageerror 0（PC 1440・スマホ 390・関数なし・同時の保存・読み込み直し）・関連の単体は通る（`times-sync-v1191` のキーの並びの確かめを直した・`cs-strengths` の 1 件は main でも落ちる）・static pass/1259。本番の画面・実機は未確認。
 - 本番は読むだけ（12/6）：`toast_order_mix` はまだ無い・6/26 からの店 × 日は 1,164（取り込み直しの量の目安）。
 - 下書きの PR #266（Codex）も版 1259・SQL の頭 `20261226090000` → この PR の SQL は `20261226100000` にした。あとにマージする方を 1260 に上げる。
-- 次：PR → Codex → Moto さんがマージ → Moto さんの OK で ① SQL → ② hyper-worker v1259 → 次の取り込みで `確認_読むだけ.sql` → 前の日の取り込み直し（期間一括取り込み）をするか Moto さんが決める。
+- PR #267（base main）。次：Codex → Moto さんがマージ → Moto さんの OK で ① SQL → ② hyper-worker v1259 → 次の取り込みで `確認_読むだけ.sql` → 前の日の取り込み直し（期間一括取り込み）をするか Moto さんが決める。
 
 ## 2026-12-06 UI案112：メイン料理の注文傾向（メニュー › 出数）の提案（Claude・ブランチ `claude/menu-mix-ui112`・main `881d464` の上・提案だけ）
 
