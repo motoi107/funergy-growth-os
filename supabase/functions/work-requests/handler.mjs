@@ -413,7 +413,8 @@ export function createHandler(deps) {
     // v1202 から fn 14（紛失届 lost を受ける。SQL は 20261213090000 から＝sql 9。SQL が前の版なら SQL が lost を bad_value で断る）
     benefits_self: (w, b) => {
       if (!Number.isInteger(b.year) || b.year < 2000 || b.year > 2100) throw bad();
-      return db.rpc('wr_ftm_benefits_self', {emp_id:w.emp_id, year:b.year});
+      if (b.day !== undefined && (typeof b.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.day) || Number(b.day.slice(0,4)) !== b.year)) throw bad();
+      return db.rpc('wr_ftm_benefits_self', {emp_id:w.emp_id, year:b.year, ...(b.day ? {day:b.day} : {})});
     },
     whoami: async w => {
       const [me, st, cs] = await Promise.all([db.rpc('wr_whoami', w), db.rpc('wr_stage', {}).catch(() => null), db.rpc('chat_stage', {}).catch(() => null)]);

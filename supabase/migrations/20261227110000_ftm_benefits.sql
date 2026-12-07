@@ -21,6 +21,24 @@ alter table ftm_benefits_private.receipts enable row level security;
 alter table ftm_benefits_private.days enable row level security;
 revoke all on all tables in schema ftm_benefits_private from public, anon, authenticated;
 
+-- career_settings is the dated source of truth. grade_hist reduces S to a G
+-- number and drops Prep periods, so it cannot establish an S/Prep assignment.
+create or replace function ftm_benefits_private.grade_context(e public.employees)
+returns jsonb language sql stable set search_path=pg_catalog,pg_temp as $$
+ select jsonb_build_object('id',e.id::text,'title',coalesce(nullif(e.data->>'title',''),e.title),
+   'role',coalesce(nullif(e.data->>'role',''),e.role),
+   'confirmedGrade',(select grade from public.wr_people where emp_id=e.id::text),'hire',coalesce(nullif(e.data->>'hireDate',''),
+       (select value->(e.id::text)->>'hireDate' from public.app_state where key='growth_karte')),
+   'resign',e.data->>'resignDate','history',coalesce((select value->(e.id::text)->'recs'
+       from public.app_state where key='grade_hist'),'[]'::jsonb),
+   'periods',coalesce((select jsonb_agg(jsonb_build_object('starts',r.starts,'ends',r.ends,'system',r.system,
+       'grade',r.grade,'check',r.needs_check)) from public.career_settings r where r.emp_id=e.id::text and r.status='active'),'[]'::jsonb),
+   'hasPeriods',exists(select 1 from public.career_settings where emp_id=e.id::text) or
+       exists(select 1 from public.career_settings_migrated where emp_id=e.id::text),
+   'assignments',coalesce((select jsonb_object_agg(r.period,jsonb_build_object('system',r.system,'grade',r.grade))
+       from public.csq4_assign r where r.emp_id=e.id::text),'{}'::jsonb))
+$$;
+
 create or replace function ftm_benefits_private.person(p_emp text)
 returns jsonb language plpgsql stable set search_path=pg_catalog,pg_temp as $$
 declare
@@ -39,19 +57,34 @@ begin
           or (l.emp_id<>p_emp and (l.old_value #>> '{}'=nm or l.new_value #>> '{}'=nm)))) then
    raise exception 'identity_unavailable';
  end if;
- result:=jsonb_build_object('id',p_emp,'name',nm,'title',coalesce(nullif(e.data->>'title',''),e.title),
-   'role',coalesce(nullif(e.data->>'role',''),e.role),'hire',coalesce(nullif(e.data->>'hireDate',''),
-       (select value->p_emp->>'hireDate' from public.app_state where key='growth_karte')),
-   'resign',e.data->>'resignDate','history',coalesce((select value->p_emp->'recs'
-       from public.app_state where key='grade_hist'),'[]'::jsonb));
+ result:=ftm_benefits_private.grade_context(e)||jsonb_build_object('name',nm);
  return result;
 end $$;
 
-create or replace function ftm_benefits_private.eligible(p jsonb, day date)
-returns boolean language plpgsql immutable set search_path=pg_catalog,pg_temp as $$
-declare g text; title text:=p->>'title'; n int; first_rec jsonb;
+create or replace function ftm_benefits_private.grade(p jsonb, day date)
+returns text language plpgsql immutable set search_path=pg_catalog,pg_temp as $$
+declare g text; title text:=p->>'title'; n int; first_rec jsonb; matches jsonb; setting jsonb; q text;
 begin
- if day < nullif(p->>'hire','')::date or day > nullif(p->>'resign','')::date then return false; end if;
+ if day is null or day < nullif(p->>'hire','')::date or day > nullif(p->>'resign','')::date then return null; end if;
+ if (p->>'hasPeriods')::boolean then
+  select jsonb_agg(r) into matches from jsonb_array_elements(p->'periods') r where
+    (r->>'starts')::date<=day and (r->>'ends' is null or (r->>'ends')::date>=day);
+  if coalesce(jsonb_array_length(matches),0)<>1 then return null; end if;
+  setting:=matches->0;
+ elsif p->'assignments'<>'{}'::jsonb then
+  q:=to_char(day,'YYYY-"Q"Q');
+  setting:=p->'assignments'->q;
+  if setting is null and exists(select 1 from jsonb_object_keys(p->'assignments') k where k<q) then return null; end if;
+ end if;
+ if setting is not null then
+  if setting->>'system'='PREP' then return 'PREP'; end if;
+  if coalesce((setting->>'check')::boolean,false) then return null; end if;
+  if (setting->>'system'='G' and setting->>'grade' ~ '^G[1-6]$')
+    or (setting->>'system' in ('S_CHEF','S_OFFICE') and setting->>'grade' ~ '^S[1-6]$') then return setting->>'grade'; end if;
+  return null;
+ end if;
+ -- Unmigrated staff without an assignment retain the legacy G grade route.
+ if title in ('Prep','Prep Specialist') then return 'PREP'; end if;
  -- ghTimeline: a start record applies on d, a promotion on d+1.
  select r->>'g' into g from jsonb_array_elements(p->'history') r
  where r->>'g' ~ '^G[1-6](-P)?$' and (r->>'d')::date + (case when r->'start'='true'::jsonb then 0 else 1 end) <= day
@@ -61,15 +94,23 @@ begin
   order by (r->>'d')::date, coalesce(r->'start'='true'::jsonb,false) desc, r->>'at' limit 1;
   if coalesce(first_rec->'start'<>'true'::jsonb,true) then g:=nullif(first_rec->>'from',''); end if;
  end if;
- if g ~ '^G[1-6](-P)?$' then n:=substr(g,2,1)::int;
+ if g ~ '^G[1-6](-P)?$' then return g; end if;
  -- empGrade: recognized title wins over role (wr_grade itself takes the greater).
- elsif title in ('Crew','Office Crew','Office Staff','Prep','Prep Specialist') then n:=1;
+ if title in ('Crew','Office Crew','Office Staff') then n:=1;
  elsif public.wr_grade(title,'')>1 then n:=public.wr_grade(title,'');
  elsif p->>'role' in ('gm','am','g4','chef','sl','g2','crew','office_crew') then n:=public.wr_grade('',p->>'role');
- else return false;
+ else return null;
  end if;
- return n between (case when day>=date '2026-10-30' then 3 else 2 end) and 6;
+ -- The legacy employee title/role is editable outside the secure career system.
+ -- Do not elevate it above the last manager-confirmed grade.
+ if n>=3 and (p->>'confirmedGrade')::integer is distinct from n then return null; end if;
+ return 'G'||n::text;
 end $$;
+
+create or replace function ftm_benefits_private.eligible(p jsonb, day date)
+returns boolean language sql immutable set search_path=pg_catalog,pg_temp as $$
+ select coalesce(ftm_benefits_private.grade(p,day) ~ '^[GS][3-6]$',false)
+$$;
 
 create or replace function ftm_benefits_private.legacy(nm text)
 returns setof jsonb language sql stable set search_path=pg_catalog,pg_temp as $$
@@ -83,7 +124,7 @@ returns setof jsonb language sql stable set search_path=pg_catalog,pg_temp as $$
  select r from combined where r->>'employee'=nm and coalesce(r->>'_deleted','false')<>'true'
 $$;
 
-create or replace function ftm_benefits_private.balances(p jsonb, yr integer)
+create or replace function ftm_benefits_private.balances(p jsonb, yr integer, at_day date default (now() at time zone 'Pacific/Honolulu')::date)
 returns jsonb language sql stable set search_path=pg_catalog,pg_temp as $$
  with types(k, label, base, kind, ord) as (values
   ('paid','有給休暇',5,'pto',1),('sick','傷病休暇',3,'sick',2),('holiday','祝日休暇',5,'holiday',3),
@@ -92,7 +133,7 @@ returns jsonb language sql stable set search_path=pg_catalog,pg_temp as $$
   select coalesce((select value from public.app_state where key='spl_benefit_adjust_'||yr),
     (select value->yr::text from public.app_state where key='benefit_adjust')) adj,
     (select value->yr::text->(p->>'name') from public.app_state where key='benefit_manual') man,
-    ftm_benefits_private.eligible(p,(now() at time zone 'Pacific/Honolulu')::date) eligible
+    ftm_benefits_private.eligible(p,at_day) eligible
  ), v as materialized (select r from ftm_benefits_private.legacy(p->>'name') r where left(r->>'startDate',4)=yr::text),
  amounts as (
   select t.*, m.eligible, coalesce(((case when m.adj->'__st'='1'::jsonb then m.adj->'v' else m.adj end)->(p->>'name')->>k)::numeric,0) adj,
@@ -152,7 +193,9 @@ begin
    return jsonb_build_object('recorded',true,'requestId',rid,'employeeId',emp);
   end if;
  end if;
- if exists(select 1 from jsonb_array_elements(days) v where v->>'type'<>'regular_off') and not ftm_benefits_private.eligible(person,start_day) then raise exception 'ineligible'; end if;
+ if not ftm_benefits_private.eligible(person,(now() at time zone 'Pacific/Honolulu')::date)
+    or exists(select 1 from jsonb_array_elements(days) v where not ftm_benefits_private.eligible(person,(v->>'date')::date))
+ then raise exception 'ineligible'; end if;
  if paid and holiday then raise exception 'paid_holiday_conflict'; end if;
  if exists(select 1 from ftm_benefits_private.legacy(person->>'name') v where v->>'status' in ('申請中','承認')
    and (v->>'startDate')::date<=end_day+1 and (v->>'endDate')::date>=start_day-1
@@ -203,9 +246,18 @@ create trigger ftm_benefits_guard_legacy before insert or update of value on pub
  for each row when (new.key='my_vacations' or starts_with(new.key,'spl_my_vacations_'))
  execute function ftm_benefits_private.guard_legacy();
 
+create or replace function ftm_benefits_private.self_balance(emp text, yr integer, requested_day date)
+returns jsonb language plpgsql stable set search_path=pg_catalog,pg_temp as $$
+begin
+ if yr is null or yr not between 2000 and 2100 or (requested_day is not null and extract(year from requested_day)<>yr) then
+   raise exception 'invalid_request';
+ end if;
+ return ftm_benefits_private.balances(ftm_benefits_private.person(emp),yr,coalesce(requested_day,(now() at time zone 'Pacific/Honolulu')::date));
+end $$;
+
 -- Existing PIN sign-in verifies a signed, stable ID before invoking this service-only RPC.
 create or replace function public.wr_ftm_benefits_self(p jsonb) returns jsonb language sql stable security definer set search_path=pg_catalog,pg_temp as $$
- select public.ftm_benefits_op(jsonb_build_object('operation','balance','employeeId',p->>'emp_id','year',p->'year'))
+ select ftm_benefits_private.self_balance(p->>'emp_id',(p->>'year')::integer,(p->>'day')::date)
 $$;
 revoke all on function public.wr_ftm_benefits_self(jsonb) from public,anon,authenticated;
 grant execute on function public.wr_ftm_benefits_self(jsonb) to service_role;
@@ -220,19 +272,21 @@ exception when no_data_found or too_many_rows then raise insufficient_privilege;
 end $$;
 revoke all on function public.ftm_benefits_manager_id() from public,anon,authenticated;
 
-create or replace function public.ftm_benefits_manager_self(p_year integer) returns jsonb language sql stable security definer set search_path=pg_catalog,pg_temp as $$
- select public.ftm_benefits_op(jsonb_build_object('operation','balance','employeeId',public.ftm_benefits_manager_id(),'year',p_year))
+create or replace function public.ftm_benefits_manager_self(p_year integer,p_day date default null) returns jsonb language sql stable security definer set search_path=pg_catalog,pg_temp as $$
+ select ftm_benefits_private.self_balance(public.ftm_benefits_manager_id(),p_year,p_day)
 $$;
 -- Only HR sees other people's aggregate units. No dates, reasons, or notes.
 create or replace function public.ftm_benefits_hr_year(p_year integer)
-returns table(employee_id text,kind text,used numeric) language plpgsql stable security definer set search_path=pg_catalog,pg_temp as $$
+returns table(employee_id text,kind text,used numeric,grade text) language plpgsql stable security definer set search_path=pg_catalog,pg_temp as $$
 begin
  perform public.ftm_benefits_manager_id();
  if p_year not between 2000 and 2100 then raise exception 'invalid_request'; end if;
- return query select d.employee_id,d.kind,sum(d.units) from ftm_benefits_private.days d
+ return query select e.id::text,'grade'::text,0::numeric,ftm_benefits_private.grade(ftm_benefits_private.grade_context(e),(now() at time zone 'Pacific/Honolulu')::date)
+   from public.employees e where not public.wr_emp_out(e)
+ union all select d.employee_id,d.kind,sum(d.units),null::text from ftm_benefits_private.days d
  where d.day>=make_date(p_year,1,1) and d.day<make_date(p_year+1,1,1) and d.kind<>'regular_off'
  group by d.employee_id,d.kind;
 end $$;
-revoke all on function public.ftm_benefits_hr_year(integer),public.ftm_benefits_manager_self(integer) from public,anon;
-grant execute on function public.ftm_benefits_hr_year(integer),public.ftm_benefits_manager_self(integer) to authenticated;
+revoke all on function public.ftm_benefits_hr_year(integer),public.ftm_benefits_manager_self(integer,date) from public,anon;
+grant execute on function public.ftm_benefits_hr_year(integer),public.ftm_benefits_manager_self(integer,date) to authenticated;
 commit;

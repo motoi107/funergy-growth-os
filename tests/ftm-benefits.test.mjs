@@ -15,14 +15,17 @@ async function fixture() {
     create schema auth;
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('fixture.uid',true),'')::uuid $$;
     create table employees(id text primary key,name text,title text,role text,status text,data jsonb);
-    create table wr_people(emp_id text primary key,name text);
+    create table wr_people(emp_id text primary key,name text,grade integer);
     create table employee_field_log(emp_id text,field text,old_value jsonb,new_value jsonb);
     create table app_state(key text primary key,value jsonb);
+    create table career_settings(emp_id text,starts date,ends date,system text,grade text,status text default 'active',needs_check bool default false);
+    create table career_settings_migrated(emp_id text primary key);
+    create table csq4_assign(emp_id text,period text,system text,grade text);
     create table manager_auth(user_id uuid,emp_id text,role text);
     create function wr_emp_out(e employees) returns boolean language sql immutable as $$ select e.status='退職' or coalesce(e.data->>'osDisabled','')='true' $$;
     create function wr_grade(title text,r text) returns int language sql immutable as $$ select case when title='General Manager' or r='gm' then 6 when title='Store Leader' or r='sl' then 3 else 1 end $$;
     insert into employees values ('fixture-a','Fixture A','Store Leader','sl','在籍','{}'),('fixture-b','Fixture B','Crew','crew','在籍','{}');
-    insert into wr_people select id,name from employees;
+    insert into wr_people select id,name,case when role='sl' then 3 else 1 end from employees;
     insert into manager_auth values ('12547124-a32a-4679-9238-b93a613e159f','fixture-a','gm');`);
   await db.exec(migration);
   return db;
@@ -84,7 +87,7 @@ test('stable IDs and privileged read endpoints, no name-only matches or private 
     await assert.rejects(op(db,envelope('forged',[day('2026-12-20')])),/permission denied/);
     await assert.rejects(db.query("select public.wr_ftm_benefits_self('{}')"),/permission denied/);
     await db.exec("set fixture.uid='12547124-a32a-4679-9238-b93a613e159f'");
-    assert.equal(Number((await db.query('select used from public.ftm_benefits_hr_year(2026)')).rows[0].used),0.5);
+    assert.equal(Number((await db.query("select used from public.ftm_benefits_hr_year(2026) where kind='sick'")).rows[0].used),0.5);
     const self=(await db.query('select public.ftm_benefits_manager_self(2026) r')).rows[0].r;
     assert.equal(self.balances.find(x=>x.key==='sick').used,0.5);
     await db.exec("reset role; update employees set status='退職' where id='fixture-a'");
@@ -107,7 +110,7 @@ test('Plus form updates the signed-in balance on year change without losing ente
   const label={textContent:''}, input={previousElementSibling:{querySelector:()=>label},value:'0.5'};
   let change, respond;
   const start={value:'2026-12-30',isConnected:true,addEventListener:(_,cb)=>{change=cb;}};
-  const win={_hwSession:'signed-fixture',wrAPI:async({year})=>new Promise(r=>{respond=()=>r({year,balances:[{key:'paid',remaining:year===2027?3:4.5}]});})};
+  const win={_hwSession:'signed-fixture',wrAPI:async({year})=>new Promise(r=>{respond=()=>r({year,eligible:true,balances:[{key:'paid',remaining:year===2027?3:4.5}]});})};
   const scope={window:win,document:{getElementById:id=>id==='v-start'?start:input},BENEFITS:[{key:'paid',type:'有給休暇'}],t:j=>j};
   vm.runInNewContext(snippet,scope);scope.ftmVacationHints();
   assert.match(label.textContent,/確認中/);
@@ -127,4 +130,78 @@ test('PIN route uses verified employee ID only, ignoring browser supplied names 
   assert.equal((await request('wrong')).status,401);
   assert.equal((await request('fixture-pin')).status,200);
   assert.deepEqual(called,{name:'wr_ftm_benefits_self',payload:{emp_id:employeeId,year:2026}});
+});
+test('career dates supersede flattened G history, including S tracks, Prep, overlaps, gaps and unconfirmed grades',async()=>{
+  const db=await fixture();
+  try {
+    await write(db,'grade_hist',{[employeeId]:{recs:[{d:'2000-01-01',start:true,g:'G6'}]}});
+    await db.query(`insert into career_settings(emp_id,starts,ends,system,grade,status,needs_check) values
+      ($1,'2000-01-01','2003-12-31','S_CHEF','S3','active',false),
+      ($1,'2004-01-01','2006-12-31','S_OFFICE','S2','active',false),
+      ($1,'2007-01-01','2008-12-31','PREP','P6','active',false),
+      ($1,'2010-01-01','2011-12-31','S_OFFICE','S6','active',false),
+      ($1,'2012-01-01','2013-12-31','G','G2','active',false),
+      ($1,'2014-01-01','2015-12-31','G','G3','active',false),
+      ($1,'2014-01-01','2014-12-31','G','G6','active',false),
+      ($1,'2016-01-01','2016-12-31','G','G6','active',true),
+      ($1,'2017-01-01',null,'S_OFFICE','S4','active',false)`,[employeeId]);
+    const validate=days=>op(db,{operation:'validate',employeeId,days});
+    for(const date of ['2000-01-01','2003-12-31','2010-01-01','2011-12-31','2015-06-01','2017-01-01']){
+      assert.equal((await validate([day(date,'regular_off')])).valid,true);
+    }
+    for(const date of ['2004-01-01','2007-01-01','2008-12-31','2009-01-01','2012-08-01','2014-04-01','2016-06-01']){
+      await assert.rejects(validate([day(date,'regular_off')]),/ineligible/);
+      await assert.rejects(validate([day(date,'sick')]),/ineligible/);
+    }
+    await assert.rejects(op(db,envelope('multi-period',[day('2003-12-31','pto'),day('2004-01-01','regular_off')])),/ineligible/);
+    assert.equal((await db.query("select count(*)::int n from ftm_benefits_private.days")).rows[0].n,0);
+    // An empty/stale quarter assignment cannot override a dated gap.
+    await db.query("insert into csq4_assign values($1,'2009-Q1','S_CHEF','S6')",[employeeId]);
+    await assert.rejects(validate([day('2009-02-01')]),/ineligible/);
+    const saved=envelope('before-downgrade',[day('2026-03-06')]);await op(db,saved);
+    await db.query("update career_settings set grade='S2' where emp_id=$1 and starts='2017-01-01'",[employeeId]);
+    await assert.rejects(validate([day('2002-05-06','regular_off')]),/ineligible/);
+    assert.equal((await op(db,saved)).recorded,true);
+    const hist=await balance(db);assert.equal(hist.eligible,false);assert.equal(hist.balances.find(b=>b.key==='paid').used,1);
+    // Plus's own regular/unpaid forms remain available outside the FTM form.
+    await write(db,'my_vacations',[vac('own-off','2026-06-10','2026-06-10','申請中',{type:'公休'})]);
+  } finally{await db.close();}
+});
+test('unmigrated assignment is scoped to its quarter; deleted or migrated-only periods never fall back to titles',async()=>{
+  const db=await fixture();
+  try{
+    const effective=async d=>(await db.query('select ftm_benefits_private.grade(ftm_benefits_private.person($1),$2::date) g',[employeeId,d])).rows[0].g;
+    await db.query("insert into csq4_assign values($1,'2026-Q4','S_CHEF','S5')",[employeeId]);
+    assert.equal(await effective('2026-12-31'),'S5');assert.equal(await effective('2027-01-01'),null);
+    await db.query("insert into career_settings_migrated values($1)",[employeeId]);assert.equal(await effective('2026-12-31'),null);
+    await db.query("insert into career_settings values($1,'2026-01-01',null,'G','G6','deleted',false)",[employeeId]);
+    assert.equal(await effective('2026-12-31'),null);
+    await db.query("insert into career_settings values($1,'2026-01-01',null,'S_CHEF','S3','active',false)",[employeeId]);
+    await db.exec("set role authenticated; set fixture.uid='12547124-a32a-4679-9238-b93a613e159f'");
+    assert.equal((await db.query("select grade from public.ftm_benefits_hr_year(2026) where kind='grade' and employee_id=$1",[employeeId])).rows[0].grade,'S3');
+  }finally{await db.close();}
+});
+test('same-year transitions in the Plus form use the selected day and ignore reversed responses',async()=>{
+  const vm=await import('node:vm');
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const snippet=html.slice(html.indexOf('function ftmVacationHints(){'),html.indexOf('var _hrYear ='));
+  const label={}, status={}, field={value:'0.5',previousElementSibling:{querySelector:()=>label}};
+  let changed;
+  const start={value:'2026-02-01',isConnected:true,addEventListener:(_,f)=>{changed=f;}};
+  const requests=new Map();
+  const win={_hwSession:'fixture-session',wrAPI:({day})=>new Promise(res=>requests.set(day,res))};
+  const ctx={window:win,document:{getElementById:id=>id==='v-start'?start:id==='ftm-benefit-status'?status:field},
+     BENEFITS:[{key:'sick',type:'傷病休暇'}],t:s=>s};
+  const tick=()=>new Promise(r=>setImmediate(r));
+  const result=eligible=>({year:2026,eligible,balances:eligible?[{key:'sick',remaining:3}]:[]});
+  vm.runInNewContext(snippet,ctx);ctx.ftmVacationHints();await tick();
+  assert.equal(field.disabled,true);
+  start.value='2026-02-02';changed();await tick();
+  requests.get(start.value)(result(true));await tick();
+  assert.equal(field.disabled,false); assert.equal(field.value,'0.5');
+  requests.get('2026-02-01')(result(false));await tick();
+  assert.equal(start.ftmEligibility.day,'2026-02-02');assert.equal(field.disabled,false);
+  start.value='2026-03-01';changed();await tick();requests.get(start.value)(result(false));await tick();
+  assert.equal(start.ftmEligibility.eligible,false);assert.equal(field.disabled,true);assert.equal(field.value,'');
+  assert.match(status.textContent,/公休・無給休暇/);
 });

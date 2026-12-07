@@ -104,7 +104,7 @@ test('HR list: only today\'s G3〜G6 with store, role, grade and reason; no grad
   const vac = [{ id: 'v1', employee: 'Ben', type: '有給2', breakdown: { '有給休暇': 2 }, startDate: '2026-06-01', endDate: '2026-06-02', status: '承認' }];
   const html = run(app({ emps, vac }), 'renderHR()');
   const main = html.slice(html.indexOf('消化状況'), html.indexOf('グレードが未設定'));
-  assert.match(main, /消化状況 — G3以上 1名/);
+  assert.match(main, /消化状況 — G3・S3以上 1名/);
   assert.match(main, /<td style="font-size:12px">Ann<\/td><td style="font-size:11px">Store One<\/td><td style="font-size:11px">Server Leader<\/td>/);
   assert.match(main, /G3（G3 以上）/);
   assert.doesNotMatch(main, />Ben</); assert.doesNotMatch(main, />Cy</); assert.doesNotMatch(main, />Quit</);
@@ -136,7 +136,7 @@ test('application: benefit types only for G3〜G6 by the master grade; a G2 with
 });
 
 test('the rule table says G3〜G6; release markers are 1119 or later and match', () => {
-  assert.match(anyFn('renderHR'), /G3〜G6（2026\/10\/30 から。前は G2 以上）/);
+  assert.match(anyFn('renderHR'), /G3〜G6・S3〜S6（Prepは対象外）/);
   assert.doesNotMatch(anyFn('openVacationModal'), /myGradeNum\(\)/, 'the form does not use the permission-based grade');
   const v = Number((/const APP_VERSION = '(\d+)';/.exec(SRC) || [])[1]);
   assert.ok(v >= 1119, String(v)); assert.ok(SW.includes("const SW_BUILD = '" + v + "';"));
@@ -159,4 +159,12 @@ test('Codex (PR #109・9efea22): before the hire day and after the resign day no
   Object.assign(c.inputs, { 'v-start': '2026-10-31', 'v-end': '2026-11-01', 'v-reason': '', 'v-bd-有給休暇': '1' });
   run(c, 'submitVacation()');
   assert.match(c.alerts[0], /入社日（2026-11-01）より前/); assert.equal(c.S.my_vacations.length, 0, 'nothing saved');
+});
+test('HR uses the signed-in grade of zero-usage S3 staff; a previous G6 does not override a Prep period',()=>{
+  const c=app({emps:[E('S','Synthetic Specialist','Crew'),E('P','Synthetic Prep','General Manager')]});
+  const sess={};c.window._authSession=sess;c.managerSessionAllowed=()=>true;
+  c._ftmHr={session:sess,year:2026,at:Date.now(),state:'ready',rows:new Map(),grades:new Map([['S','S3'],['P','PREP']])};
+  const html=run(c,'renderHR()');
+  assert.match(html,/消化状況 — G3・S3以上 1名/);assert.match(html,/Synthetic Specialist/);assert.match(html,/S3（キャリア設定）/);
+  assert.doesNotMatch(html,/Synthetic Prep/);
 });

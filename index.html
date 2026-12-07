@@ -64091,7 +64091,9 @@ function openVacationModal() {
   var _el = benefitElig((typeof _curEmp==='function') ? _curEmp() : null, ghToday());
   // 内訳カテゴリ: G3以上はPaid Off各種（残日数表示）、全員に公休・無給
   var cats = [];
-  if (_el.ok) {
+  // The authenticated server checks the selected day, including S and Prep periods.
+  var serverGrades=typeof window.wrAPI==='function' || !!window._authSession;
+  if (serverGrades || _el.ok) {
     BENEFITS.forEach(function(b){
       var rem = (b.days + benefitAdjust(yr, me, b.key)) - benefitUsed(me, yr, b.type, '承認') - benefitManualUsed(yr, me, b.key);
       cats.push({ type:b.type, label:b.label.replace('Paid Off（有給）','有給休暇'), hint:'残'+rem+'日' });
@@ -64114,7 +64116,7 @@ function openVacationModal() {
       <div style="background:var(--surface2);border-radius:8px;padding:8px">${rowsHtml}
         <div id="v-bd-preview" style="font-size:11px;color:var(--muted);margin-top:6px;text-align:right"></div>
       </div>
-      ${!_el.ok?`<div style="font-size:11px;color:var(--muted);margin-top:4px">※ Paid Off（有給・Sick・誕生日・忌引き・結婚・出産・祝日）は、従業員マスターのグレードが G3〜G6 の人が対象です（あなた：${escapeHtml(_el.why)}）。公休・無給休暇は申請できます。</div>`:''}
+      ${serverGrades?'<div id="ftm-benefit-status" role="status"></div>':!_el.ok?`<div style="font-size:11px;color:var(--muted);margin-top:4px">※ Paid Off（有給・Sick・誕生日・忌引き・結婚・出産・祝日）は、従業員マスターのグレードが G3〜G6 の人が対象です（あなた：${escapeHtml(_el.why)}）。公休・無給休暇は申請できます。</div>`:''}
     </div>
     <div class="form-group"><label class="form-label">理由</label><textarea class="form-textarea" id="v-reason" placeholder="休暇理由"></textarea></div>
     <div class="btn-row">
@@ -64138,9 +64140,12 @@ function submitVacation() {
   var reason = document.getElementById('v-reason').value.trim();
   if (!start || !end) { alert('日程を入力してください'); return; }
   if (end < start) { alert('終了日は開始日以降にしてください'); return; }
+  if(Array.from(document.querySelectorAll('[id^="v-bd-"]')).some(function(i){return i.disabled && Number(i.value)>0;})){
+    alert(t('選択日の有給資格を確認して、対象外の日数を消してください。','Check eligibility for this date and clear any unavailable leave amounts.')); return;
+  }
   var breakdown={}, total=0;
   document.querySelectorAll('[id^="v-bd-"]').forEach(function(i){
-    if(i.id==='v-bd-preview') return;
+    if(i.id==='v-bd-preview' || i.disabled) return;
     var type=i.id.replace('v-bd-',''); var v=parseFloat(i.value)||0;
     if(v>0){ breakdown[type]=v; total+=v; }
   });
@@ -64166,7 +64171,8 @@ function submitVacation() {
   var meEmp = getEmployees().find(e=>e.name===me);
   /* v1119：福利厚生の種別は、開始日に G3〜G6 の人だけ（その日のグレード。前の画面を開いたままの人・グレードが変わった人も止める） */
   var _bTypes = Object.keys(breakdown).filter(function(k){ return !!benefitByType(k); });
-  if (_bTypes.length) { var _el = benefitElig(meEmp||null, start); if (!_el.ok) { alert('有給などの福利厚生は G3〜G6 の人が対象です（'+start+' の時点：'+_el.why+'）。公休・無給休暇で申請してください。'); return; } }
+  if (_bTypes.length) { var field=document.getElementById('v-start'), secure=typeof window.wrAPI==='function' || !!window._authSession;
+    var _el = secure ? {ok:field.ftmEligibility && field.ftmEligibility.day===start && field.ftmEligibility.session===window._authSession && field.ftmEligibility.pin===window._hwSession && field.ftmEligibility.eligible,why:'キャリア設定の対象等級を確認してください'} : benefitElig(meEmp||null, start); if (!_el.ok) { alert('有給などの福利厚生は G3〜G6・S3〜S6 の人が対象です（'+start+' の時点：'+_el.why+'）。公休・無給休暇で申請してください。'); return; } }
   var storeId = (meEmp && meEmp.store) || (curStore!=='ALL'?curStore:STORES[0].id);
   var summary = Object.keys(breakdown).map(function(k){ return shortBenefitLabel(k)+breakdown[k]; }).join('・');
   var vac = {id:'v'+Date.now(), employee:me, storeId:storeId, type:summary, breakdown:breakdown, startDate:start, endDate:end, reason:reason||'', status:'申請中', date:todayJP()};
@@ -64219,6 +64225,12 @@ function benefitGradeOn(e, d){
 function benefitElig(e, d){
   d = d || ghToday();
   if(!e) return { ok:false, g:'', missing:true, why:'従業員マスターに見つかりません' };
+  if(typeof _ftmHr!=='undefined' && _ftmHr && _ftmHr.state==='ready' && _ftmHr.session===window._authSession && d===ghToday() && _ftmHr.grades.has(String(e.id))){
+    var g=_ftmHr.grades.get(String(e.id)) || '', ok=/^[GS][3-6]$/.test(g);
+    return {ok:ok,g:g,missing:!g,why:g ? g+'（キャリア設定）' : '対象日の等級は要確認'};
+  }
+  if(d===ghToday() && (typeof window.wrAPI==='function' || !!window._authSession))
+    return {ok:false, g:'', pending:true, why:'キャリア設定を確認中です'};
   var r = benefitGradeOn(e, d), n = gradeNum(r.g), min = benefitMinGradeOn(d);
   if(r.out) return { ok:false, g:'', out:r.out, why:(r.out==='before' ? '入社日（'+r.at+'）より前' : '退職日（'+r.at+'）より後') };
   if(!r.g) return { ok:false, g:'', missing:true, why:'グレード未設定（従業員マスターで設定が必要）' };
@@ -64301,19 +64313,22 @@ function benefitUsed(name, year, type, status){
 }
 // Signed-in HR totals are memory-only and scoped to the current login and calendar year.
 var _ftmHr=null;
-function ftmManagerRequest(name,year,session){
+function ftmManagerRequest(name,year,session,day){
   if(!session || !session.access_token) return Promise.reject(new Error('signin'));
   return fetch(SUPABASE_URL+'/rest/v1/rpc/'+name,{method:'POST',headers:supaHeaders({Authorization:'Bearer '+session.access_token}),
-    body:JSON.stringify({p_year:year}),cache:'no-store'}).then(function(r){if(!r.ok) throw new Error('unavailable'); return r.json();});
+    body:JSON.stringify(day ? {p_year:year,p_day:day} : {p_year:year}),cache:'no-store'}).then(function(r){if(!r.ok) throw new Error('unavailable'); return r.json();});
 }
 function ftmHrTotals(year){
   var session=window._authSession, now=Date.now();
   if(!session || !managerSessionAllowed()){ _ftmHr=null; return {state:'signin'}; }
   if(_ftmHr && _ftmHr.session===session && _ftmHr.year===year && now-_ftmHr.at<60000) return _ftmHr;
-  var snap=_ftmHr={session:session,year:year,at:now,state:'loading',rows:new Map()};
+  var snap=_ftmHr={session:session,year:year,at:now,state:'loading',rows:new Map(),grades:new Map()};
   ftmManagerRequest('ftm_benefits_hr_year',year,session).then(function(rows){
     if(!Array.isArray(rows)) throw new Error('unavailable');
-    rows.forEach(function(r){ snap.rows.set(String(r.employee_id)+'|'+(r.kind==='pto'?'paid':r.kind),Number(r.used)); });
+    rows.forEach(function(r){
+      if(r.kind==='grade') snap.grades.set(String(r.employee_id),r.grade);
+      else snap.rows.set(String(r.employee_id)+'|'+(r.kind==='pto'?'paid':r.kind),Number(r.used));
+    });
     snap.state='ready';
   }).catch(function(){ snap.state='error'; }).finally(function(){
     if(_ftmHr===snap && window._authSession===session && curPage==='hr' && _hrYear===year) renderPage('hr');
@@ -64323,28 +64338,36 @@ function ftmHrTotals(year){
 function ftmVacationHints(){
   var start=document.getElementById('v-start'), session=window._authSession, pin=window._hwSession;
   if(!start) return;
-  var labels=BENEFITS.map(function(b){
+  var status=document.getElementById('ftm-benefit-status');
+  var fields=BENEFITS.map(function(b){
     var field=document.getElementById('v-bd-'+b.type);
-    return [b.key,field && field.previousElementSibling && field.previousElementSibling.querySelector('span')];
-  }).filter(function(pair){ return pair[1]; });
-  if(!labels.length) return;
-  var currentYear=null;
+    return {key:b.key,input:field,label:field && field.previousElementSibling && field.previousElementSibling.querySelector('span')};
+  }).filter(function(f){return f.label;});
+  if(!fields.length) return;
+  var seq=0;
   function load(){
-    var year=Number(start.value.slice(0,4)) || Number(ghToday().slice(0,4));
-    if(year===currentYear) return;
-    currentYear=year;
-    labels.forEach(function(pair){ pair[1].textContent=t('残数を確認中…','Checking balance…'); });
-    var balance=session && managerSessionAllowed() ? ftmManagerRequest('ftm_benefits_manager_self',year,session)
-      : Promise.resolve().then(function(){ return window.wrAPI({action:'benefits_self',year:year}); });
-    function active(){return currentYear===year && start.isConnected && session===window._authSession && pin===window._hwSession;}
+    var day=start.value || ghToday(), year=Number(day.slice(0,4)), request=++seq;
+    start.ftmEligibility=null;
+    fields.forEach(function(f){ f.input.disabled=true; f.label.textContent=t('確認中…','Checking…'); });
+    var balance=session && managerSessionAllowed() ? ftmManagerRequest('ftm_benefits_manager_self',year,session,day)
+      : Promise.resolve().then(function(){ return window.wrAPI({action:'benefits_self',year:year,day:day}); });
+    function active(){return seq===request && start.isConnected && session===window._authSession && pin===window._hwSession;}
     balance.then(function(data){
       if(!active()) return;
-      if(!Array.isArray(data.balances) || data.year!==year) throw new Error('unavailable');
-      labels.forEach(function(pair){
-        var row=data.balances.find(function(b){return b.key===pair[0];});
-        pair[1].textContent=row ? t('残'+row.remaining+'日',row.remaining+' days left') : t('対象外','Ineligible');
+      if(!Array.isArray(data.balances) || data.year!==year || typeof data.eligible!=='boolean') throw new Error('unavailable');
+      start.ftmEligibility={day:day,eligible:data.eligible,session:session,pin:pin};
+      if(status) status.textContent=data.eligible?'':t('有給の対象はG3〜G6・S3〜S6です。公休・無給休暇は申請できます。','Paid leave is for G3–G6 and S3–S6. Regular and unpaid days off are available.');
+      fields.forEach(function(f){
+        var row=data.balances.find(function(b){return b.key===f.key;});
+        f.input.disabled=!data.eligible;
+        if(!data.eligible) f.input.value='';
+        f.label.textContent=data.eligible && row ? t('残'+row.remaining+'日',row.remaining+' days left') : t('対象外','Ineligible');
       });
-    }).catch(function(){ if(active()) labels.forEach(function(pair){pair[1].textContent=t('残数を確認できません','Balance unavailable');}); });
+      if(typeof vacBreakdownPreview==='function') vacBreakdownPreview();
+    }).catch(function(){ if(active()) {
+      fields.forEach(function(f){f.label.textContent=t('残数を確認できません','Balance unavailable');});
+      if(status) status.textContent=t('有給の対象資格を確認できません。','Paid leave eligibility is unavailable.');
+    }});
   }
   start.addEventListener('change',load); load();
 }
@@ -64366,10 +64389,10 @@ function renderHR(){
   emps.forEach(function(e){ _el[e.id||e.name]=benefitElig(e, _today); });
   var elOf=function(e){ return _el[e.id||e.name]; };
   var targets=emps.filter(function(e){ return elOf(e).ok; })
-    .sort(function(a,b){ return gradeNum(elOf(b).g)-gradeNum(elOf(a).g) || String(a.name).localeCompare(String(b.name)); });
+    .sort(function(a,b){ return Number(elOf(b).g.slice(1))-Number(elOf(a).g.slice(1)) || String(a.name).localeCompare(String(b.name)); });
   var noGrade=emps.filter(function(e){ return elOf(e).missing; });
   var _hasRec=function(e){ return BENEFITS.some(function(b){ return ftmUsed(e,b)>0 || benefitUsed(e.name,year,b.type)>0 || benefitManualUsed(year,e.name,b.key)>0 || benefitAdjust(year,e.name,b.key)!==0; }); };
-  var formerly=emps.filter(function(e){ var x=elOf(e); return !x.ok && !x.missing && _hasRec(e); });
+  var formerly=emps.filter(function(e){ var x=elOf(e); return !x.ok && !x.missing && !x.pending && _hasRec(e); });
   var _stName=function(id){ var st=(typeof STORES!=='undefined'?STORES:[]).find(function(x){ return x.id===id; }); return st?st.name:(id||'—'); };
 
   var html=`<div class="section-header"><div><div class="section-title">HR・福利厚生</div><div class="section-sub">ベネフィット消化状況（暦年）</div></div>
@@ -64379,18 +64402,18 @@ function renderHR(){
     </select></div>`;
 
   if(ftm.state!=='ready') html+='<div class="card" role="status">'+(ftm.state==='loading'
-    ? t('FTMの消化分を確認中。下表はFunergy＋で登録した分です。','Checking FTM usage. The table currently includes Plus entries only.')
-    : t('FTMの消化分を取得できません。下表はFunergy＋で登録した分です。','FTM usage is unavailable. The table includes Plus entries only.'))+'</div>';
+    ? t('対象等級とFTMの消化分を確認中です。','Checking eligibility and FTM usage.')
+    : t('対象等級とFTMの消化分を取得できません。','Eligibility and FTM usage are unavailable.'))+'</div>';
   // ベネフィット規定（参考）
   html+=`<div class="card"><div class="card-title"><i class="ti ti-gift" style="color:var(--accent)"></i>ベネフィット規定（${year}年）</div>
     <div style="overflow-x:auto"><table class="inv-table" style="min-width:360px"><thead><tr><th>種別</th><th style="text-align:right">付与</th><th>対象・備考</th></tr></thead><tbody>
-    ${BENEFITS.map(function(b){return `<tr><td>${b.label}</td><td style="text-align:right;font-weight:600">${b.days}日</td><td style="font-size:11px;color:var(--muted)">G3〜G6（2026/10/30 から。前は G2 以上）${b.note?' · '+b.note:''}</td></tr>`;}).join('')}
+    ${BENEFITS.map(function(b){return `<tr><td>${b.label}</td><td style="text-align:right;font-weight:600">${b.days}日</td><td style="font-size:11px;color:var(--muted)">G3〜G6・S3〜S6（Prepは対象外）${b.note?' · '+b.note:''}</td></tr>`;}).join('')}
     </tbody></table></div></div>`;
 
   // 全ベネフィット 消化状況マトリクス（G3以上）
-  html+=`<div class="card"><div class="card-title"><i class="ti ti-calendar-heart" style="color:var(--accent)"></i>消化状況 — G3以上 ${targets.length}名 <span style="font-size:10px;color:var(--muted);font-weight:400;margin-left:auto">各セル＝消化/付与</span></div>`;
+  html+=`<div class="card"><div class="card-title"><i class="ti ti-calendar-heart" style="color:var(--accent)"></i>消化状況 — G3・S3以上 ${targets.length}名 <span style="font-size:10px;color:var(--muted);font-weight:400;margin-left:auto">各セル＝消化/付与</span></div>`;
   if(!targets.length){
-    html+=`<div style="font-size:12px;color:var(--muted);padding:6px 0">対象（G3以上）の従業員がいません。</div>`;
+    html+=`<div style="font-size:12px;color:var(--muted);padding:6px 0">対象（G3・S3以上）の従業員がいません。</div>`;
   } else {
     html+=`<div style="overflow-x:auto"><table class="inv-table" style="min-width:${260+BENEFITS.length*64}px"><thead><tr>
       <th>従業員</th><th>店舗</th><th>役職</th><th>等級</th><th>対象の理由</th>${BENEFITS.map(function(b){return `<th style="text-align:center;font-size:10px">${b.label.replace('Paid Off（有給）','有給')}</th>`;}).join('')}<th></th></tr></thead><tbody>`;
@@ -64413,7 +64436,7 @@ function renderHR(){
   /* v1119：グレードが無い人（対象外・設定が必要） */
   if(noGrade.length){
     html+=`<div class="card"><div class="card-title"><i class="ti ti-alert-triangle" style="color:var(--yellow)"></i>グレードが未設定（対象外・設定が必要）${noGrade.length}名</div>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:6px">従業員マスターでグレード（役職）を決めると、G3〜G6 の人は対象になります。</div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px">人材管理のキャリア設定で、対象日の系統と等級を確認してください。</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">${noGrade.map(function(e){ return '<span class="tag tag-gray" style="font-size:11px">'+escapeHtml(e.name)+' · '+escapeHtml(_stName(e.store))+(e.title?' · '+escapeHtml(e.title):'')+'</span>'; }).join('')}</div></div>`;
   }
   /* v1119：今は対象外だが、この年の記録がある人（記録はそのまま。新しい福利厚生の申請はできない） */
