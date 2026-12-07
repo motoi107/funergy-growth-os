@@ -32,7 +32,23 @@ function app(now = [2026, 10, 11]) {
   vm.createContext(c);
   vm.runInContext(clockAt(...now) + '\n' +
     ['t', 'fmtUSD2', 'bizNow', 'getStoreClosures', 'dayClosureMode', 'rtDaySummary', 'fetchTodayRealtime',
-     'rtPrevDayOff', 'rtPrevTotal', 'rtPrevCell', 'rtPrevCellHtml', 'rtPrevOnlyGridHtml', 'loadRealtimeSales'].map(fn).join('\n') + `
+     'rtPrevDayOff', 'rtPrevTotal', 'rtPrevCell', 'rtPrevCellHtml', 'rtPrevOnlyGridHtml',
+     /* v1258：今日の売上は覚えた値・共有の行で描き、古い店だけ Toast に聞く（tests/today-sales-v1258.test.mjs） */
+     'rtsKey', 'rtsHM', 'rtsStamp', 'rtsSlim', 'rtsLoadLs', 'rtsMem', 'rtsMergeOne', 'rtsSave', 'rtsPut', 'rtsFail', 'rtsCtx', 'rtsStale', 'rtsData',
+     'rtsAtHtml', 'rtsHtml', 'rtsDraw', 'rtsReadShared', 'rtsSyncOne', 'rtsRefresh', 'rtsTick', 'rtsHook', 'loadRealtimeSales'].map(fn).join('\n') + '\n'
+    + ['RTS_FRESH_MS', 'RTS_TICK_MS', 'RTS_RETRY_MS', 'RTS_LOCK_MS', 'RTS_LS', 'RTS_COLS', '_rts'].map(n => new RegExp('^var ' + n + ' = [^\\n]+$', 'm').exec(source)[0]).join('\n') + `
+    var SUPABASE_URL = 'https://x', SUPABASE_ANON = 'anon', __LS = {};
+    var localStorage = { getItem: function(k){ return Object.prototype.hasOwnProperty.call(__LS, k) ? __LS[k] : null; }, setItem: function(k, v){ __LS[k] = String(v); }, removeItem: function(k){ delete __LS[k]; } };
+    var window = { addEventListener: function(){} };
+    function setInterval(){ return 1; } function clearInterval(){}
+    function escapeHtml(x){ return String(x); }
+    async function fetch(url){
+      var u = decodeURIComponent(url), gs = /in\\.\\(([^)]*)\\)/.exec(u)[1].split(',').map(function(x){ return x.replace(/"/g, ''); });
+      var from = /gte\\.([0-9-]+)/.exec(u)[1], to = /lte\\.([0-9-]+)/.exec(u)[1];
+      CALLS.push(['shared', from, to]);
+      var out = []; gs.forEach(function(g){ if (Array.isArray(ROWS[g])) ROWS[g].forEach(function(r){ if (r.business_date >= from && r.business_date <= to) out.push(Object.assign({ restaurant_guid: g }, r)); }); });
+      return { ok: true, json: async function(){ return out; } };
+    }
     function ls(k, d){ return Object.prototype.hasOwnProperty.call(STORE, k) ? JSON.parse(JSON.stringify(STORE[k])) : d; }
     function guestCountType(id){ return METRIC[id] || 'guest'; }
     async function syncToastDay(guid, ymd){ CALLS.push(['sync', guid, ymd]); return { ok: true }; }
@@ -49,8 +65,8 @@ function app(now = [2026, 10, 11]) {
       { id:'N', name:'No GUID', color:'#999999' },
       { id:'E', name:'Broken', color:'#999999', toastGuid:'g-err' } ];
     function funergyNowStores(){ return STORES; }
-    var __BODY = { attrs:{}, innerHTML:'', getAttribute:function(k){ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; } };
-    var document = { getElementById:function(id){ return id === 'rt-sales-body' ? __BODY : null; } };`, c);
+    var __BODY = { attrs:{}, innerHTML:'', getAttribute:function(k){ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }, setAttribute:function(k, v){ this.attrs[k] = String(v); } };
+    var document = { visibilityState:'visible', addEventListener:function(){}, getElementById:function(id){ return id === 'rt-sales-body' ? __BODY : null; } };`, c);
   return c;
 }
 const run = (c, code) => vm.runInContext(code, c);
@@ -248,7 +264,9 @@ test('only the dashboard card (data-prev="1") shows 前日; the other cards keep
   const html = run(c1, `__BODY.innerHTML`);
   const cards = html.split('border:1px solid var(--border);border-radius:12px').slice(1);
   assert.equal(cards.length, 5);
-  assert.match(html, /更新 14:05 · 1\/5店<\/div>$/, 'the update time is Hawaii time, like the dates');
+  /* v1258：更新の時刻はカードの下ではなく、店ごとに「14:05時点」（ハワイ時間）。下は店の数と更新の間隔 */
+  assert.match(html, /1\/5店 · 更新できなかった店 1 · 5分ごとに更新<\/div>$/, 'the store whose read failed (g-err) is counted');
+  assert.match(cards[0], /\$3,412\.50<\/span> <span class="rts-at"[^>]*>14:05時点<\/span>/, 'the time is Hawaii time, like the dates');
   // store A: header total + three cells, each with 前日
   assert.equal((cards[0].match(/前日/g) || []).length, 4);
   assert.match(cards[0], /前日 \$4,120\.00 \/ 168名 \/ \$24\.52/);
@@ -269,9 +287,10 @@ test('only the dashboard card (data-prev="1") shows 前日; the other cards keep
   assert.match(cards[2], /ランチ<\/div><div[^>]*>前日 <b[^>]*>\$400\.00<\/b><br>14名 · \$28\.57/);
   assert.match(cards[2], /ディナー<\/div><div[^>]*>前日 <b[^>]*>\$500\.00<\/b><br>16名 · \$31\.25/);
   assert.match(cards[2], /テイクアウト<\/div><div[^>]*>前日 <b[^>]*>2件<\/b><br>注文数/);
-  // no GUID and errors: no 前日
+  // no GUID: no 前日. v1258：a store that could not be fetched and has no value says 未取得 (not 取得エラー); its 前日 stays
   assert.doesNotMatch(cards[3], /前日/);
-  assert.doesNotMatch(cards[4], /前日/);
+  assert.match(cards[4], /未取得/);
+  assert.doesNotMatch(cards[4], /取得エラー/);
   const c3 = setup(true);
   c3.ROWS = {};
   await run(c3, `loadRealtimeSales()`);
@@ -283,13 +302,14 @@ test('only the dashboard card (data-prev="1") shows 前日; the other cards keep
   await run(c2, `loadRealtimeSales()`);
   const plainHtml = run(c2, `__BODY.innerHTML`);
   assert.doesNotMatch(plainHtml, /前日/);
-  const deviceTime = run(c2, `new Date().toLocaleTimeString('ja', { hour:'2-digit', minute:'2-digit' })`);
-  assert.ok(plainHtml.includes('更新 ' + deviceTime + ' · '), 'the other cards keep the device clock');
-  assert.ok(c2.CALLS.filter(x => x[0] === 'read').every(x => x[2] === x[3]), 'today only');
+  /* v1258：ほかのカードも、時点はハワイ時間（Moto さん 12/6「売上データがいつ時点のものかを示すハワイ時間」）。日付は今までどおり端末の日付 */
+  assert.match(plainHtml, /14:05時点/, 'Hawaii time on every device (the date of the card is still the device date: in Japan it is already the next day)');
+  assert.ok(c2.CALLS.filter(x => x[0] === 'read' || x[0] === 'shared').every(x => x[x.length - 2] === x[x.length - 1]), 'today only');
   // the markup marks only the dashboard card
-  assert.match(fn('mdFunergyNowHtml'), /<div id="rt-sales-body" data-prev="1">/);
-  assert.equal((source.match(/id="rt-sales-body"/g) || []).length, 3);
-  assert.equal((source.match(/id="rt-sales-body" data-prev="1"/g) || []).length, 1);
+  /* v1258：カードの中身は rtsBodyHtml（ダッシュボードだけ true＝前日を出す）。初めの絵から覚えた値を出す */
+  assert.match(fn('mdFunergyNowHtml'), /\+ rtsBodyHtml\(true\) \+/);
+  assert.equal((source.match(/\$\{rtsBodyHtml\(false\)\}/g) || []).length, 2);
+  assert.match(fn('rtsBodyHtml'), /'<div id="rt-sales-body"' \+ \(withPrev \? ' data-prev="1"' : ''\)/);
 });
 
 // The dashboard card follows Hawaii time and the other cards the device's date; that only shows on a device
