@@ -146,6 +146,24 @@ export function createMock(data) {
       return json(200, out.slice(off, off + lim));
     }
     if (name === 'employee_access_state') return json(200, { blocked: false, pin: 'ok', manager: 'none', stopped: false });
+    // v1259：MT_DB=1 のとき、supabase/migrations/20261226100000_toast_order_mix.sql を PGlite に流し、表 toast_order_mix(_days) の合成データで
+    // 本物の menu_trend_seg・menu_trend_people を動かす（GET・引数は URL）。MT_DB が無いときは本番に関数が無いのと同じ 404。
+    if (name === 'menu_trend_seg' || name === 'menu_trend_people') {
+      if (process.env.MT_DB !== '1') return json(404, { code: 'PGRST202', message: 'Could not find the function public.' + name });
+      return (async () => {
+        const db = await mtDb();
+        const q = u.searchParams, body2 = body ? JSON.parse(body) : {};
+        const arg = k => (q.has(k) ? q.get(k) : body2[k]);
+        const items = arg('p_items'), arr = Array.isArray(items) ? '{' + items.map(x => '"' + String(x).replace(/["\\]/g, '') + '"').join(',') + '}' : String(items || '{}');
+        let rows;
+        try { rows = (await db.query(`select * from public.${name}($1, $2::date, $3::date, $4, $5::text[])`, [arg('p_guid'), arg('p_from'), arg('p_to'), arg('p_unit'), arr])).rows; }
+        catch (e) { return json(400, { code: 'XX000', message: String(e.message || e).slice(0, 200) }); }
+        rows = rows.map(r => { const o = {}; for (const [k, v] of Object.entries(r)) o[k] = v instanceof Date ? v.toISOString().slice(0, 10) : v; return o; });
+        const off = +(q.get('offset') || 0), lim = q.has('limit') ? +q.get('limit') : rows.length;
+        mtStats.calls.push(name);
+        return json(200, rows.slice(off, off + lim));
+      })();
+    }
     // v1193：supabase/migrations/20261211090000_pv_doc.sql の pv_save と同じ答え（サーバーの鍵だけ・読んだ版のときだけ書く・記録を 1 行足す）
     if (name === 'pv_save') {
       if (u.__anon) return json(401, { code: '42501', message: 'permission denied for function pv_save' });
@@ -193,6 +211,24 @@ export function createMock(data) {
       return json(200, r);
     }
     return json(404, { code: 'PGRST202', message: 'Could not find the function' });
+  }
+  /* v1259：注文ごとの取り込みの関数（PGlite・1 回だけ作る） */
+  let _mtDbP = null; const mtStats = { calls: [] };
+  function mtDb() {
+    if (_mtDbP) return _mtDbP;
+    _mtDbP = (async () => {
+      const fs = await import('node:fs');
+      const { PGlite } = await import('../runtime/node_modules/@electric-sql/pglite/dist/index.js');
+      const db = new PGlite();
+      await db.exec('create role anon; create role authenticated; create role service_role;');
+      await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261226100000_toast_order_mix.sql', import.meta.url), 'utf8'));
+      const om = (T.toast_order_mix || []).map(r => Object.assign({}, r, { items: r.items }));
+      for (let i = 0; i < om.length; i += 2000) await db.query(`insert into public.toast_order_mix select * from jsonb_populate_recordset(null::public.toast_order_mix, $1::jsonb)`, [JSON.stringify(om.slice(i, i + 2000))]);
+      const dd = T.toast_order_mix_days || [];
+      if (dd.length) await db.query(`insert into public.toast_order_mix_days select * from jsonb_populate_recordset(null::public.toast_order_mix_days, $1::jsonb)`, [JSON.stringify(dd)]);
+      return db;
+    })();
+    return _mtDbP;
   }
   function whoami(tok) {
     const m = /^perf-session:(.+)$/.exec(String(tok || ''));
@@ -281,5 +317,5 @@ export function createMock(data) {
       const f = u.pathname.match(/^\/functions\/v1\/([\w-]+)$/); if (f) return fn(f[1], body, headers);
       return json(404, { error: 'nf' });
   }
-  return { T, fin, ss, handle, csq4Stats: async () => (csq4 ? (await csq4).stats : null) };
+  return { T, fin, ss, handle, mtStats, csq4Stats: async () => (csq4 ? (await csq4).stats : null) };
 }

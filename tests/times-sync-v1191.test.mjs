@@ -141,7 +141,7 @@ const titles = v => Object.values(v || {}).filter(e => e && !e._deleted).map(e =
 
 test('the Times setting is synced as one record per save with a conditional write (cas)', () => {
   assert.deepEqual(RULES.funergy_times, { merge: 'mergeMapByTime', covers: '_coversMapByTime', keepLocal: false, strict: false, cas: true });
-  assert.match(SRC, /^var OP_SYNC_KEYS = \[[\s\S]*?'lunch_challenge','funergy_times'\];/m);
+  assert.match(SRC, /^var OP_SYNC_KEYS = \[[\s\S]*?'lunch_challenge','funergy_times'(?:,'\w+')*\];/m);   // v1259：あとに 'menu_trend_cfg' を足した
   assert.doesNotMatch(SRC, /'md_all_viewers','funergy_times'\]/, 'no longer an app_settings key (no conditional write there)');
 });
 

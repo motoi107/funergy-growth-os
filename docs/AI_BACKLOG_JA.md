@@ -1,5 +1,19 @@
 # 改修・自動化の作業記録
 
+## 2026-12-06 メニュー › 注文の傾向（v1259・UI案112 の実装）
+
+1. 済（Claude・ブランチ `claude/menu-trend-1259`）：アプリ 1259（タブ・A・幅・B・料理のまとめ方・Totoya と Marujuu の始まりの形）・段階 2 の SQL と hyper-worker v1259 の差分・試験（`docs/MENU_TREND_V1259_JA.md`）。
+2. 次：PR #267 → Codex（最新の head）→ Moto さんがマージ → 端末を 1259 に（#266 とどちらかを 1260 に）。
+3. 待ち（Moto さんの OK）：`deploy/order-mix-v1259/` の ① SQL → ② hyper-worker v1259 → 次の取り込みで `確認_読むだけ.sql`（1〜8）。
+4. 決める（Moto さん）：前の日（6/26〜）を期間一括取り込みで取り込み直すか・どの店から（まず Totoya と Marujuu でよい）。
+5. 確かめる（本番・実機）：PC とスマホで Totoya・Marujuu の注文の傾向・始まりの形が本番の名前で合うか・料理のまとめ方の保存。
+
+## 2026-12-06 メイン料理の注文傾向（UI案112・提案だけ）
+
+1. 済（Claude・ブランチ `claude/menu-mix-ui112`）：今の画面とデータの確かめ・人単位で数えられないことの確認・提案（https://claude.ai/artifact/P6nhBUScG2iAGt8ASKavCa ・`docs/MENU_MIX_UI112_JA.md`）。
+2. 済（Moto さん 12/6 19:31 HST）：1 はい・2 はい・3 はい・4 いいえ・5 誰でも＋Marujuu（ハンバーグ・ハンバーガー・リブアイステーキ）→ v1259。
+3. 次（答えのあと）：段階 1（今のデータで A・B・設定）の実装 → 段階 2 は関数と SQL を別に（Moto さんの OK が要る）。
+
 ## 2026-12-06 ダッシュボードの「今日の売上」をすぐに出す（v1258）
 
 1. 済（Claude・ブランチ `claude/today-sales-1258`）：原因の調べ・覚えた値をすぐ出して古い店だけ裏で更新・測定（`docs/TODAY_SALES_V1258_JA.md`）。

@@ -1,0 +1,125 @@
+--- index.v94.ts
++++ index.ts
+@@ -1,4 +1,14 @@
+-// toast-sync（★v1207 決済に失敗した支払いの Tip を数えない・全文差し替え）
++// toast-sync（★v1259 注文の傾向の行を残す・全文差し替え）
++// ★v1259（2026-12-06・Moto さん：メニュー › 出数 › 注文の傾向・UI案112 の答え「3 はい（段階 2 を作る）」「4 いいえ（席の番号は使わない）」）：
++//   ・1 日分の注文を、1 注文 1 行（人数・店内か持ち帰りか・ランチかディナーか・品と数）にして toast_order_mix に書く。
++//     注文の印は店の Toast ID と注文 ID の sha-256（元に戻せない）。お客さんの名前・電話・カード・注文や会計の番号・席・金額は書かない。
++//     取り消した注文・会計・品、ギフトカード、来店区分（FT・RP・SR）の品は入れない（toast_sales の数え方と同じ）。
++//   ・その日の印 toast_order_mix_days（注文の数・人数）。書く順：印を消す → 行を消す → 行を入れる（500 ずつ）→ 印を書く。
++//     途中で失敗したら印は無いまま（アプリは「未取得」と出す）。失敗しても売上の保存・その日の成功は変えない（答えに orderMix）。
++//   ・中身はリポジトリの toast/order-mix.mjs と同じ（試験はそちら）。売上・客数・丼・出数・勤怠・Tip・アップグレードは 1 文字も変えない。
++//   ★先に SQL（supabase/migrations/20261226100000_toast_order_mix.sql）を流す。流す前は orderMix:{ saved:false, error:'missing_table' } を返すだけ。
++//   ほかは v1258（v94）と同じ。
++// （前の版）toast-sync（★v1207 決済に失敗した支払いの Tip を数えない・全文差し替え）
+ // ★v1207（2026-11-20・Moto さん：天吉 11/18 のカード Tip が Toast より $107.36 多い。原因をはっきりさせたうえで「すぐに修正」）：
+ //   ・前は Tip を数えるとき、支払いの状態が VOIDED・DENIED（と返金ありの支払い）だけを外していた。決済に失敗した支払い
+ //     （paymentStatus が ERROR）の Tip もカード Tip に入っていた。Toast の集計（PAYMENT_TYPE_SUMMARY の CREDIT）は数えない。
+@@ -620,6 +630,60 @@
+ }
+ const HW_VERSION = "v1207";
+ 
++// ★v1259：注文の傾向の行（リポジトリの toast/order-mix.mjs と同じ中身）
++const ORDER_MIX_VER = "v1259";
++const _omR6 = (x: number) => Math.round((Number(x) || 0) * 1e6) / 1e6;
++function orderMixRows(orders: any[], ctx: { isTakeout?: (o: any) => boolean; isLunch?: (o: any) => boolean; skipItem?: (ig: string, s: any) => boolean }) {
++  const out: any[] = [];
++  if (!Array.isArray(orders)) return out;
++  const isTakeout = (ctx && ctx.isTakeout) || (() => false);
++  const isLunch = (ctx && ctx.isLunch) || (() => false);
++  const skipItem = (ctx && ctx.skipItem) || (() => false);
++  for (const o of orders) {
++    if (!o || o.voided || o.deleted) continue;
++    const per = new Map<string, number>();
++    for (const c of (Array.isArray(o.checks) ? o.checks : [])) {
++      if (!c || c.voided || c.deleted) continue;
++      for (const s of (Array.isArray(c.selections) ? c.selections : [])) {
++        if (!s || s.voided) continue;
++        const ig = (s.item && s.item.guid) || (s.itemGroup && s.itemGroup.guid);
++        if (!ig) continue;
++        let skip = false; try { skip = !!skipItem(String(ig), s); } catch (_e) { skip = true; }
++        if (skip) continue;
++        const q = Number(s.quantity == null ? 1 : s.quantity);
++        if (!isFinite(q) || q <= 0) continue;
++        per.set(String(ig), _omR6((per.get(String(ig)) || 0) + q));
++      }
++    }
++    const items: any[] = [];
++    for (const [g, q] of per) if (q > 0) items.push({ g, q });
++    items.sort((a, b) => (a.g < b.g ? -1 : a.g > b.g ? 1 : 0));
++    const guests = Number(o.numberOfGuests);
++    out.push({ ref: o.guid ? String(o.guid) : null, opened_at: o.openedDate || null, meal: isLunch(o) ? "L" : "D", takeout: !!isTakeout(o), guests: isFinite(guests) && guests > 0 ? _omR6(guests) : 0, items });
++  }
++  return out;
++}
++async function orderKeyOf(restaurantGuid: string, ref: string | null, index: number): Promise<string> {
++  const src = String(restaurantGuid || "") + "|" + (ref ? "o:" + ref : "n:" + String(index));
++  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(src));
++  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
++}
++async function orderMixDbRows(restaurantGuid: string, businessDateIso: string, rows: any[], hwVersion: string) {
++  const seen = new Set<string>(), out: any[] = [];
++  for (let i = 0; i < rows.length; i++) {
++    const r = rows[i];
++    let k = await orderKeyOf(restaurantGuid, r.ref, i);
++    if (seen.has(k)) { let n = 2; while (seen.has(k + "#" + n)) n++; k = k + "#" + n; }
++    seen.add(k);
++    out.push({ restaurant_guid: restaurantGuid, business_date: businessDateIso, order_key: k, opened_at: r.opened_at, meal: r.meal, takeout: r.takeout, guests: r.guests, items: r.items, hw_version: hwVersion || ORDER_MIX_VER });
++  }
++  return out;
++}
++function orderMixDay(restaurantGuid: string, businessDateIso: string, rows: any[], hwVersion: string) {
++  let g = 0; for (const r of rows) g += Number(r.guests) || 0;
++  return { restaurant_guid: restaurantGuid, business_date: businessDateIso, orders: rows.length, guests: _omR6(g), hw_version: hwVersion || ORDER_MIX_VER };
++}
++
+ async function syncOneDay(token: string, supabase: any, guid: string, businessDate: string, bowlCfg?: { foodCats?: string[]; takeoutCats?: string[]; foodGuids?: string[]; takeoutGuids?: string[] }, splitHour: number = 16, ikuraCfg?: IkuraCfg) {
+   // ★v956: いくらシャワーの名前判定。無設定なら従来の部分一致。
+   const isIkuraShowerName = makeIkuraMatcher(ikuraCfg);
+@@ -908,6 +972,36 @@
+       try { console.log("[hyper-worker v1176] upgrade lines not saved", dateISO, upgradeLines.error); } catch (_e) { }
+     }
+   }
++  // ★v1259：注文の傾向の行（売上を保存できた日だけ・全部の店）。失敗してもその日の成功は変えない
++  let orderMix: any = { saved: false, skipped: true };
++  if (!dbError) {
++    try {
++      const em2 = (e: any) => String((e && (e.message || e.details)) || e);
++      const omRows = orderMixRows(orders, {
++        isTakeout: (o: any) => takeoutDOGuids.has(o?.diningOption?.guid),
++        isLunch: (o: any) => !isAfterMidnight(o, businessDate) && minOfDayHST(o) < Math.round(splitHour * 60),
++        skipItem: (ig: string, s: any) => isGiftCardSelection(s) || custItems.ft.has(ig) || custItems.rp.has(ig) || custItems.sr.has(ig),
++      });
++      const now2 = new Date().toISOString();
++      const dbRows = (await orderMixDbRows(guid, dateISO, omRows, ORDER_MIX_VER)).map((r) => ({ ...r, synced_at: now2 }));
++      const d1 = await supabase.from("toast_order_mix_days").delete().eq("restaurant_guid", guid).eq("business_date", dateISO);
++      if (d1.error) throw new Error("mix days delete: " + em2(d1.error));
++      const d2 = await supabase.from("toast_order_mix").delete().eq("restaurant_guid", guid).eq("business_date", dateISO);
++      if (d2.error) throw new Error("mix delete: " + em2(d2.error));
++      for (let i = 0; i < dbRows.length; i += 500) {
++        const ins = await supabase.from("toast_order_mix").insert(dbRows.slice(i, i + 500));
++        if (ins.error) throw new Error("mix insert: " + em2(ins.error));
++      }
++      const day = { ...orderMixDay(guid, dateISO, omRows, ORDER_MIX_VER), synced_at: now2 };
++      const up = await supabase.from("toast_order_mix_days").upsert(day, { onConflict: "restaurant_guid,business_date" });
++      if (up.error) throw new Error("mix days upsert: " + em2(up.error));
++      orderMix = { saved: true, orders: dbRows.length };
++    } catch (e) {
++      const m = String((e as any)?.message || e).slice(0, 200);
++      orderMix = { saved: false, error: /does not exist|Could not find the table|schema cache/i.test(m) ? "missing_table" : m };
++      try { console.log("[hyper-worker v1259] order mix not saved", dateISO, orderMix.error); } catch (_e) { }
++    }
++  }
+   return { ok: !dbError, dbError, dbHint, ldSaved, guid, date: dateISO, net_sales: net, giftCardExcluded: giftCardTotal, voidedOrders: voidedOrderCount, voidedChecks: voidedCheckCount, guests, orders: count,
+     lunchSales, dinnerSales, lunchGuests, dinnerGuests,
+     bowls, lunchBowls, dinnerBowls, takeoutCount, takeoutBowls, lunchTakeoutBowls, dinnerTakeoutBowls,
+@@ -917,7 +1011,7 @@
+     superRegular: modSR + srCount,
+     firstTimeBowlsLunch: firstL, firstTimeBowlsDinner: firstD,
+     repeatBowlsLunch: repeatL, repeatBowlsDinner: repeatD,
+-    misoTotal, misoUpgrade, ikuraShower, ikuraBowls, upgradeLines,
++    misoTotal, misoUpgrade, ikuraShower, ikuraBowls, upgradeLines, orderMix,
+     creditTip, cashTip, lunchCreditTip, dinnerCreditTip, lunchCashTip, dinnerCashTip,
+     failedPaymentTip: Math.round(failedPaymentTip * 100) / 100, failedPaymentCount };   // ★v1207
+ }
