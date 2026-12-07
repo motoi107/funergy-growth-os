@@ -7,8 +7,8 @@
 - 直し（アプリ 1258）：`loadRealtimeSales` を `rts*` に。店の GUID × 営業日で値と「時点」（ハワイ時間）を覚える（メモリ＋localStorage `rts_cache_v1`・3 日）。最初の描画で金額 → 古い店だけ共有の行を 1 回の要求で読み → まだ 5 分以上なら Toast に 1 回（同じ店・日は 1 つ・ほかのタブの取り込み中は待つ）。30 秒ごとに見回り。失敗は前の値と時刻を残す（2 分は聞き直さない）。未取得・取得中・$0 を分ける。店・日の印で前の店・前の日を出さない。
 - 測定（合成 7 店・Toast 1,880 ms・Chromium）：14:08＝2,693 ms・2 回 → 603 ms・0 回／14:11＝2,890 ms・1 回 → 824 ms・1 回／失敗＝値を残す・1 回／タブ 3 往復＝3 回 → 0 回／読み込み直し＝12 回 → 0 回／全店＝14,045 ms・14 回 → 782 ms・7 回。
 - 試験：`tests/today-sales-v1258.test.mjs` 9/9（壊した写しで落ちる）・`dashboard-ui41` 9/9（期待を新しい表示に）・Chromium `tests/e2e-v1258/today-sales-check.mjs` 19/19・pageerror 0・関連の単体は通る（perf-v1098 の 2 つは main でも落ちる）・static pass/1258。タブのあいだのまとめは単体だけ（2 つめのタブはログインが要る）。本番の画面・実機は未確認。
-- 関数（未反映・Moto さんの OK 待ち）：hyper-worker の売上の upsert に `fetched_at` の 1 行（`deploy/toast-sales-fetched-at-v1258/`）。入れるまでは、初めて開いた端末が裏で 1 回多く取り込み、「時点」がそのあいだ実際より前に出る。`toast_sales.fetched_at` を読む DB の関数・ビュー・トリガーは無い（読むだけで確かめた）。
-- PR #265（base main・#264 のあとにマージ）。次：Codex のレビュー → Moto さんがマージ → 端末を 1258 に → 関数の直しを入れるか決める。
+- 関数：hyper-worker の売上の upsert に `fetched_at` の 1 行（`deploy/toast-sales-fetched-at-v1258/`）。**Moto さんの OK（12/6 14:42 HST）で Claude が 14:52 HST に本番 v94 にした**（入れる前に本番 v93 のソースが手元の写しと sha256 一致・入れたあと読み戻して直したものと sha256 一致・v93 との差は 3 行だけ・Verify JWT OFF のまま・表示名が toast-sync → hyper-worker）。14:56 HST までの v94 の 12 回はすべて 200（中央値 2.2 秒）・7 店すべての今日の行の `fetched_at` が取り込みの時刻に動いた（読むだけの SQL・ログ）。`toast_sales.fetched_at` を読む DB の関数・ビュー・トリガーは無い。Moto さん「5分刻みのものが表示されるで良い」＝端末をまたぐまとめ（関数側）は入れない。
+- PR #265（base main・#264 のあとにマージ）。次：Codex のレビュー → Moto さんがマージ → 端末を 1258 に → 本番の画面で確かめる。
 
 ## 2026-12-06 v1257：予実 Daily の日の詳細・LaLa オープン準備・退職手続き中の復職／休職・月次締めチェックリスト（Claude・ブランチ `claude/daily-cleanup-1257`・#263 の head `cccf162` の上・本番未反映）
 
