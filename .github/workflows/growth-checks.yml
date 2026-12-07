@@ -36,6 +36,8 @@ jobs:
         run: node --test tests/review-demo-v1220.test.mjs
       - name: Install the test runtime (fake-indexeddb and PGlite, locked versions)
         run: npm ci --prefix tests/runtime --ignore-scripts --no-audit --no-fund
+      - name: Verify authenticated FTM retirement and headquarters LINE delivery with synthetic data
+        run: node --test tests/ftm-retirement-transport.test.mjs
       - name: Check guarded financial saves with synthetic data
         run: node --test tests/financial-web-*.test.mjs
       - name: Check the save order and the common screen rules (FUNERGY_UX) with synthetic data

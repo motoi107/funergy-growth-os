@@ -52611,7 +52611,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1258';
+const APP_VERSION = '1259';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -68203,10 +68203,28 @@ var _obCompleting = {};
 function _obBusy(on, label){
   try{ var b=document.getElementById('ob-complete-btn'); if(!b) return; b.disabled=!!on; if(on){ if(!b.dataset._t) b.dataset._t=b.innerHTML; b.innerHTML='<i class="ti ti-loader"></i> '+(label||t('サーバーに送っています…','Sending to the server…')); } else if(b.dataset._t){ b.innerHTML=b.dataset._t; } }catch(e){}
 }
-async function completeOffboarding(obId){
+async function attestFtmRetirement(record, session){
+  var body = {p_record:String(record.id), p_employee:String(record.empId), p_last_work_date:record.lastWorkDate};
+  var request = function(s){ return invInAuthFetch('/rest/v1/rpc/ftm_confirm_retirement',{token:s.access_token,body:body}); };
+  var response = await request(session);
+  if(response.status===401 && session.refresh_token && secAuthSession()===session){
+    var freshSession = await invInSessionRefresh(session);
+    if(freshSession && secAuthSession()===freshSession) response=await request(freshSession);
+  }
+  if(response.status===401) return 'signin';
+  if(response.status===403) return 'forbidden';
+  if(!response.ok) return 'failed';
+  var result=await response.json();
+  return result && result.ok===true ? 'recorded' : 'failed';
+}
+async function completeOffboarding(obId, afterSignIn){
   var arr=getOffboardings(); var o=arr.find(function(x){return x.id===obId;}); if(!o) return;
   if(!offboardCanEdit(o)) return;
   if(_obCompleting[obId]) return;
+  var selectedEmployee=o.empId, selectedDay=o.lastWorkDate;
+  var ftmSession, requireFtm=!fgReviewDemo();
+  var signInTitle=t('退職確定','Confirm offboarding');
+  var resume=function(){ return completeOffboarding(obId,true); };
   var pr=offboardProgress(o);
   if(pr.pct<100 && !confirm(t('未完了の項目が '+(pr.total-pr.done)+'件 あります。このまま完了にしますか？', (pr.total-pr.done)+' item(s) are not done yet. Complete anyway?'))) return;
   _obCompleting[obId]=true; _obBusy(true);
@@ -68218,6 +68236,12 @@ async function completeOffboarding(obId){
     if(!o){ fail(t('退職記録が見つかりません。','The record was not found.')); return; }
     if(o.status==='取消'){ fail(t('この退職手続きは「取消」になっています（在籍に戻しました）。','This offboarding was cancelled (the person was restored).')); try{ closeModalDirect(); renderPage('staff_master'); }catch(e){} return; }
     var wasDone=(o.status==='完了');
+    if(o.empId!==selectedEmployee || o.lastWorkDate!==selectedDay){ fail(t('従業員または最終出勤日が変更されました。記録を開き直してください。','The employee or final workday changed. Reopen the record.')); return; }
+    if(requireFtm && !wasDone){
+      if(!offboardCanEdit(o) || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDay||'')){ fail(t('手続き中の記録と最終出勤日を確認してください。','Check the open record and the final workday.')); return; }
+      ftmSession=await secAuthEnsure();
+      if(!ftmSession){ secAuthLoginModal(signInTitle,resume); return; }
+    }
     /* ① 従業員：退職・最終出勤日・OSアカウントの無効化を、サーバーのいまの版の上で（もう入っていれば送らない） ② ログインが止まったか */
     var e=getEmployees().find(function(x){ return x.id===o.empId; });
     if(!e){ fail(t('この記録の従業員（ID '+o.empId+'）が従業員マスターにいません。','The employee of this record (ID '+o.empId+') is not in the staff master.')); return; }
@@ -68231,6 +68255,21 @@ async function completeOffboarding(obId){
     }
     /* ③ 退職記録を完了にして送る（送れなければ完了にしない） */
     arr=getOffboardings(); o=arr.find(function(x){return x.id===obId;}); if(!o){ fail(t('退職記録が見つかりません。','The record was not found.')); return; }
+    if(requireFtm && !wasDone){
+      if(!offboardCanEdit(o) || o.empId!==selectedEmployee || o.lastWorkDate!==selectedDay || secAuthSession()!==ftmSession){
+        fail(t('記録またはログインが変更されました。画面を開き直してください。','The record or sign-in changed. Reopen the record.')); return;
+      }
+      var attested=await attestFtmRetirement(o,ftmSession);
+      if(attested==='signin' && !afterSignIn){ secAuthLoginModal(signInTitle,resume); return; }
+      if(attested!=='recorded'){
+        fail(attested==='forbidden' ? t('Funergy＋側のログイン停止は処理済みです。FTMとの連携には権限のある本部のメールで認証してください。','Funergy+ sign-in has been processed. Sign in with an authorized management email to confirm the FTM step.') : t('Funergy＋側のログイン停止は処理済みです。FTM連携用の退職確定を保存できませんでした。再度お試しください。','Funergy+ sign-in has been processed. Could not record the FTM offboarding confirmation. Please retry.'));
+        return;
+      }
+      arr=getOffboardings(); o=arr.find(function(x){return x.id===obId;});
+      if(!offboardCanEdit(o) || o.empId!==selectedEmployee || o.lastWorkDate!==selectedDay){
+        fail(t('手続きの内容が変更されました。画面を開き直してください。','The record changed. Reopen it before completing.')); return;
+      }
+    }
     var now=new Date().toISOString(), touched=false;
     if(!wasDone){
       o.status='完了'; o.completedBy=(curUserName||''); o.completedAt=now; touched=true;
