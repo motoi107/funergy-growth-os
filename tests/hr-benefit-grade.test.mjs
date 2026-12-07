@@ -42,12 +42,12 @@ function blockSrc(start) { const i = SRC.indexOf(start); if (i < 0) throw new Er
 
 const FNS = ['ghNormG', 'ghDate', 'ghT', 'ghAdd', 'ghDays', 'ghHire', 'ghResign', 'ghAll', 'ghCmp', 'ghRecs', 'ghTimeline', 'ghSegments', 'gradeOf', 'gradeNum', 'empGrade',
   'benefitByType', 'benefitMinGradeOn', 'benefitGradeOn', 'benefitElig', 'vacationDays', 'getBenefitAdjust', 'benefitAdjust', 'getBenefitManual', 'benefitManualUsed',
-  'benefitUsed', 'renderHR', 'openVacationModal', 'submitVacation', 'shortBenefitLabel', 'openBenefitManualModal'];
+  'benefitUsed', 'ftmHrTotals', 'renderHR', 'openVacationModal', 'submitVacation', 'shortBenefitLabel', 'openBenefitManualModal'];
 const STORES = [{ id: 'F01', name: 'Store One' }, { id: 'F02', name: 'Store Two' }];
 function app({ emps = [], gh = {}, vac = [], today = '2026-10-30', role = 'gm', user = 'Synthetic GM', st = {} } = {}) {
   const S = Object.assign({ grade_hist: gh, my_vacations: vac }, JSON.parse(JSON.stringify(st)));
   const c = {
-    S, STORES, curRole: role, curRealRole: role, curUserName: user, curStore: 'ALL', curLang: 'ja', ROLE_CONFIG: { gm: { name: 'Synthetic GM' } },
+    S, STORES, window:{}, _ftmHr:null, t:ja=>ja, curRole: role, curRealRole: role, curUserName: user, curStore: 'ALL', curLang: 'ja', ROLE_CONFIG: { gm: { name: 'Synthetic GM' } },
     ls: (k, d) => (k in S ? JSON.parse(JSON.stringify(S[k])) : d), lsSet: (k, v) => { S[k] = JSON.parse(JSON.stringify(v)); return true; },
     getEmployees: () => emps, getKarte: () => ({}), getVacations: () => S.my_vacations, saveVacations: v => { S.my_vacations = v; },
     ghToday: () => today, bizToday: () => today, todayJP: () => today, myName: () => user, nowJP: () => '2026/10/30 09:00',

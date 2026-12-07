@@ -1,5 +1,9 @@
 # Claude / Codex 共通記録
 
+## 2026-12-07 FTM 日別休暇と福利厚生
+
+FTM 休暇連携の下書き（main `465dc998` から）を作成。確認済みの従業員 ID と既存の氏名別原簿を照合し、FTM の日別承認は非公開台帳へ記録する。仕様・環境別の手順は [FTM 休暇連携](../deploy/ftm-benefits/README.md)。合成 PostgreSQL で既存申請・年またぎ・本人権限・重複記帳を検証。本番・実機では未確認。
+
 ## 2026-12-06 v1259：メニュー › 注文の傾向（UI案112 の実装・Totoya と Marujuu・段階 2 の注文ごとの取り込み）（Claude・ブランチ `claude/menu-trend-1259`・`claude/menu-mix-ui112`（`226650b`）の上・本番未反映）
 
 - 依頼：Moto さん 12/6 19:31 HST の答え「1 はい・2 はい・3 はい・4 いいえ・5 誰でも」＋「Marujuu でも同じことを。対象はハンバーグ、ハンバーガー、リブアイステーキ」。仕様・試験：`docs/MENU_TREND_V1259_JA.md`。入れる順：`deploy/order-mix-v1259/手順.md`。

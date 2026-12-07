@@ -411,6 +411,10 @@ export function createHandler(deps) {
     // v1184 から fn 12（経費の申請の権限：exp_grant_list・exp_grant_save。SQL は 20261204090000 から＝whoami の exp_grants。無ければ grant_old）
     // v1190 から fn 13（承認・閲覧の共通ルール：ar_*・bulk_approve。SQL は 20261209090000 から＝whoami の ar・sql 8。無ければ ar_old）
     // v1202 から fn 14（紛失届 lost を受ける。SQL は 20261213090000 から＝sql 9。SQL が前の版なら SQL が lost を bad_value で断る）
+    benefits_self: (w, b) => {
+      if (!Number.isInteger(b.year) || b.year < 2000 || b.year > 2100) throw bad();
+      return db.rpc('wr_ftm_benefits_self', {emp_id:w.emp_id, year:b.year});
+    },
     whoami: async w => {
       const [me, st, cs] = await Promise.all([db.rpc('wr_whoami', w), db.rpc('wr_stage', {}).catch(() => null), db.rpc('chat_stage', {}).catch(() => null)]);
       return { ...me, fn: 14, push: pushReady, sql: (st && Number.isInteger(st.stage)) ? st.stage : 1, chat: (cs && Number.isInteger(cs.chat)) ? cs.chat : 0 };

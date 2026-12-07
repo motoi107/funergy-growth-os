@@ -1,5 +1,9 @@
 # 改修・自動化の作業記録
 
+## 2026-12-07 FTM 日別休暇と福利厚生
+
+FTM 休暇連携の実装と合成データの試験を追加。次は PR 確認、対象となる検証環境の組・本人 ID の確認、対象環境での SQL・関数・シークレットの設定と実機検証。[設定手順](../deploy/ftm-benefits/README.md)
+
 ## 2026-12-06 メニュー › 注文の傾向（v1259・UI案112 の実装）
 
 1. 済（Claude・ブランチ `claude/menu-trend-1259`）：アプリ 1259（タブ・A・幅・B・料理のまとめ方・Totoya と Marujuu の始まりの形）・段階 2 の SQL と hyper-worker v1259 の差分・試験（`docs/MENU_TREND_V1259_JA.md`）。
