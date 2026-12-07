@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-06 v1259：メニュー › 注文の傾向（UI案112 の実装・Totoya と Marujuu・段階 2 の注文ごとの取り込み）（Claude・ブランチ `claude/menu-trend-1259`・`claude/menu-mix-ui112`（`226650b`）の上・本番未反映）
+
+- 依頼：Moto さん 12/6 19:31 HST の答え「1 はい・2 はい・3 はい・4 いいえ・5 誰でも」＋「Marujuu でも同じことを。対象はハンバーグ、ハンバーガー、リブアイステーキ」。仕様・試験：`docs/MENU_TREND_V1259_JA.md`。入れる順：`deploy/order-mix-v1259/手順.md`。
+- アプリ 1259：メニュー（出数）に「注文の傾向」タブ。A 来店客 100 人あたり（分母：来店客）・幅＝注文した人の割合（下限〜上限・分母は人数・人数 0 は 1 人・席の番号は使わない）・B 料理の中の種類の割合（分母：料理の出数／付いた数）。未取得・0・休業・途中・少ない・記録前を分ける。店内／持ち帰り・ランチ／ディナーは注文ごとの取り込みのある日だけ（無ければ全体で出して帯で知らせる）。
+- 料理のまとめ方 `menu_trend_cfg`（店ごと・だれでも・OP_SYNC_KEYS・mergeMapByTime・cas）。開いたときの `_at` のままのときだけ書く（後から保存した人を消さない）。始まりの形：Totoya＝Bowls・4 段の丼（段）・味噌汁／Marujuu＝ハンバーグ（Hamburg 200g＋持ち帰りの名前の違う 4 品）・ハンバーガー（味・パティ single/double/未選択・コンボ）・リブアイステーキ（Braised Hamburg は入れていない）。開けるのはメニューの画面を開ける人（CEO・GM・AM・経理・SL・Chef）。
+- 段階 2（未反映・Moto さんの OK 待ち）：SQL `20261226090000_toast_order_mix.sql`（表 2 つは公開の鍵で読めない・関数 `menu_trend_seg`・`menu_trend_people` は足した数だけ）・hyper-worker v1259（`deploy/order-mix-v1259/order_mix.diff`・v94 sha256 `f1ce6cde…9849` に当てて `117e3cd6…01cd`・全文はリポジトリに入れていない）。合成データで v94 と答え・書き込みが `orderMix` のほかは同じ・表が無いと `missing_table` だけ。
+- 試験（合成データ）：`menu-trend-v1259` 12/12（壊した写し 4 通りで落ちる）・`menu-trend-sql-v1259` 4/4・`order-mix-v1259` 3/3・Chromium `tests/e2e-v1259/menu-trend-check.mjs` 43/43・pageerror 0（PC 1440・スマホ 390・関数なし・同時の保存・読み込み直し）・関連の単体は通る（`times-sync-v1191` のキーの並びの確かめを直した・`cs-strengths` の 1 件は main でも落ちる）・static pass/1259。本番の画面・実機は未確認。
+- 本番は読むだけ（12/6）：`toast_order_mix` はまだ無い・6/26 からの店 × 日は 1,164（取り込み直しの量の目安）。
+- 次：PR → Codex → Moto さんがマージ → Moto さんの OK で ① SQL → ② hyper-worker v1259 → 次の取り込みで `確認_読むだけ.sql` → 前の日の取り込み直し（期間一括取り込み）をするか Moto さんが決める。
+
 ## 2026-12-06 UI案112：メイン料理の注文傾向（メニュー › 出数）の提案（Claude・ブランチ `claude/menu-mix-ui112`・main `881d464` の上・提案だけ）
 
 - 依頼：Moto さん 12/6 17:58 HST（来店客のうち各メイン料理を注文した人の割合・料理の中の種類の割合とその推移・PC とスマホ・推移のグラフ必須・提案まで）。記録：`docs/MENU_MIX_UI112_JA.md`。提案（Design・サンプルの数字）：https://claude.ai/artifact/P6nhBUScG2iAGt8ASKavCa 。アプリ・SQL・関数の変更なし。

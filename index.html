@@ -881,6 +881,129 @@ body.shift-wide .main { max-width:1900px; }
 .mn-wkc { display:flex; flex-direction:column; gap:6px; padding:12px; }
 .mn-wkb { display:grid; grid-template-columns:28px minmax(0,1fr); gap:6px; align-items:center; font-size:11px; color:var(--muted); }
 .mn-sp { display:none; }
+/* v1259（UI案112）：メニュー › 注文の傾向（PC は左に料理・右にカード、899px 以下はチップ・縦に並べる） */
+.mt { display:flex; flex-direction:column; gap:12px; }
+.mt-filters { margin-bottom:0; }
+.mt-scope { display:flex; flex-wrap:wrap; gap:6px; }
+.mt-scope .mn-seg button[disabled] { opacity:.45; cursor:not-allowed; }
+.mt-hint { font-size:11px; color:var(--muted); max-width:340px; }
+.mt-status { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; font-size:13px; }
+.mt-grid { display:grid; grid-template-columns:minmax(360px,460px) minmax(0,1fr); gap:16px; align-items:start; }
+.mt-right { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.mt-list { padding:14px 0 8px; }
+.mt-list > .mn-sh, .mt-list > .mn-note { padding:0 16px; }
+.mt-lh, .mt-li { display:grid; grid-template-columns:minmax(0,1fr) 52px 52px 100px 82px; gap:0 8px; align-items:center; }
+.mt-lh { font-size:11px; color:var(--muted); padding:4px 12px 4px 16px; border-bottom:1px solid var(--border); }
+.mt-li { padding:2px 12px; border-left:4px solid transparent; min-height:48px; font-size:13px; border-bottom:1px solid #f1ede7; }
+.mt-li.on { background:#ecfdf5; border-left-color:#0f766e; }
+.mt-li .r, .mt-lh .r { text-align:right; }
+.mt-lname { display:flex; flex-direction:column; align-items:flex-start; min-width:0; max-width:100%; background:none; border:0; padding:6px 0; font:inherit; color:var(--tm); text-align:left; cursor:pointer; }
+.mt-li.on .mt-lname { font-weight:700; }
+.mt-lname small { font-size:11px; color:var(--muted); font-weight:400; }
+.mt-spark { width:100px; height:28px; display:block; }
+.mt-cmp { min-height:36px; border-radius:8px; border:1px solid var(--border); background:#fff; font:inherit; font-size:12px; font-weight:600; color:#3a332c; cursor:pointer; padding:0 6px; }
+.mt-cmp.on { color:#fff; }
+.mt-cmp[disabled] { background:var(--surface2); color:var(--muted); cursor:default; }
+.mt-card { display:flex; flex-direction:column; gap:6px; }
+.mt-card-a, .mt-card-p { border-top:4px solid #0f766e; }
+.mt-card-b { border-top:4px solid #b45309; }
+.mt-ch { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; }
+.mt-ch > div:first-child { min-width:0; flex:1 1 260px; }
+.mt-badge { display:inline-block; font-size:12px; font-weight:700; border-radius:999px; padding:3px 10px; color:#fff; }
+.mt-b-guest { background:#0f766e; }
+.mt-b-dish { background:#b45309; }
+.mt-small { font-size:12px; color:var(--muted); font-weight:400; margin-left:4px; }
+.mt-big { display:flex; flex-direction:column; align-items:flex-end; gap:2px; text-align:right; }
+.mt-big b { font-size:30px; line-height:1.1; color:#0f766e; font-variant-numeric:tabular-nums; }
+.mt-card-b .mt-big b { color:#b45309; font-size:26px; }
+.mt-big > div > span { font-size:13px; color:#3a332c; }
+.mt-big small { font-size:12px; color:#3a332c; }
+.mt-line { width:100%; height:auto; display:block; margin-top:4px; }
+.mt-xl { display:flex; margin-top:-6px; }
+.mt-xl > div { flex:1 1 0; min-width:0; text-align:center; font-size:11px; line-height:1.35; color:#3a332c; display:flex; flex-direction:column; }
+.mt-xl small { font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:clip; }
+.mt-key { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:#4a4038; margin-top:6px; }
+.mt-key i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+.mt-k-full { background:#0f766e; }
+.mt-k-part { background:#fff; box-shadow:inset 0 0 0 2px #0f766e; }
+.mt-key i.mt-k-miss { border-radius:2px; background:repeating-linear-gradient(45deg,#f4f0ea 0 3px,#d6cbbd 3px 5px); }
+.mt-lg-solid, .mt-lg-dash { display:inline-block; width:18px; margin-right:6px; vertical-align:middle; border-top:2px solid #0f766e; }
+.mt-lg-dash { border-top-style:dashed; }
+.mt-types { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0; }
+.mt-type { min-height:40px; padding:0 12px; border-radius:999px; border:1px solid var(--border); background:#fff; font:inherit; font-size:13px; display:inline-flex; align-items:center; gap:6px; cursor:pointer; color:#3a332c; }
+.mt-type[aria-pressed=true] { border:2px solid var(--tm); font-weight:700; padding:0 11px; }
+.mt-cols { display:flex; gap:4px; align-items:flex-end; margin-top:8px; }
+.mt-col { flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:3px; font-size:11px; }
+.mt-col > b { font-size:12px; }
+.mt-col > span { color:#3a332c; }
+.mt-col > small { color:var(--muted); font-size:10px; text-align:center; line-height:1.3; min-height:26px; }
+.mt-colbar { width:100%; height:150px; display:flex; flex-direction:column-reverse; border-radius:4px; overflow:hidden; background:#f4f0ea; box-sizing:border-box; position:relative; }
+.mt-colbar > i { display:block; width:100%; flex:none; }
+.mt-colbar.part, .mt-bbar.part { outline:2px dashed #6b6258; outline-offset:-2px; }
+.mt-col.low, .mt-brow.low { opacity:.45; }
+.mt-colmiss { background:repeating-linear-gradient(45deg,#f4f0ea 0 4px,#e2d8cb 4px 7px); }
+.mt-col > .mt-colmiss { margin-top:19px; }
+.mt-zero { position:absolute; bottom:4px; left:0; right:0; text-align:center; font-weight:700; color:#3a332c; }
+.mt-bars { display:none; flex-direction:column; gap:6px; margin-top:8px; }
+.mt-brow { display:grid; grid-template-columns:44px minmax(0,1fr) 86px; gap:6px; align-items:center; font-size:12px; }
+.mt-bbar { height:18px; display:flex; border-radius:4px; overflow:hidden; background:#f4f0ea; }
+.mt-bbar > i { display:block; height:100%; flex:none; }
+.mt-brow small { text-align:right; color:var(--muted); }
+.mt-brow small b { color:var(--tm); }
+.mt-table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
+.mt-table th { font-size:12px; color:var(--muted); font-weight:600; text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); background:var(--surface2); white-space:nowrap; }
+.mt-table td { padding:6px 8px; border-bottom:1px solid var(--border); white-space:nowrap; }
+.mt-table tr.on td { font-weight:700; background:#fff7ed; }
+.mt-table .r { text-align:right; }
+.mt-tot td { font-weight:700; }
+.mt-chips { gap:6px; overflow-x:auto; padding-bottom:4px; align-items:center; }
+.mt-chips .mn-chip { white-space:nowrap; flex:none; }
+.mt-chips .mn-link { white-space:nowrap; flex:none; }
+.mt .mt-sp, .mt .mt-chips { display:none; }
+.mt-sprow { display:grid; grid-template-columns:minmax(0,1fr) 48px 100px; gap:8px; align-items:center; width:100%; min-height:48px; border:0; border-bottom:1px solid var(--border); background:none; font:inherit; font-size:13px; text-align:left; color:var(--tm); cursor:pointer; padding:4px 0; }
+.mt-sprow.on { font-weight:700; color:#0f766e; }
+.mt-sprow b { text-align:right; }
+.mt-empty { text-align:left; }
+.mt-how { margin-top:4px; }
+.mt-dh { margin:16px 0 8px; }
+.mt-cats { display:flex; flex-wrap:wrap; gap:4px 14px; }
+.mt-chk { display:inline-flex; align-items:center; gap:6px; font-size:13px; min-height:36px; }
+.mt-chk small { color:var(--muted); }
+.mt-dim { opacity:.45; }
+.mt-dlist { display:flex; flex-direction:column; gap:8px; max-height:340px; overflow:auto; border:1px solid var(--border); border-radius:10px; padding:8px; }
+.mt-drow { display:grid; grid-template-columns:minmax(140px,220px) minmax(0,1fr); gap:8px; align-items:start; border-bottom:1px solid var(--border); padding-bottom:8px; }
+.mt-ditem { display:grid; grid-template-columns:minmax(0,1fr) minmax(120px,200px); gap:6px; align-items:center; font-size:12px; margin-bottom:4px; }
+.mt-ditem .mn-in, .mt-dname .mn-in { min-height:36px; font-size:13px; width:100%; }
+.mt-grp { border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:8px; display:flex; flex-direction:column; gap:8px; }
+.mt-grph { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.mt-grph .mn-in { min-height:36px; flex:1 1 160px; }
+.mt-set { border-top:1px dashed var(--border); padding-top:8px; display:flex; flex-direction:column; gap:6px; }
+.mt-dfoot { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; position:sticky; bottom:0; background:#fff; padding:10px 0 2px; }
+.mt-line.mt-sp, .mt-xl.mt-sp { display:none; }
+@media (max-width:899px) {
+  .mt-grid { grid-template-columns:minmax(0,1fr); }
+  .mt .mt-pc { display:none; }
+  .mt section.mt-sp { display:block; }
+  .mt .mt-chips.mt-sp { display:flex; }
+  .mt .mt-line.mt-sp { display:block; }
+  .mt .mt-xl.mt-sp { display:flex; }
+  .mt .mt-bars.mt-sp { display:flex; }
+  .mt-big { align-items:flex-start; text-align:left; }
+  .mt-big b { font-size:26px; }
+  .mt-xl .mt-odd span, .mt-xl .mt-odd small { visibility:hidden; }
+  .mt-xl.mt-sp small { font-size:10px; overflow:visible; }
+  .mt-drow, .mt-ditem { grid-template-columns:minmax(0,1fr); }
+  .mt .mt-filters .mn-fl { flex:1 1 100%; margin-left:0 !important; }
+  .mt .mt-filters .mn-fl:last-child > .mn-lab { display:none; }
+  .mt .mt-filters .mn-fl:last-child .btn { width:100%; }
+  .mt .mt-filters .mn-seg { flex-wrap:nowrap; }
+  .mt .mt-filters .mn-seg button { flex:1 1 0; padding:0 6px; white-space:nowrap; }
+  .mt .mt-scope { flex-direction:column; }
+  .mt .mt-sfx { display:none; }
+  .mt .mt-types { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .mt .mt-type { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; line-height:38px; font-size:12px; }
+  .mt .mt-type .mn-dot { display:inline-block; margin-right:6px; vertical-align:middle; }
+}
 @media (max-width:640px) {
   .mn .mn-pc { display:none; }
   .mn .mn-sp { display:block; }
@@ -14553,7 +14676,7 @@ var OP_SYNC_KEYS = ['initiatives','handbook_tests','ojt_enroll',
   'md_all_viewers_gm',
   'my_vacations','mileage_requests','mileage_config','expense_requests','lost_receipts','tasks_all','crew_education','career_history','career_track','menu_log','reject_log','inv_templates','store_ingredients','train_master','grade_ojt','benefit_adjust',
   'dev_pipe','dev_pipe_start',
-  'offboardings','offboard_template','store_fixed_costs','m_ingredients_v2','ing_v2_seq','ing_migration_mode','ing_v2_backfill_done','ing_v2_storeprice_fix','dev_nominations','order_catalog','supply_orders','order_config','prep_history','trainees','trainee_checklists','prep_positions','prep_level_method','prep_cfg','prep_tables','prep_certs','ojt_gate_criteria','growth_karte','karte_bonus_config','bonus_rules','grade_hist','cs_criteria','bonus_coef','bonus_track','bonus_coef_rng','karte_pin','bonus_eval_rule','bonus_eval_ovr','bonus_eval','bonus_store_q','bonus_pool_extra','cs_strength_rule','cs_guide','cs_tab_cfg','career_cfg','reimbursements','checks','office_reports','ojt_def_g2','pl_config','pl_overrides','pl_expense_class','benefit_manual','hq_budget','hq_actions','tip_hours_config','resp_matrix','totoya_g2_matrix','handbook_chapters','handbook_reads','handbook_log','shift_trainee_pos','shift_sections','shift_headcount','shift_postime','shift_secrole','shift_ld_head','p4_fixavail','store_closures','meeting_minutes','ingredient_transfers','vendor_merges','meeting_reviews','meeting_kpi_thresholds','meeting_kgi_edits','q_budgets','fv_config','lunch_challenge','funergy_times'];
+  'offboardings','offboard_template','store_fixed_costs','m_ingredients_v2','ing_v2_seq','ing_migration_mode','ing_v2_backfill_done','ing_v2_storeprice_fix','dev_nominations','order_catalog','supply_orders','order_config','prep_history','trainees','trainee_checklists','prep_positions','prep_level_method','prep_cfg','prep_tables','prep_certs','ojt_gate_criteria','growth_karte','karte_bonus_config','bonus_rules','grade_hist','cs_criteria','bonus_coef','bonus_track','bonus_coef_rng','karte_pin','bonus_eval_rule','bonus_eval_ovr','bonus_eval','bonus_store_q','bonus_pool_extra','cs_strength_rule','cs_guide','cs_tab_cfg','career_cfg','reimbursements','checks','office_reports','ojt_def_g2','pl_config','pl_overrides','pl_expense_class','benefit_manual','hq_budget','hq_actions','tip_hours_config','resp_matrix','totoya_g2_matrix','handbook_chapters','handbook_reads','handbook_log','shift_trainee_pos','shift_sections','shift_headcount','shift_postime','shift_secrole','shift_ld_head','p4_fixavail','store_closures','meeting_minutes','ingredient_transfers','vendor_merges','meeting_reviews','meeting_kpi_thresholds','meeting_kgi_edits','q_budgets','fv_config','lunch_challenge','funergy_times','menu_trend_cfg'];
 /* v836: labor_hours_ を同期対象から外した。
    このキーは「死んでいる」＝書かれるだけで誰も読んでいない。
    唯一の入口 openLaborHourModal() に呼び出し元が無く（doToastLaborFetch も同じ）、
@@ -14821,7 +14944,7 @@ function outboxLabel(key){
     ['grade_hist','グレード履歴','Grade history'],['mileage_config','ガソリン代の設定','Mileage settings'],['career_cfg','Score管理の設定','Score settings'],['cs_criteria','スコア基準','Score criteria'],
     ['bonus_coef_rng','賞与の係数の幅','Bonus coefficient ranges'],['bonus_coef','賞与の係数','Bonus coefficients'],['bonus_track','G3 の職種','G3 track'],['bonus_eval_rule','賞与の 4 項目の設定','Bonus four-item settings'],
     ['bonus_eval_ovr','賞与の個人設定','Bonus personal settings'],['cs_strength_rule','強みの決まり','Strength rules'],['cs_guide','評価基準・例','Scoring guide'],['cs_tab_cfg','Career Score の対象区分','Career Score target groups'],
-    ['prep_tables','プレップの時給の表','Prep wage tables'],['prep_certs','プレップの認定','Prep certifications'],['pl_expense_class','PL の科目の区分','PL account classes'],['funergy_times','FUNERGY TIMES の設定','FUNERGY TIMES settings'],['md_all_viewers_gm','ダッシュボードで全店を見る人','Who sees every store on the dashboard']];   /* v1146 */   /* v1137：右上の「保存」の中身で読める名前。v1145：決めた人だけが書ける設定（サーバーが断ったものを外す画面に出す） */
+    ['prep_tables','プレップの時給の表','Prep wage tables'],['prep_certs','プレップの認定','Prep certifications'],['pl_expense_class','PL の科目の区分','PL account classes'],['menu_trend_cfg','注文の傾向の料理のまとめ方','Order-mix dish groups'],['funergy_times','FUNERGY TIMES の設定','FUNERGY TIMES settings'],['md_all_viewers_gm','ダッシュボードで全店を見る人','Who sees every store on the dashboard']];   /* v1146 */   /* v1137：右上の「保存」の中身で読める名前。v1145：決めた人だけが書ける設定（サーバーが断ったものを外す画面に出す） */
   var en=(typeof curLang!=='undefined' && curLang==='en');   /* v1137（独立レビュー P3-10）：英語の画面では英語の名前 */
   if(k.indexOf('spl_tip_requests_')===0 && k.length>17) return 'Tip Rate（'+k.slice(17)+'）';   /* v1146：だれの Tip Rate か（断られたものを外す画面で見分ける） */
   for(var i=0;i<map.length;i++){ if(k.indexOf(map[i][0])===0) return (en && map[i][2]) ? map[i][2] : map[i][1]; }
@@ -19056,7 +19179,8 @@ var OP_MERGE = {
   career_cfg:         { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1103: 専門職 × グレードの権限（'<部門>|<G>' ごとに新しいほう）。
                          v1141（Codex #135 の P1）：読んだ行が変わっていないときだけ書く（2 台が同じ古い行に足して書くと、先の変更・権限の取り消しが消えた） */
   bonus_coef:         { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1058: グレード・職種係数。係数ごとに新しいほう */
-  pl_expense_class:   { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1188（UI案76 8A）：PL の科目の区分（科目ごとに新しいほう・区分と科目名だけ・金額は入れない） */
+  pl_expense_class:   { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },
+  menu_trend_cfg:     { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1259（UI案112）：メニュー › 注文の傾向の料理のまとめ方（店ごとに新しいほう・だれでも直せる・読んだときのまま変わっていないときだけ書く） */   /* v1188（UI案76 8A）：PL の科目の区分（科目ごとに新しいほう・区分と科目名だけ・金額は入れない） */
   lunch_challenge:    { merge: mergeMapByTime, covers: _coversMapByTime },
   funergy_times:      { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1191（PR #194 の Codex P2-2）：FUNERGY TIMES の設定。保存ごとの記録（id → 記録）。
                          記録ごとに足すので 2 台の保存はどちらも残る。読んだ行が変わっていないときだけ書く（同時に送っても、あとの書き込みが先の記録を消さない） */   /* v1080: Tenkichi ランチチャレンジ。月の設定・日の印・確定・食事会・履歴を記録ごとに新しいほう */
@@ -50659,6 +50783,7 @@ var LS_NEVER_FREE = ['initiatives',   /* v956: 施策の定義。手入力なの
   'bonus_q','spl_bonus_q_','growth_karte','karte_bonus_config','bonus_rules','grade_hist','cs_criteria','bonus_coef','bonus_track','bonus_coef_rng','q_budgets','bonus_eval_rule','bonus_eval_ovr','bonus_eval','bonus_store_q','bonus_pool_extra','cs_strength_rule','cs_guide','cs_tab_cfg','career_cfg',   /* v1099：特別原資・評価基準・例（手で決めたもの・再生不可）。v1103：専門職 × グレードの権限 */
   'emp_dirty_q',       /* v1085: 従業員の送れていない変更（退職など。端末だけ・再生不可） */
   'pl_expense_class',  /* v1188（UI案76）：PL の科目の区分（GM・CEO・経理が決めたもの・再生不可） */
+  'menu_trend_cfg',    /* v1259（UI案112）：注文の傾向の料理のまとめ方（手で決めたもの・再生不可） */
   'lunch_challenge',   /* v1080: Tenkichi ランチチャレンジ（月の設定・日の印・確定・食事会。手入力・再生不可） */
   'prep_cfg','prep_tables','prep_certs',   /* v1106: プレップの店の設定・Lv と時給の表・認定（手で決めたもの・再生不可） */
   'vendor_merges',     /* v1083: 業者の統合（どの名前をどの業者にまとめたか。手で決めたもの・再生不可） */
@@ -52611,7 +52736,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1258';
+const APP_VERSION = '1259';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -98687,7 +98812,7 @@ function mnReload() {
 function mnRedraw() {
   try {
     if (typeof curPage !== 'undefined' && curPage !== 'menu') return;
-    var s = mnState(); if (s.tab === 'month') return;
+    var s = mnState(); if (s.tab === 'month' || s.tab === 'mix') return;
     var a = document.activeElement, body = document.getElementById('mn-body');
     if (body && a && a.id === 'mn-q') { body.innerHTML = mnBodyHtml(s); setTimeout(mnKick, 0); return; }
     renderPage('menu');
@@ -98924,11 +99049,12 @@ function mnSeg(field, list, cur) {
 function renderMenu() {
   var s = mnState();
   var h = '<div class="mn">' + mnHeadHtml(s);
-  if (s.tab !== 'month') h += mnFilterHtml(s);
-  h += '<div class="mn-tabs" role="tablist">' + [['overview', t('概要', 'Overview')], ['items', t('メニュー別', 'By item')], ['trend', t('推移', 'Trend')], ['month', t('月の出数・原価', 'Monthly qty & cost')]].map(function (x) {
-    return '<button type="button" role="tab" aria-selected="' + (s.tab === x[0] ? 'true' : 'false') + '" onclick="mnSet(\'tab\',\'' + x[0] + '\')">' + x[1] + '</button>';
+  if (s.tab !== 'month' && s.tab !== 'mix') h += mnFilterHtml(s);
+  h += '<div class="mn-tabs" role="tablist">' + [['overview', t('概要', 'Overview')], ['items', t('メニュー別', 'By item')], ['trend', t('推移', 'Trend')], ['mix', t('注文の傾向', 'Order mix')], ['month', t('月の出数・原価', 'Monthly qty & cost')]].map(function (x) {
+    return '<button type="button" role="tab" aria-selected="' + (s.tab === x[0] ? 'true' : 'false') + '" onclick="mnSet(\'tab\',\'' + x[0] + '\')">' + x[1] + (x[0] === 'mix' ? ' <span class="mn-tag mn-tag-new">' + t('新', 'New') + '</span>' : '') + '</button>';
   }).join('') + '</div>';
   if (s.tab === 'month') return h + '<div class="mn-month">' + renderMenuMonth() + '</div></div>';
+  if (s.tab === 'mix') { h += '<div id="mt-body">' + mtBodyHtml(mtState()) + '</div></div>'; setTimeout(mtKick, 0); return h; }   /* v1259（UI案112）：注文の傾向 */
   h += '<div id="mn-body">' + mnBodyHtml(s) + '</div></div>';
   setTimeout(mnKick, 0);
   return h;
@@ -98936,6 +99062,7 @@ function renderMenu() {
 function mnHeadHtml(s) {
   var h = '<div class="mn-head"><div><div class="section-title">' + t('メニュー（出数）', 'Menu (items sold)') + '</div>';
   if (s.tab === 'month') return h + '<div class="section-sub">' + t('前の画面：月ごとの出数・理論原価・ABC・レシピ', 'Previous screen: monthly qty, theoretical cost, ABC, recipes') + '</div></div></div>';
+  if (s.tab === 'mix') return h + '<div class="section-sub">' + t('メイン料理の注文の傾向：来店客 100 人あたりの出数・料理の中の種類の割合・注文した人の割合', 'Main dishes: items per 100 guests, type shares, and share of guests who ordered') + '</div></div></div>';
   var J = mnJobs(s), at = 0, okN = 0, doneN = 0;
   J.jobs.forEach(function (j) { var c = _mnCache[j.k]; if (c) { doneN++; if (!c.err) { okN++; if (c.at > at) at = c.at; } } });
   h += '</div><div class="mn-head-r">';
@@ -99258,6 +99385,827 @@ async function mnResync() {
   showToast(t(okD + ' 日分を取り込みました', 'Imported ' + okD + ' day(s)') + (ngD ? t('・失敗 ' + ngD + ' 日', ', failed ' + ngD) : '') + (err ? '（' + err + '）' : '') + (old ? t('。35 日より前の日は「期間一括の取り込み」で', '. Days older than 35 days need the bulk import') : ''), ngD ? 'warning' : 'success');
   mnReload();
 }
+/* ===== v1259 MT begin =====
+   v1259（UI案112・Moto さん 12/6 19:31 HST の答え「1 はい・2 はい・3 はい・4 いいえ・5 誰でも」と
+   「Marujuu でも同じことを。対象はハンバーグ、ハンバーガー、リブアイステーキ」）：メニュー（出数）› 注文の傾向。
+   - A 来店客 100 人あたりの出数（品／100 人）＝料理の出数 ÷ 来店客 × 100。分母は来店客（緑の札）。1 人が 2 品なら 2 と数えるので % と書かない。
+   - B 料理の中の種類の割合（%）＝種類の出数 ÷ その料理の出数（茶の札）。モディファイヤーで分ける種類は、分母がその料理に付いた数。
+   - 段階 2（答え 3）：注文した人の割合の幅（下限〜上限）。注文ごとの取り込み（toast_order_mix・hyper-worker v1259）から、関数
+     menu_trend_people・menu_trend_seg が期間ごとに足した数だけを読む。分母は人数（0 の注文は 1 人）。席の番号は使わない（答え 4）。
+     店内だけ・持ち帰りだけ・ランチ・ディナーも、注文ごとの取り込みのある日から（分子と分母を同じ注文でそろえる）。
+   - 範囲：同じ店・出数と客数の両方がある日。未取得（線を切る・斜線）・0（点を打つ）・途中（白抜き・n/7 日）・少ない（30 未満）を分ける。
+     いつもハワイ時間の昨日まで。
+   - 料理のまとめ方（menu_trend_cfg・店ごと）はだれでも直せる（答え 5）。読んだときのまま変わっていないときだけ書く（ほかの人の変更を消さない）。
+     保存していない店は、Totoya＝Bowls と 4 段の丼（Ume・Take・Matsu・Tokujo）と味噌汁、Marujuu＝ハンバーグ（Hamburg 200g）・
+     ハンバーガー（Hamberger・パティ・コンボ）・リブアイステーキから始める。ほかの店はカテゴリーを選ぶまで空。
+   - 数字は読むだけ（この端末のメモリだけ・送らない）。保存するのはまとめ方の設定だけ。 */
+var MT_KEY = 'menu_trend_cfg', MT_LOW = 30, MT_FETCH_MS = 30000, MT_MAX_ROWS = 300000;
+var MT_COLS = ['#0f766e', '#6250d6', '#c2410c', '#be185d'];
+var MT_TCOLS = ['#eb6834', '#256abf', '#eda100', '#1baf7a', '#e87ba4', '#6250d6', '#008300', '#e34948'];
+var MT_REST_COL = '#d6cec4';
+var MT_UPG_KINDS = [['aosa', 'Aosa'], ['today', "Today's"], ['crab', 'Crab'], ['udon', 'Udon'], ['chazuke', 'Chazuke']];
+var _mtCache = {}, _mtPending = {}, _mtReg = [], _mtDlg = null, _mtSaving = 0;
+
+/* ---------- 名前・期間（画面を描かない・試験で使う） ---------- */
+function mtNorm(s) { return mnNorm(s); }
+function mtIsTakeoutName(name) { return /[\(（]\s*take\s*-?\s*out\s*[\)）]\s*$/i.test(String(name == null ? '' : name).trim()); }
+function mtBase(name) { return mtNorm(name).replace(/\s*[\(（]\s*take\s*-?\s*out\s*[\)）]\s*$/, '').trim(); }
+function mtClean(name) { return String(name == null ? '' : name).replace(/\s+/g, ' ').trim(); }
+function mtUniq(a) { var o = mnObj(), out = []; (a || []).forEach(function (x) { if (x && !o[x]) { o[x] = 1; out.push(x); } }); return out; }
+function mtMonday(ymd) { var w = mnDate(ymd).getDay(); return mnAdd(ymd, -((w + 6) % 7)); }
+var MT_MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/* 期間：週は月曜〜日曜・月は 1 日〜末日。最後の期間は「昨日」を含む期間（途中なら cur）。 */
+function mtPeriods(unit, span, today) {
+  var y = mnAdd(today, -1), out = [], i;
+  if (unit === 'm') {
+    var d = mnDate(y), cy = d.getFullYear(), cm = d.getMonth();
+    for (i = span - 1; i >= 0; i--) { var a = new Date(cy, cm - i, 1), b = new Date(cy, cm - i + 1, 0); out.push({ from: mnYmd(a), to: mnYmd(b), n: b.getDate(), mo: a.getMonth() + 1, yr: a.getFullYear() }); }
+  } else {
+    var mon = mtMonday(y);
+    for (i = span - 1; i >= 0; i--) { var f = mnAdd(mon, -7 * i); out.push({ from: f, to: mnAdd(f, 6), n: 7 }); }
+  }
+  out.forEach(function (p, k) {
+    p.i = k; p.cur = p.to > y;
+    p.label = unit === 'm' ? t(p.mo + '月', MT_MON_EN[p.mo - 1]) : mnMd(p.from);
+    p.long = unit === 'm' ? t(p.yr + '年' + p.mo + '月', MT_MON_EN[p.mo - 1] + ' ' + p.yr) : t(mnMd(p.from) + ' の週', 'week of ' + mnMd(p.from));
+  });
+  return { list: out, from: out[0].from, to: y, y: y, unit: unit };
+}
+
+/* ---------- 料理のまとめ方 ---------- */
+/* 保存していない店の始まりの形（店の業態・Toast のメニューから） */
+function mtPreset(store, menu) {
+  var brand = mtNorm((store && (store.brand || store.name)) || ''), M = menu || [];
+  if (brand.indexOf('totoya') >= 0) {
+    return { v: 1, preset: 'totoya', cats: ['Bowls'], merge: true, join: {}, names: {},
+      groups: [{ id: 'g4', name: '4 段の丼', tname: '段', members: ['ume', 'take', 'matsu', 'tokujo'] }],
+      sets: { 'g:g4': [{ id: 'miso', name: '味噌汁', src: 'upg', types: MT_UPG_KINDS.map(function (k) { return { id: k[0], name: k[1], keys: [k[0]] }; }), rest: '' }] } };
+  }
+  if (brand.indexOf('marujuu') >= 0) {
+    var join = {};
+    M.forEach(function (m) {
+      if (!m || !m.guid) return;
+      var n = mtNorm(m.name), to = '';
+      if (/^hamburg\s*200\s*g\s*only$/.test(n)) to = 'hamburg only';
+      else { var mm = /^hamburg\s*&\s*(oysters?|ribeye|sausages?|chicken)$/.exec(n); if (mm) to = 'hamburg ' + mm[1].replace(/s$/, ''); }
+      if (to) join[String(m.guid)] = to;
+    });
+    var inCat = function (c) { return M.filter(function (m) { return m && mtNorm(m.category) === c; }).map(function (m) { return mtBase(m.name); }); };
+    return { v: 1, preset: 'marujuu', cats: ['Hamburg 200g', 'Hamberger', 'Ribeye Steak', 'Takeout'], merge: true, join: join, names: { 'ribeye steak': 'リブアイステーキ' },
+      groups: [{ id: 'hb', name: 'ハンバーグ', tname: '種類', members: mtUniq(inCat('hamburg 200g')) },
+               { id: 'bg', name: 'ハンバーガー', tname: '味', members: mtUniq(inCat('hamberger').concat(inCat('hamburger'))) }],
+      sets: { 'g:bg': [
+        { id: 'patty', name: 'パティ', src: 'mod', types: [{ id: 'single', name: 'single', keys: ['single'] }, { id: 'double', name: 'double', keys: ['double'] }], rest: '未選択' },
+        { id: 'combo', name: 'コンボ', src: 'mod', types: [{ id: 'combo', name: 'combo', keys: ['combo'] }], rest: 'なし' }] } };
+  }
+  return { v: 1, preset: '', cats: [], merge: true, join: {}, names: {}, groups: [], sets: {} };
+}
+/* 保存した形を、読める形にそろえる（足りない所・おかしな所は外す） */
+function mtCfgClean(c) {
+  c = (c && typeof c === 'object' && !Array.isArray(c)) ? c : {};
+  var str = function (x, n) { return String(x == null ? '' : x).slice(0, n || 80); };
+  var obj = function (x) { return (x && typeof x === 'object' && !Array.isArray(x)) ? x : {}; };
+  var out = { v: 1, preset: str(c.preset, 20), cats: (Array.isArray(c.cats) ? c.cats : []).map(function (x) { return str(x, 120); }).filter(Boolean).slice(0, 60), merge: c.merge !== false, join: {}, names: {}, groups: [], sets: {} };
+  Object.keys(obj(c.join)).slice(0, 400).forEach(function (g) { var v = mtNorm(c.join[g]); if (g && v) out.join[str(g, 80)] = str(v, 120); });
+  Object.keys(obj(c.names)).slice(0, 400).forEach(function (b) { var v = mtClean(c.names[b]); if (b && v) out.names[str(mtNorm(b), 120)] = str(v, 60); });
+  (Array.isArray(c.groups) ? c.groups : []).slice(0, 30).forEach(function (g) {
+    if (!g || typeof g !== 'object') return;
+    var id = str(g.id, 40).replace(/[^\w-]/g, ''), nm = mtClean(g.name).slice(0, 40);
+    if (!id || !nm || out.groups.some(function (x) { return x.id === id; })) return;
+    out.groups.push({ id: id, name: nm, tname: mtClean(g.tname).slice(0, 20), members: mtUniq((Array.isArray(g.members) ? g.members : []).map(function (x) { return mtNorm(x); })).slice(0, 60) });
+  });
+  Object.keys(obj(c.sets)).slice(0, 80).forEach(function (did) {
+    var list = (Array.isArray(c.sets[did]) ? c.sets[did] : []).slice(0, 6).map(function (s) {
+      if (!s || typeof s !== 'object' || (s.src !== 'mod' && s.src !== 'upg')) return null;
+      var types = (Array.isArray(s.types) ? s.types : []).slice(0, 12).map(function (x) {
+        if (!x || typeof x !== 'object') return null;
+        var keys = mtUniq((Array.isArray(x.keys) ? x.keys : []).map(function (k) { return mtNorm(k); })).slice(0, 12);
+        return keys.length ? { id: str(x.id, 40).replace(/[^\w-]/g, '') || ('t' + keys.length), name: mtClean(x.name).slice(0, 40) || keys[0], keys: keys } : null;
+      }).filter(Boolean);
+      return types.length ? { id: str(s.id, 40).replace(/[^\w-]/g, '') || ('s' + Math.random().toString(36).slice(2, 7)), name: mtClean(s.name).slice(0, 30) || t('モディファイヤー', 'Modifiers'), src: s.src, types: types, rest: mtClean(s.rest).slice(0, 20) } : null;
+    }).filter(Boolean);
+    if (list.length) out.sets[str(did, 140)] = list;
+  });
+  return out;
+}
+function mtCfgAll() { var v = null; try { v = ls(MT_KEY, null); } catch (e) { } return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }
+function mtCfgSaved(storeId) { var r = mtCfgAll()[storeId]; return (r && typeof r === 'object' && !r._deleted && r.cfg) ? r : null; }
+function mtCfgFor(store, menu) { var r = store ? mtCfgSaved(store.id) : null; return r ? mtCfgClean(r.cfg) : mtCfgClean(mtPreset(store, menu)); }
+/* 料理の一覧：選んだカテゴリーの商品を、名前の後ろの「(Takeout)」だけが違うものは 1 つの料理に（merge）。join の商品はまとめる先へ。
+   まとまり（groups）は、入れた料理をそのまま「種類」にする（料理の一覧からは外す）。 */
+function mtDishes(cfg, menu, vtCat) {
+  cfg = cfg || mtCfgClean(null);
+  var cats = mnObj(); (cfg.cats || []).forEach(function (c) { cats[mtNorm(c)] = 1; });
+  var byBase = mnObj(), order = [], later = [];
+  var isVT = function (c) { try { return typeof vtCat === 'function' ? !!vtCat(c) : false; } catch (e) { return false; } };
+  var add = function (base, m) {
+    var d = byBase[base]; if (!d) { d = byBase[base] = { base: base, items: [], names: [], tnames: [], active: false }; order.push(base); }
+    d.items.push(String(m.guid));
+    if (mtIsTakeoutName(m.name)) d.tnames.push(mtClean(m.name)); else d.names.push(mtClean(m.name));
+    if (m.active !== false) d.active = true;
+  };
+  (menu || []).forEach(function (m) {
+    if (!m || m.guid == null || !String(m.guid) || isVT(m.category)) return;
+    var g = String(m.guid), j = cfg.join && cfg.join[g];
+    if (j) { later.push([mtNorm(j), m]); return; }
+    if (!cats[mtNorm(m.category)]) return;
+    var base = cfg.merge === false ? mtNorm(m.name) : mtBase(m.name);
+    if (base) add(base, m);
+  });
+  later.forEach(function (x) { if (byBase[x[0]]) add(x[0], x[1]); });
+  var nameOf = function (d) { return (cfg.names && cfg.names[d.base]) || d.names[0] || (d.tnames[0] ? (cfg.merge === false ? d.tnames[0] : d.tnames[0].replace(/\s*[\(（]\s*take\s*-?\s*out\s*[\)）]\s*$/i, '')) : d.base); };   /* まとめないときは (Takeout) を残す（同じ名前が 2 つ並ばないように） */
+  var used = mnObj(), groups = [];
+  (cfg.groups || []).forEach(function (gr) {
+    var mem = (gr.members || []).filter(function (b) { return byBase[b] && !used[b]; });
+    if (!mem.length) return;
+    mem.forEach(function (b) { used[b] = 1; });
+    var types = mem.map(function (b) { var d = byBase[b]; return { id: 'd:' + b, name: nameOf(d), items: d.items.slice() }; });
+    groups.push({ id: 'g:' + gr.id, gid: gr.id, name: gr.name, tname: gr.tname || '', isGroup: true, items: [].concat.apply([], types.map(function (x) { return x.items; })), types: types,
+      active: mem.some(function (b) { return byBase[b].active; }) });
+  });
+  var singles = order.filter(function (b) { return !used[b]; }).map(function (b) { var d = byBase[b]; return { id: 'd:' + b, base: b, name: nameOf(d), isGroup: false, items: d.items.slice(), types: [], active: d.active }; });
+  var all = groups.concat(singles);
+  all.forEach(function (d) { d.sets = ((cfg.sets && cfg.sets[d.id]) || []).slice(); });
+  return { list: all, bases: order.map(function (b) { var d = byBase[b]; return { base: b, name: nameOf(d), items: d.items.slice(), inGroup: !!used[b] }; }) };
+}
+
+/* ---------- 集計（画面を描かない・試験で使う） ----------
+   inp：{ P（mtPeriods）, dishes, items:[{business_date,item_guid,qty}], sales:[{business_date,guest_count,net_sales}], first:'YYYY-MM-DD'|'',
+          mods, modStart, upg:[{business_date,bowl_guid,kind,qty}], upgDays:[{business_date}], seg:{rows}|{nofn}|null, people:{rows}|{nofn}|null,
+          scope:{to:'all'|'in'|'to', meal:'all'|'L'|'D'} } */
+function mtDayMaps(inp) {
+  var P = inp.P, item = mnObj(), sales = mnObj();
+  (inp.items || []).forEach(function (x) {
+    if (!x || !x.business_date || x.item_guid == null) return;
+    var d = String(x.business_date).slice(0, 10); if (d < P.from || d > P.y) return;
+    var m = item[d] || (item[d] = mnObj()), g = String(x.item_guid); m[g] = (m[g] || 0) + (Number(x.qty) || 0);
+  });
+  (inp.sales || []).forEach(function (x) {
+    if (!x || !x.business_date) return;
+    var d = String(x.business_date).slice(0, 10); if (d < P.from || d > P.y) return;
+    sales[d] = { g: Number(x.guest_count) || 0, net: Number(x.net_sales) || 0 };
+  });
+  return { item: item, sales: sales };
+}
+/* 期間ごとの日：使える日（出数と客数の両方）・休業（売上の行が 0 で出数の行も無い）・取り込みの前・足りない日 */
+function mtCover(P, maps, first) {
+  return P.list.map(function (p) {
+    var c = { use: [], closed: 0, pre: 0, miss: 0, itemDays: [], elapsed: 0 };
+    for (var d = p.from; d <= p.to && d <= P.y; d = mnAdd(d, 1)) {
+      c.elapsed++;
+      var it = maps.item[d], sa = maps.sales[d];
+      if (it) c.itemDays.push(d);
+      if (it && sa && sa.g > 0) { c.use.push(d); continue; }
+      if (!it && sa && !(sa.net > 0) && !(sa.g > 0)) { c.closed++; continue; }
+      if (!first || d < first) { c.pre++; continue; }
+      c.miss++;
+    }
+    c.cov = c.use.length + c.closed;
+    c.st = c.use.length ? 'ok' : (c.elapsed && c.closed === c.elapsed ? 'closed' : 'none');
+    c.partial = c.st === 'ok' && c.cov < p.n;
+    return c;
+  });
+}
+function mtSum(map, items) { var v = 0; if (!map) return 0; for (var i = 0; i < items.length; i++) v += Number(map[items[i]]) || 0; return v; }
+function mtR1(x) { return Math.round(x * 10) / 10; }
+function mtScopeOk(row, sc) {
+  if (sc.to === 'in' && row.takeout !== false && row.takeout !== 'false') return false;
+  if (sc.to === 'to' && row.takeout !== true && row.takeout !== 'true') return false;
+  if (sc.meal === 'L' && row.meal !== 'L') return false;
+  if (sc.meal === 'D' && row.meal !== 'D') return false;
+  return true;
+}
+function mtSegIndex(P, seg) {
+  /* 注文ごとの取り込み（menu_trend_seg）：期間ごとの取り込んだ日の数・人数（範囲ごと）・品ごとの数（範囲ごと） */
+  var per = P.list.map(function () { return { days: 0, tot: [], it: [] }; }), at = mnObj();
+  P.list.forEach(function (p, i) { at[p.from] = i; });
+  ((seg && seg.rows) || []).forEach(function (r) {
+    if (!r) return; var i = at[String(r.period || '').slice(0, 10)]; if (i == null) return;
+    var o = per[i];
+    if (r.item_guid == null) { o.days = Math.max(o.days, Number(r.days) || 0); if (r.meal != null) o.tot.push(r); }
+    else o.it.push(r);
+  });
+  return per;
+}
+function mtAFor(dish, P, cov, maps, scope, segIdx) {
+  var all = !scope || (scope.to === 'all' && scope.meal === 'all');
+  return P.list.map(function (p, i) {
+    var c = cov[i];
+    if (all) {
+      if (c.st !== 'ok') return { st: c.st, cur: p.cur, cov: c.cov, n: p.n, miss: c.miss };
+      var q = 0, g = 0;
+      c.use.forEach(function (d) { q += mtSum(maps.item[d], dish.items); g += maps.sales[d].g; });
+      return { st: 'ok', v: g > 0 ? q / g * 100 : null, qty: q, guests: g, partial: c.partial, cur: p.cur, cov: c.cov, n: p.n, miss: c.miss };
+    }
+    var s = segIdx && segIdx[i];
+    if (!s || !s.days) return { st: 'none', cur: p.cur, cov: 0, n: p.n, seg: true };
+    var gg = 0, qq = 0, set = mnObj(); dish.items.forEach(function (x) { set[x] = 1; });
+    s.tot.forEach(function (r) { if (mtScopeOk(r, scope)) gg += Number(r.guests) || 0; });
+    s.it.forEach(function (r) { if (set[r.item_guid] && mtScopeOk(r, scope)) qq += Number(r.qty) || 0; });
+    if (!(gg > 0)) return { st: 'none', cur: p.cur, cov: s.days, n: p.n, seg: true, noguest: true };
+    return { st: 'ok', v: qq / gg * 100, qty: qq, guests: gg, partial: s.days < p.n, cur: p.cur, cov: s.days, n: p.n, seg: true };
+  });
+}
+/* B：種類の割合。set＝{src:'item'|'mod'|'upg', types, rest}。期間ごとに { st, den, cs:[種類ごと], rest, low, partial } */
+function mtBFor(dish, set, P, cov, maps, inp) {
+  var types = set.types || [];
+  if (set.src === 'item') {
+    return P.list.map(function (p, i) {
+      var c = cov[i];
+      if (!c.itemDays.length) return { st: c.st === 'closed' ? 'closed' : 'none', cur: p.cur, n: p.n };
+      var cs = types.map(function (ty) { var v = 0; c.itemDays.forEach(function (d) { v += mtSum(maps.item[d], ty.items); }); return v; });
+      var den = cs.reduce(function (a, b) { return a + b; }, 0);
+      return { st: den > 0 ? 'ok' : 'zero', den: den, cs: cs, rest: 0, low: den > 0 && den < MT_LOW, partial: (c.itemDays.length + c.closed) < p.n, cur: p.cur, n: p.n, cov: c.itemDays.length + c.closed };
+    });
+  }
+  var iset = mnObj(); dish.items.forEach(function (x) { iset[x] = 1; });
+  if (set.src === 'mod') {
+    var start = inp.modStart || '';
+    var rows = (inp.mods && inp.mods.rows) || [];
+    return P.list.map(function (p, i) {
+      var c = cov[i];
+      if (!start || p.to < start || (inp.mods && inp.mods.err)) return { st: 'none', cur: p.cur, n: p.n, before: !!start && p.to < start };
+      var iq = mnObj(), by = types.map(function () { return 0; });
+      rows.forEach(function (r) {
+        var d = String(r.business_date || '').slice(0, 10); if (d < p.from || d > p.to || d > P.y || !iset[r.item_guid]) return;
+        var k = d + '|' + r.item_guid; iq[k] = Math.max(iq[k] || 0, Number(r.item_qty) || 0);
+        var nm = mtNorm(r.modifier_name);
+        types.forEach(function (ty, j) { if (ty.keys.indexOf(nm) >= 0) by[j] += Number(r.qty) || 0; });
+      });
+      var den = 0; Object.keys(iq).forEach(function (k) { den += iq[k]; });
+      var sold = 0; c.itemDays.forEach(function (d) { if (d >= start) sold += mtSum(maps.item[d], dish.items); });
+      if (!(den > 0)) return sold > 0 ? { st: 'none', cur: p.cur, n: p.n, gap: true } : { st: c.itemDays.length ? 'zero' : (c.st === 'closed' ? 'closed' : 'none'), den: 0, cs: by, rest: 0, cur: p.cur, n: p.n };
+      var rest = set.rest ? Math.max(0, den - by.reduce(function (a, b) { return a + b; }, 0)) : 0;
+      var mcov = c.itemDays.filter(function (d) { return d >= start; }).length + c.closed;
+      return { st: 'ok', den: den, cs: by, rest: rest, low: den < MT_LOW, partial: p.from < start || mcov < p.n, cur: p.cur, n: p.n, cov: mcov, from: p.from < start ? start : '' };
+    });
+  }
+  /* upg：Totoya の味噌汁・茶漬け（toast_upgrade_lines の数えた行）。分母は付いた数 */
+  var udays = mnObj(); ((inp.upgDays && inp.upgDays.rows) || []).forEach(function (r) { if (r && r.business_date) udays[String(r.business_date).slice(0, 10)] = 1; });
+  var lines = (inp.upg && inp.upg.rows) || [];
+  return P.list.map(function (p, i) {
+    var c = cov[i], nd = 0;
+    for (var d = p.from; d <= p.to && d <= P.y; d = mnAdd(d, 1)) if (udays[d]) nd++;
+    if (!nd || (inp.upg && inp.upg.err)) return { st: 'none', cur: p.cur, n: p.n };
+    var by = types.map(function () { return 0; });
+    lines.forEach(function (r) {
+      var d = String(r.business_date || '').slice(0, 10); if (d < p.from || d > p.to || d > P.y || !udays[d] || !iset[r.bowl_guid]) return;
+      var k = mtNorm(r.kind); types.forEach(function (ty, j) { if (ty.keys.indexOf(k) >= 0) by[j] += Number(r.qty) || 0; });
+    });
+    var den = by.reduce(function (a, b) { return a + b; }, 0);
+    if (!(den > 0)) return { st: 'zero', den: 0, cs: by, rest: 0, cur: p.cur, n: p.n };
+    return { st: 'ok', den: den, cs: by, rest: 0, low: den < MT_LOW, partial: (nd + c.closed) < p.n, cur: p.cur, n: p.n, cov: nd + c.closed };
+  });
+}
+/* 段階 2：注文した人の幅（menu_trend_people の行・選んだ範囲だけ足す） */
+function mtPeopleFor(P, people, segIdx, scope) {
+  var at = mnObj(); P.list.forEach(function (p, i) { at[p.from] = i; });
+  var acc = P.list.map(function () { return { lo: 0, hi: 0, den: 0, zero: 0, qty: 0, orders: 0 }; });
+  ((people && people.rows) || []).forEach(function (r) {
+    var i = at[String(r && r.period || '').slice(0, 10)]; if (i == null || !mtScopeOk(r, scope)) return;
+    var a = acc[i]; a.lo += Number(r.with_orders) || 0; a.hi += Number(r.upper_people) || 0; a.den += Number(r.guests_eff) || 0; a.zero += Number(r.zero_guest_orders) || 0; a.qty += Number(r.qty) || 0; a.orders += Number(r.orders) || 0;
+  });
+  return P.list.map(function (p, i) {
+    var days = segIdx && segIdx[i] ? segIdx[i].days : 0, a = acc[i];
+    if (!days || !(a.den > 0)) return { st: 'none', cur: p.cur, n: p.n, days: days };
+    return { st: 'ok', lo: a.lo / a.den * 100, hi: a.hi / a.den * 100, nlo: a.lo, nhi: a.hi, den: a.den, zero: a.zero, orders: a.orders, partial: days < p.n, cur: p.cur, n: p.n, days: days, cov: days };
+  });
+}
+/* 見出しにする期間：途中でない、数のある最後の期間（無ければ数のある最後）。比べるのはその前の、途中でない数のある期間 */
+function mtHeadIdx(arr, okf) {
+  var f = okf || function (x) { return x && x.st === 'ok'; }, last = -1, prev = -1, i;
+  for (i = arr.length - 1; i >= 0; i--) if (f(arr[i]) && !arr[i].cur) { last = i; break; }
+  if (last < 0) for (i = arr.length - 1; i >= 0; i--) if (f(arr[i])) { last = i; break; }
+  if (last >= 0) for (i = last - 1; i >= 0; i--) if (f(arr[i]) && !arr[i].cur) { prev = i; break; }
+  return { last: last, prev: prev };
+}
+function mtSetsOf(dish) {
+  var out = [];
+  if (dish.types && dish.types.length >= 2) out.push({ id: 'item', name: dish.tname || t('種類', 'Types'), src: 'item', types: dish.types, rest: '' });
+  (dish.sets || []).forEach(function (s) { out.push({ id: s.id, name: s.name, src: s.src, types: s.types, rest: s.rest }); });
+  return out;
+}
+function mtModel(inp) {
+  var P = inp.P, maps = mtDayMaps(inp), cov = mtCover(P, maps, inp.first || '');
+  var scope = inp.scope || { to: 'all', meal: 'all' }, all = scope.to === 'all' && scope.meal === 'all';
+  var segOk = !!(inp.seg && inp.seg.rows), segIdx = segOk ? mtSegIndex(P, inp.seg) : null;
+  var segAny = !!(segIdx && segIdx.some(function (x) { return x.days > 0; }));
+  /* 店内だけ・ランチだけなどは、注文ごとの取り込みが読めたときだけ（読めなければ店内＋持ち帰り・終日で出して、帯で知らせる） */
+  var useSeg = !all && segAny, eff = useSeg ? scope : { to: 'all', meal: 'all' };
+  var dishes = (inp.dishes || []).map(function (d) {
+    var a = mtAFor(d, P, cov, maps, useSeg ? scope : null, segIdx);
+    var h = mtHeadIdx(a);
+    return { d: d, a: a, h: h };
+  });
+  return { P: P, cov: cov, maps: maps, dishes: dishes, scope: eff, asked: scope, scopeAll: !useSeg, scopeLost: !all && !useSeg, segOk: segOk, segAny: segAny, segIdx: segIdx, segNofn: !!(inp.seg && inp.seg.nofn) };
+}
+
+/* ---------- 読み込み（DB を読むだけ） ---------- */
+async function mtFetchAll(path, oneShot) {
+  var out = [];
+  for (var off = 0; off < MT_MAX_ROWS; off += 1000) {
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null, tm = setTimeout(function () { try { if (ctl) ctl.abort(); } catch (e) { } }, MT_FETCH_MS);
+    var res;
+    try { res = await fetch(SUPABASE_URL + '/rest/v1/' + path + (oneShot ? '' : '&limit=1000&offset=' + off), { headers: { apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON }, signal: ctl ? ctl.signal : undefined }); }
+    finally { clearTimeout(tm); }
+    if (!res.ok) { var body = ''; try { body = await res.text(); } catch (e) { } var er = new Error('HTTP ' + res.status); er.status = res.status; er.nofn = res.status === 404 && /PGRST202|Could not find the function|does not exist/i.test(body); throw er; }
+    var rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error('bad response');
+    for (var i = 0; i < rows.length; i++) out.push(rows[i]);
+    if (oneShot || rows.length < 1000) break;
+  }
+  return out;
+}
+function mtQ(v) { return encodeURIComponent(v); }
+function mtArr(items) { return mtQ('{' + items.map(function (g) { return '"' + String(g).replace(/["\\]/g, '') + '"'; }).join(',') + '}'); }
+function mtHash(s) { var h = 5381; s = String(s); for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+/* 1 段目：メニュー・出数・売上・最初の出数の日。2 段目（メニューが読めてから）：モディファイヤー・味噌汁・注文ごとの取り込み */
+function mtJobs(s) {
+  var st = mtStores().filter(function (x) { return x.id === s.store; })[0], jobs = [];
+  if (!st) return { st: null, jobs: jobs };
+  var P = mtPeriods(s.unit, s.span, bizToday()), G = st.toastGuid, F = P.from, T = P.y;
+  var g = 'restaurant_guid=eq.' + mtQ(G);
+  jobs.push({ k: 'menu|' + G, path: mnMenuPath(G) });
+  jobs.push({ k: 'items|' + G + '|' + F + '|' + T, path: 'toast_item_sales?' + g + '&business_date=gte.' + F + '&business_date=lte.' + T + '&select=business_date,item_guid,qty&order=id.asc' });
+  jobs.push({ k: 'sales|' + G + '|' + F + '|' + T, path: 'toast_sales?' + g + '&business_date=gte.' + F + '&business_date=lte.' + T + '&select=business_date,guest_count,net_sales&order=business_date.asc' });
+  jobs.push({ k: 'first|' + G, path: 'toast_item_sales?' + g + '&select=business_date&order=business_date.asc&limit=1', one: true });
+  var mc = _mtCache['menu|' + G];
+  var out = { st: st, P: P, jobs: jobs, cfg: null, D: null };
+  if (!mc || mc.err) return out;
+  var cfg = mtCfgFor(st, mc.rows), D = mtDishes(cfg, mc.rows, typeof isVisitTypeCategory === 'function' ? isVisitTypeCategory : null);
+  out.cfg = cfg; out.D = D;
+  var anyMod = D.list.some(function (d) { return (d.sets || []).some(function (x) { return x.src === 'mod'; }); });
+  var anyUpg = D.list.some(function (d) { return (d.sets || []).some(function (x) { return x.src === 'upg'; }); });
+  if (anyMod) {
+    jobs.push({ k: 'mods|' + G + '|' + F + '|' + T, path: 'toast_item_modifier_sales?' + g + '&business_date=gte.' + F + '&business_date=lte.' + T + '&select=business_date,item_guid,modifier_name,qty,item_qty&order=business_date.asc' });
+    jobs.push({ k: 'modStart|' + G, path: 'toast_item_modifier_sales?' + g + '&select=business_date&order=business_date.asc&limit=1', one: true });
+  }
+  if (anyUpg) {
+    jobs.push({ k: 'upg|' + G + '|' + F + '|' + T, path: 'toast_upgrade_lines?' + g + '&business_date=gte.' + F + '&business_date=lte.' + T + '&counted=is.true&select=business_date,bowl_guid,kind,qty&order=business_date.asc' });
+    jobs.push({ k: 'upgDays|' + G + '|' + F + '|' + T, path: 'toast_upgrade_days?' + g + '&business_date=gte.' + F + '&business_date=lte.' + T + '&select=business_date&order=business_date.asc' });
+  }
+  var allItems = mtUniq([].concat.apply([], D.list.map(function (d) { return d.items; })));
+  if (allItems.length) {
+    var base = 'p_guid=' + mtQ(G) + '&p_from=' + F + '&p_to=' + T + '&p_unit=' + s.unit;
+    jobs.push({ k: 'seg|' + G + '|' + F + '|' + T + '|' + s.unit + '|' + mtHash(allItems.join(',')), path: 'rpc/menu_trend_seg?' + base + '&p_items=' + mtArr(allItems), fn: true });
+    var dsel = mtPickDish(s, D.list);
+    if (dsel) jobs.push({ k: 'people|' + G + '|' + F + '|' + T + '|' + s.unit + '|' + mtHash(dsel.items.join(',')), path: 'rpc/menu_trend_people?' + base + '&p_items=' + mtArr(dsel.items), fn: true, dish: dsel.id });
+  }
+  return out;
+}
+function mtPickDish(s, list) { if (!list || !list.length) return null; return list.filter(function (d) { return d.id === s.dish; })[0] || list[0]; }
+function mtKick() {
+  var J = mtJobs(mtState());
+  var need = J.jobs.filter(function (j) { return !_mtCache[j.k] && !_mtPending[j.k]; });
+  if (need.length) mtRun(need);
+}
+async function mtRun(jobs) {
+  jobs.forEach(function (j) { _mtPending[j.k] = 1; });
+  var i = 0;
+  var next = async function () {
+    while (i < jobs.length) {
+      var j = jobs[i++];
+      try { var rows = await mtFetchAll(j.path, !!j.one); _mtCache[j.k] = { rows: rows, at: Date.now() }; }
+      catch (e) { _mtCache[j.k] = { rows: [], err: String((e && e.message) || e).slice(0, 120), nofn: !!(e && e.nofn), at: Date.now() }; }
+      delete _mtPending[j.k];
+    }
+  };
+  await Promise.all([next(), next(), next(), next()]);
+  var ks = Object.keys(_mtCache); if (ks.length > 60) ks.sort(function (a, b) { return _mtCache[a].at - _mtCache[b].at; }).slice(0, ks.length - 60).forEach(function (k) { delete _mtCache[k]; });
+  mtRedraw();
+  setTimeout(mtKick, 0);   /* メニューが読めたら 2 段目 */
+}
+function mtReload() { Object.keys(_mtCache).forEach(function (k) { if (!_mtPending[k]) delete _mtCache[k]; }); mtRedraw(); }
+function mtRedraw() {
+  try {
+    if (typeof curPage !== 'undefined' && curPage !== 'menu') return;
+    if (mnState().tab !== 'mix') return;
+    var b = document.getElementById('mt-body');
+    if (b) { b.innerHTML = mtBodyHtml(mtState()); return; }
+    renderPage('menu');
+  } catch (e) { }
+}
+function mtSet(k, v) {
+  var s = mtState();
+  if (k === 'unit') { s.unit = v === 'm' ? 'm' : 'w'; s.span = s.unit === 'w' ? 12 : 6; }
+  else if (k === 'span') s.span = Number(v) || s.span;
+  else if (k === 'store') { s.store = v; }
+  else s[k] = v;
+  mtRedraw(); setTimeout(mtKick, 0);
+}
+function mtPick(i) { var s = mtState(), id = _mtReg[+i]; if (id == null) return; s.dish = id; s.cmp = (s.cmp || []).filter(function (x) { return x !== id; }); mtRedraw(); setTimeout(mtKick, 0); }
+function mtCmp(i) { var s = mtState(), id = _mtReg[+i]; if (id == null || id === s.dish) return; var c = (s.cmp || []).slice(), j = c.indexOf(id); if (j >= 0) c.splice(j, 1); else if (c.length < 3) c.push(id); else { showToast(t('比べられるのは 3 つまでです', 'You can compare up to 3'), 'info'); return; } s.cmp = c; mtRedraw(); }
+function mtSetPick(ix, setId) { var s = mtState(), id = _mtReg[+ix]; if (id == null) return; (s.set || (s.set = {}))[id] = String(setId); mtRedraw(); }
+function mtTypePick(ix, setId, k) { var s = mtState(), id = _mtReg[+ix]; if (id == null) return; (s.tsel || (s.tsel = {}))[id + '|' + setId] = Number(k) || 0; mtRedraw(); }
+function mtReg(id) { _mtReg.push(id); return _mtReg.length - 1; }
+
+/* ---------- 画面 ---------- */
+function mtF1(v) { return v == null || !isFinite(v) ? '—' : mtR1(v).toFixed(1); }
+function mtSgn(v, u) { if (v == null || !isFinite(v)) return '—'; var x = mtR1(v); return (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(1) + (u || ''); }
+function mtDc(v) { return v == null || !isFinite(v) ? 'var(--muted)' : v > 0.05 ? '#15803d' : v < -0.05 ? '#b91c1c' : 'var(--muted)'; }
+function mtNum(v) { var x = Math.round((Number(v) || 0) * 10) / 10; return x.toLocaleString('en-US', { maximumFractionDigits: 1 }); }
+function mtSub(x, unit) {   /* 期間の下の小さな文字 */
+  if (!x) return '';
+  if (x.st === 'none') return x.before ? t('記録前', 'Not tracked') : t('未取得', 'No data');
+  if (x.st === 'closed') return t('休業', 'Closed');
+  if (x.cur) return t('途中 ' + (x.cov || 0) + '/' + x.n, 'so far ' + (x.cov || 0) + '/' + x.n);
+  if (x.partial) return (x.cov || 0) + '/' + x.n + t('日', 'd');
+  return '';
+}
+function mtBadge(kind, txt) { return '<span class="mt-badge ' + (kind === 'den' ? 'mt-b-dish' : 'mt-b-guest') + '">' + escapeHtml(txt) + '</span>'; }
+function mtSpark(arr, color) {
+  var vals = arr.map(function (x) { return x && x.st === 'ok' ? x.v : null; }), rr = vals.filter(function (v) { return v != null; });
+  if (rr.length < 2) return '<svg class="mt-spark" viewBox="0 0 100 28" aria-hidden="true"></svg>';
+  var lo = Math.min.apply(null, rr), hi = Math.max.apply(null, rr), n = vals.length, p = '', up = true;
+  vals.forEach(function (v, i) { if (v == null) { up = true; return; } var X = 2 + 96 * i / Math.max(1, n - 1), Y = 25 - 22 * (hi > lo ? (v - lo) / (hi - lo) : 0.5); p += (up ? 'M' : 'L') + X.toFixed(1) + ' ' + Y.toFixed(1) + ' '; up = false; });
+  return '<svg class="mt-spark" viewBox="0 0 100 28" aria-hidden="true"><path d="' + p + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+}
+function mtNice(raw) { if (!(raw > 0)) return 1; var e = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; }
+function mtCirc(x, y, r) { return 'M' + (x - r).toFixed(1) + ' ' + y.toFixed(1) + ' a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0 a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0 '; }
+/* 折れ線（A）：series＝[{name, color, arr:[{st,v,partial,cur}]}]。未取得の期間は斜線の帯・線を切る。途中の期間は白抜き。
+   g：大きさ（PC は 760×236・スマホは 350×210。文字が小さくならないように別に描く） */
+var MT_GPC = { W: 760, H: 236, L: 48, R: 16, T: 16, B: 10, id: 'pc' }, MT_GSP = { W: 350, H: 210, L: 36, R: 8, T: 12, B: 10, id: 'sp' };
+function mtLineSvg(P, series, label, band, g, uid) {
+  g = g || MT_GPC;
+  var n = P.list.length, mx = 0, cw = g.W - g.L - g.R, ch = g.H - g.T - g.B, hid = 'mt-hatch-' + g.id + (uid || '');
+  series.forEach(function (s) { s.arr.forEach(function (x) { if (x && x.st === 'ok') { var v = band ? x.hi : x.v; if (v > mx) mx = v; } }); });
+  var step = mtNice((mx || 1) / 4), top = Math.ceil((mx || 1) / step) * step;
+  var X = function (i) { return g.L + cw * (i + 0.5) / n; }, Y = function (v) { return g.T + ch * (1 - v / top); };
+  var h = '<svg class="mt-line mt-' + g.id + '" viewBox="0 0 ' + g.W + ' ' + g.H + '" role="img" aria-label="' + escapeHtml(label) + '"><defs><pattern id="' + hid + '" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#f4f0ea"/><line x1="0" y1="0" x2="0" y2="6" stroke="#ddd3c6" stroke-width="3"/></pattern></defs>';
+  for (var k = 0; k <= 4; k++) { var v = step * k; if (v > top + 1e-9) break; h += '<path d="M' + g.L + ' ' + Y(v).toFixed(1) + ' H' + (g.W - g.R) + '" stroke="#ece6de" stroke-width="1"/><text x="' + (g.L - 6) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end" font-size="' + (g.id === 'sp' ? 12 : 11) + '" fill="#6b6258">' + (Math.round(v * 10) / 10) + (band ? '%' : '') + '</text>'; }
+  var base = series[0] ? series[0].arr : [];
+  base.forEach(function (x, i) { if (!x || x.st !== 'ok') { var x0 = g.L + cw * i / n, x1 = g.L + cw * (i + 1) / n; h += '<path d="M' + x0.toFixed(1) + ' ' + g.T + ' H' + x1.toFixed(1) + ' V' + (g.T + ch) + ' H' + x0.toFixed(1) + ' Z" fill="url(#' + hid + ')"/>'; } });
+  var path = function (arr, key) { var p = '', up = true; arr.forEach(function (x, i) { if (!x || x.st !== 'ok' || x[key] == null) { up = true; return; } p += (up ? 'M' : 'L') + X(i).toFixed(1) + ' ' + Y(x[key]).toFixed(1) + ' '; up = false; }); return p; };
+  if (band && series[0]) {
+    var arr = series[0].arr, seg = [];
+    var flush = function () { if (seg.length > 1) h += '<path d="M' + seg.map(function (i) { return X(i).toFixed(1) + ' ' + Y(arr[i].lo).toFixed(1); }).join(' L') + ' L' + seg.slice().reverse().map(function (i) { return X(i).toFixed(1) + ' ' + Y(arr[i].hi).toFixed(1); }).join(' L') + ' Z" fill="#99d5cf" opacity="0.7"/>'; seg = []; };
+    arr.forEach(function (x, i) { if (x && x.st === 'ok') seg.push(i); else flush(); }); flush();
+    h += '<path d="' + path(arr, 'lo') + '" stroke="#0f766e" stroke-width="2" fill="none"/><path d="' + path(arr, 'hi') + '" stroke="#0f766e" stroke-width="2" stroke-dasharray="5 4" fill="none"/>';
+    arr.forEach(function (x, i) { if (!x || x.st !== 'ok') return; ['lo', 'hi'].forEach(function (kk) { var full = !x.partial && !x.cur; h += '<path d="' + mtCirc(X(i), Y(x[kk]), 3.5) + '" fill="' + (full ? '#0f766e' : '#fff') + '" stroke="#0f766e" stroke-width="2"/>'; }); });
+  } else {
+    series.slice().reverse().forEach(function (s, ri) {
+      var ci = series.length - 1 - ri;
+      h += '<path d="' + path(s.arr, 'v') + '" stroke="' + s.color + '" stroke-width="' + (ci === 0 ? 3 : 2) + '" fill="none" stroke-linejoin="round"/>';
+      s.arr.forEach(function (x, i) { if (!x || x.st !== 'ok') return; var full = !x.partial && !x.cur; h += '<path d="' + mtCirc(X(i), Y(x.v), ci === 0 ? (g.id === 'sp' ? 4 : 5) : (g.id === 'sp' ? 3 : 4)) + '" fill="' + (full ? s.color : '#fff') + '" stroke="' + s.color + '" stroke-width="2"/>'; });
+    });
+  }
+  return h + '</svg>';
+}
+function mtXLabels(P, arr, g) {
+  g = g || MT_GPC;
+  var ph = g.id === 'sp' && P.list.length > 7;
+  return '<div class="mt-xl mt-' + g.id + '" style="padding:0 ' + (g.R / g.W * 100).toFixed(2) + '% 0 ' + (g.L / g.W * 100).toFixed(2) + '%">' + P.list.map(function (p, i) {
+    var x = arr && arr[i], sub = mtSub(x), miss = x && (x.st === 'none' || x.st === 'closed');
+    var hide = ph && (P.list.length - 1 - i) % 2 === 1;
+    return '<div' + (hide ? ' class="mt-odd"' : '') + '><span>' + escapeHtml(p.label) + '</span><small style="' + (miss ? 'color:#9a3412;font-weight:700' : '') + '">' + escapeHtml(sub || '\u00a0') + '</small></div>';
+  }).join('') + '</div>';
+}
+/* PC とスマホの両方を描いて、幅で片方だけを見せる */
+function mtChart(P, series, label, band, arrForX, uid) {
+  return mtLineSvg(P, series, label, band, MT_GPC, uid) + mtXLabels(P, arrForX, MT_GPC) + mtLineSvg(P, series, label, band, MT_GSP, uid) + mtXLabels(P, arrForX, MT_GSP);
+}
+function mtScopeLabel(sc) {
+  var a = sc.to === 'in' ? t('店内', 'Dine-in') : sc.to === 'to' ? t('持ち帰り', 'Takeout') : t('店内＋持ち帰り', 'Dine-in + takeout');
+  var b = sc.meal === 'L' ? t('ランチ', 'Lunch') : sc.meal === 'D' ? t('ディナー', 'Dinner') : t('終日', 'All day');
+  return a + '・' + b;
+}
+function mtBodyHtml(s) {
+  _mtReg = [];
+  var stores = mtStores();
+  if (!stores.length) return '<div class="mn-card mn-empty">' + t('Toast の設定がある店舗がありません。', 'No store with Toast set up.') + '</div>';
+  var J = mtJobs(s), st = J.st, P = J.P;
+  var h = '<div class="mt">' + mtFilterHtml(s, stores, J);
+  var base = J.jobs.slice(0, 4), done = base.filter(function (j) { return !!_mtCache[j.k]; }).length;
+  if (done < base.length || !J.D) {
+    var mc = _mtCache['menu|' + st.toastGuid];
+    if (mc && mc.err) return h + '<div class="mn-banner mn-bad"><i class="ti ti-alert-triangle"></i><span><b>' + t('Toast のメニューを読めませんでした', 'Could not load the Toast menu') + '</b></span><button type="button" class="btn btn-secondary btn-sm" onclick="mtReload()">' + t('取り直す', 'Re-fetch') + '</button></div></div>';
+    return h + '<div class="mn-card mn-empty"><i class="ti ti-loader"></i> ' + t('出数を読み込んでいます', 'Loading items sold') + '（' + done + ' / ' + base.length + '）</div></div>';
+  }
+  var get = function (pre) { var j = J.jobs.filter(function (x) { return x.k.indexOf(pre + '|') === 0; })[0]; return j ? _mtCache[j.k] : null; };
+  var items = get('items'), sales = get('sales'), first = get('first');
+  if (items.err || sales.err) return h + '<div class="mn-banner mn-bad"><i class="ti ti-alert-triangle"></i><span><b>' + t('出数・客数を読めませんでした', 'Could not load items or guests') + '</b>（' + escapeHtml(items.err || sales.err) + '）</span><button type="button" class="btn btn-secondary btn-sm" onclick="mtReload()">' + t('取り直す', 'Re-fetch') + '</button></div></div>';
+  var D = J.D;
+  if (!D.list.length) {
+    return h + '<div class="mn-card mt-empty"><h2 class="mn-h2">' + t('メイン料理がまだ決まっていません', 'No main dishes set yet') + '</h2><p class="mn-note" style="margin:8px 0 12px">' + t('「料理のまとめ方」で、メイン料理にする Toast のカテゴリーを選んでください。だれでも決められます（全部の端末で共有）。', 'Open "Dish groups" and pick the Toast categories that hold main dishes. Anyone can set this (shared with every device).') + '</p><button type="button" class="btn btn-primary btn-sm" onclick="mtOpenCfg()"><i class="ti ti-adjustments"></i> ' + t('料理のまとめ方を決める', 'Set dish groups') + '</button></div></div>';
+  }
+  var M = mtModel({ P: P, dishes: D.list, items: items.rows, sales: sales.rows, first: (first.rows[0] && String(first.rows[0].business_date).slice(0, 10)) || '', seg: (function () { var x = get('seg'); return x ? (x.err ? { nofn: x.nofn, err: x.err } : { rows: x.rows }) : null; })(), scope: { to: s.to || 'all', meal: s.meal || 'all' } });
+  var sel = mtPickDish(s, D.list); s.dish = sel.id;
+  var cur = M.dishes.filter(function (x) { return x.d.id === sel.id; })[0];
+  var unitTxt = s.unit === 'w' ? t('週（月〜日）', 'week (Mon–Sun)') : t('月', 'month');
+  h += mtNotesHtml(M, P, st);
+  h += '<div class="mt-grid">' + mtListHtml(M, s, P, 'pc') + '<div class="mt-right">' + mtChipsHtml(M, s) + mtACardHtml(M, s, P, cur) + mtPeopleCardHtml(M, s, P, sel, J, get) + mtBCardHtml(M, s, P, cur, J, get) + '</div></div>';
+  h += mtListHtml(M, s, P, 'sp');
+  h += '<details class="mn-how mt-how"><summary>' + t('数え方', 'How this is counted') + '</summary><ul>' +
+    '<li>' + t('来店客 100 人あたりの出数＝その料理の出数 ÷ 来店客 × 100（品／100 人）。1 人が 2 品頼むと 2 と数えるので、人の割合（%）ではありません。', 'Per 100 guests = dish qty ÷ guests × 100. Two of the same dish by one guest count as 2, so this is not a share of people (%).') + '</li>' +
+    '<li>' + t('種類の割合＝種類の出数 ÷ その料理の出数（%）。モディファイヤーで分ける種類は、その料理に付いた数が分母です。', 'Type share = type qty ÷ dish qty (%). For modifier types the denominator is the number attached to the dish.') + '</li>' +
+    '<li>' + t('同じ店で、出数と客数の両方がある日だけを足しています。売上の行が 0 で出数の行も無い日は休業。取り込みの無い日は「未取得」（0 ではありません）。単位は ' + unitTxt + '・いつもハワイ時間の昨日まで。', 'Only days with both items and guests for the same store are used. Days with zero sales and no items are closed; days not imported are "No data" (not 0). Unit: ' + unitTxt + ', always through yesterday (Hawaii).') + '</li>' +
+    '<li>' + t('注文した人の割合（幅）：下限＝その料理が入った注文の数（同じ注文で何品でも 1 人）、上限＝注文ごとに「その料理の数」と「人数」の小さいほうを足した数。分母は人数（人数 0 の注文は 1 人）。席の番号は使っていません。', 'People who ordered (range): low = orders that include the dish (one per order however many), high = per order, the smaller of the dish qty and the party size. Denominator = party size (0 counted as 1). Seat numbers are not used.') + '</li>' +
+    '</ul></details>';
+  return h + '</div>';
+}
+function mtFilterHtml(s, stores, J) {
+  var h = '<div class="mn-filters mt-filters">';
+  h += '<div class="mn-fl"><label for="mt-store">' + t('店舗', 'Store') + '</label>';
+  if (stores.length > 1) h += '<select id="mt-store" class="mn-in" onchange="mtSet(\'store\',this.value)">' + stores.map(function (x) { return '<option value="' + escapeHtml(x.id) + '"' + (s.store === x.id ? ' selected' : '') + '>' + escapeHtml(x.name || x.id) + '</option>'; }).join('') + '</select>';
+  else h += '<b id="mt-store" style="min-height:44px;display:flex;align-items:center">' + escapeHtml(stores[0].name || stores[0].id) + '</b>';
+  h += '</div><div class="mn-fl"><span class="mn-lab">' + t('まとめる単位', 'Unit') + '</span><div class="mn-seg" role="group"><button type="button" aria-pressed="' + (s.unit === 'w') + '" onclick="mtSet(\'unit\',\'w\')">' + t('週（月〜日）', 'Week (Mon–Sun)') + '</button><button type="button" aria-pressed="' + (s.unit === 'm') + '" onclick="mtSet(\'unit\',\'m\')">' + t('月', 'Month') + '</button></div></div>';
+  var spans = s.unit === 'w' ? [[12, t('直近 12 週', 'Last 12 weeks')], [26, t('直近 26 週', 'Last 26 weeks')]] : [[6, t('直近 6 か月', 'Last 6 months')], [12, t('直近 12 か月', 'Last 12 months')]];
+  h += '<div class="mn-fl"><label for="mt-span">' + t('範囲', 'Range') + '</label><select id="mt-span" class="mn-in" onchange="mtSet(\'span\',this.value)">' + spans.map(function (x) { return '<option value="' + x[0] + '"' + (s.span === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>';
+  var seg = J && J.jobs.filter(function (x) { return x.k.indexOf('seg|') === 0; })[0], sc = seg && _mtCache[seg.k], segOn = !!(sc && !sc.err && sc.rows && sc.rows.some(function (r) { return Number(r.days) > 0; }));
+  var dis = segOn ? '' : ' disabled';
+  h += '<div class="mn-fl"><span class="mn-lab">' + t('集計の範囲（分子と分母で同じ）', 'Scope (same for both)') + '</span><div class="mt-scope"><div class="mn-seg" role="group" aria-label="' + t('店内・持ち帰り', 'Dine-in or takeout') + '">' +
+    [['all', t('店内＋持ち帰り', 'Both')], ['in', t('店内', 'Dine-in')], ['to', t('持ち帰り', 'Takeout')]].map(function (x) { return '<button type="button"' + (x[0] === 'all' ? '' : dis) + ' aria-pressed="' + ((s.to || 'all') === x[0]) + '" onclick="mtSet(\'to\',\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') +
+    '</div><div class="mn-seg" role="group" aria-label="' + t('時間帯', 'Time of day') + '">' +
+    [['all', t('終日', 'All day')], ['L', t('ランチ', 'Lunch')], ['D', t('ディナー', 'Dinner')]].map(function (x) { return '<button type="button"' + (x[0] === 'all' ? '' : dis) + ' aria-pressed="' + ((s.meal || 'all') === x[0]) + '" onclick="mtSet(\'meal\',\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + '</div></div>' +
+    (segOn ? '' : '<small class="mt-hint">' + t('店内だけ・ランチだけは、注文ごとの取り込みのある日から使えます', 'Dine-in only / lunch only work from days with per-order data') + '</small>') + '</div>';
+  h += '<div class="mn-fl" style="margin-left:auto"><span class="mn-lab">&nbsp;</span><button type="button" class="btn btn-secondary btn-sm" style="min-height:44px" onclick="mtOpenCfg()"><i class="ti ti-adjustments"></i> ' + t('料理のまとめ方', 'Dish groups') + '</button></div>';
+  return h + '</div>';
+}
+function mtNotesHtml(M, P, st) {
+  var h = '<div class="mt-status"><span class="mn-pill"><i class="ti ti-check" style="color:#15803d"></i><b>' + t(mnMd(P.y) + '（' + mnDow(P.y) + '）までの数字', 'Through ' + mnMd(P.y) + ' (' + mnDow(P.y) + ')') + '</b><span style="color:var(--muted)">' + t('・ハワイ時間', ' · Hawaii time') + '</span></span>';
+  h += '<span class="mt-scope-now">' + t('集計の範囲：', 'Scope: ') + '<b>' + escapeHtml(mtScopeLabel(M.scope)) + '</b></span></div>';
+  var miss = 0; M.cov.forEach(function (c) { miss += c.miss; });
+  if (miss) h += '<div class="mn-note">' + t('取り込みの無い日が ' + miss + ' 日あります（その日は数えていません・0 ではありません）。', miss + ' day(s) have no import (not counted, not zero).') + '</div>';
+  if (M.scopeLost) h += '<div class="mn-banner"><i class="ti ti-info-circle"></i><span>' + t('店内だけ・ランチだけなどは、注文ごとの取り込み（段階 2）のある日からです。今は読めないので「店内＋持ち帰り・終日」で出しています。', 'Dine-in / lunch views need per-order data (step 2), which could not be loaded; showing all orders.') + '</span></div>';
+  return h;
+}
+function mtListHtml(M, s, P, where) {
+  var rows = M.dishes.slice();
+  var hv = function (x) { var i = x.h.last; return i >= 0 ? x.a[i].v : -1; };
+  rows.sort(function (a, b) { return (hv(b) - hv(a)) || (a.d.name < b.d.name ? -1 : 1); });
+  var keys = [s.dish].concat((s.cmp || []).filter(function (k) { return k !== s.dish; })).slice(0, 4);
+  var head = M.dishes.length ? M.dishes[0].h : { last: -1, prev: -1 };
+  var lastP = head.last >= 0 ? P.list[head.last] : null, prevP = head.prev >= 0 ? P.list[head.prev] : null;
+  if (where === 'sp') {
+    var h = '<section class="mn-card mt-sp" id="mt-all"><h2 class="mn-h2">' + t('すべての料理', 'All dishes') + (lastP ? '<small class="mt-small">（' + escapeHtml(lastP.long) + '）</small>' : '') + '</h2>';
+    rows.forEach(function (x) {
+      var i = x.h.last, v = i >= 0 ? x.a[i].v : null, ix = mtReg(x.d.id), on = x.d.id === s.dish;
+      h += '<button type="button" class="mt-sprow' + (on ? ' on' : '') + '" onclick="mtPick(' + ix + ')"><span class="mn-ell">' + escapeHtml(x.d.name) + '</span><b>' + mtF1(v) + '</b>' + mtSpark(x.a, on ? MT_COLS[0] : '#9b938a') + '</button>';
+    });
+    return h + '</section>';
+  }
+  var h2 = '<section class="mn-card mt-list mt-pc"><div class="mn-sh"><h2 class="mn-h2">' + t('メイン料理', 'Main dishes') + '</h2></div><div class="mn-note" style="margin-bottom:6px">' +
+    (lastP ? escapeHtml(lastP.long) + t('・来店客 100 人あたり', ' · per 100 guests') + (prevP ? t('・' + prevP.long + 'との差', ' · vs ' + prevP.long) : '') : '') + t('。押すと右に出ます', '. Tap to show on the right') + '</div>';
+  h2 += '<div class="mt-lh"><span>' + t('料理', 'Dish') + '</span><span class="r">' + t('品/100人', 'per 100') + '</span><span class="r">' + t('差', 'Δ') + '</span><span>' + P.list.length + (s.unit === 'w' ? t(' 週', ' wk') : t(' か月', ' mo')) + '</span><span></span></div>';
+  rows.forEach(function (x) {
+    var i = x.h.last, j = x.h.prev, v = i >= 0 ? x.a[i].v : null, pv = j >= 0 ? x.a[j].v : null, dl = (v != null && pv != null) ? v - pv : null;
+    var on = x.d.id === s.dish, ci = keys.indexOf(x.d.id), ix = mtReg(x.d.id), inC = !on && ci >= 0;
+    h2 += '<div class="mt-li' + (on ? ' on' : '') + '"><button type="button" class="mt-lname" onclick="mtPick(' + ix + ')" aria-pressed="' + on + '"><span class="mn-ell">' + escapeHtml(x.d.name) + '</span>' + (x.d.isGroup ? '<small>' + x.d.types.length + t(' 種類', ' types') + '</small>' : '') + '</button>' +
+      '<b class="r">' + mtF1(v) + '</b><span class="r" style="color:' + mtDc(dl) + '">' + mtSgn(dl) + '</span>' + mtSpark(x.a, ci >= 0 ? MT_COLS[ci] : '#9b938a') +
+      '<button type="button" class="mt-cmp' + (inC ? ' on' : '') + '"' + (inC ? ' style="background:' + MT_COLS[ci] + ';border-color:' + MT_COLS[ci] + '"' : '') + (on ? ' disabled' : '') + ' onclick="mtCmp(' + ix + ')" aria-label="' + escapeHtml(t(x.d.name + 'を線で比べる', 'Compare ' + x.d.name)) + '">' + (on ? t('表示中', 'Showing') : inC ? t('比べている', 'Comparing') : t('比べる', 'Compare')) + '</button></div>';
+  });
+  return h2 + '</section>';
+}
+function mtChipsHtml(M, s) {
+  return '<div class="mt-chips mt-sp" role="group" aria-label="' + t('料理を選ぶ', 'Pick a dish') + '">' + M.dishes.map(function (x) { var ix = mtReg(x.d.id); return '<button type="button" class="mn-chip" aria-pressed="' + (x.d.id === s.dish) + '" onclick="mtPick(' + ix + ')">' + escapeHtml(x.d.name) + '</button>'; }).join('') + '<a class="mn-link" href="#mt-all" onclick="event.preventDefault();var e=document.getElementById(\'mt-all\');if(e)e.scrollIntoView({behavior:\'smooth\'})">' + t('すべての料理 ↓', 'All dishes ↓') + '</a></div>';
+}
+function mtACardHtml(M, s, P, cur) {
+  var keys = [s.dish].concat((s.cmp || []).filter(function (k) { return k !== s.dish; })).slice(0, 4);
+  var series = keys.map(function (k, ci) { var x = M.dishes.filter(function (y) { return y.d.id === k; })[0]; return x ? { name: x.d.name, color: MT_COLS[ci], arr: x.a } : null; }).filter(Boolean);
+  var i = cur.h.last, j = cur.h.prev, a = i >= 0 ? cur.a[i] : null, pa = j >= 0 ? cur.a[j] : null;
+  var h = '<section class="mn-card mt-card mt-card-a"><div class="mt-ch"><div>' + mtBadge('guest', t('分母：来店客', 'Per: guests')) + ' <small class="mt-small">' + escapeHtml(mtScopeLabel(M.scope)) + '</small><h2 class="mn-h2" style="margin-top:6px">' + escapeHtml(cur.d.name) + t('：来店客 100 人あたりの出数', ': items per 100 guests') + '</h2></div>';
+  h += '<div class="mt-big"><div><b>' + mtF1(a && a.v) + '</b><span>' + t(' 品 / 100 人', ' per 100 guests') + '</span></div>' +
+    (a ? '<small>' + escapeHtml(P.list[i].long) + '：' + mtNum(a.qty) + t(' 品 ÷ ', ' ÷ ') + mtNum(a.guests) + t(' 人 × 100', ' guests × 100') + '</small>' : '<small>' + t('数のある期間がありません', 'No period with data') + '</small>') +
+    (a && pa ? '<small style="color:' + mtDc(a.v - pa.v) + '">' + escapeHtml(t(P.list[j].long + 'より ', 'vs ' + P.list[j].long + ' ')) + mtSgn(a.v - pa.v, t(' 品', '')) + '</small>' : '') + '</div></div>';
+  h += mtChart(P, series, cur.d.name + t(' の来店客 100 人あたりの出数の推移', ' items per 100 guests over time'), false, cur.a, 'a');
+  if (series.length > 1) h += '<div class="mn-legend" style="margin-top:6px">' + series.map(function (x) { return '<span><span class="mn-dot" style="background:' + x.color + '"></span>' + escapeHtml(x.name) + '</span>'; }).join('') + '</div>';
+  h += '<div class="mt-key"><span><i class="mt-k-full"></i>' + t('そろった期間', 'Full period') + '</span><span><i class="mt-k-part"></i>' + t('途中・一部の日だけ', 'Partial') + '</span><span><i class="mt-k-miss"></i>' + t('未取得（0 ではない）', 'No data (not 0)') + '</span></div>';
+  return h + '</section>';
+}
+function mtPeopleCardHtml(M, s, P, sel, J, get) {
+  var pj = J.jobs.filter(function (x) { return x.k.indexOf('people|') === 0; })[0], pc = pj ? _mtCache[pj.k] : null;
+  var head = '<section class="mn-card mt-card mt-card-p"><div class="mt-ch"><div>' + mtBadge('guest', t('分母：来店客（人数）', 'Per: guests (party size)')) + ' <small class="mt-small">' + escapeHtml(mtScopeLabel(M.scope)) + '</small><h2 class="mn-h2" style="margin-top:6px">' + escapeHtml(sel.name) + t(' を注文した人の割合（幅）', ': share of guests who ordered (range)') + '</h2></div>';
+  if (M.segNofn || (pc && pc.nofn)) return head + '</div><p class="mn-note" style="margin:8px 0 0">' + t('注文ごとの取り込み（段階 2）がまだ入っていません。入ったあと、取り込み直した日から出ます。', 'Per-order data (step 2) is not installed yet. It shows from the days imported after it is installed.') + '</p></section>';
+  if (!pc || !M.segOk) return head + '</div><p class="mn-note" style="margin:8px 0 0"><i class="ti ti-loader"></i> ' + t('読み込んでいます', 'Loading') + '</p></section>';
+  if (pc.err) return head + '</div><p class="mn-note" style="margin:8px 0 0">' + t('読めませんでした。', 'Could not load.') + ' <button type="button" class="mn-link" onclick="mtReload()">' + t('取り直す', 'Re-fetch') + '</button></p></section>';
+  var arr = mtPeopleFor(P, pc, M.segIdx, M.scope), hh = mtHeadIdx(arr), i = hh.last, x = i >= 0 ? arr[i] : null;
+  if (!x) return head + '</div><p class="mn-note" style="margin:8px 0 0">' + t('この範囲の期間には、注文ごとの取り込みがまだありません（取り込み直すと出ます）。', 'No per-order data in this range yet (re-import to fill).') + '</p></section>';
+  var h = head + '<div class="mt-big"><div><b>' + Math.floor(x.lo) + '〜' + Math.ceil(x.hi) + '%</b></div><small>' + escapeHtml(P.list[i].long) + t('：下限 ' + mtNum(x.nlo) + ' 人・上限 ' + mtNum(x.nhi) + ' 人 ÷ 来店客 ' + mtNum(x.den) + ' 人', ': low ' + mtNum(x.nlo) + ' · high ' + mtNum(x.nhi) + ' of ' + mtNum(x.den) + ' guests') + '</small></div></div>';
+  h += mtChart(P, [{ name: sel.name, color: '#0f766e', arr: arr }], sel.name + t(' を注文した人の割合の幅の推移', ' range of guests who ordered, over time'), true, arr, 'p');
+  h += '<div class="mn-legend" style="margin-top:6px"><span><span class="mt-lg-solid"></span>' + t('下限：その料理が入った注文の数 ÷ 来店客', 'Low: orders that include it ÷ guests') + '</span><span><span class="mt-lg-dash"></span>' + t('上限：注文ごとに「料理の数」と「人数」の小さいほうを足す ÷ 来店客', 'High: per order, smaller of dish qty and party size ÷ guests') + '</span></div>';
+  if (x.zero) h += '<p class="mn-note" style="margin:6px 0 0">' + t('人数 0 の注文 ' + x.zero + ' 件は 1 人として数えています。', x.zero + ' order(s) with party size 0 are counted as 1.') + '</p>';
+  return h + '</section>';
+}
+function mtBCardHtml(M, s, P, cur, J, get) {
+  var sets = mtSetsOf(cur.d);
+  if (!sets.length) return '<section class="mn-card mt-card mt-card-b"><div class="mt-ch"><div>' + mtBadge('den', t('分母：' + cur.d.name + 'の出数', 'Per: ' + cur.d.name + ' qty')) + '<h2 class="mn-h2" style="margin-top:6px">' + t('種類の割合', 'Type share') + '</h2></div></div><p class="mn-note" style="margin:8px 0 0">' + t('この料理には種類がありません。「料理のまとめ方」で、まとまり（例：4 段の丼）やモディファイヤーで分ける種類を決めると出ます。', 'This dish has no types. Set a group (e.g. 4-tier bowl) or modifier types in "Dish groups".') + '</p></section>';
+  var setId = (s.set && s.set[cur.d.id]) || sets[0].id, set = sets.filter(function (x) { return x.id === setId; })[0] || sets[0];
+  var inp = { modStart: '', mods: null, upg: null, upgDays: null };
+  if (set.src === 'mod') { var mo = get('mods'), ms = get('modStart'); if (!mo || !ms) return mtBLoading(cur, set); inp.mods = mo; inp.modStart = (ms.rows[0] && String(ms.rows[0].business_date).slice(0, 10)) || ''; }
+  if (set.src === 'upg') { var up = get('upg'), ud = get('upgDays'); if (!up || !ud) return mtBLoading(cur, set); inp.upg = up; inp.upgDays = ud; }
+  var arr = mtBFor(cur.d, set, P, M.cov, M.maps, inp), types = set.types.slice();
+  if (set.rest) types = types.concat([{ id: '_rest', name: set.rest }]);
+  var tkey = cur.d.id + '|' + set.id, ti = Math.min((s.tsel && s.tsel[tkey]) || 0, types.length - 1);
+  var csOf = function (x, j) { return j < set.types.length ? x.cs[j] : x.rest; };
+  var hh = mtHeadIdx(arr), i = hh.last, j = hh.prev, x = i >= 0 ? arr[i] : null, px = j >= 0 ? arr[j] : null;
+  var pct = function (b, k) { return b && b.st === 'ok' && b.den > 0 ? csOf(b, k) / b.den * 100 : null; };
+  var unit = set.src === 'item' ? t('品', '') : t('個', '');
+  var denTxt = set.src === 'item' ? t('分母：' + cur.d.name + 'の出数', 'Per: ' + cur.d.name + ' qty') : t('分母：' + cur.d.name + 'に付いた' + set.name + 'の数', 'Per: ' + set.name + ' on ' + cur.d.name);
+  var h = '<section class="mn-card mt-card mt-card-b"><div class="mt-ch"><div>' + mtBadge('den', denTxt) + '<h2 class="mn-h2" style="margin-top:6px">' + escapeHtml(cur.d.name) + t('の中の' + set.name + 'の割合', ': share by ' + set.name) + '</h2></div>';
+  var bv = pct(x, ti), bpv = pct(px, ti);
+  h += '<div class="mt-big"><div><b>' + (bv == null ? '—' : escapeHtml(types[ti].name) + ' ' + bv.toFixed(1) + '%') + '</b></div>' + (x && x.st === 'ok' ? '<small>' + escapeHtml(P.list[i].long) + '：' + mtNum(csOf(x, ti)) + ' ÷ ' + mtNum(x.den) + ' ' + unit + '</small>' : '') + (bv != null && bpv != null ? '<small style="color:' + mtDc(bv - bpv) + '">' + escapeHtml(t(P.list[j].long + 'より ', 'vs ' + P.list[j].long + ' ')) + mtSgn(bv - bpv, ' pt') + '</small>' : '') + '</div></div>';
+  var dix = mtReg(cur.d.id);
+  if (sets.length > 1) h += '<div class="mn-seg" role="group" aria-label="' + t('分け方', 'Split by') + '" style="margin:10px 0 6px">' + sets.map(function (z) { return '<button type="button" aria-pressed="' + (z.id === set.id) + '" onclick="mtSetPick(' + dix + ',\'' + z.id + '\')">' + escapeHtml(z.name) + (z.src === 'item' ? '' : '<span class="mt-sfx">' + t('（モディファイヤー）', ' (modifier)') + '</span>') + '</button>'; }).join('') + '</div>';
+  var col = function (k) { return k < set.types.length ? MT_TCOLS[k % MT_TCOLS.length] : MT_REST_COL; };
+  h += '<div class="mt-types" role="group" aria-label="' + t('種類を選ぶ', 'Pick a type') + '">' + types.map(function (ty, k) { return '<button type="button" class="mt-type" aria-pressed="' + (k === ti) + '" onclick="mtTypePick(' + dix + ',\'' + set.id + '\',' + k + ')"><span class="mn-dot" style="background:' + col(k) + '"></span>' + escapeHtml(ty.name) + '</button>'; }).join('') + '</div>';
+  var lowAny = arr.some(function (b) { return b && b.st === 'ok' && b.low; });
+  if (lowAny && s.unit === 'w') h += '<p class="mn-note" style="margin:4px 0 8px">' + t('数が ' + MT_LOW + ' 未満の週は薄くしています（割合がぶれやすい）。', 'Weeks under ' + MT_LOW + ' are faded (shares jump around).') + ' <button type="button" class="mn-link" onclick="mtSet(\'unit\',\'m\')">' + t('月で見る', 'View by month') + '</button></p>';
+  /* PC：100% の積み上げ縦棒 */
+  h += '<div class="mt-cols mt-pc">' + P.list.map(function (p, k) {
+    var b = arr[k];
+    if (!b || b.st !== 'ok') return '<div class="mt-col"><div class="mt-colbar mt-colmiss">' + (b && b.st === 'zero' ? '<span class="mt-zero">0</span>' : '') + '</div><span>' + escapeHtml(p.label) + '</span><small style="color:#9a3412">' + escapeHtml(b && b.st === 'zero' ? t('0（出ていない）', '0 (none)') : mtSub(b)) + '</small></div>';
+    var segs = types.map(function (ty, q) { var v = csOf(b, q); return v > 0 ? '<i style="height:' + (v / b.den * 100).toFixed(2) + '%;background:' + col(q) + ';opacity:' + (q === ti ? 1 : 0.4) + '"></i>' : ''; }).join('');
+    return '<div class="mt-col' + (b.low ? ' low' : '') + '"><b>' + (csOf(b, ti) / b.den * 100).toFixed(0) + '%</b><div class="mt-colbar' + (b.partial || b.cur ? ' part' : '') + '">' + segs + '</div><span>' + escapeHtml(p.label) + '</span><small>' + mtNum(b.den) + unit + (b.low ? t('・少ない', ' · few') : '') + (mtSub(b) ? '・' + escapeHtml(mtSub(b)) : '') + '</small></div>';
+  }).join('') + '</div>';
+  /* スマホ：期間ごとの横の 100% 棒（新しい順） */
+  var spN = s.unit === 'w' ? 8 : 6;
+  h += '<div class="mt-bars mt-sp">' + P.list.map(function (p, k) { return k; }).slice(-spN).reverse().map(function (k) {
+    var p = P.list[k], b = arr[k];
+    if (!b || b.st !== 'ok') return '<div class="mt-brow"><span>' + escapeHtml(p.label) + '</span><div class="mt-bbar mt-colmiss"></div><small style="color:#9a3412">' + escapeHtml(b && b.st === 'zero' ? '0' : mtSub(b)) + '</small></div>';
+    var segs = types.map(function (ty, q) { var v = csOf(b, q); return v > 0 ? '<i style="width:' + (v / b.den * 100).toFixed(2) + '%;background:' + col(q) + ';opacity:' + (q === ti ? 1 : 0.4) + '"></i>' : ''; }).join('');
+    return '<div class="mt-brow' + (b.low ? ' low' : '') + '"><span>' + escapeHtml(p.label) + '</span><div class="mt-bbar' + (b.partial || b.cur ? ' part' : '') + '">' + segs + '</div><small><b>' + (csOf(b, ti) / b.den * 100).toFixed(0) + '%</b> ' + mtNum(b.den) + unit + '</small></div>';
+  }).join('') + '</div>';
+  /* 表 */
+  if (x && x.st === 'ok') {
+    h += '<div class="mn-scroll"><table class="mt-table"><thead><tr><th>' + escapeHtml(set.name) + '</th><th class="r">' + t('数', 'Qty') + '</th><th class="r">' + escapeHtml(P.list[i].long) + '</th><th class="r">' + (px ? escapeHtml(P.list[j].long) : t('前', 'Before')) + '</th><th class="r">' + t('差', 'Δ') + '</th></tr></thead><tbody>' +
+      types.map(function (ty, k) { var p1 = pct(x, k), p0 = pct(px, k); return '<tr' + (k === ti ? ' class="on"' : '') + '><td><span class="mn-dot" style="background:' + col(k) + '"></span> ' + escapeHtml(ty.name) + '</td><td class="r">' + mtNum(csOf(x, k)) + '</td><td class="r">' + (p1 == null ? '—' : p1.toFixed(1) + '%') + '</td><td class="r">' + (p0 == null ? '—' : p0.toFixed(1) + '%') + '</td><td class="r" style="color:' + mtDc(p1 != null && p0 != null ? p1 - p0 : null) + '">' + (p1 != null && p0 != null ? mtSgn(p1 - p0, ' pt') : '—') + '</td></tr>'; }).join('') +
+      '<tr class="mt-tot"><td>' + t('合計', 'Total') + '</td><td class="r">' + mtNum(x.den) + '</td><td class="r">100%</td><td></td><td></td></tr></tbody></table></div>';
+  }
+  var note = set.src === 'item' ? t('種類は別々の商品（店内用と持ち帰り用）を足しています。1 品に種類は 1 つなので、品で数えた割合は正確です。', 'Types add the dine-in and takeout items. One type per item, so the share by item is exact.')
+    : set.src === 'mod' ? t('Toast のモディファイヤーの記録がある日から（それより前は「記録前」）。' + (set.rest ? '「' + set.rest + '」は、付いた記録の無い数です。' : ''), 'From the day modifiers were recorded (before that: "Not tracked").' + (set.rest ? ' "' + set.rest + '" = none recorded.' : ''))
+    : t('味噌汁・茶漬けの記録（10/16 から）。1 品に 2 つ付くこともあるので、分母は料理の数ではなく付いた数です。', 'Miso/chazuke records (from 10/16). One bowl can have two, so the denominator is the number attached, not bowls.');
+  return h + '<p class="mn-note" style="margin:8px 0 0">' + note + '</p></section>';
+}
+function mtBLoading(cur, set) { return '<section class="mn-card mt-card mt-card-b"><div class="mt-ch"><div>' + mtBadge('den', t('分母：' + cur.d.name + 'の出数', 'Per: ' + cur.d.name)) + '<h2 class="mn-h2" style="margin-top:6px">' + escapeHtml(set.name) + '</h2></div></div><p class="mn-note"><i class="ti ti-loader"></i> ' + t('読み込んでいます', 'Loading') + '</p></section>'; }
+
+/* ---------- 料理のまとめ方（だれでも直せる・全部の端末で共有） ---------- */
+function mtWho() { try { return typeof plClsWho === 'function' ? plClsWho() : ''; } catch (e) { return ''; } }
+function mtOpenCfg() {
+  var s = mtState(), st = mtStores().filter(function (x) { return x.id === s.store; })[0];
+  if (!st) return;
+  var mc = _mtCache['menu|' + st.toastGuid];
+  if (!mc || mc.err) { showToast(t('Toast のメニューを読み込んでから開いてください', 'Load the Toast menu first'), 'info'); return; }
+  var saved = mtCfgSaved(st.id);
+  _mtDlg = { store: st, menu: mc.rows, draft: JSON.parse(JSON.stringify(mtCfgFor(st, mc.rows))), seen: saved ? (Number(saved._at) || 0) : 0, savedBy: saved ? (saved.by || '') : '', savedAt: saved ? (saved.at || 0) : 0, mods: null };
+  /* 選べるモディファイヤー（Toast の記録にある名前・直近 180 日） */
+  var from = mnAdd(bizToday(), -180);
+  mtFetchAll('toast_item_modifier_sales?restaurant_guid=eq.' + mtQ(st.toastGuid) + '&business_date=gte.' + from + '&select=item_guid,modifier_name&order=business_date.desc').then(function (rows) {
+    if (!_mtDlg || _mtDlg.store.id !== st.id) return;
+    var by = mnObj(); rows.forEach(function (r) { var g = String(r.item_guid || ''), n = mtNorm(r.modifier_name); if (!g || !n) return; (by[g] = by[g] || mnObj())[n] = 1; });
+    _mtDlg.mods = by; mtCfgRender();
+  }, function () { if (_mtDlg) { _mtDlg.mods = mnObj(); mtCfgRender(); } });
+  mtCfgRender();
+}
+function mtCfgRender() {
+  if (!_mtDlg) return;
+  var mb = document.getElementById('modal-body'), st0 = mb ? mb.scrollTop : 0;
+  openModal(mtCfgHtml());
+  try { if (mb && document.getElementById('modal-body')) document.getElementById('modal-body').scrollTop = st0; } catch (e) { }
+}
+function mtCfgHtml() {
+  var X = _mtDlg, c = X.draft, menu = X.menu, vt = typeof isVisitTypeCategory === 'function' ? isVisitTypeCategory : function () { return false; };
+  var cats = mnObj(), corder = [];
+  menu.forEach(function (m) { if (!m || vt(m.category)) return; var k = String(m.category || '').trim(); if (!k) return; if (!cats[k]) { cats[k] = 0; corder.push(k); } cats[k]++; });
+  corder.sort();
+  var on = mnObj(); c.cats.forEach(function (x) { on[mtNorm(x)] = 1; });
+  var D = mtDishes(c, menu, vt);
+  var h = '<div class="modal-title">' + escapeHtml(t('料理のまとめ方：' + (X.store.name || X.store.id), 'Dish groups: ' + (X.store.name || X.store.id))) + ' <button class="modal-close" onclick="mtCfgClose()">×</button></div>';
+  h += '<p class="mn-note">' + t('だれでも直せます（全部の端末で共有）。数字は変わりません。決め方だけを保存します。', 'Anyone can edit (shared with every device). Numbers do not change; only how dishes are grouped is saved.') + (X.savedBy || X.savedAt ? ' ' + t('前に保存：', 'Last saved: ') + escapeHtml(X.savedBy || '') + (X.savedAt ? ' ' + escapeHtml(typeof plClsWhen === 'function' ? plClsWhen(X.savedAt) : '') : '') : (c.preset ? ' ' + t('まだ保存していません（始まりの形を出しています）。', 'Not saved yet (showing the starting setup).') : '')) + '</p>';
+  /* 1 カテゴリー */
+  h += '<h3 class="mn-h3 mt-dh">' + t('1. メイン料理にするカテゴリー', '1. Categories for main dishes') + '</h3><div class="mt-cats">' + corder.map(function (k, i) { return '<label class="mt-chk"><input type="checkbox"' + (on[mtNorm(k)] ? ' checked' : '') + ' onchange="mtCfgCat(' + i + ',this.checked)"> ' + escapeHtml(k) + ' <small>（' + cats[k] + t(' 品', '') + '）</small></label>'; }).join('') + '</div>';
+  X._cats = corder;
+  h += '<label class="mt-chk" style="margin-top:6px"><input type="checkbox"' + (c.merge !== false ? ' checked' : '') + ' onchange="mtCfgMerge(this.checked)"> ' + t('名前の後ろの「(Takeout)」だけが違う商品は、同じ料理にまとめる', 'Merge items that differ only by "(Takeout)"') + '</label>';
+  /* 2 料理 */
+  X._bases = D.bases;
+  h += '<h3 class="mn-h3 mt-dh">' + t('2. 料理（商品をまとめる）', '2. Dishes (merge items)') + '</h3>';
+  if (!D.bases.length) h += '<p class="mn-note">' + t('カテゴリーを選ぶと出ます。', 'Pick categories above.') + '</p>';
+  else {
+    h += '<div class="mt-dlist">' + D.bases.map(function (b, bi) {
+      var its = menu.filter(function (m) { return m && b.items.indexOf(String(m.guid)) >= 0; });
+      return '<div class="mt-drow"><div class="mt-dname"><input class="mn-in" aria-label="' + escapeHtml(t('料理の名前', 'Dish name')) + '" value="' + escapeHtml(b.name) + '" onchange="mtCfgName(' + bi + ',this.value)"></div><div class="mt-ditems">' +
+        its.map(function (m) {
+          var g = String(m.guid), cur = c.join[g] || '';
+          return '<div class="mt-ditem"><span>' + escapeHtml(mtClean(m.name)) + '</span><select class="mn-in" aria-label="' + escapeHtml(t('まとめる先', 'Merge into')) + '" onchange="mtCfgJoin(' + mtCfgGuidIx(g) + ',this.value)"><option value="">' + t('この料理', 'This dish') + '</option>' +
+            D.bases.filter(function (o) { return o.base !== b.base; }).map(function (o) { return '<option value="' + escapeHtml(o.base) + '"' + (cur === o.base ? ' selected' : '') + '>→ ' + escapeHtml(o.name) + '</option>'; }).join('') + '</select></div>';
+        }).join('') + '</div></div>';
+    }).join('') + '</div>';
+  }
+  /* 3 まとまり */
+  h += '<h3 class="mn-h3 mt-dh">' + t('3. まとまり（入れた料理を「種類」として割合を出す）', '3. Groups (members become types)') + '</h3>';
+  c.groups.forEach(function (gr, gi) {
+    h += '<div class="mt-grp"><div class="mt-grph"><input class="mn-in" aria-label="' + escapeHtml(t('まとまりの名前', 'Group name')) + '" value="' + escapeHtml(gr.name) + '" onchange="mtCfgGrp(' + gi + ',\'name\',this.value)"><input class="mn-in" style="max-width:140px" aria-label="' + escapeHtml(t('種類の呼び方', 'What the types are called')) + '" placeholder="' + escapeHtml(t('種類の呼び方（例：段）', 'Type label (e.g. tier)')) + '" value="' + escapeHtml(gr.tname || '') + '" onchange="mtCfgGrp(' + gi + ',\'tname\',this.value)"><button type="button" class="btn btn-secondary btn-sm" onclick="mtCfgGrpDel(' + gi + ')">' + t('外す', 'Remove') + '</button></div><div class="mt-cats">' +
+      D.bases.map(function (b, bi) { var inThis = gr.members.indexOf(b.base) >= 0, other = !inThis && c.groups.some(function (o, oi) { return oi !== gi && o.members.indexOf(b.base) >= 0; }); return '<label class="mt-chk' + (other ? ' mt-dim' : '') + '"><input type="checkbox"' + (inThis ? ' checked' : '') + (other ? ' disabled' : '') + ' onchange="mtCfgMem(' + gi + ',' + bi + ',this.checked)"> ' + escapeHtml(b.name) + '</label>'; }).join('') + '</div></div>';
+  });
+  h += '<button type="button" class="btn btn-secondary btn-sm" onclick="mtCfgGrpAdd()"><i class="ti ti-plus"></i> ' + t('まとまりを足す', 'Add a group') + '</button>';
+  /* 4 モディファイヤー */
+  h += '<h3 class="mn-h3 mt-dh">' + t('4. モディファイヤーで分ける（取り込んでいるものだけ）', '4. Split by modifiers (recorded ones only)') + '</h3>';
+  var dl = D.list;
+  X._dl = dl.map(function (d) { return d.id; });
+  if (!X.mods) h += '<p class="mn-note"><i class="ti ti-loader"></i> ' + t('取り込んでいるモディファイヤーを読み込んでいます', 'Loading recorded modifiers') + '</p>';
+  dl.forEach(function (d, di) {
+    var avail = mnObj(); d.items.forEach(function (g) { var m = X.mods && X.mods[g]; if (m) Object.keys(m).forEach(function (n) { avail[n] = 1; }); });
+    var sets = c.sets[d.id] || [], names = Object.keys(avail).sort();
+    var upgOk = sets.some(function (z) { return z.src === 'upg'; }) || mtNorm(X.store.brand || '').indexOf('totoya') >= 0;
+    if (!sets.length && !names.length && !upgOk) return;
+    h += '<div class="mt-grp"><b>' + escapeHtml(d.name) + '</b>';
+    sets.forEach(function (z, zi) {
+      var keys = mnObj(); z.types.forEach(function (ty) { ty.keys.forEach(function (k) { keys[k] = 1; }); });
+      var opts = z.src === 'upg' ? MT_UPG_KINDS.map(function (k) { return k[0]; }) : mtUniq(names.concat(Object.keys(keys)));
+      (X._opts || (X._opts = {}))[di + '|' + zi] = opts;
+      h += '<div class="mt-set"><div class="mt-grph"><input class="mn-in" aria-label="' + escapeHtml(t('分け方の名前', 'Split name')) + '" value="' + escapeHtml(z.name) + '" onchange="mtCfgSet(' + di + ',' + zi + ',\'name\',this.value)"><input class="mn-in" style="max-width:150px" aria-label="' + escapeHtml(t('付いていない数の名前', 'Name for none')) + '" placeholder="' + escapeHtml(t('付いていない数（空なら出さない）', 'None (blank = hide)')) + '" value="' + escapeHtml(z.rest || '') + '"' + (z.src === 'upg' ? ' disabled' : '') + ' onchange="mtCfgSet(' + di + ',' + zi + ',\'rest\',this.value)"><button type="button" class="btn btn-secondary btn-sm" onclick="mtCfgSetDel(' + di + ',' + zi + ')">' + t('外す', 'Remove') + '</button></div><div class="mt-cats">' +
+        opts.map(function (k, oi) { var lab = z.src === 'upg' ? (MT_UPG_KINDS.filter(function (u) { return u[0] === k; })[0] || [k, k])[1] : k; return '<label class="mt-chk"><input type="checkbox"' + (keys[k] ? ' checked' : '') + ' onchange="mtCfgKey(' + di + ',' + zi + ',' + oi + ',this.checked)"> ' + escapeHtml(lab) + '</label>'; }).join('') +
+        (z.src === 'upg' ? '<small class="mn-note">' + t('Totoya の味噌汁・茶漬けの記録（10/16 から）', 'Totoya miso/chazuke records (from 10/16)') + '</small>' : '') + '</div></div>';
+    });
+    h += '<div class="mt-addset">' + (names.length ? '<button type="button" class="btn btn-secondary btn-sm" onclick="mtCfgSetAdd(' + di + ',\'mod\')"><i class="ti ti-plus"></i> ' + t('モディファイヤーで分ける', 'Split by modifier') + '</button>' : '') + (upgOk && !sets.some(function (z) { return z.src === 'upg'; }) ? ' <button type="button" class="btn btn-secondary btn-sm" onclick="mtCfgSetAdd(' + di + ',\'upg\')"><i class="ti ti-plus"></i> ' + t('味噌汁で分ける', 'Split by miso') + '</button>' : '') + '</div></div>';
+  });
+  h += '<div class="mt-dfoot"><button type="button" class="btn btn-secondary" onclick="mtCfgClose()">' + t('やめる', 'Cancel') + '</button><button type="button" class="btn btn-primary" id="mt-save" onclick="mtCfgSave()"' + (_mtSaving ? ' disabled' : '') + '>' + t('保存する', 'Save') + '</button></div>';
+  return h;
+}
+function mtCfgClose() { _mtDlg = null; try { closeModalDirect(); } catch (e) { } }
+function mtCfgCat(i, on) { var X = _mtDlg; if (!X) return; var k = X._cats[+i]; if (k == null) return; var c = X.draft; c.cats = c.cats.filter(function (x) { return mtNorm(x) !== mtNorm(k); }); if (on) c.cats.push(k); mtCfgRender(); }
+function mtCfgMerge(on) { if (!_mtDlg) return; _mtDlg.draft.merge = !!on; mtCfgRender(); }
+function mtCfgName(bi, v) { var X = _mtDlg; if (!X) return; var b = X._bases[+bi]; if (!b) return; var nm = mtClean(v).slice(0, 60); if (nm) X.draft.names[b.base] = nm; else delete X.draft.names[b.base]; mtCfgRender(); }
+function mtCfgGuidIx(g) { var X = _mtDlg; X._g = X._g || []; var i = X._g.indexOf(g); if (i < 0) { X._g.push(g); i = X._g.length - 1; } return i; }
+function mtCfgJoin(gi, base) { var X = _mtDlg; if (!X) return; var g = (X._g || [])[+gi]; if (!g) return; if (base) X.draft.join[g] = mtNorm(base); else delete X.draft.join[g]; mtCfgRender(); }
+function mtCfgGrp(gi, k, v) { var X = _mtDlg; if (!X || !X.draft.groups[+gi]) return; X.draft.groups[+gi][k] = mtClean(v).slice(0, k === 'name' ? 40 : 20); mtCfgRender(); }
+function mtCfgGrpDel(gi) { var X = _mtDlg; if (!X) return; var gr = X.draft.groups[+gi]; if (!gr) return; X.draft.groups.splice(+gi, 1); delete X.draft.sets['g:' + gr.id]; mtCfgRender(); }
+function mtCfgGrpAdd() { var X = _mtDlg; if (!X) return; var id = 'g' + Date.now().toString(36).slice(-5); X.draft.groups.push({ id: id, name: t('新しいまとまり', 'New group'), tname: '', members: [] }); mtCfgRender(); }
+function mtCfgMem(gi, bi, on) { var X = _mtDlg; if (!X) return; var gr = X.draft.groups[+gi], b = X._bases[+bi]; if (!gr || !b) return; gr.members = gr.members.filter(function (x) { return x !== b.base; }); if (on) gr.members.push(b.base); mtCfgRender(); }
+function mtCfgSetAdd(di, src) { var X = _mtDlg; if (!X) return; var id = X._dl[+di]; if (!id) return; var L = X.draft.sets[id] || (X.draft.sets[id] = []); L.push({ id: 's' + Date.now().toString(36).slice(-5), name: src === 'upg' ? t('味噌汁', 'Miso') : t('モディファイヤー', 'Modifiers'), src: src, types: src === 'upg' ? MT_UPG_KINDS.map(function (k) { return { id: k[0], name: k[1], keys: [k[0]] }; }) : [], rest: '' }); mtCfgRender(); }
+function mtCfgSetDel(di, zi) { var X = _mtDlg; if (!X) return; var id = X._dl[+di], L = X.draft.sets[id]; if (!L) return; L.splice(+zi, 1); if (!L.length) delete X.draft.sets[id]; mtCfgRender(); }
+function mtCfgSet(di, zi, k, v) { var X = _mtDlg; if (!X) return; var L = X.draft.sets[X._dl[+di]]; if (!L || !L[+zi]) return; L[+zi][k] = mtClean(v).slice(0, k === 'name' ? 30 : 20); mtCfgRender(); }
+function mtCfgKey(di, zi, oi, on) {
+  var X = _mtDlg; if (!X) return; var L = X.draft.sets[X._dl[+di]]; if (!L || !L[+zi]) return; var z = L[+zi];
+  var key = ((X._opts && X._opts[di + '|' + zi]) || [])[+oi]; if (key == null) return;
+  z.types = z.types.filter(function (ty) { return ty.keys.indexOf(key) < 0; });
+  if (on) { var lab = z.src === 'upg' ? (MT_UPG_KINDS.filter(function (u) { return u[0] === key; })[0] || [key, key])[1] : key; z.types.push({ id: key, name: lab, keys: [key] }); }
+  if (z.src === 'upg') { var ord = MT_UPG_KINDS.map(function (u) { return u[0]; }); z.types.sort(function (a, b) { return ord.indexOf(a.keys[0]) - ord.indexOf(b.keys[0]); }); }
+  mtCfgRender();
+}
+/* 読んだときのまま（同じ店の _at が開いたときと同じ）のときだけ書く。ほかの人が先に保存していたら書かない。
+   'ok'｜'stale'（書けたが重なりを確かめられない）｜'conflict'｜'read'｜'fail'｜'blocked' */
+async function mtCfgCasSave(storeId, cfg, seen) {
+  var key = MT_KEY, def = (typeof _opMergeDef === 'function') ? _opMergeDef(key) : null;
+  if (!def || typeof _fetchOpRow !== 'function' || typeof _opCasWrite !== 'function') return 'fail';
+  var last = null;
+  for (var i = 0; i < 5; i++) {
+    var row = await _fetchOpRow(key);
+    if (row === undefined) return 'read';
+    if (last && row.exists === last.exists && String(row.updatedAt) === String(last.updatedAt)) return 'conflict';
+    var base = def.merge(row.exists ? row.value : null, ls(key, null)) || {};
+    var curRec = base[storeId], curAt = (curRec && typeof curRec === 'object') ? (Number(curRec._at) || 0) : 0;
+    if (curAt !== (Number(seen) || 0)) return 'conflict';
+    var map = JSON.parse(JSON.stringify(base)), now = Date.now();
+    map[storeId] = { cfg: mtCfgClean(cfg), by: mtWho(), at: now, _at: Math.max(now, curAt + 1) };
+    var w = await _opCasWrite(key, map, row);
+    if (w === 'ok' || w === 'stale') { try { _opWriteBack(key, def, map); if (typeof _lsMarkFetched === 'function') _lsMarkFetched(key); } catch (e) { } return w; }
+    if (w !== 'conflict') return w || 'fail';
+    last = row;
+    await new Promise(function (res) { setTimeout(res, 40 + Math.floor(Math.random() * 160)); });
+  }
+  return 'conflict';
+}
+function mtCfgSave() {
+  var X = _mtDlg; if (!X || _mtSaving) return Promise.resolve(false);
+  var off = false;
+  try { off = (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) || (typeof SUPA_SYNC_ENABLED !== 'undefined' && !SUPA_SYNC_ENABLED); } catch (e) { }
+  if (off) { showToast(t('オフライン、またはクラウド同期が OFF のため保存していません（ほかの人の変更を消さないため）。つながってから保存してください', 'Not saved: offline or cloud sync is off. Save once connected'), 'warning'); return Promise.resolve(false); }
+  try { if (window.FUNERGY_PV && typeof window.FUNERGY_PV.writeBlocked === 'function' && window.FUNERGY_PV.writeBlocked(MT_KEY)) { showToast(t('この画面は見るだけです（保存しませんでした）', 'This page is view-only (not saved)'), 'warning'); return Promise.resolve(false); } } catch (e) { }
+  var cfg = mtCfgClean(X.draft), sid = X.store.id;
+  _mtSaving = 1; try { var b = document.getElementById('mt-save'); if (b) { b.disabled = true; b.textContent = t('保存しています…', 'Saving…'); } } catch (e) { }
+  return Promise.resolve().then(function () { return mtCfgCasSave(sid, cfg, X.seen); }).then(function (r) {
+    _mtSaving = 0;
+    if (r === 'ok' || r === 'stale') {
+      showToast(r === 'stale' ? t('保存しましたが、ほかの人の保存と重なっていないかを確かめられませんでした。少したってから開き直して確かめてください', 'Saved, but could not confirm it did not overlap another save. Reopen later to check') : t('料理のまとめ方を保存しました（全部の端末で共有）', 'Dish groups saved (shared with every device)'), r === 'stale' ? 'warning' : 'success');
+      _mtDlg = null; try { closeModalDirect(); } catch (e) { }
+      var s = mtState(); s.dish = ''; s.cmp = []; mtRedraw(); setTimeout(mtKick, 0);
+      return true;
+    }
+    if (r === 'conflict') { showToast(t('ほかの人が先にこの店のまとめ方を変えていました。保存していません。開き直して、最新の形で直してください', 'Someone changed this store first. Not saved; reopen and edit the latest'), 'danger'); }
+    else if (r === 'read') showToast(t('クラウドから最新を読めなかったため、保存していません。もう一度押してください', 'Could not read the latest from the cloud; not saved. Try again'), 'danger');
+    else showToast(t('保存できませんでした（何も変えていません）。もう一度押してください', 'Could not save (nothing changed). Try again'), 'danger');
+    try { var b2 = document.getElementById('mt-save'); if (b2) { b2.disabled = false; b2.textContent = t('保存する', 'Save'); } } catch (e) { }
+    return false;
+  }, function () { _mtSaving = 0; showToast(t('保存できませんでした（何も変えていません）', 'Could not save (nothing changed)'), 'danger'); return false; });
+}
+function mtState() {
+  var s = window._mt || (window._mt = { unit: 'w', span: 12, to: 'all', meal: 'all', cmp: [], set: {}, tsel: {} });
+  var list = mtStores();
+  if (!s.store || !list.some(function (x) { return x.id === s.store; })) {
+    var cs = (typeof curStore !== 'undefined' && curStore && curStore !== 'ALL') ? curStore : '';
+    var m = list.filter(function (x) { return x.id === cs; })[0];
+    s.store = m ? m.id : (list[0] ? list[0].id : '');
+  }
+  if (s.unit !== 'm') s.unit = 'w';
+  var spans = s.unit === 'w' ? [12, 26] : [6, 12]; if (spans.indexOf(s.span) < 0) s.span = spans[0];
+  if (['all', 'in', 'to'].indexOf(s.to) < 0) s.to = 'all';
+  if (['all', 'L', 'D'].indexOf(s.meal) < 0) s.meal = 'all';
+  if (s._ls !== undefined && s._ls !== s.store) { s.dish = ''; s.cmp = []; }
+  s._ls = s.store;
+  return s;
+}
+function mtStores() { try { return mnStoresVisible().filter(function (x) { return x && x.toastGuid; }); } catch (e) { return []; } }
+/* ===== v1259 MT end ===== */
 /* v1126：前の画面（月の出数・理論原価・ABC・レシピ）。「月の出数・原価」のタブで出す（中身は v1125 と同じ） */
 function renderMenuMonth() {
   var canEdit = ROLE_CONFIG[curRole].canCreate || ROLE_CONFIG[curRole].financial;
