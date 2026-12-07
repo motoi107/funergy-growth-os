@@ -8,7 +8,7 @@
 - 測定（合成 7 店・Toast 1,880 ms・Chromium）：14:08＝2,693 ms・2 回 → 603 ms・0 回／14:11＝2,890 ms・1 回 → 824 ms・1 回／失敗＝値を残す・1 回／タブ 3 往復＝3 回 → 0 回／読み込み直し＝12 回 → 0 回／全店＝14,045 ms・14 回 → 782 ms・7 回。
 - 試験：`tests/today-sales-v1258.test.mjs` 9/9（壊した写しで落ちる）・`dashboard-ui41` 9/9（期待を新しい表示に）・Chromium `tests/e2e-v1258/today-sales-check.mjs` 19/19・pageerror 0・関連の単体は通る（perf-v1098 の 2 つは main でも落ちる）・static pass/1258。タブのあいだのまとめは単体だけ（2 つめのタブはログインが要る）。本番の画面・実機は未確認。
 - 関数（未反映・Moto さんの OK 待ち）：hyper-worker の売上の upsert に `fetched_at` の 1 行（`deploy/toast-sales-fetched-at-v1258/`）。入れるまでは、初めて開いた端末が裏で 1 回多く取り込み、「時点」がそのあいだ実際より前に出る。`toast_sales.fetched_at` を読む DB の関数・ビュー・トリガーは無い（読むだけで確かめた）。
-- 次：PR（#264 のあと）→ Codex のレビュー → Moto さんがマージ → 端末を 1258 に → 関数の直しを入れるか決める。
+- PR #265（base main・#264 のあとにマージ）。次：Codex のレビュー → Moto さんがマージ → 端末を 1258 に → 関数の直しを入れるか決める。
 
 ## 2026-12-06 v1257：予実 Daily の日の詳細・LaLa オープン準備・退職手続き中の復職／休職・月次締めチェックリスト（Claude・ブランチ `claude/daily-cleanup-1257`・#263 の head `cccf162` の上・本番未反映）
 
