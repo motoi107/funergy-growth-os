@@ -114,6 +114,16 @@ const appServer = http.createServer(async (req, res) => {
   // v1107：店の保存をサーバーのエラーにする（n 回）・Toast の売上を少し変える（ログインの取り込みが書くように）
   if (u.pathname === '/__fin_fail') { mock.fin.fail[u.searchParams.get('store') || 'F01'] = Number(u.searchParams.get('n') || 1); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(mock.fin)); return; }
   if (u.pathname === '/__toast_bump') { const T = mock.T.toast_sales || []; let n = 0; for (const r of T) { r.net_sales = Math.round((Number(r.net_sales) + 1.25) * 100) / 100; n++; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ rows: n })); return; }
+  // v1258：今日（date）の toast_sales の行を「age 秒前に取り込んだ」ことにする（net・guid は任意）。行が無ければ作る（guid を指定したとき）。del=1 で今日の行を消す
+  if (u.pathname === '/__toast_today') {
+    const T = mock.T.toast_sales || (mock.T.toast_sales = []), date = u.searchParams.get('date'), guid = u.searchParams.get('guid') || '';
+    const at = new Date(Date.now() - Number(u.searchParams.get('age') || 0) * 1000).toISOString(), net = u.searchParams.get('net');
+    if (u.searchParams.get('del') === '1') { mock.T.toast_sales = T.filter(r => !(String(r.business_date).slice(0, 10) === date && (!guid || r.restaurant_guid === guid))); res.writeHead(200); res.end('{}'); return; }
+    let n = 0;
+    for (const r of T) if (String(r.business_date).slice(0, 10) === date && (!guid || r.restaurant_guid === guid)) { r.fetched_at = at; if (net != null) r.net_sales = Number(net); n++; }
+    if (!n && guid) { T.push({ restaurant_guid: guid, business_date: date, net_sales: Number(net || 0), guest_count: 0, lunch_sales: 0, dinner_sales: 0, lunch_guests: 0, dinner_guests: 0, takeout_count: 0, fetched_at: at }); n = 1; }
+    res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ rows: n, at })); return;
+  }
   if (u.pathname === '/__fin_drop') { mock.fin.drop = Number(u.searchParams.get('n') || 1); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(mock.fin)); return; }
   if (u.pathname === '/__fin_stat') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(mock.fin)); return; }
   if (u.pathname === '/__fin_row') {   // クラウドの行の版と、その日の値（中身の全部は返さない）
@@ -152,7 +162,12 @@ const ext = https.createServer({ key: fs.readFileSync(path.join(CERT, 'key.pem')
     const body = Buffer.concat(chunks).toString('utf8');
     if (delays[u.pathname]) await new Promise(r => setTimeout(r, delays[u.pathname]));
     const wf = wfail[u.pathname];
-    if (wf && wf.n > 0 && (req.method === 'POST' || req.method === 'PATCH')) { wf.n--; await reply(req, res, wf.status, { 'content-type': 'application/json' }, Buffer.from('{"message":"injected failure"}'), 'api'); return; }
+    if (wf && wf.n > 0 && (req.method === 'POST' || req.method === 'PATCH')) {
+      wf.n--; await reply(req, res, wf.status, { 'content-type': 'application/json' }, Buffer.from('{"message":"injected failure"}'), 'api');
+      // v1258：わざと失敗させた Toast の取り込みも、頼んだ日付を記録する（回数を数えるため）
+      if (u.pathname === '/functions/v1/hyper-worker') { try { const j = JSON.parse(body || '{}'); const d = {}; for (const k of Object.keys(j)) if (/date|day|from|to|ym|month/i.test(k) && typeof j[k] === 'string' && j[k].length <= 32) d[k] = j[k]; log[log.length - 1].dates = d; log[log.length - 1].injected = wf.status; } catch (e) { } }
+      return;
+    }
     let wkeys = null;   // 書いた行のキーだけ（中身は記録しない）
     if (req.method === 'POST' && u.pathname === '/rest/v1/app_state') { try { const j = JSON.parse(body); wkeys = (Array.isArray(j) ? j : [j]).map(x => x.key); } catch (e) { } }
     let r;

@@ -1,0 +1,12 @@
+--- a/hyper-worker/index.ts
++++ b/hyper-worker/index.ts
+@@ -830,6 +830,9 @@
+   const dateISO = `${businessDate.slice(0,4)}-${businessDate.slice(4,6)}-${businessDate.slice(6,8)}`;
+   const baseRow: any = {
+     restaurant_guid: guid, business_date: dateISO,
++    // ★v1258：取り込んだ時刻（前は行を作ったときだけ・既定 now()）。アプリの「今日の売上」は、これで「いつ時点か」と 5 分以内かを決め、
++    //   ほかの端末が 5 分以内に取り込んでいれば Toast に聞き直さない。金額・ほかの列は変えない
++    fetched_at: new Date().toISOString(),
+     net_sales: net, guest_count: guests, order_count: count,
+     lunch_sales: lunchSales, dinner_sales: dinnerSales, lunch_guests: lunchGuests, dinner_guests: dinnerGuests,
+     bowls_count: bowls, lunch_bowls: lunchBowls, dinner_bowls: dinnerBowls,

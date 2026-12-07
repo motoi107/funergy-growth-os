@@ -1,5 +1,13 @@
 # 改修・自動化の作業記録
 
+## 2026-12-06 ダッシュボードの「今日の売上」をすぐに出す（v1258）
+
+1. 済（Claude・ブランチ `claude/today-sales-1258`）：原因の調べ・覚えた値をすぐ出して古い店だけ裏で更新・測定（`docs/TODAY_SALES_V1258_JA.md`）。
+2. 次：PR → Codex（最新の head）→ #264（v1257）のあとに Moto さんがマージ（SQL なし）→ 端末を 1258 に。
+3. 決める（Moto さん）：hyper-worker の `fetched_at` の 1 行（`deploy/toast-sales-fetched-at-v1258/手順.md`）を入れるか。入れたら読むだけの SQL で `fetched_at` が動くことを確かめる。
+4. 確かめる（本番・実機）：PC とスマホでダッシュボードを開き、金額と「HH:MM時点」がすぐ出ること、5 分以内に開き直しても hyper-worker のログが増えないこと。
+5. あとで（決める）：別の端末が同時に古いと見たときの重なり（関数の側で「1 分以内に取り込んだ行は Toast に聞かずに返す」）。
+
 ## 2026-12-06 予実 Daily・LaLa オープン準備・復職／休職・月次締めチェックリスト（v1257）
 
 1. 済（Claude・ブランチ `claude/daily-cleanup-1257`）：4 件の実装と画面の試験（`docs/DAILY_CLEANUP_V1257_JA.md`）。

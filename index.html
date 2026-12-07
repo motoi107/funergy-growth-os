@@ -7634,9 +7634,8 @@ function mdFunergyNowHtml() {
   return '<div class="card" id="rt-sales-card">'
     + '<div class="md-sec-t"><i class="ti ti-bolt" style="color:var(--accent)"></i>今日の売上'
     + '<span class="md-sub">Toast・当日（ハワイ時間）・前日＝昨日</span>'
-    + '<button class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px;font-size:11px" onclick="loadRealtimeSales()" data-ux-repeat="1"><i class="ti ti-refresh"></i> '+t('取り直す','Re-fetch')+'</button></div>'   /* v1137（独立レビュー P3-7）：前の「最新に更新」の代わりに、今日の売上だけ Toast から取り直す */
-    + '<div id="rt-sales-body" data-prev="1"><div style="text-align:center;padding:18px;color:var(--muted);font-size:12px">'
-    + '<i class="ti ti-loader"></i> Toastから取得中…</div></div></div>';
+    + '<button class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px;font-size:11px" onclick="loadRealtimeSales(true)" data-ux-repeat="1"><i class="ti ti-refresh"></i> '+t('取り直す','Re-fetch')+'</button></div>'   /* v1137（独立レビュー P3-7）：前の「最新に更新」の代わりに、今日の売上だけ Toast から取り直す */
+    + rtsBodyHtml(true) + '</div>';   /* v1258：覚えた値・共有の行の値をすぐ出す（Toast を待たない） */
 }
 function mdSummaryStripHtml(stores, ym, sc, counts) {
   var tt = mdScopeTotals(stores, ym);
@@ -27573,8 +27572,8 @@ function renderDashboard() {
   /* v894: AM も全店を見るようになったので表示を合わせる。 */
   var scopeLabel = t('全店','All stores');
   html += `<div class="card" id="rt-sales-card">
-    <div class="card-title"><i class="ti ti-bolt" style="color:var(--accent)"></i>Funergy Now <span style="font-size:11px;color:var(--muted);font-weight:400">${scopeLabel} · ${t('本日','Today')}</span><button class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px;font-size:11px" onclick="loadRealtimeSales()" data-ux-repeat="1"><i class="ti ti-refresh"></i> ${t('取り直す','Re-fetch')}</button></div>
-    <div id="rt-sales-body"><div style="text-align:center;padding:20px;color:var(--muted)"><i class="ti ti-loader"></i> ${t('Toastから取得中…','Loading from Toast…')}</div></div>
+    <div class="card-title"><i class="ti ti-bolt" style="color:var(--accent)"></i>Funergy Now <span style="font-size:11px;color:var(--muted);font-weight:400">${scopeLabel} · ${t('本日','Today')}</span><button class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px;font-size:11px" onclick="loadRealtimeSales(true)" data-ux-repeat="1"><i class="ti ti-refresh"></i> ${t('取り直す','Re-fetch')}</button></div>
+    ${rtsBodyHtml(false)}
   </div>`;
   /* v1153（UI案70）：G4（店長）は自店の KPI を先に見る */
   if (curRealRole==='g4') { try { html += k2FocusCard(myStoreId(), 'mgmt'); } catch(e) {} }   /* v1153：G4（店舗責任）。curRole は am に読み替えるので本当の役割で見る */
@@ -27737,8 +27736,8 @@ function renderSlFunergyNow(){
   var html = `<div class="section-header"><div><div class="section-title">${t('ダッシュボード','Dashboard')}</div><div class="section-sub">${label} · ${t('本日','Today')}</div></div></div>`;
   // Funergy Now
   html += `<div class="card" id="rt-sales-card">
-    <div class="card-title"><i class="ti ti-bolt" style="color:var(--accent)"></i>Funergy Now <span style="font-size:11px;color:var(--muted);font-weight:400">${label} · ${t('本日','Today')}</span><button class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px;font-size:11px" onclick="loadRealtimeSales()" data-ux-repeat="1"><i class="ti ti-refresh"></i> ${t('取り直す','Re-fetch')}</button></div>
-    <div id="rt-sales-body"><div style="text-align:center;padding:20px;color:var(--muted)"><i class="ti ti-loader"></i> ${t('Toastから取得中…','Loading from Toast…')}</div></div>
+    <div class="card-title"><i class="ti ti-bolt" style="color:var(--accent)"></i>Funergy Now <span style="font-size:11px;color:var(--muted);font-weight:400">${label} · ${t('本日','Today')}</span><button class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px;font-size:11px" onclick="loadRealtimeSales(true)" data-ux-repeat="1"><i class="ti ti-refresh"></i> ${t('取り直す','Re-fetch')}</button></div>
+    ${rtsBodyHtml(false)}
   </div>`;
   /* v1153（UI案70）：自店の重点 KPI（G4＝店舗責任、G1〜G3＝現場） */
   try { html += k2FocusCard(myStoreId(), myGradeNum()>=4 ? 'mgmt' : 'field'); } catch(e) {}
@@ -27846,39 +27845,128 @@ function rtPrevOnlyGridHtml(r) {
           + rtPrevCellHtml(r, c[0]) + '</div>';
       }).join('') + '</div>';
 }
-async function loadRealtimeSales() {
-  var body = document.getElementById('rt-sales-body');
-  if (!body) return;
-  var withPrev = body.getAttribute('data-prev') === '1';   /* v1064：ダッシュボードの「今日の売上」だけ前日を出す */
-  body.innerHTML = `<div style="text-align:center;padding:20px;color:var(--muted)"><i class="ti ti-loader"></i> ${t('Toastから取得中…','Loading…')}</div>`;
+/* ===== v1258（Moto さん 12/6「今日の売上をすぐに表示する」・docs/TODAY_SALES_V1258_JA.md） =====
+   前（v1257 まで）：ダッシュボードを描くたび（開く・戻る・読み込み直し・裏の取り込みのあとの描き直し）に、店ごとに順番に
+     Toast（hyper-worker）へ聞いてから toast_sales を読み、全部の店が終わるまで「Toastから取得中…」だった（店の数 × 約 1.9 秒）。
+   今：① 店・営業日（ハワイ時間）ごとに、最後に取れた値と「いつ時点か」をこの端末に覚え、カードを描くときにすぐ出す（通信を待たない）。
+       ② この端末に無い・古いときは、共有の toast_sales（同期済みの行・fetched_at）を 1 回の要求で読む（Toast には聞かない）。
+       ③ 値の時刻から 5 分を過ぎた店だけ、裏で Toast に聞く。同じ店・同じ日の取り込みは 1 つにまとめ（カード・描き直し）、
+          ほかのタブが取り込み中なら待つ（そのタブが覚えた値を使う）。ほかの端末が 5 分以内に取っていれば②で分かる。
+       ④ 開いているあいだは 30 秒ごとに古さを見て、5 分を過ぎた店だけ更新。新しい値が来たときだけ差し替える（消さない）。
+       ⑤ 失敗：前の値と時刻を残し「更新できませんでした」。どこにも値が無ければ「未取得」。取れた $0 は $0。
+   値と時刻は店（Toast の GUID）と営業日の組で覚えるので、店を切り替えた・日付が変わったときに前の店・前の日の値は出ない。
+   どの店を出すか（funergyNowStores）・どの日か（ダッシュボードはハワイ時間・ほかのカードは端末の日付）は今までと同じ。 */
+var RTS_FRESH_MS = 5 * 60 * 1000;   /* 最後の正常取得から 5 分未満は Toast に聞かない */
+var RTS_TICK_MS = 30 * 1000;        /* 開いているあいだ、古さを見る間隔 */
+var RTS_RETRY_MS = 2 * 60 * 1000;   /* 失敗のあと、次に聞くまで（失敗の繰り返しで Toast に聞き続けない） */
+var RTS_LOCK_MS = 60 * 1000;        /* ほかのタブが取り込み中の印の有効期間 */
+var RTS_LS = 'rts_cache_v1';
+var RTS_COLS = 'restaurant_guid,business_date,net_sales,guest_count,lunch_sales,dinner_sales,lunch_guests,dinner_guests,lunch_bowls,dinner_bowls,lunch_takeout_bowls,dinner_takeout_bowls,takeout_count,takeout_bowls,fetched_at';
+var _rts = { mem: null, inflight: {}, reads: {}, reading: {}, tab: Math.random().toString(36).slice(2, 10), timer: null, hooked: false };
+function rtsKey(guid, iso) { return guid + '|' + iso; }
+/* ms → ハワイ時間の「14:05」（ハワイは夏時間なし） */
+function rtsHM(ms) { if (!ms) return ''; var u = new Date(ms - 36e6); return String(u.getUTCHours()).padStart(2, '0') + ':' + String(u.getUTCMinutes()).padStart(2, '0'); }
+function rtsStamp(row) { var x = (row && row.fetched_at) ? Date.parse(row.fetched_at) : 0; return isFinite(x) ? x : 0; }
+function rtsSlim(row) { var o = {}; RTS_COLS.split(',').forEach(function (c) { if (row && row[c] !== undefined) o[c] = row[c]; }); return o; }
+function rtsLoadLs() { var m = {}; try { m = JSON.parse(localStorage.getItem(RTS_LS) || '{}') || {}; } catch (e) { m = {}; } return (m && typeof m === 'object') ? m : {}; }
+function rtsMem() { if (!_rts.mem) _rts.mem = rtsLoadLs(); return _rts.mem; }
+/* 2 つの覚えを 1 つに（値は時刻の新しいほう・失敗の印は新しいほう）。ほかのタブが同時に書いても、新しい値を消さない */
+function rtsMergeOne(a, b) {
+  if (!a) return b; if (!b) return a;
+  var o = ((b.at || 0) > (a.at || 0) || ((b.at || 0) === (a.at || 0) && b.has && !a.has)) ? Object.assign({}, b) : Object.assign({}, a);
+  var e = (b.errAt || 0) > (a.errAt || 0) ? b : a;
+  o.err = e.err || ''; o.errAt = e.errAt || 0;
+  if ((o.errAt || 0) <= (o.at || 0)) { o.err = ''; o.errAt = 0; }   /* 失敗のあとで新しい値が取れた */
+  o.chk = Math.max(a.chk || 0, b.chk || 0);
+  return o;
+}
+function rtsSave() {
+  try {
+    var m = rtsMem(), disk = rtsLoadLs(), d = bizNow(); d.setDate(d.getDate() - 3);
+    var cut = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    Object.keys(disk).forEach(function (k) { m[k] = rtsMergeOne(m[k], disk[k]); });
+    Object.keys(m).forEach(function (k) { if ((k.split('|')[1] || '') < cut) delete m[k]; });   /* 3 日より前は捨てる */
+    localStorage.setItem(RTS_LS, JSON.stringify(m));
+  } catch (e) { }
+}
+/* 値を覚える。localAt＝この端末で Toast から取れた時刻（共有の行を読んだだけなら 0）。いつ時点か＝localAt と fetched_at の新しいほう */
+function rtsPut(guid, iso, row, localAt) {
+  var m = rtsMem(), k = rtsKey(guid, iso), at = Math.max(localAt || 0, rtsStamp(row));
+  m[k] = rtsMergeOne(m[k], { has: true, row: row ? rtsSlim(row) : null, at: at, chk: Date.now(), err: '', errAt: 0 });
+}
+function rtsFail(guid, iso, msg) {
+  var m = rtsMem(), k = rtsKey(guid, iso), p = m[k] || { has: false, row: null, at: 0 };
+  m[k] = Object.assign({}, p, { err: String(msg || 'failed').slice(0, 80), errAt: Date.now() });
+}
+/* どの日・どの店か。ダッシュボード（withPrev）はハワイ時間、ほかのカードは端末の日付（今までと同じ） */
+function rtsCtx(withPrev) {
+  var now = (withPrev && typeof bizNow === 'function') ? bizNow() : new Date();
+  var y = now.getFullYear(), m = now.getMonth() + 1, d = now.getDate();
+  var p2 = function (n) { return String(n).padStart(2, '0'); };
+  var pd = new Date(y, m - 1, d - 1);
   var stores = funergyNowStores();
-  var data = await fetchTodayRealtime(stores, { prev: withPrev });
-  /* v1064：ダッシュボードのカードはハワイ時間で日付を決めるので、更新時刻もハワイ時間で出す */
-  var nowStr = ((withPrev && typeof bizNow === 'function') ? bizNow() : new Date()).toLocaleTimeString(curLang==='en'?'en-US':'ja',{hour:'2-digit',minute:'2-digit'});
-  var html = '';
-  var withData = 0;
-  data.forEach(r=>{
-    // 店舗ヘッダー
-    html += `<div style="border:1px solid var(--border);border-radius:12px;padding:0;margin-bottom:10px;overflow:hidden">
+  var iso = y + '-' + p2(m) + '-' + p2(d);
+  return { withPrev: !!withPrev, iso: iso, ymd: '' + y + p2(m) + p2(d), pd: pd,
+    prevIso: pd.getFullYear() + '-' + p2(pd.getMonth() + 1) + '-' + p2(pd.getDate()), stores: stores,
+    sig: (withPrev ? 'p' : 'n') + '|' + iso + '|' + stores.map(function (s) { return s.id + ':' + (s.toastGuid || ''); }).join(',') };
+}
+function rtsStale(e, now) { return !(e && e.has && e.at && now - e.at < RTS_FRESH_MS); }
+/* 覚えた値 → カードの店ごとの行（前の fetchTodayRealtime と同じ形 ＋ at・err・busy） */
+function rtsData(ctx) {
+  var m = rtsMem();
+  return ctx.stores.map(function (s) {
+    var base = { id: s.id, name: s.name, color: s.color };
+    if (!s.toastGuid) return Object.assign(base, { noGuid: true });
+    var k = rtsKey(s.toastGuid, ctx.iso), e = m[k] || null;
+    base.at = (e && e.has) ? (e.at || 0) : 0;
+    base.err = (e && e.err) || '';
+    base.busy = !!(_rts.inflight[k] || _rts.reading[s.toastGuid]);
+    if (ctx.withPrev) {
+      var pe = m[rtsKey(s.toastGuid, ctx.prevIso)];
+      base.prev = (pe && pe.row) ? rtDaySummary(s, pe.row) : null;
+      base.prevMode = null;
+      try { base.prevMode = (typeof dayClosureMode === 'function') ? dayClosureMode(s.id, ctx.prevIso, ['日', '月', '火', '水', '木', '金', '土'][ctx.pd.getDay()]) : null; } catch (e2) { base.prevMode = null; }
+    }
+    if (e && e.row) return Object.assign(base, { hasData: true }, rtDaySummary(s, e.row));
+    if (e && e.has && e.at) return Object.assign(base, { hasData: false });   /* Toast から取れたが、今日の行がまだ無い */
+    return Object.assign(base, { hasData: false, none: true });             /* どこにも値が無い（取得中・未取得） */
+  });
+}
+function rtsAtHtml(r) {
+  if (!r.at) return '';
+  return ' <span class="rts-at" data-rts-at="' + r.at + '" style="font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap">'
+    + t(rtsHM(r.at) + '時点', 'as of ' + rtsHM(r.at)) + '</span>';
+}
+/* カードの中身（通信しない・覚えた値だけ） */
+function rtsHtml(ctx) {
+  var data = rtsData(ctx), withPrev = ctx.withPrev, html = '', withData = 0, busy = 0, failed = 0;
+  data.forEach(function (r) {
+    if (r.busy) busy++;
+    if (r.err && !r.noGuid) failed++;
+    html += `<div class="rts-store" data-rts-store="${r.id}" style="border:1px solid var(--border);border-radius:12px;padding:0;margin-bottom:10px;overflow:hidden">
       <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:${r.color}14;border-left:4px solid ${r.color}">
         <span style="width:10px;height:10px;border-radius:50%;background:${r.color}"></span>
         <span style="font-weight:700;font-size:14px;color:var(--tm)">${r.name}</span>`;
     var prevLine = withPrev ? `<div style="font-size:10.5px;color:var(--muted);margin-top:1px">${t('前日','Yesterday')} ${rtPrevTotal(r)}</div>` : '';
+    var errLine = (r.err && !r.none) ? `<div class="rts-err" style="font-size:10.5px;color:var(--amber);margin-top:1px"><i class="ti ti-alert-triangle"></i> ${t('更新できませんでした（前の値）','Could not update (last value shown)')}</div>` : '';
     if (r.hasData) {
-      html += `<div style="margin-left:auto;text-align:right"><span style="font-size:16px;font-weight:800;color:var(--green)">${fmtUSD2(r.net)}</span>
-        <span style="font-size:11px;color:var(--muted)"> / ${r.count}${r.unit} / $${r.ppa.toFixed(2)}</span>${prevLine}</div>`;
-    } else if (prevLine && !r.noGuid && !r.error) {
-      html += `<div style="margin-left:auto;text-align:right">${prevLine}</div>`;
+      html += `<div style="margin-left:auto;text-align:right"><span class="rts-net" style="font-size:16px;font-weight:800;color:var(--green)">${fmtUSD2(r.net)}</span>${rtsAtHtml(r)}
+        <span style="font-size:11px;color:var(--muted)"> / ${r.count}${r.unit} / $${r.ppa.toFixed(2)}</span>${prevLine}${errLine}</div>`;
+    } else if (!r.noGuid && (prevLine || errLine)) {
+      html += `<div style="margin-left:auto;text-align:right">${prevLine}${errLine}</div>`;
     }
     html += `</div>`;
-    if (r.noGuid) {
-      html += `<div style="padding:12px;text-align:center;font-size:12px;color:var(--muted)">Toast GUID未設定</div></div>`; return;
-    }
-    if (r.error) {
-      html += `<div style="padding:12px;text-align:center;font-size:12px;color:var(--red)">取得エラー</div></div>`; return;
+    if (r.noGuid) { html += `<div style="padding:12px;text-align:center;font-size:12px;color:var(--muted)">Toast GUID未設定</div></div>`; return; }
+    if (r.none) {
+      /* どこにも値が無い：取り込み中なら「取得中」、取れなかったら「未取得」（$0 と分ける） */
+      html += (r.err && !r.busy)
+        ? `<div class="rts-state" data-rts-state="none" style="padding:12px;text-align:center;font-size:12px;color:var(--red)">${t('未取得','Not fetched')}</div>`
+        : `<div class="rts-state" data-rts-state="loading" style="padding:12px;text-align:center;font-size:12px;color:var(--muted)"><i class="ti ti-loader"></i> ${t('取得中','Loading')}</div>`;
+      if (withPrev && r.prev && !rtPrevDayOff(r)) html += rtPrevOnlyGridHtml(r);
+      html += `</div>`; return;
     }
     if (!r.hasData) {
-      html += `<div style="padding:12px;text-align:center;font-size:12px;color:var(--muted)">${t('本日のデータはまだありません','No data yet today')}</div>`;
+      html += `<div class="rts-state" data-rts-state="empty" style="padding:12px;text-align:center;font-size:12px;color:var(--muted)">${t('本日のデータはまだありません','No data yet today')}${r.at ? '（' + t(rtsHM(r.at) + '時点', 'as of ' + rtsHM(r.at)) + '）' : ''}</div>`;
       if (withPrev && r.prev && !rtPrevDayOff(r)) html += rtPrevOnlyGridHtml(r);   /* v1064：今日の行がまだ無くても、前日は各項目に出す */
       html += `</div>`; return;
     }
@@ -27899,8 +27987,150 @@ async function loadRealtimeSales() {
         <div style="font-size:10px;color:var(--muted)">${t('注文数','Orders')}</div>${withPrev ? rtPrevCellHtml(r, 'takeout') : ''}</div>
     </div></div>`;
   });
-  html += `<div style="font-size:10px;color:var(--muted);text-align:right;margin-top:2px">${t('更新','Updated')} ${nowStr} · ${withData}/${data.length}${t('店','')}</div>`;
-  body.innerHTML = html;
+  html += `<div class="rts-foot" style="font-size:10px;color:var(--muted);text-align:right;margin-top:2px">${withData}/${data.length}${t('店','')}`
+    + (busy ? ` · <span data-rts-busy="${busy}">${t('裏で更新中','Updating in background')}</span>` : '')
+    + (failed ? ` · ${t('更新できなかった店','Not updated')} ${failed}` : '')
+    + ` · ${t('5分ごとに更新','Refreshes every 5 min')}</div>`;
+  return html;
+}
+/* カードを描き直す（同じ店・同じ日のカードのときだけ。前の店・前の日の値を出さない） */
+function rtsDraw(ctx) {
+  var body = document.getElementById('rt-sales-body');
+  if (!body || body.getAttribute('data-rts-sig') !== ctx.sig) return false;
+  body.innerHTML = rtsHtml(ctx);
+  return true;
+}
+/* 初めに描くカードの中身（通信を待たない）。mdFunergyNowHtml・店長のカードが使う */
+function rtsBodyHtml(withPrev) {
+  try {
+    var ctx = rtsCtx(withPrev);
+    return '<div id="rt-sales-body"' + (withPrev ? ' data-prev="1"' : '') + ' data-rts-sig="' + escapeHtml(ctx.sig) + '">' + rtsHtml(ctx) + '</div>';
+  } catch (e) {   /* 描けなくても画面は止めない（前と同じ「取得中」。このあと loadRealtimeSales が描く） */
+    return '<div id="rt-sales-body"' + (withPrev ? ' data-prev="1"' : '') + '><div style="text-align:center;padding:18px;color:var(--muted);font-size:12px"><i class="ti ti-loader"></i> ' + t('取得中', 'Loading') + '</div></div>';
+  }
+}
+/* 共有の toast_sales を 1 回の要求で読む（Toast には聞かない）。同じ組の読み込みが走っていればそれを待つ */
+function rtsReadShared(stores, ctx) {
+  var guids = stores.map(function (s) { return s.toastGuid; }).filter(function (g, i, a) { return g && a.indexOf(g) === i; }).sort();
+  if (!guids.length) return Promise.resolve(true);
+  var from = ctx.withPrev ? ctx.prevIso : ctx.iso, rk = guids.join(',') + '|' + from + '|' + ctx.iso;
+  if (_rts.reads[rk]) return _rts.reads[rk];
+  guids.forEach(function (g) { _rts.reading[g] = (_rts.reading[g] || 0) + 1; });
+  var p = (async function () {
+    try {
+      var url = SUPABASE_URL + '/rest/v1/toast_sales?select=' + RTS_COLS
+        + '&restaurant_guid=in.' + encodeURIComponent('(' + guids.map(function (g) { return '"' + g + '"'; }).join(',') + ')')
+        + '&business_date=gte.' + from + '&business_date=lte.' + ctx.iso;
+      var res = await fetch(url, { headers: { apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON } });
+      if (!res.ok) return false;
+      var rows = await res.json();
+      if (!Array.isArray(rows)) return false;
+      var got = {};
+      rows.forEach(function (r) {
+        if (!r || guids.indexOf(r.restaurant_guid) < 0) return;
+        var d = String(r.business_date || '').slice(0, 10);
+        if (d !== ctx.iso && d !== ctx.prevIso) return;
+        got[rtsKey(r.restaurant_guid, d)] = 1;
+        rtsPut(r.restaurant_guid, d, r, 0);
+      });
+      /* 前日の行が無い：無いと覚える（5 分は読み直さない）。今日の行が無いのは「まだ取っていない」かもしれないので覚えない */
+      if (ctx.withPrev) guids.forEach(function (g) { var k = rtsKey(g, ctx.prevIso); if (!got[k]) { var m = rtsMem(); m[k] = rtsMergeOne(m[k], { has: true, row: null, at: 0, chk: Date.now() }); } });
+      rtsSave();
+      return true;
+    } catch (e) { return false; }
+    finally { guids.forEach(function (g) { _rts.reading[g] = Math.max(0, (_rts.reading[g] || 1) - 1); if (!_rts.reading[g]) delete _rts.reading[g]; }); delete _rts.reads[rk]; }
+  })();
+  _rts.reads[rk] = p;
+  return p;
+}
+/* 1 店・1 日を Toast から取り込む（hyper-worker → その店・今日の行を読む）。同じ店・日が走っていれば同じ結果を待つ。
+   ほかのタブが取り込み中（印が有効）なら聞かない（そのタブが覚えた値を、storage の知らせで描く） */
+function rtsSyncOne(s, ctx) {
+  var g = s.toastGuid, k = rtsKey(g, ctx.iso);
+  if (_rts.inflight[k]) return _rts.inflight[k];
+  var lk = 'rts_lock_' + k, L = null;
+  try { L = JSON.parse(localStorage.getItem(lk) || 'null'); } catch (e) { L = null; }
+  if (L && L.tab !== _rts.tab && L.until > Date.now()) return Promise.resolve('other_tab');
+  try { localStorage.setItem(lk, JSON.stringify({ tab: _rts.tab, until: Date.now() + RTS_LOCK_MS })); } catch (e) { }
+  var p = (async function () {
+    try {
+      var j = await syncToastDay(g, ctx.ymd);
+      var at = Date.now();
+      if (!j || j._thrown || j.ok !== true) { rtsFail(g, ctx.iso, (j && (j.error || j.dbError)) || 'sync_failed'); return 'fail'; }
+      var rows = await fetchToastSales(g, ctx.iso, ctx.iso);
+      if (!Array.isArray(rows) || rows._err) { rtsFail(g, ctx.iso, 'read_failed'); return 'fail'; }
+      var r = rows.filter(function (x) { return x && String(x.business_date || '').slice(0, 10) === ctx.iso; })[0] || null;
+      rtsPut(g, ctx.iso, r, at);
+      return 'ok';
+    } catch (e) { rtsFail(g, ctx.iso, String((e && e.message) || e)); return 'fail'; }
+    finally {
+      rtsSave();
+      try { var L2 = JSON.parse(localStorage.getItem(lk) || 'null'); if (L2 && L2.tab === _rts.tab) localStorage.removeItem(lk); } catch (e) { }
+      delete _rts.inflight[k];
+    }
+  })();
+  _rts.inflight[k] = p;
+  return p;
+}
+/* 古い店だけ更新する。force（「取り直す」を押したとき）は 5 分を待たずに全部の店 */
+async function rtsRefresh(ctx, force) {
+  var gs = ctx.stores.filter(function (s) { return s.toastGuid; });
+  if (!gs.length) return;
+  var m = rtsMem(), now = Date.now();
+  if (!force) {
+    /* ① 古い店（と前日が分からない店）は、まず共有の行を読む（ほかの端末が 5 分以内に取っていれば Toast に聞かない） */
+    var needRead = gs.filter(function (s) {
+      var e = m[rtsKey(s.toastGuid, ctx.iso)];
+      if (rtsStale(e, now)) return true;
+      if (!ctx.withPrev) return false;
+      var pe = m[rtsKey(s.toastGuid, ctx.prevIso)];
+      return !(pe && pe.has && (pe.row || now - (pe.chk || 0) < RTS_FRESH_MS));
+    });
+    if (needRead.length) { var rp = rtsReadShared(needRead, ctx); rtsDraw(ctx); await rp; rtsDraw(ctx); }
+  }
+  m = rtsMem(); now = Date.now();
+  var stale = gs.filter(function (s) {
+    var e = m[rtsKey(s.toastGuid, ctx.iso)];
+    if (force) return true;
+    if (!rtsStale(e, now)) return false;
+    return !(e && e.errAt && now - e.errAt < RTS_RETRY_MS);   /* 失敗したばかりの店は少し待つ */
+  });
+  if (!stale.length) { rtsDraw(ctx); return; }
+  var q = stale.slice(), workers = [];
+  for (var i = 0; i < Math.min(3, q.length); i++) workers.push((async function () {
+    while (q.length) { var s = q.shift(); var p = rtsSyncOne(s, ctx); rtsDraw(ctx); await p; rtsDraw(ctx); }
+  })());
+  await Promise.all(workers);
+}
+function rtsTick() {
+  var body = document.getElementById('rt-sales-body');
+  if (!body) { if (_rts.timer) { clearInterval(_rts.timer); _rts.timer = null; } return; }
+  if (document.visibilityState === 'hidden') return;
+  var ctx = rtsCtx(body.getAttribute('data-prev') === '1');
+  if (body.getAttribute('data-rts-sig') !== ctx.sig) { body.setAttribute('data-rts-sig', ctx.sig); rtsDraw(ctx); }   /* 日付が変わった：前の日の値は出さない */
+  rtsRefresh(ctx, false);
+}
+function rtsHook() {
+  if (!_rts.timer) _rts.timer = setInterval(rtsTick, RTS_TICK_MS);
+  if (_rts.hooked) return;
+  _rts.hooked = true;
+  try { document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') rtsTick(); }); } catch (e) { }
+  /* ほかのタブが覚えた値：通信せずに描き直す */
+  try { window.addEventListener('storage', function (ev) {
+    if (ev.key !== RTS_LS) return;
+    _rts.mem = null;
+    var body = document.getElementById('rt-sales-body'); if (!body) return;
+    var ctx = rtsCtx(body.getAttribute('data-prev') === '1'); rtsDraw(ctx);
+  }); } catch (e) { }
+}
+/* ダッシュボードの本日の売上：覚えた値をすぐ出し、古い店だけ裏で更新する（force＝「取り直す」） */
+async function loadRealtimeSales(force) {
+  var body = document.getElementById('rt-sales-body');
+  if (!body) return;
+  var ctx = rtsCtx(body.getAttribute('data-prev') === '1');
+  if (body.getAttribute('data-rts-sig') !== ctx.sig) { body.setAttribute('data-rts-sig', ctx.sig); rtsDraw(ctx); }
+  rtsHook();
+  await rtsRefresh(ctx, force === true);
 }
 
 /* ============================================================
@@ -52381,7 +52611,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1257';
+const APP_VERSION = '1258';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -115584,7 +115814,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
 
   /* ---------- サーバーの行の時刻（Toast → サーバーの取り込み。この端末が読んだときに覚える・端末だけ）
      at＝サーバーの行の fetched_at（なければ updated_at・synced_at）。hyper-worker は取り込み直しで fetched_at を変えないので、
-       「新しい日の行ができた時刻」で、取り込み直した時刻ではない（#122 のレビュー）。read＝この端末が読んだ時刻。画面では分けて出す。 ---------- */
+       「新しい日の行ができた時刻」で、取り込み直した時刻ではない（#122 のレビュー）。read＝この端末が読んだ時刻。画面では分けて出す。
+     v1258：関数の直し（deploy/toast-sales-fetched-at-v1258）を入れたあとは、fetched_at＝最後に Toast から取り込んだ時刻（今日の売上の「時点」と同じ）。 ---------- */
   function fLoad(){ if(W._vtFetched) return W._vtFetched; try{ W._vtFetched = JSON.parse(localStorage.getItem(FKEY) || '{}') || {}; }catch(e){ W._vtFetched = {}; } return W._vtFetched; }
   VT.noteFetched = function(sid, rows){
     try{

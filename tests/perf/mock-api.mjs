@@ -82,7 +82,7 @@ function finTs() { const d = new Date(); return d.toISOString().replace(/\.(\d{3
 
 export function createMock(data) {
   const T = {}; for (const [k, v] of Object.entries(data.tables)) T[k] = v.slice();
-  const opts = { hasIndex: process.env.HAS_INDEX !== '0', toastDelay: Number(process.env.TOAST_DELAY_MS || 1500), finGuard: process.env.FIN_GUARD !== '0', ssReal: process.env.SS_REAL === '1', csq4: process.env.CSQ4_DB === '1', bcReal: process.env.BC_REAL === '1', rlsCs: process.env.RLS_CS === '1', rlsHr: process.env.RLS_HR === '1' };
+  const opts = { hasIndex: process.env.HAS_INDEX !== '0', toastDelay: Number(process.env.TOAST_DELAY_MS || 1500), toastStamp: process.env.MOCK_TOAST_STAMP || 'on', finGuard: process.env.FIN_GUARD !== '0', ssReal: process.env.SS_REAL === '1', csq4: process.env.CSQ4_DB === '1', bcReal: process.env.BC_REAL === '1', rlsCs: process.env.RLS_CS === '1', rlsHr: process.env.RLS_HR === '1' };
   const ss = { calls: 0, anonCs: 0, anonHr: 0 };
   // v1142：RLS_HR=1 は SQL 20261111090000 のあと（公開の鍵では採用・お悩み相談室のキーを読めない・書けない）
   const hid = k => (opts.rlsCs && csIsKey(k)) || (opts.rlsHr && hrIsKey(k));
@@ -259,7 +259,19 @@ export function createMock(data) {
     switch (name) {
       case 'auth-pin': return p.action === 'verify' ? (String(p.pin) === '9999' ? json(200, { ok: false }) : json(200, { ok: true, token: opts.ssReal && p.scope === 'staff' && p.emp ? 'perf-session:' + p.emp : 'perf-session' })) : json(200, { ok: true });   // v1127：9999 は「違う PIN」
       case 'emp-private': return json(200, { ok: true, private: {} });
-      case 'hyper-worker': { const until = Date.now() + opts.toastDelay; return Object.assign(json(200, { ok: true, saved: 0, rows: [] }), { waitUntil: until, kind: 'toast' }); }
+      case 'hyper-worker': {
+        const until = Date.now() + opts.toastDelay;
+        // v1258：店・1 日の売上の取り込みは、本番の関数（v1258 の直しのあと）と同じく、その日の行の fetched_at を取り込んだ時刻にする（行が無ければ作る）。
+        //   MOCK_TOAST_STAMP=insert で前の関数（fetched_at は行を作ったときだけ）、off で前の模擬（何も変えない）。合成データだけ
+        if (p && p.restaurantGuid && /^\d{8}$/.test(String(p.businessDate || '')) && !p.action && opts.toastStamp !== 'off') {
+          const b = String(p.businessDate), iso = b.slice(0, 4) + '-' + b.slice(4, 6) + '-' + b.slice(6, 8), T2 = T.toast_sales || (T.toast_sales = []);
+          let r = T2.find(x => x.restaurant_guid === p.restaurantGuid && String(x.business_date).slice(0, 10) === iso);
+          const at = new Date(until).toISOString();
+          if (!r) { r = { restaurant_guid: p.restaurantGuid, business_date: iso, net_sales: 1000, guest_count: 40, lunch_sales: 400, dinner_sales: 600, lunch_guests: 16, dinner_guests: 24, takeout_count: 3, fetched_at: at }; T2.push(r); delete idx.toast_sales; }
+          else if (opts.toastStamp !== 'insert') r.fetched_at = at;
+        }
+        return Object.assign(json(200, { ok: true, saved: 0, rows: [] }), { waitUntil: until, kind: 'toast' });
+      }
       default: return json(200, { ok: false, error: 'not_configured' });
     }
   }
