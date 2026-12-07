@@ -38,7 +38,7 @@
 
 ## 段階 2：注文ごとの取り込み（本番は未反映）
 
-- SQL `supabase/migrations/20261226090000_toast_order_mix.sql`：表 `toast_order_mix`（1 注文 1 行）・`toast_order_mix_days`（その日を取り込んだか）。公開の鍵は表を読めない・書けない。読むのは `menu_trend_seg`・`menu_trend_people`（期間 × L/D × 店内／持ち帰りに足した数だけ・security definer・stable）。
+- SQL `supabase/migrations/20261226100000_toast_order_mix.sql`：表 `toast_order_mix`（1 注文 1 行）・`toast_order_mix_days`（その日を取り込んだか）。公開の鍵は表を読めない・書けない。読むのは `menu_trend_seg`・`menu_trend_people`（期間 × L/D × 店内／持ち帰りに足した数だけ・security definer・stable）。
 - hyper-worker v1259：その日の注文を 1 注文 1 行にして書く（印を消す → 行を消す → 入れる → 印を書く）。失敗しても売上の保存とその日の成功は変えない。持たないもの・入れないものは `deploy/order-mix-v1259/手順.md`。
 - 入れる順と確かめ方：`deploy/order-mix-v1259/`（① SQL → ② hyper-worker → ③ アプリ → ④ 取り込み直し（任意））。
 
@@ -49,6 +49,10 @@
 - hyper-worker：v94 と v1259 に同じ注文を渡して、答えと書き込みが `orderMix` のほかは同じ（7 種）。表が無いときは `missing_table` だけ。
 - Chromium `tests/e2e-v1259/menu-trend-check.mjs` 43/43・pageerror 0（模擬サーバー＋ `MT_DB=1` で本物の SQL を PGlite で動かす）：PC 1440×900（Totoya と Marujuu・A・幅・B（段・味噌汁・パティ）・店内・ランチ・26 週の欠けた日・休業・月・比べる・設定の保存・同時の保存で後の人を断る・読み込み直し）、スマホ 390×844（別の人・別の端末に共有のまとめ方が届く・横にはみ出さない・絞り込みが枠に収まる・押すところ 36px 以上・目盛り 10px 以上）、関数なし（404）。画面の数は、試験が合成データから別に計算した数と照らした。
 - そのほか：メニュー・同期のキーまわりの単体は通る（`times-sync-v1191` はキーの並びの確かめを「あとに足してよい」に直した・`cs-strengths` の 1 件は main でも落ちる）・static pass/1259。
+
+## 版とファイル名
+
+- 下書きの PR #266（Codex・退職と FTM）も APP_VERSION 1259 で、SQL のファイル名の頭が `20261226090000`。この PR の SQL は重ならないよう `20261226100000_toast_order_mix.sql` にした。あとにマージする方の版を 1260 に上げる（index.html と sw.js の同じ行がぶつかるので、マージのときに分かる）。
 
 ## 確かめていないこと
 

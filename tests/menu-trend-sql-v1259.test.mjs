@@ -1,4 +1,4 @@
-// v1259（UI案112 の段階 2）：supabase/migrations/20261226090000_toast_order_mix.sql を本物の PostgreSQL（PGlite）に流して確かめる（合成データだけ）。
+// v1259（UI案112 の段階 2）：supabase/migrations/20261226100000_toast_order_mix.sql を本物の PostgreSQL（PGlite）に流して確かめる（合成データだけ）。
 //   ・2 回流しても同じ・公開の鍵（anon）は表を読めない／書けない・関数は呼べる
 //   ・menu_trend_people：下限＝その品が入った注文の数・上限＝注文ごとに min(品の数, 人数)・人数 0 の注文は 1 人
 //     UI案112 の「数え方の例」（A 2 人 Take 2／B 1 人 Take・Matsu／C 3 人 Ume 1／D 2 人なし）＝下限 3・上限 4・来店客 8
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { PGlite } from './runtime/node_modules/@electric-sql/pglite/dist/index.js';
 
-const MIG = fs.readFileSync(new URL('../supabase/migrations/20261226090000_toast_order_mix.sql', import.meta.url), 'utf8');
+const MIG = fs.readFileSync(new URL('../supabase/migrations/20261226100000_toast_order_mix.sql', import.meta.url), 'utf8');
 const G = 'store-g';
 const it = (...xs) => JSON.stringify(xs.map(([g, q]) => ({ g, q })));
 

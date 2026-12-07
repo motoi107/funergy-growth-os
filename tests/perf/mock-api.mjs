@@ -146,7 +146,7 @@ export function createMock(data) {
       return json(200, out.slice(off, off + lim));
     }
     if (name === 'employee_access_state') return json(200, { blocked: false, pin: 'ok', manager: 'none', stopped: false });
-    // v1259：MT_DB=1 のとき、supabase/migrations/20261226090000_toast_order_mix.sql を PGlite に流し、表 toast_order_mix(_days) の合成データで
+    // v1259：MT_DB=1 のとき、supabase/migrations/20261226100000_toast_order_mix.sql を PGlite に流し、表 toast_order_mix(_days) の合成データで
     // 本物の menu_trend_seg・menu_trend_people を動かす（GET・引数は URL）。MT_DB が無いときは本番に関数が無いのと同じ 404。
     if (name === 'menu_trend_seg' || name === 'menu_trend_people') {
       if (process.env.MT_DB !== '1') return json(404, { code: 'PGRST202', message: 'Could not find the function public.' + name });
@@ -221,7 +221,7 @@ export function createMock(data) {
       const { PGlite } = await import('../runtime/node_modules/@electric-sql/pglite/dist/index.js');
       const db = new PGlite();
       await db.exec('create role anon; create role authenticated; create role service_role;');
-      await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261226090000_toast_order_mix.sql', import.meta.url), 'utf8'));
+      await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261226100000_toast_order_mix.sql', import.meta.url), 'utf8'));
       const om = (T.toast_order_mix || []).map(r => Object.assign({}, r, { items: r.items }));
       for (let i = 0; i < om.length; i += 2000) await db.query(`insert into public.toast_order_mix select * from jsonb_populate_recordset(null::public.toast_order_mix, $1::jsonb)`, [JSON.stringify(om.slice(i, i + 2000))]);
       const dd = T.toast_order_mix_days || [];

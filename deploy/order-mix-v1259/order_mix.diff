@@ -1,5 +1,5 @@
---- index.v94.ts	2026-12-06 19:38:56.780456887 -1000
-+++ index.ts	2026-12-06 19:51:13.306298018 -1000
+--- index.v94.ts
++++ index.ts
 @@ -1,4 +1,14 @@
 -// toast-sync（★v1207 決済に失敗した支払いの Tip を数えない・全文差し替え）
 +// toast-sync（★v1259 注文の傾向の行を残す・全文差し替え）
@@ -10,7 +10,7 @@
 +//   ・その日の印 toast_order_mix_days（注文の数・人数）。書く順：印を消す → 行を消す → 行を入れる（500 ずつ）→ 印を書く。
 +//     途中で失敗したら印は無いまま（アプリは「未取得」と出す）。失敗しても売上の保存・その日の成功は変えない（答えに orderMix）。
 +//   ・中身はリポジトリの toast/order-mix.mjs と同じ（試験はそちら）。売上・客数・丼・出数・勤怠・Tip・アップグレードは 1 文字も変えない。
-+//   ★先に SQL（supabase/migrations/20261226090000_toast_order_mix.sql）を流す。流す前は orderMix:{ saved:false, error:'missing_table' } を返すだけ。
++//   ★先に SQL（supabase/migrations/20261226100000_toast_order_mix.sql）を流す。流す前は orderMix:{ saved:false, error:'missing_table' } を返すだけ。
 +//   ほかは v1258（v94）と同じ。
 +// （前の版）toast-sync（★v1207 決済に失敗した支払いの Tip を数えない・全文差し替え）
  // ★v1207（2026-11-20・Moto さん：天吉 11/18 のカード Tip が Toast より $107.36 多い。原因をはっきりさせたうえで「すぐに修正」）：
