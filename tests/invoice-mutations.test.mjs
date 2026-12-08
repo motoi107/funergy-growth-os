@@ -21,7 +21,8 @@ const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-precheck.s
   'supabase/migrations/20261101100000_invoice_vendor_seed_skip_deleted.sql',
   'supabase/migrations/20261103090000_invoice_price_compare.sql', 'tests/invoice-price-compare.test.mjs', 'tests/purchase-price-ui.test.mjs',
   'supabase/migrations/20261203211532_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203212104_invoice_drive_id_projection.sql',
-  'supabase/migrations/20261216090000_invoice_qb_reconcile.sql', 'tests/invoice-qb-reconcile.test.mjs', 'tests/invoice-qb-reconcile-ui.test.mjs'];
+  'supabase/migrations/20261216090000_invoice_qb_reconcile.sql', 'tests/invoice-qb-reconcile.test.mjs', 'tests/invoice-qb-reconcile-ui.test.mjs',
+  'supabase/migrations/20261228090000_invoice_complete_known.sql', 'tests/invoice-complete-known.test.mjs'];
 
 function run(mutations, testFile) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-mut-'));
@@ -53,6 +54,26 @@ const PC = 'tests/invoice-price-compare.test.mjs', PP = 'tests/purchase-price-ui
 const RC = 'tests/invoice-qb-reconcile.test.mjs';   // 照合済み → QuickBooks（Moto 2026-11-23・B-3）
 const RU = 'tests/invoice-qb-reconcile-ui.test.mjs';   // その画面（照合待ちの表・6 つの言葉・未転送の一覧）
 const CASES = [
+  // Invoice・レシートの 2 つの経路 段階 1（UI案114・Moto さんの答え 2026-12-08 の 1）：分かれば完了と要確認の名前
+  ['UI案114: complete_known still holds a vendor in review mode (database)', E2E, [['db/invoice-intake.sql', "  if known then info := public.invoice_auto_codes(true); end if;\n", ""]]],
+  ['UI案114: complete_known lets a total that does not add up pass', E2E, [['db/invoice-intake.sql',
+    "  || case when p_known then array['mode_review_vendor','ship_to_unrecognized'] else array[]::text[] end;", "  || case when p_known then array['mode_review_vendor','ship_to_unrecognized','total_mismatch'] else array[]::text[] end;"]]],
+  ['UI案114: an invoice a person corrected is completed by the worker', E2E, [['db/invoice-intake.sql',
+    "   and d.status='review' and d.doc_type='invoice' and d.posting_kind='purchase' and d.overrides = '{}'::jsonb\n", "   and d.status='review' and d.doc_type='invoice' and d.posting_kind='purchase'\n"]]],
+  ['UI案114: an original with a 要確認 name goes to QuickBooks with renaming off', E2E, [
+    ['db/invoice-intake.sql', "   -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.\n   or f.rename_key like 'exc:%')\n", ")\n"],
+    ['db/invoice-intake.sql', "    -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.\n    or f.rename_key like 'exc:%')\n", ")\n"]]],
+  ['UI案114: a rejected original or one with the switch off keeps its 要確認 name', E2E, [['db/invoice-intake.sql',
+    " where c.rename_key like 'exc:%' and not c.settled and not (c.exc_on and c.intake_status='review' and c.held and not c.before_start);", " where false;"]]],
+  ['UI案114: what complete_known lets pass is named as what is wrong', E2E, [['supabase/functions/invoice-intake/handler.mjs',
+    "exceptionLabels(t.reasons, ctx.mode.complete_known ? COMPLETE_KNOWN_REASONS : INFO_REASONS)", "exceptionLabels(t.reasons, INFO_REASONS)"]]],
+  ['UI案114: a failed 要確認 rename is tried again at once on every run', E2E, [['db/invoice-intake.sql',
+    "        else (f.rename_state<>'error' or (f.rename_next_at <= now() and f.rename_attempts < 8)) end)\n", "        else true end)\n"]]],
+  ['UI案114: an original named while nothing holds it', E2E, [['db/invoice-intake.sql',
+    " where c.exc_on and c.intake_status='review' and not c.settled and c.held and not c.before_start and c.rename_key is distinct from x.k\n",
+    " where c.exc_on and c.intake_status='review' and not c.settled and not c.before_start and c.rename_key is distinct from x.k\n"]]],
+  ['UI案114: the worker never completes the invoices already waiting', E2E, [['supabase/functions/invoice-intake/handler.mjs',
+    "      await autoStep(ctx, stores, stats, t0 + budget * 1.3);\n", ""]]],
   // B-3 の画面（照合待ちの表・6 つの言葉・もう一度送る・照合済みだが未転送）
   ['app B-3: rows not posted or already reconciled can be chosen', RU, [['index.html', "function invInReconSel(r){ return !!(r && r.status==='posted' && (!r.recon_status || r.recon_status==='unreconciled') && invInId(r.id)); }", "function invInReconSel(r){ return !!(r && invInId(r.id)); }"]]],
   ['app B-3: the bulk save sends the version of now, not the one seen', RU, [['index.html', "var r = await invInAPI({ action:'reconcile', doc_id:p.id, version:p.version, result:'reconciled', note:'' });", "var cur = ((_invIn.recon && _invIn.recon.rows) || []).filter(function(x){ return x.id===p.id; })[0]; var r = await invInAPI({ action:'reconcile', doc_id:p.id, version:cur ? cur.version : p.version, result:'reconciled', note:'' });"]]],
@@ -83,7 +104,7 @@ const CASES = [
   ['invoice numbers compared as text for the latest price', E2E, [['db/invoice-intake.sql', "h.effective_date desc, h.invoice_date desc nulls last, lpad(h.invoice_no_norm, 40, '0') desc nulls last, h.id desc) x;", 'h.effective_date desc, h.invoice_date desc nulls last, h.invoice_no_norm desc nulls last, h.id desc) x;']]],
   ['auto-post allowed with open reasons (worker and database)', E2E, [
     ['supabase/functions/invoice-intake/handler.mjs', 'if (!st.existed && result.autoEligible && ctx.mode.auto_post && ctx.started)', 'if (!st.existed && ctx.mode.auto_post)'],
-    ['db/invoice-intake.sql', "  if not d.auto_eligible or d.doc_type<>'invoice' then raise exception 'not_eligible'; end if;", ''],
+    ['db/invoice-intake.sql', "  if not (d.auto_eligible or known) or d.doc_type<>'invoice' then raise exception 'not_eligible'; end if;", ''],
     ['db/invoice-intake.sql', "  if exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;", ''],
     ['db/invoice-intake.sql', "  if exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;", ''],
     ['db/invoice-intake.sql', "select r->>'code' into blocking from jsonb_array_elements(d.reasons) r where r->>'code' = any(must_fix) limit 1;", 'blocking := null;']]],
@@ -257,19 +278,19 @@ const CASES = [
     ['db/invoice-intake.sql', "\n  and f.rename_key is distinct from (d.id::text || ':' || d.version || case", "\n  and f.rename_key is distinct from (d.id::text || case"],
     ['db/invoice-intake.sql', "\n   and f.rename_key is distinct from (d.id::text || ':' || d.version || case", "\n   and f.rename_key is distinct from (d.id::text || case"]]],
   ['rename: a file outside the store folders is renamed', E2E, [['supabase/functions/invoice-intake/handler.mjs',
-    "      if (!parents.length || !(parents.every(p => allowed.has(p)) || await staffPlace(parents, store, ctx, t))) throw new Error('outside_store_folders');\n", ""]]],
-  ['rename: a name another file has is taken over', E2E, [['supabase/functions/invoice-intake/handler.mjs', "        name = uniqueName(name, taken);\n", ""]]],
+    "    return !!parents.length && (parents.every(p => allowed.has(p)) || !!(await staffPlace(parents, store, ctx, t)));\n", "    return true;\n"]]],
+  ['rename: a name another file has is taken over', E2E, [['supabase/functions/invoice-intake/handler.mjs', "    return uniqueName(name, taken);\n", "    return name;\n"]]],
   ['rename: an invoice posted before renaming was turned on is renamed', E2E, [['db/invoice-intake.sql',
-    "\n  and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz\n", "\n"]]],
+    "\n  and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n", "\n  and ((s.m->>'rename' = 'true')\n"]]],
   ['rename: the one-file check and the all-files check disagree', E2E, [['db/invoice-intake.sql',
-    "\n   and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz\n", "\n"]]],
+    "   and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n", "   and ((s.m->>'rename' = 'true')\n"]]],
   ['rename: renaming that is off still holds QuickBooks', E2E, [
-    ['db/invoice-intake.sql', " where f.source='drive' and f.intake_status='posted' and s.m->>'rename' = 'true'\n", " where f.source='drive' and f.intake_status='posted'\n"],
-    ['db/invoice-intake.sql', "  where f.id=p_file and f.source='drive' and f.intake_status='posted' and s.m->>'rename' = 'true'\n", "  where f.id=p_file and f.source='drive' and f.intake_status='posted'\n"]]],
+    ['db/invoice-intake.sql', "\n  and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n", "\n  and ((d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n"],
+    ['db/invoice-intake.sql', "   and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n", "   and ((d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n"]]],
   ['rename: renaming that is off renames anyway', E2E, [
-    ['db/invoice-intake.sql', " where f.source='drive' and f.intake_status='posted' and s.m->>'rename' = 'true'\n", " where f.source='drive' and f.intake_status='posted'\n"],
-    ['db/invoice-intake.sql', "  where f.id=p_file and f.source='drive' and f.intake_status='posted' and s.m->>'rename' = 'true'\n", "  where f.id=p_file and f.source='drive' and f.intake_status='posted'\n"],
-    ['supabase/functions/invoice-intake/handler.mjs', "    if (!ctx.mode.rename) return;\n", ""],
+    ['db/invoice-intake.sql', "\n  and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n", "\n  and ((d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n"],
+    ['db/invoice-intake.sql', "   and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n", "   and ((d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)\n"],
+    ['supabase/functions/invoice-intake/handler.mjs', "    if (ctx.mode.rename || ctx.mode.exc_name) await renamePosted(ctx, stats, until);\n", "    await renamePosted(ctx, stats, until);\n"],
     ['supabase/functions/invoice-intake/handler.mjs', "      if (ctx.mode.rename && files.length) {", "      if (files.length) {"]]],
   ['rename: turning it on again renames what was posted while it was off', E2E, [['db/invoice-intake.sql',
     " if k='mode' and v->>'rename' = 'true' and coalesce(cur->>'rename', 'false') <> 'true' then v := v || jsonb_build_object('rename_since', now()); end if;\n",

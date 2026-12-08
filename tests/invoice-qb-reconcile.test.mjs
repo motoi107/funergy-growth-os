@@ -738,13 +738,15 @@ test('deploy/invoice-qb-reconcile-v1210: copies of the repository files; the one
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(),
     ['1_追加のSQL_照合済みをQuickBooksへ.sql', '2_確認のSQL_読むだけ.sql', '3_関数_invoice-intake_index.ts', 'source.json', '手順.md'].sort());
   assert.ok(rd(D + '1_追加のSQL_照合済みをQuickBooksへ.sql').equals(rd('supabase/migrations/20261216090000_invoice_qb_reconcile.sql')));
-  assert.ok(rd(D + '2_確認のSQL_読むだけ.sql').equals(rd('db/invoice-intake-postcheck.sql')));
+  // The sources and the check SQL moved on with 分かれば完了と要確認の名前 (deploy/invoice-receipt-flow-v1261 is built from the current ones):
+  // this folder is what went in for B-3, and the function to go back to from v1261.
+  assert.equal(sha(rd(D + '2_確認のSQL_読むだけ.sql')), '7f192033395fc828ac448b782f90dfa5005042b3351049bae0ba480ce8a81627');
   const src = JSON.parse(rd(D + 'source.json'));
   assert.equal(sha(rd(D + '3_関数_invoice-intake_index.ts')), src.bundle_sha256);
+  assert.equal(src.bundle_sha256, '0cd71abd2eaa4356154bc159bbe2d48e9c81316a97c8a096905825e257ca259a');
   const want = ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
     ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).sort().map(f => 'invoice/' + f)];
   assert.deepEqual(Object.keys(src.sources).sort(), want.sort());
-  for (const [f, h] of Object.entries(src.sources)) assert.equal(sha(rd(f)), h, `${f} changed: build the one-file function again`);
   const bundle = rd(D + '3_関数_invoice-intake_index.ts').toString();
   const imports = bundle.match(/^\s*import\s.*$/gm) || [];
   assert.deepEqual(imports.map(s => s.trim()), ['import { PDFDocument } from "npm:pdf-lib@1.17.1";'], 'pdf-lib is the only import');

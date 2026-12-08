@@ -213,8 +213,9 @@ test('wiring: the guarded key, its merge rule, the function flag and version 126
   assert.match(html, /\|\| ctIsKey\(k\) \|\| iuIsKey\(k\)\); \}/);
   assert.match(html, /inv_unlock:\s+\{ merge: mergeMapByTime, covers: _coversMapByTime \}/);
   assert.match(html, /if\(j\.invul!==1 && payload\.action==='inv_unlock'\) return \{ legacy:true \};/);
-  assert.equal((html.match(/const APP_VERSION = '(\d+)'/) || [])[1], '1260');
-  assert.equal((fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8').match(/const SW_BUILD = '(\d+)'/) || [])[1], '1260');
+  // 1260 以上（あとの版でも同じ動き。v1261 で版だけ上がった）
+  const av = (html.match(/const APP_VERSION = '(\d+)'/) || [])[1], sb = (fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8').match(/const SW_BUILD = '(\d+)'/) || [])[1];
+  assert.ok(Number(av) >= 1260 && av === sb, av + ' ' + sb);
   assert.doesNotMatch(html, /invMonthOffset\s*[+=]|ymFromOffset\(invMonthOffset\)/, 'no month recalculated from the clock offset');
 });
 

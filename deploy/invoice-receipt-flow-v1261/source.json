@@ -1,0 +1,20 @@
+{
+ "note": "3_関数 は下のファイルを esbuild（0.24.0 と同じ出力の 0.28.2）で 1 つにまとめたもの（--bundle --format=esm --platform=neutral --target=es2022 --external:npm:*）。npm:pdf-lib@1.17.1 は Supabase が読み込む（1 つにまとめない）。どれかを直したら作り直す（tests/invoice-complete-known-deploy.test.mjs が見張る）",
+ "bundle_sha256": "efe2c63daf2f132cd37ec678b42c11aea38c06499efdebfbfdb23d12660e06fa",
+ "sources": {
+  "supabase/functions/invoice-intake/index.ts": "3feaca1bdef74a246e4238b8d4a8fd1e83c15ddc557b7c42a564b31c884356b4",
+  "supabase/functions/invoice-intake/handler.mjs": "87989fe169157e564a8ad282254d021c30d96fbf2d9737f058001e11c6154e39",
+  "invoice/dates.mjs": "f26442d70fceb1d4fc4bdd8492b2f91051cac39a4dd23d4a95ab0bffe0b310c2",
+  "invoice/decimal.mjs": "f59149e5514fe952929382ee90eb0535825e8ca12ac2def3b1eadf29114b4ace",
+  "invoice/dedupe.mjs": "6bccd5a1080cc322dea8a7052689ac8957551a81869943338002a95abfad31eb",
+  "invoice/drive.mjs": "79ec6cf967d93f99338b51736429f503c9ef0237989ecade462e76ca44c13827",
+  "invoice/extract.mjs": "743212f14f946361d541140c5377706b990da4f6c8a260ce1e8089cc5e1413cf",
+  "invoice/gmail.mjs": "ab0bf523f6eb29f5235c468d09a5ef1461ee551795ad1d541f83b0189f350621",
+  "invoice/link.mjs": "b86918518b4d7863e1e0da475cc94665050189c11af25f1e69a38212709ce550",
+  "invoice/naming.mjs": "cb78f06e7eb8a48c7d00d61bc4925f97d383738d686b13896c263e0636f3ea46",
+  "invoice/notices.mjs": "796555f7ff5b50b977f9c43a971009acc932914ecef75a1134b1fff05eb5e54e",
+  "invoice/pdfjoin.mjs": "3b8ec9f614b501b350f870d75ee89649516e54dd0296d7ff0b92368cd0e2b832",
+  "invoice/rules.mjs": "6de42bf67195e11ebd9bf0c545d0da403d77e834b5a49e9d0c4386321011d6a8",
+  "invoice/units.mjs": "cc053b2af7760ed60effaa13a6d724eea965842fc4ad7c64be1769bcb96d81ff"
+ }
+}

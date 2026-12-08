@@ -96,7 +96,7 @@ const counted = obj => { const o = {}; for (const [k, v] of Object.entries(obj |
 let d = await device('sl-1224', hst('2026-12-24T23:58:00'));
 let page = d.page;
 await login(page, SL);
-ok('アプリの版が 1260', await page.evaluate(() => APP_VERSION) === '1260', await page.evaluate(() => APP_VERSION));
+ok('アプリの版が 1260 以上', Number(await page.evaluate(() => APP_VERSION)) >= 1260, await page.evaluate(() => APP_VERSION));
 await toInv(page, 'F02');
 let b = await band(page);
 ok('①12/24 に開くと前月（11月分）・入力できる', b.ym === '2026-11' && b.lock === 'open' && b.sub === '2026-11' && b.finYm === '2026-11' && /2026年11月分/.test(b.text) && b.inputYms.join() === '2026-11', b);

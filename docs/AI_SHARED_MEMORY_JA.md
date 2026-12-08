@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-08 v1261：Invoice・レシートの 2 つの経路 段階 1（分かれば完了・要確認の名前）（Claude・ブランチ `claude/receipt-flow-ui114`・main `168f147` の上・本番未反映）
+
+- 依頼：UI案114 の Moto さんの答え 12/8 10:39 HST「1 推奨で、ただ不明の場合は何が不明かわかるファイル名に・2 Funergy+・3 FTM・4 推奨・5 経理に確認・6 推奨・7 invoice だけ、レシートを追加で転送」。この段階は 1 だけ。仕様・本番の数・試験：`docs/RECEIPT_FLOW_STAGE1_V1261_JA.md`。入れる順：`deploy/invoice-receipt-flow-v1261/手順.md`。
+- 分かれば完了（`mode.complete_known`・OFF で入る）：自動の反映で、業者の「確認」モードと宛先の住所の不一致だけは止めない（`invoice_auto_codes(true)`＝ `COMPLETE_KNOWN_REASONS`）。ほかの理由・店舗のスイッチ・人が選んだ店舗は今までどおり。今の要確認も取り込みのたびに 10 件ずつ（`invoice_auto_due`・人が直したもの・まとめたもの・締めた月は除く）。
+- 要確認の名前（`mode.exc_name`・OFF で入る）：`要確認_<何が>_<日付>_<業者名>_<番号>.拡張子`（分からない所は「不明」・言葉は `EXCEPTION_LABELS` 35 種）。反映したら今の名前に変えてから台帳へ（「名前を変える」が OFF でも・`invoice_rename_waiting(_all)` が `exc:` を待つ）。取消・重複・止める理由が無くなった・OFF で元の名前（`orig:`）。
+- 本番は読むだけ（12/8）：関数 10 個はリポジトリと同じ（改行コードのほか md5 一致）・invoice-intake v27・要確認 108（12 月）のうち分かれば完了で反映 55・残る 53（合計が合わない 28・明細の金額が読めない 19 など）。
+- 試験（合成データ）：invoice-intake 108/108（新しい「UI案114 1」6 段）・invoice-complete-known 6/6・-deploy 2/2・migrations 6/6・invoice の試験 28 ファイル 398 成功・失敗 0（main で落ちていた item-link・vendor-register・vendor-merge の「確認の SQL」3 つも 12/3 の migration に合わせて直した）・壊した写し 26/26 で気づく・static pass/1261。CI に `invoice-complete-known(-deploy)` を足した。本番の画面・Drive・QuickBooks は未確認。
+- `deploy/invoice-qb-reconcile-v1210` の試験は「ソースが進んだ」の扱いに（関数を戻す先）。`db/invoice-intake-postcheck.sql` は functions 131・`complete_known`。
+- 次：PR → Codex → Moto さんがマージ → Moto さんの OK で SQL → 確認 → 関数（入れる前に v27 が v1210 の一式と同じか確かめる）→ アプリ 1261 → スイッチ（要確認の名前 → 分かれば完了）。段階 2（FTM の通常レシート）・段階 3（立替・ガソリン代）は続けて作る。5 は経理の答え待ち。
+
 ## 2026-12-08 UI案114：Invoice・経費レシート → QuickBooks ／ 立替・ガソリン代 → 経理レビュー・経理出力（Claude・ブランチ `claude/receipt-flow-ui114`・main `168f147` の上・提案だけ）
 
 - 依頼：Moto さん 12/8 10:12 HST の添付（FTM・Drive・Funergy＋・QuickBooks の 2 経路の設計・実装・検証）。照合・設計・決めること：`docs/RECEIPT_FLOW_UI114_JA.md`。提案（Design・架空の名前と金額）：https://claude.ai/artifact/8HQf7ijqdTT1VMAVomyzcu 。アプリ・関数・SQL・FTM の変更なし。
