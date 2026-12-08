@@ -10,7 +10,8 @@ function setup(){
     getCategories:()=>[{code:21000,cls:'liquor'},{code:1000,cls:'food'},{code:30000,cls:'beverage'},{code:40000,cls:'supply'}],
     getIngredients:()=>[{code:1,name:'Sake',cat:21000,vendor:'V',price:999},{code:2,name:'Tea',cat:30000},{code:3,name:'Supplies',cat:40000}],
     parseJaDate:s=>new Date(s),getStoreIngredients:()=>[1,2],getInvCounts:()=>({1:2,2:1}),invUnitValue:i=>i.code===1?10:5,
-    _invVendorList:()=>['V'],className:cls=>cls,invHistInMonth:()=>true};
+    _invVendorList:()=>['V'],className:cls=>cls,invHistInMonth:()=>true,
+    invIsYm:ym=>typeof ym==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(ym),invYm:()=>'2026-09'};   // v1260：棚卸しの合計は開いた月（ym）を受け取る
   vm.createContext(c);
   for(const name of ['storeLiquorLicense','storeCostClass','storeCostClassTotals','storeIngredientClass','catClass','ingClass','_invStoreIds','invoiceAcctData','getInvItems','invComputeTotals','invComputeMatrix','invStoreVendorData']){
     const start=src.indexOf('function '+name+'(');

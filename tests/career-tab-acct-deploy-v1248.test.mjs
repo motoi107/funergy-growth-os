@@ -3,15 +3,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { build, OUT } from '../scripts/build-secure-state-one.mjs';
+import crypto from 'node:crypto';
 
 const rd = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const D = 'deploy/career-tab-acct-v1248/';
 
 test('the v1248 deploy folder: SQL, the one-file function (up to date), a read-only check and the steps with the way back', () => {
-  assert.equal(OUT, D + '2_関数_secure-state_index.ts');
-  const one = rd(OUT);
-  assert.equal(one, build(), 'run node scripts/build-secure-state-one.mjs');
+  // v1260 から build() は deploy/inventory-month-v1260/ に書く。v1248 の 1 ファイルは作ったときのまま（sha256 で固定）
+  const one = rd(D + '2_関数_secure-state_index.ts');
+  assert.equal(crypto.createHash('sha256').update(one).digest('hex'), 'ae106bb717a9ac34cfb44759a9d027cdca449dfd3191549bc17c1bf42d9a18be', 'the v1248 one file is as built');
   for (const a of ["CT_KEYS = ['cs_tab_cfg']", 'csTabEntryOk', 'cstab: 1', 'cs_set_preview', 'csset2: 1']) assert.ok(one.includes(a), a);
   assert.ok(!/verifyPin/.test(one), 'no PIN check source in the public file');
   assert.ok(!/SUPABASE_SERVICE_ROLE_KEY\s*=\s*['"]/.test(one), 'no key in the file');

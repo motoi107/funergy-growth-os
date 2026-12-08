@@ -14794,7 +14794,7 @@ function retryObSecretPending(manual){
    pl_actual: 実PLの確定値（opex / netop / 科目明細）。
      v910 のコメントが「セキュアページの端末にしか無い」と宣言している内容を、
      実装として成立させる。匿名キーで読める app_state に利益を置かない。 */
-var LS_LOCAL_ONLY = ['pl_actual', 'live_tip_rate', 'kv_seen_v1', 'financial_save_recovery_v2', 'financial_pre_guard_archive_v1', 'vendor_base_v1', 'vendor_touched_v1'];   /* v1121: vendor_base_v1＝業者をクラウドから読んだときの姿（この端末だけ） */   /* v1104: 売上・予算の保護の退避（この端末だけ・クラウドへ送らない・受け取らない） */   /* v1098: kv_seen_v1 は差分の取り込みの記録（この端末だけ） */   /* v1091: live_tip_rate は Tip Rate を変えた合図（クラウドだけ。端末には書かない・端末から送らない） */
+var LS_LOCAL_ONLY = ['pl_actual', 'live_tip_rate', 'kv_seen_v1', 'financial_save_recovery_v2', 'financial_pre_guard_archive_v1', 'vendor_base_v1', 'vendor_touched_v1', 'fgo_inv_sel_v1'];   /* v1260: fgo_inv_sel_v1＝棚卸しでこの端末が入力していた月（端末だけ）。 v1121: vendor_base_v1＝業者をクラウドから読んだときの姿（この端末だけ） */   /* v1104: 売上・予算の保護の退避（この端末だけ・クラウドへ送らない・受け取らない） */   /* v1098: kv_seen_v1 は差分の取り込みの記録（この端末だけ） */   /* v1091: live_tip_rate は Tip Rate を変えた合図（クラウドだけ。端末には書かない・端末から送らない） */
 function isLocalOnlyKey(key){ var k=String(key||''); return LS_LOCAL_ONLY.indexOf(k) >= 0 || k.indexOf('financial_save_recovery_v2/')===0 || k.indexOf('financial_pre_guard_archive_v1/')===0 || k.indexOf('whole_base_v1/')===0; }   /* v1149：whole_base_v1/<キー>＝直す前の値（この端末だけ・送らない・受け取らない） */   /* v1104: 退避の記録は 1 件ずつの名前（この端末だけ） */
 function isOpSyncKey(key){
   if (isLocalOnlyKey(key)) return false;   /* v919 */
@@ -14943,7 +14943,7 @@ function outboxLabel(key){
     ['vacations','休暇','Time off'],['handbook_reads','Handbook の読了','Handbook reading'],['handbook_chapters','Handbook の章','Handbook chapters'],['shift_fixed_','シフトの固定','Fixed shifts'],['cash_tip','現金チップ','Cash tips'],
     ['grade_hist','グレード履歴','Grade history'],['mileage_config','ガソリン代の設定','Mileage settings'],['career_cfg','Score管理の設定','Score settings'],['cs_criteria','スコア基準','Score criteria'],
     ['bonus_coef_rng','賞与の係数の幅','Bonus coefficient ranges'],['bonus_coef','賞与の係数','Bonus coefficients'],['bonus_track','G3 の職種','G3 track'],['bonus_eval_rule','賞与の 4 項目の設定','Bonus four-item settings'],
-    ['bonus_eval_ovr','賞与の個人設定','Bonus personal settings'],['cs_strength_rule','強みの決まり','Strength rules'],['cs_guide','評価基準・例','Scoring guide'],['cs_tab_cfg','Career Score の対象区分','Career Score target groups'],
+    ['bonus_eval_ovr','賞与の個人設定','Bonus personal settings'],['cs_strength_rule','強みの決まり','Strength rules'],['cs_guide','評価基準・例','Scoring guide'],['inv_unlock','棚卸しの前倒し','Inventory early open'],['cs_tab_cfg','Career Score の対象区分','Career Score target groups'],
     ['prep_tables','プレップの時給の表','Prep wage tables'],['prep_certs','プレップの認定','Prep certifications'],['pl_expense_class','PL の科目の区分','PL account classes'],['menu_trend_cfg','注文の傾向の料理のまとめ方','Order-mix dish groups'],['funergy_times','FUNERGY TIMES の設定','FUNERGY TIMES settings'],['md_all_viewers_gm','ダッシュボードで全店を見る人','Who sees every store on the dashboard']];   /* v1146 */   /* v1137：右上の「保存」の中身で読める名前。v1145：決めた人だけが書ける設定（サーバーが断ったものを外す画面に出す） */
   var en=(typeof curLang!=='undefined' && curLang==='en');   /* v1137（独立レビュー P3-10）：英語の画面では英語の名前 */
   if(k.indexOf('spl_tip_requests_')===0 && k.length>17) return 'Tip Rate（'+k.slice(17)+'）';   /* v1146：だれの Tip Rate か（断られたものを外す画面で見分ける） */
@@ -16970,7 +16970,10 @@ function lvIsKey(k){ return typeof k==='string' && Object.prototype.hasOwnProper
 /* v1248（UI案110 の 1B）：Career Score のタブの対象区分（cs_tab_cfg）。書くのは関数だけ（GM・CEO）。画面は関数の答えに cstab:1 があるときだけ保存する */
 var CT_KEYS = { cs_tab_cfg:1 };
 function ctIsKey(k){ return typeof k==='string' && Object.prototype.hasOwnProperty.call(CT_KEYS, k); }
-function swIsKey(k){ return typeof k==='string' && (Object.prototype.hasOwnProperty.call(SW_KEYS, k) || sw2IsKey(k) || ghIsKey(k) || lvIsKey(k) || ctIsKey(k)); }
+/* v1260（UI案113）：棚卸しの前倒し（inv_unlock）。書くのは関数の inv_unlock（GM だけ）だけ。ふつうの書き込み（put）はだれも書けない（同じ値の送り直しだけ通る） */
+var IU_KEYS = { inv_unlock:1 };
+function iuIsKey(k){ return typeof k==='string' && Object.prototype.hasOwnProperty.call(IU_KEYS, k); }
+function swIsKey(k){ return typeof k==='string' && (Object.prototype.hasOwnProperty.call(SW_KEYS, k) || sw2IsKey(k) || ghIsKey(k) || lvIsKey(k) || ctIsKey(k) || iuIsKey(k)); }
 /* v1146（Moto さん 11/10「Tip Rate とプレップから」・docs/SECURE_TIP_PREP_V1146_JA.md）：Tip Rate の申請・決定（spl_tip_requests_<名前>・前の統合行 tip_requests）と
    プレップの時給の表・認定（prep_tables・prep_certs）も、書くのは関数だけ（決められる人だけ＝今の画面と同じ。サーバーが決める）。読むのは今までどおり REST
    （どの端末もチップの配分と人件費を計算する）。関数が v1145 以前（答えに tpfn:1 が無い）なら、今までどおり REST で書く */
@@ -17684,7 +17687,7 @@ function swNote(key, how, by){
   var nm={ mileage_config:['ガソリン代の設定','Mileage settings'], career_cfg:['Score管理の設定','Score settings'],
     cs_criteria:['スコア基準','Score criteria'], bonus_coef:['賞与の係数','Bonus coefficients'], bonus_coef_rng:['賞与の係数の幅','Bonus coefficient ranges'],
     bonus_track:['G3 の職種','G3 track'], bonus_eval_rule:['賞与の 4 項目の設定','Bonus 4-item settings'], bonus_eval_ovr:['賞与の個人設定','Bonus personal settings'],
-    cs_strength_rule:['強みの決まり','Strength rule'], cs_guide:['評価基準・例','Evaluation guide'], cs_tab_cfg:['Career Score の対象区分','Career Score target groups'], grade_hist:['グレード履歴','Grade history'],
+    cs_strength_rule:['強みの決まり','Strength rule'], cs_guide:['評価基準・例','Evaluation guide'], cs_tab_cfg:['Career Score の対象区分','Career Score target groups'], inv_unlock:['棚卸しの前倒し','Inventory early open'], grade_hist:['グレード履歴','Grade history'],
     prep_tables:['プレップの時給の表','Prep wage tables'], prep_certs:['プレップの認定','Prep certifications'], tip_requests:['Tip Rate（前の統合行）','Tip Rate (old combined row)'],
     md_all_viewers_gm:['ダッシュボードで全店を見る人','Who sees every store on the dashboard'] }[key]
     || (String(key).indexOf(TP_TIP_PRE)===0 ? ['Tip Rate（'+String(key).slice(TP_TIP_PRE.length)+'）', 'Tip Rate ('+String(key).slice(TP_TIP_PRE.length)+')']
@@ -17933,6 +17936,7 @@ async function ssCall(payload, retried){
   if(j.gpfn!==1 && typeof payload.action==='string' && payload.action.indexOf('gp_')===0) return { legacy:true };   /* v1214（A-2）：育成計画・OJT（gp_*）を扱わない前の版の関数 */
   if(j.cs4self!==1 && typeof payload.action==='string' && payload.action.indexOf('cs4_self_')===0) return { legacy:true };   /* v1246：本人評価を扱わない前の版の関数 */
   if(j.csset!==1 && typeof payload.action==='string' && payload.action.indexOf('cs_set_')===0) return { legacy:true };   /* v1246：キャリア設定を扱わない前の版の関数 */
+  if(j.invul!==1 && payload.action==='inv_unlock') return { legacy:true };   /* v1260：棚卸しの前倒しを扱わない前の版の関数（何も書かない） */
   /* v1248：Career Score のタブの対象区分（cs_tab_cfg）を書ける関数か（cstab:1）。表示設定の画面は、これを見てから保存する（前の関数は「知らないキー」と断る） */
   try{ if(typeof _ss!=='undefined') _ss.cstab = (j.cstab===1) ? { id:S.id, at:Date.now() } : null; }catch(e){}
   if(!r.ok){
@@ -19199,6 +19203,7 @@ var OP_MERGE = {
   bonus_pool_extra:   { merge: mergeMapByTime, covers: _coversMapByTime },   /* v1099（UI案58 ⑤）：特別原資。四半期ごとに新しい保存が勝つ（変更の記録は record の中。「不足分を補う」は読み直してから書く） */
   cs_strength_rule:   { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1108（UI案61）：強みの決まり（表示だけ・GM・CEO）。{rule:{minItems, top, _at}} の新しい保存が勝つ */
   cs_guide:           { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1099（UI案58 ②・回答 8）：評価基準・例（GM・CEO が直した文）。グループごとに新しい保存が勝つ */
+  inv_unlock:         { merge: mergeMapByTime, covers: _coversMapByTime },   /* v1260（UI案113）：棚卸しの前倒し（'店|年月' → {on,_at,by,role,at,reason}・記録 'log:…'）。書くのは関数だけ。端末は受け取った値を置くだけ */
   cs_tab_cfg:         { merge: mergeMapByTime, covers: _coversMapByTime, cas: true },   /* v1248（UI案110 の 1B）：Career Score のタブの対象区分（区分ごと {show,_at}・変更の記録 log:…）。区分ごとに新しい保存が勝つ */
   md_all_viewers:     { merge: mergeMapByTime, covers: _coversMapByTime },   /* v1090: ダッシュボードで全店を見る人（従業員 ID ごとに新しい保存が勝つ） */
   ocs_cfg:            { merge: mergeLssRec,    covers: _coversLssRec },      /* v1050: オフィス用 Career Score の正式運用の ON/OFF（新しい保存が勝つ） */   /* v1043: グレード履歴。社員ごとに新しいほう */
@@ -25053,6 +25058,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   try{ if(((curPage==='lala' && page!=='lala') || (_lalaPollTimer && !(curPage==='lala' && page==='lala'))) && typeof lalaRealtimeStop==='function') lalaRealtimeStop();
        else if(curPage==='lala' && page==='lala' && _lalaPollTimer && typeof lalaPullNow==='function') lalaPullNow(); }catch(e){}   /* v804。v1098：ほかの道で離れて動いたままなら止める（LaLa を開くときは始め直して、すぐ取り直す）・LaLa から LaLa を押したら始め直さずに 1 回取り直す */
   // 全店: シフト作成(shift_admin)は既定を翌週に。離れたら今週に戻す（スタッフ閲覧側は今週基準を保つ）。
+  try { if (page==='inventory' && curPage!=='inventory') { _invYm = null; } } catch(e){}   /* v1260：棚卸しを新しく開いたら、決まりの月（かこの端末の下書きの続き）から */
   try { if (page==='shift_admin' && curPage!=='shift_admin') { _shiftWeekOff = 1; } else if (page!=='shift_admin' && curPage==='shift_admin') { _shiftWeekOff = 0; } } catch(e){}
   /* v897: 割引カードから離れたら秒時計を止める（setInterval の残留防止） */
   try{ if(curPage==='discount' && page!=='discount' && typeof stopCardClock==='function') stopCardClock(); }catch(e){}
@@ -25066,6 +25072,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   try{ if(((curPage==='lala' && page!=='lala') || (_lalaPollTimer && !(curPage==='lala' && page==='lala'))) && typeof lalaRealtimeStop==='function') lalaRealtimeStop();
        else if(curPage==='lala' && page==='lala' && _lalaPollTimer && typeof lalaPullNow==='function') lalaPullNow(); }catch(e){}   /* v804。v1098：ほかの道で離れて動いたままなら止める（LaLa を開くときは始め直して、すぐ取り直す）・LaLa から LaLa を押したら始め直さずに 1 回取り直す */
   // 全店: シフト作成(shift_admin)は既定を翌週に。離れたら今週に戻す（スタッフ閲覧側は今週基準を保つ）。
+  try { if (page==='inventory' && curPage!=='inventory') { _invYm = null; } } catch(e){}   /* v1260：棚卸しを新しく開いたら、決まりの月（かこの端末の下書きの続き）から */
   try { if (page==='shift_admin' && curPage!=='shift_admin') { _shiftWeekOff = 1; } else if (page!=='shift_admin' && curPage==='shift_admin') { _shiftWeekOff = 0; } } catch(e){}
   /* v897: 割引カードから離れたら秒時計を止める（setInterval の残留防止） */
   try{ if(curPage==='discount' && page!=='discount' && typeof stopCardClock==='function') stopCardClock(); }catch(e){}
@@ -46843,9 +46850,104 @@ function importMarujuuIngredients(){
 /* ===== 棚卸の月別管理 =====
    カウント・表紙は inv_count_<店>_<YYYY-MM> / inv_top_<店>_<YYYY-MM> に月別保存。
    確定スナップショットは inv_hist（ym付き）。過去確定月は「修正」から再入力→再確定（修正履歴つき）。 */
-var invMonthOffset = 0;
-function invYm(){ return ymFromOffset(invMonthOffset); }
-function invNavMonth(d){ invMonthOffset += d; if(invMonthOffset>0) invMonthOffset=0; window._invEditYm=null; renderPage('inventory'); }
+/* ============================================================
+   v1260（UI案113・Moto さん 12/7 12:48 HST「棚卸しの対象月を正しく開き、各月25日から入力できるようにする」）
+   【前】invMonthOffset（今月からずらした月数）だけを持ち、invYm() がそのたびに「端末の時計の今月＋ずらした月数」を計算していた
+     （ymFromOffset：端末の時計で、ハワイ時間でもない）。入力・自動保存・確定も押したときに計算し直すので、
+     1/1 に開くと 1 月分が開き、12/31 に開いた 12 月分も 0:00 を過ぎた入力から 1 月分に入った。入力できる日の決まりは無かった。
+   【この版】
+   ・開いた月を「その月」として持つ（_invYm）。時計から計算し直さない。入力欄・ボタンにもその月を埋め、保存はその月へ。
+   ・新しく開いたとき：ハワイ時間の 1〜24 日は前月分、25 日〜末日は当月分（invDefaultYm）。
+     20 日からは、この端末でその店の未確定の下書きに入力していた月があれば、その月を続ける（invResumeYm）。
+     毎月 1〜19 日は、下書きがあっても別の月を開かない（決まりの月だけ・帯の「続ける」も出さない。UI案113 の 4・Moto さん 12/7）。
+   ・新しく開く：棚卸しの画面に入り直したとき・店を変えたとき（同じ画面の中で選んだ月はそのまま）。
+   ・棚卸 Excel 出力の初めの月は今のまま（ハワイ時間の今月・UI案113 の 5＝B）。
+   ・入力開始：その月の 25 日 0:00（ハワイ時間）。それより前はロック（invLockState）。GM が店 × 月で前倒しできる（CEO もできない）
+     （inv_unlock・書くのは関数 secure-state の inv_unlock だけ。だれ・いつはサーバーが書く）。
+   ・書く関数（数量・冷凍/冷蔵・表紙・仕入価格・確定）の中でも、月とロックを確かめてから書く（invWriteYm）。
+   ・前月の未確定分は今の権限で入力・確定できる。確定済みは今の「修正」のまま（修正中はロックで止めない）。
+============================================================ */
+var INV_START_DAY = 25;
+var INV_UNLOCK_ROLES = ['gm'];   /* UI案113 の 1＝A（Moto さん 12/7 13:34 HST・GM だけ。CEO もできない）。関数 secure-state の INV_UNLOCK_ROLES と同じ */
+var INV_RESUME_FROM_DAY = 20;          /* UI案113 の 4（Moto さん 12/7 13:34 HST・確かめの答え 13:4x HST「毎月1〜19日」）：毎月 1〜19 日は、下書きがあっても別の月を開かない（決まりの月だけ）。20 日からは下書きの続きを開く */
+function invDraftDay(today){ return parseInt(_invDay(today).slice(8,10),10) >= INV_RESUME_FROM_DAY; }
+var INV_SEL_KEY = 'fgo_inv_sel_v1';    /* この端末でその店に最後に入力した月。同期しない（inv_ で始めない・LS_LOCAL_ONLY） */
+var _invYm = null;                     /* 画面で開いている月（'YYYY-MM'。null＝まだ開いていない） */
+var _invYmStore = null;                /* _invYm を決めた店 */
+var _invYmWhy = '';                    /* 'default'（決まりの月）・'resume'（この端末の下書きの続き）・'nav'（選んだ） */
+function invIsYm(ym){ return typeof ym==='string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(ym); }
+function _invDay(today){ return (typeof today==='string' && /^\d{4}-\d{2}-\d{2}$/.test(today)) ? today : bizToday(); }
+function invDefaultYm(today){ var d=_invDay(today); return (parseInt(d.slice(8,10),10) >= INV_START_DAY) ? d.slice(0,7) : ymShift(d.slice(0,7), -1); }
+function invStartDate(ym){ return ym + '-' + INV_START_DAY; }
+function invUnlockMap(){ var m=ls('inv_unlock', null); return (m && typeof m==='object' && !Array.isArray(m)) ? m : {}; }
+function invUnlockRec(storeId, ym){ var r=invUnlockMap()[String(storeId)+'|'+ym]; return (r && typeof r==='object' && !r._deleted && r.on===true) ? r : null; }
+function invDaysBetween(a, b){ var x=Date.UTC(+a.slice(0,4), +a.slice(5,7)-1, +a.slice(8,10)), y=Date.UTC(+b.slice(0,4), +b.slice(5,7)-1, +b.slice(8,10)); return Math.round((y-x)/86400000); }
+function invLockState(storeId, ym, today){
+  var d=_invDay(today), start=invStartDate(ym);
+  if (d >= start) return { locked:false, start:start, by:'date' };
+  var u=invUnlockRec(storeId, ym);
+  if (u) return { locked:false, start:start, by:'gm', rec:u };
+  return { locked:true, start:start, days:invDaysBetween(d, start) };
+}
+/* この端末の印は kv_seen_v1 と同じ置き方（IndexedDB が上・送らない・受け取らない）。localStorage が一杯のときの片づけで消えない */
+function invSelGet(){ try{ var o=JSON.parse(_lsStoreGet(INV_SEL_KEY)||'null'); return (o && typeof o==='object' && !Array.isArray(o)) ? o : {}; }catch(e){ return {}; } }
+function invSelNote(storeId, ym){ try{ var o=invSelGet(); o[String(storeId)]={ ym:ym, at:Date.now() }; _lsWriteVerified(INV_SEL_KEY, JSON.stringify(o)); }catch(e){} }
+function invHasDraft(storeId, ym){ return !invSnapForYm(storeId, ym) && Object.keys(getInvCounts(storeId, ym)).length > 0; }
+function invResumeYm(storeId){
+  var r=invSelGet()[String(storeId)];
+  if (!invDraftDay()) return null;   /* 1〜19 日は決まりの月だけ */
+  if (!r || !invIsYm(r.ym) || !(Date.now()-(Number(r.at)||0) < 45*86400000)) return null;
+  if (r.ym === invDefaultYm() || r.ym > bizYm()) return null;
+  if (!invHasDraft(storeId, r.ym) || invLockState(storeId, r.ym).locked) return null;
+  return r.ym;
+}
+function invYm(){ if (!invIsYm(_invYm)) { _invYm=invDefaultYm(); _invYmWhy='default'; } return _invYm; }
+/* 新しく開いたとき（この画面で月がまだ決まっていない）だけ、決まりの月か下書きの続きを開く */
+function invOpenYm(storeId){
+  if (invIsYm(_invYm)) return _invYm;
+  var r=invResumeYm(storeId);
+  if (r) { _invYm=r; _invYmWhy='resume'; } else { _invYm=invDefaultYm(); _invYmWhy='default'; }
+  return _invYm;
+}
+function invSetYm(ym){ if(!invIsYm(ym)) return; if (ym > bizYm()) ym=bizYm(); _invYm=ym; _invYmWhy='nav'; window._invEditYm=null; renderPage('inventory'); }
+function invNavMonth(d){ invSetYm(ymShift(invYm(), d)); }
+/* 開いている月のロックの状態が変わったら（25 日 0:00・別の端末の前倒し／元に戻す）描き直す。入力中の欄・確かめの画面があるときは待つ */
+var _invLockTimer = null;
+function invLockNow(sid, ym){ var l=invLockState(sid, ym); return l.locked?'locked':(l.by==='gm'?'early':'open'); }
+function invLockCheck(){
+  if (curPage!=='inventory') return false;
+  var b=document.getElementById('inv-month-band'); if (!b) return false;
+  var sid=b.getAttribute('data-store'), ym=b.getAttribute('data-ym'), was=b.getAttribute('data-lock');
+  if (!sid || !invIsYm(ym) || was==='done' || invLockNow(sid, ym)===was) return false;
+  var a=document.activeElement, mc=document.getElementById('main-content');
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && mc && mc.contains(a)) return false;
+  if (document.getElementById('inv-ul-go')) return false;
+  renderPage('inventory'); return true;
+}
+function invLockWatch(){
+  if (_invLockTimer) return;
+  _invLockTimer = setInterval(function(){
+    try{ if (curPage!=='inventory') { clearInterval(_invLockTimer); _invLockTimer=null; return; } invLockCheck(); }catch(e){}
+  }, 20000);
+}
+function invMonthsFromNow(ym){ var a=bizYm(), b=invIsYm(ym)?ym:invYm(); return (parseInt(b.slice(0,4),10)-parseInt(a.slice(0,4),10))*12 + (parseInt(b.slice(5,7),10)-parseInt(a.slice(5,7),10)); }
+function invYmLabel(ym){ var p=String(ym||'').split('-'); return (typeof curLang!=='undefined' && curLang==='en') ? (parseInt(p[1],10)+'/'+parseInt(p[0],10)) : (parseInt(p[0],10)+'年'+parseInt(p[1],10)+'月'); }
+function invYmShort(ym){ var p=String(ym||'').split('-'); return (typeof curLang!=='undefined' && curLang==='en') ? (parseInt(p[1],10)+'/'+parseInt(p[0],10)) : (parseInt(p[1],10)+'月分'); }
+function invDateLabel(ymd){ var p=String(ymd||'').split('-'); var dow=['日','月','火','水','木','金','土'][new Date(Date.UTC(+p[0], +p[1]-1, +p[2])).getUTCDay()]; return (typeof curLang!=='undefined' && curLang==='en') ? (parseInt(p[1],10)+'/'+parseInt(p[2],10)) : (parseInt(p[1],10)+'月'+parseInt(p[2],10)+'日（'+dow+'）'); }
+/* 書いてよいか：ロック中は書かない。確定済みの修正中（修正ボタン）は今の決まりのまま */
+function invCanWrite(storeId, ym){
+  if (!invIsYm(ym)) return false;
+  if (!invLockState(storeId, ym).locked) return true;
+  return window._invEditYm === ym && !!invSnapForYm(storeId, ym);
+}
+/* 書く関数の入口：入力欄・ボタンに埋めた月（無ければ画面の月）。書けない月なら null（書かずに「保存していません」） */
+function invWriteYm(storeId, ym){
+  var y=invIsYm(ym) ? ym : invYm();
+  if (!invCanWrite(storeId, y)) { invAutosaveShow('locked', y); return null; }
+  return y;
+}
+/* 前倒しできる人（画面のボタン。決めるのはサーバー） */
+function invCanUnlock(){ try{ if (typeof curStoreLogin!=='undefined' && curStoreLogin) return false; var r=(typeof curRealRole!=='undefined' && curRealRole) || curRole; return INV_UNLOCK_ROLES.indexOf(String(r||''))>=0; }catch(e){ return false; } }
 function invSnapForYm(storeId, ym){
   var h=ls('inv_hist_'+storeId,[])||[];
   for(var k=h.length-1;k>=0;k--){
@@ -46894,23 +46996,26 @@ function getInvTop(storeId, ym){
   Object.keys(raw).forEach(function(k){ if(k!=='_at') out[k]=raw[k]; });
   return out;
 }
-function setInvTop(storeId, field, val){
-  var _ym=invYm();
+function setInvTop(storeId, field, val, ym){
+  var _ym=invWriteYm(storeId, ym); if(!_ym) return;   /* v1260：入力欄の月へ。ロック中は書かない */
   var o=getInvTopRaw(storeId,_ym); var v=parseFloat(val);
   /* こちらは元から delete せず '' を入れる作りなので、印は要らない。時刻だけ足す。 */
   o[field]=(val===''||isNaN(v))?'':v;
   if(!o._at || typeof o._at!=='object') o._at={};
   o._at[field]=Date.now();
   var _pv=invPvBlocks(); lsSet('inv_top_'+storeId+'_'+_ym, o); if(invPvBlocks()!==_pv){ invAutosaveShow(false); return; }   /* v1194：見るだけで止めたら、保存していない入力から原価率を出さない */
-  var t=invComputeTotals(storeId), prev=invPrevStockYm(storeId,_ym);
+  var t=invComputeTotals(storeId, _ym), prev=invPrevStockYm(storeId,_ym);
   var purchase=parseFloat(o.purchase)||0;
   var moves=(typeof invMovesFor==='function')?invMovesFor(storeId,_ym).net:(parseFloat(o.moves)||0);  /* v618 */
   var _ev=(typeof monthEventSalesYm==='function') ? monthEventSalesYm(storeId, _ym) : {sales:0, count:0};   /* v1041: 表紙と同じ（イベント出店も足す） */
-  var sales=(o.sales!=null&&o.sales!=='')?parseFloat(o.sales):Math.round(((monthStats(storeId, invMonthOffset)||{}).sales||0)+(_ev.sales||0));
+  var sales=(o.sales!=null&&o.sales!=='')?parseFloat(o.sales):Math.round(((monthSalesOfYm(storeId, _ym)||{}).sales||0)+(_ev.sales||0));   /* v1260：その月の実績（前は今月からのずれ） */
   var cogs=prev+purchase+moves-t.grand; var rate=sales>0?(cogs/sales*100):null;
-  var rc=document.getElementById('inv-costrate'); if(rc) rc.textContent=(rate!=null?rate.toFixed(1)+'%':'—');
-  var cg=document.getElementById('inv-cogs'); if(cg) cg.textContent=invFmtMoney(cogs);
-  invAutosaveShow(true);
+  if(_ym===invYm()){
+    var rc=document.getElementById('inv-costrate'); if(rc) rc.textContent=(rate!=null?rate.toFixed(1)+'%':'—');
+    var cg=document.getElementById('inv-cogs'); if(cg) cg.textContent=invFmtMoney(cogs);
+  }
+  invSelNote(storeId, _ym);
+  invAutosaveShow(true, _ym);
 }
 function invPrevStock(storeId){
   var ym=curYm();
@@ -46936,12 +47041,13 @@ function invLastConfirmedGrand(storeId){
   var h=ls('inv_hist_'+storeId,[])||[]; if(!h.length) return 0;
   var last=h[h.length-1]; return last.grand!=null?last.grand:((last.lines||[]).reduce(function(a,l){return a+(l.value||0);},0));
 }
-function invComputeMatrix(storeId){
-  var ings=getIngredients(), codes=getStoreIngredients(storeId), counts=getInvCounts(storeId);
+function invComputeMatrix(storeId, ym){   /* v1260 */
+  ym=invIsYm(ym)?ym:invYm();
+  var ings=getIngredients(), codes=getStoreIngredients(storeId), counts=getInvCounts(storeId, ym);
   var vmap={}, totals={food:0,liquor:0,beverage:0,supply:0,total:0};
   _invVendorList(storeId).forEach(function(v){ vmap[v]={food:0,liquor:0,beverage:0,supply:0,total:0}; });
   codes.forEach(function(code){ var i=ings.find(function(x){return x.code===code;}); if(!i) return; var cnt=counts[code]; if(cnt==null) return;
-    var val=cnt*invUnitValue(i,storeId), v=i.vendor||'未設定', cls=storeIngredientClass(i,storeId);
+    var val=cnt*invUnitValue(i,storeId,ym), v=i.vendor||'未設定', cls=storeIngredientClass(i,storeId);
     if(!vmap[v]) vmap[v]={food:0,liquor:0,beverage:0,supply:0,total:0};
     vmap[v][cls]=(vmap[v][cls]||0)+val; vmap[v].total+=val; totals[cls]=(totals[cls]||0)+val; totals.total+=val;
   });
@@ -47011,16 +47117,16 @@ function openInvTransferDetail(storeId, ym){
 }
 function renderInvToppageInner(storeId){
   var _ym=invYm();
-  var t=invComputeTotals(storeId), top=getInvTop(storeId,_ym);
+  var t=invComputeTotals(storeId, _ym), top=getInvTop(storeId,_ym);
   var prev=invPrevStockYm(storeId,_ym), cur=t.grand;
   var purchase=parseFloat(top.purchase)||0;
   var _mv=invMovesFor(storeId,_ym), moves=_mv.net;      /* v618: 食材移動の記録から自動反映 */
   var _ev=(typeof monthEventSalesYm==='function') ? monthEventSalesYm(storeId, _ym) : {sales:0, count:0};   /* v1041: 原価率の売上にイベント出店も足す */
-  var sales=(top.sales!=null&&top.sales!=='')?parseFloat(top.sales):Math.round(((monthStats(storeId, invMonthOffset)||{}).sales||0)+(_ev.sales||0));
+  var sales=(top.sales!=null&&top.sales!=='')?parseFloat(top.sales):Math.round(((monthSalesOfYm(storeId, _ym)||{}).sales||0)+(_ev.sales||0));   /* v1260：その月の実績 */
   var cogs=prev+purchase+moves-cur, rate=sales>0?(cogs/sales*100):null;
-  var m=invComputeMatrix(storeId);
+  var m=invComputeMatrix(storeId, _ym);
   function box(label,inner,sub){ return '<div style="background:var(--surface2);border-radius:10px;padding:9px 10px"><div style="font-size:10px;color:var(--muted)">'+label+'</div>'+inner+(sub?'<div style="font-size:9px;color:var(--muted)">'+sub+'</div>':'')+'</div>'; }
-  function moneyInput(field,val){ return '<input type="number" inputmode="decimal" step="0.01" inputmode="decimal" value="'+(val!==''&&val!=null?val:'')+'" oninput="setInvTop(\''+storeId+'\',\''+field+'\',this.value)" style="width:100%;border:none;background:transparent;font-size:16px;font-weight:800;color:var(--tm);padding:0" placeholder="0">'; }
+  function moneyInput(field,val){ return '<input type="number" inputmode="decimal" step="0.01" inputmode="decimal" value="'+(val!==''&&val!=null?val:'')+'" oninput="setInvTop(\''+storeId+'\',\''+field+'\',this.value,\''+_ym+'\')" style="width:100%;border:none;background:transparent;font-size:16px;font-weight:800;color:var(--tm);padding:0" placeholder="0">'; }
   var h='<div class="card"><div class="card-title"><i class="ti ti-clipboard-data" style="color:var(--accent)"></i>表紙（棚卸サマリー）</div>';
   h+='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px">';
   h+= box('前月の棚', '<div style="font-size:16px;font-weight:800">'+invFmtMoney(prev)+'</div>','自動（前回確定）');
@@ -47106,9 +47212,9 @@ function getInvCounts(storeId, ym){
 }
 /* ★v1001: 内訳ひとつ分を保存する。★setInvCount とは別の関数。
    （setInvCount は verify_v917 が中身を見ているので触らない） */
-function setInvSplit(storeId, code, part, val){
+function setInvSplit(storeId, code, part, val, ym){
   if(part!=='f' && part!=='r') return;
-  var _ym=invYm();
+  var _ym=invWriteYm(storeId, ym); if(!_ym) return;   /* v1260 */
   var c=getInvCountsRaw(storeId,_ym); var v=parseFloat(val);
   var key=code+':'+part;
   /* ★v917 と同じ扱い。delete すると他端末の古い控えから復活する。 */
@@ -47120,12 +47226,12 @@ function setInvSplit(storeId, code, part, val){
      ★内訳を全部消したときに古い数が復活してしまう。 */
   if(c[code]!==null && c[code]!==undefined){ c[code]=null; c._at[code]=Date.now(); }
   var _pv=invPvBlocks(); lsSet('inv_count_'+storeId+'_'+_ym, c); if(invPvBlocks()!==_pv){ invAutosaveShow(false); return; }
-  invRefreshInputSection(storeId);
-  var tp=document.getElementById('inv-toppage'); if(tp) tp.innerHTML=renderInvToppageInner(storeId);
-  invAutosaveShow(true);
+  invSelNote(storeId, _ym);
+  if(_ym===invYm()){ invRefreshInputSection(storeId); var tp=document.getElementById('inv-toppage'); if(tp) tp.innerHTML=renderInvToppageInner(storeId); }
+  invAutosaveShow(true, _ym);
 }
-function setInvCount(storeId, code, val){
-  var _ym=invYm();
+function setInvCount(storeId, code, val, ym){
+  var _ym=invWriteYm(storeId, ym); if(!_ym) return;   /* v1260：入力欄の月へ。ロック中は書かない */
   var c=getInvCountsRaw(storeId,_ym); var v=parseFloat(val);
   /* v917: delete すると、他端末の古い控えから復活してしまう。
      消したことを印(null)として残し、_at で「いつ消したか」を伝える。 */
@@ -47133,18 +47239,21 @@ function setInvCount(storeId, code, val){
   if(!c._at || typeof c._at!=='object') c._at={};
   c._at[code]=Date.now();
   var _pv=invPvBlocks(); lsSet('inv_count_'+storeId+'_'+_ym, c); if(invPvBlocks()!==_pv){ invAutosaveShow(false); return; }
-  invRefreshInputSection(storeId);
-  var tp=document.getElementById('inv-toppage'); if(tp) tp.innerHTML=renderInvToppageInner(storeId);
-  invAutosaveShow(true);
+  invSelNote(storeId, _ym);
+  if(_ym===invYm()){ invRefreshInputSection(storeId); var tp=document.getElementById('inv-toppage'); if(tp) tp.innerHTML=renderInvToppageInner(storeId); }
+  invAutosaveShow(true, _ym);
 }
 /* v1194（PR #197 の Codex（17509ee）の P3）：見るだけの画面（FUNERGY_PV）で保存を止めたのに、棚卸しの上に「自動保存 HH:MM」と出ていた。
    lsSet の答え（false）だけでは「端末に書けなかったが送った」場合と見分けられないので、見るだけで止めた回数（FUNERGY_PV.blocked）で見る。
    書くところは lsSet('inv_count_'+storeId+'_'+_ym, c) のまま（verify_v917 が setInvCount の中身を見ている） */
 function invPvBlocks(){ try{ var pv=window.FUNERGY_PV; return (pv && typeof pv.blocked==='function') ? pv.blocked() : 0; }catch(e){ return 0; } }
-function invAutosaveShow(saved){
+function invAutosaveShow(saved, ym){
   var st=document.getElementById('inv-autosave'); if(!st) return;
   if(saved===false){ st.innerHTML='<i class="ti ti-eye"></i> '+t('見るだけ（保存しませんでした）','View only (not saved)'); return; }
-  st.innerHTML='<i class="ti ti-device-floppy"></i> '+t('自動保存','Auto-saved')+' '+new Date().toLocaleTimeString('ja',{hour:'2-digit',minute:'2-digit'});
+  var _y=(typeof invIsYm==='function' && invIsYm(ym)) ? ym : (typeof invYm==='function' ? invYm() : '');
+  /* v1260：ロック中（入力開始前）の月には書かない */
+  if(saved==='locked'){ st.innerHTML='<i class="ti ti-lock"></i> '+t('保存していません（'+invYmShort(_y)+'は入力開始前）','Not saved ('+invYmShort(_y)+' is not open yet)'); return; }
+  st.innerHTML='<i class="ti ti-device-floppy"></i> '+t('自動保存','Auto-saved')+' '+(_y?invYmShort(_y)+' ':'')+new Date().toLocaleTimeString('ja',{hour:'2-digit',minute:'2-digit'});
 }
 /* ============================================================
    v783: 棚卸の仕入価格を手入力できるようにする（当月のみ・Totoya3店）
@@ -47172,8 +47281,10 @@ function invPriceOf(storeId, code, ym){
 /* 編集できるのは Totoya3店の「当月」だけ。
    読み出し(invBasePrice)は店舗で絞っていない。他店へ広げるときはここだけを緩めればよく、
    保存済みの手入力が黙って無視される状態を作らないため。 */
-function invPriceEditable(storeId){
-  return (typeof isTotoyaStore==='function' && isTotoyaStore(storeId)) && invMonthOffset===0;
+function invPriceEditable(storeId, ym){
+  /* v1260（UI案113 の 6 の A）：前は「今月（invMonthOffset 0）」だけ。今は入力できる対象月（決まりの月か今月・ロックが外れている）だけ */
+  var y=invIsYm(ym) ? ym : invYm();
+  return (typeof isTotoyaStore==='function' && isTotoyaStore(storeId)) && (y===invDefaultYm() || y===bizYm()) && invCanWrite(storeId, y);
 }
 /* 仕入価格（内容量で割る前）。手入力があればそれが勝つ。 */
 function invBasePrice(i, storeId, ym){
@@ -47183,33 +47294,37 @@ function invBasePrice(i, storeId, ym){
   var sp = i.storePrices && i.storePrices[storeId];
   return (sp && sp.price!=null) ? (Number(sp.price)||0) : (Number(i.price)||0);
 }
-function setInvPrice(storeId, code, val){
-  if(!invPriceEditable(storeId)){ if(typeof showToast==='function') showToast('仕入価格は当月のみ編集できます','warning'); return; }
-  var _ym=invYm(), key='inv_price_'+storeId+'_'+_ym;
+function setInvPrice(storeId, code, val, ym){
+  var _ym=invWriteYm(storeId, ym); if(!_ym) return;   /* v1260 */
+  if(!invPriceEditable(storeId, _ym)){ if(typeof showToast==='function') showToast('仕入価格は入力できる対象月だけ編集できます','warning'); return; }
+  var key='inv_price_'+storeId+'_'+_ym;
   var m=ls(key,null)||{}, s=String(val==null?'':val).trim(), v=parseFloat(s);
   if(s===''||isNaN(v)||v<0) m[code]={p:null,_at:Date.now()};
   else m[code]={p:v,_at:Date.now(),by:((ROLE_CONFIG[curRole]||{}).name||'')};
   var _pv=invPvBlocks(); lsSet(key, m); if(invPvBlocks()!==_pv){ invAutosaveShow(false); return; }
-  _invPriceRowSync(storeId, code);
+  _invPriceRowSync(storeId, code, _ym);
 }
-function invResetPrice(storeId, code){
-  if(!invPriceEditable(storeId)) return;
-  var _ym=invYm(), key='inv_price_'+storeId+'_'+_ym, m=ls(key,null)||{};
+function invResetPrice(storeId, code, ym){
+  var _ym=invWriteYm(storeId, ym); if(!_ym) return;   /* v1260 */
+  if(!invPriceEditable(storeId, _ym)) return;
+  var key='inv_price_'+storeId+'_'+_ym, m=ls(key,null)||{};
   m[code]={p:null,_at:Date.now()};
   var _pv=invPvBlocks(); lsSet(key, m); if(invPvBlocks()!==_pv){ invAutosaveShow(false); return; }   /* v1194：止めたら価格の欄を戻さない（保存は手入力のまま） */
   var i=getIngredients().find(function(x){return x.code===code;});
   var inp=document.getElementById('inv-price-'+code);
-  if(inp&&i) inp.value=invBasePrice(i,storeId,_ym);
-  _invPriceRowSync(storeId, code);
+  if(inp&&i&&_ym===invYm()) inp.value=invBasePrice(i,storeId,_ym);
+  _invPriceRowSync(storeId, code, _ym);
 }
 /* 価格を変えた行まわりだけを描き直す。全体を renderPage すると
    長い一覧でスクロール位置が飛ぶため、DOMを直接触る。 */
-function _invPriceRowSync(storeId, code){
+function _invPriceRowSync(storeId, code, ym){
+  if(invIsYm(ym) && ym!==invYm()){ invAutosaveShow(true, ym); return; }   /* v1260：画面の月でない（古い入力欄）は描き直さない */
   var tag=document.getElementById('inv-ptag-'+code);
   if(tag){ var i=getIngredients().find(function(x){return x.code===code;}); if(i) tag.innerHTML=_invPriceTagHtml(i, storeId); }
   if(typeof invRefreshInputSection==='function') invRefreshInputSection(storeId);
   var tp=document.getElementById('inv-toppage'); if(tp) tp.innerHTML=renderInvToppageInner(storeId);
-  invAutosaveShow(true);
+  if(invIsYm(ym)) invSelNote(storeId, ym);
+  invAutosaveShow(true, ym);
 }
 /* 価格欄の下の小さな注記。手入力なら印と「戻す」、内容量があれば割り算後の単価も出す。 */
 function _invPriceTagHtml(i, storeId, ym){
@@ -47218,7 +47333,7 @@ function _invPriceTagHtml(i, storeId, ym){
   var manual = invPriceOf(storeId, i.code, ym)!=null;
   var u = escapeHtml(i.unit||'');
   var h = manual
-    ? '<span style="color:var(--yellow)"><i class="ti ti-pencil"></i> 手入力</span> <a href="javascript:void(0)" onclick="invResetPrice(\'' + storeId + '\',' + i.code + ')" style="color:var(--muted);text-decoration:underline">戻す</a>'
+    ? '<span style="color:var(--yellow)"><i class="ti ti-pencil"></i> 手入力</span> <a href="javascript:void(0)" onclick="invResetPrice(\'' + storeId + '\',' + i.code + ',\'' + (invIsYm(ym)?ym:invYm()) + '\')" style="color:var(--muted);text-decoration:underline">戻す</a>'
     : (u ? '/'+u : '&nbsp;');
   if(i.extId){   /* v1038: 元データの品目（LaLa）。上に棚卸の単価があるので、ここは購入単位の値段（1ケース $134.00 など） */
     if(Number(i.qty)>0 && Number(i.qty)!==1) h += '<div>1'+escapeHtml(i.orderUnit||'')+' $'+invBasePrice(i, storeId, ym).toFixed(2)+'</div>';
@@ -47230,13 +47345,14 @@ function invUnitValue(i, storeId, ym){
   var price = invBasePrice(i, storeId, ym);
   return (i.qty && i.qty>0) ? price/i.qty : price;
 }
-function invComputeTotals(storeId){
-  var ings=getIngredients(), codes=getStoreIngredients(storeId), counts=getInvCounts(storeId);
+function invComputeTotals(storeId, ym){   /* v1260：ym（無ければ画面の月） */
+  ym=invIsYm(ym)?ym:invYm();
+  var ings=getIngredients(), codes=getStoreIngredients(storeId), counts=getInvCounts(storeId, ym);
   var perItem={}, perVendor={}, perClass={food:0,liquor:0,beverage:0,supply:0}, grand=0;
   codes.forEach(function(code){
     var i=ings.find(function(x){return x.code===code;}); if(!i) return;
     var cnt=counts[code]; if(cnt==null) return;
-    var val=cnt*invUnitValue(i,storeId);
+    var val=cnt*invUnitValue(i,storeId,ym);
     perItem[code]=val;
     var v=i.vendor||'未設定'; perVendor[v]=(perVendor[v]||0)+val;
     var cls=storeIngredientClass(i,storeId); perClass[cls]=(perClass[cls]||0)+val;
@@ -47269,58 +47385,97 @@ function invRecalcTotals(storeId){
      ・入力できる状態か（未確定／確定済み／修正中）を同じ帯に出す
      ・今月以外を開いているときは色を変えて、戻る導線を近くに置く
    【表示のみ】棚卸データにも確定状態にも一切書き込まない。 */
-function _invMonthRel(off){
-  off = Number(off)||0;
-  if(off===0)  return {label:'当月',   warn:false};
-  if(off===-1) return {label:'先月',   warn:true};
-  if(off<-1)   return {label:(-off)+'ヶ月前', warn:true};
-  return {label:(off)+'ヶ月後', warn:true};
+/* v1260：今月からのずれではなく、開いている月（ym）で決める。warn＝いま入力する月（invDefaultYm）でない */
+function _invMonthRel(ym){
+  var y=invIsYm(ym)?ym:invYm(), off=invMonthsFromNow(y), en=(typeof curLang!=='undefined' && curLang==='en');
+  var label;
+  if(off===0) label=en?'This month':'当月分';
+  else if(off===-1) label=(y===invDefaultYm()) ? (en?'Last month (month-end count)':'前月分（月末の棚卸し）') : (en?'Last month':'前月分');
+  else if(off<-1) label=en?((-off)+' months ago'):((-off)+'か月前');
+  else label=en?('in '+off+' months'):(off+'か月後');
+  return { label:label, warn:(y!==invDefaultYm()) };
 }
-function renderInvMonthBanner(storeId, ym, snap, editing, mLabel, hasCounts){
-  var rel=_invMonthRel(typeof invMonthOffset!=='undefined'?invMonthOffset:0);
+function renderInvMonthBanner(storeId, ym, snap, editing, mLabel, hasCounts, lock){
+  var rel=_invMonthRel(ym);
   var en=(typeof curLang!=='undefined' && curLang==='en');
+  var L=lock||invLockState(storeId, ym);
+  var locked=L.locked && !snap;
+  var early=(!snap && !L.locked && L.by==='gm');
   /* 状態は「いま何ができるか」で分ける。色は状態、太字は月。 */
   var state, stCol, stIcon;
   if(editing){        state=en?'Editing (finalized)':'確定済みを修正中'; stCol='var(--yellow)'; stIcon='ti-pencil'; }
   else if(snap){      state=en?'Finalized':'確定済み';                   stCol='var(--green)';  stIcon='ti-lock'; }
+  else if(locked){    state=en?'Not open yet':'入力開始前';              stCol='var(--muted)';  stIcon='ti-lock'; }
+  else if(early){     state=en?'Opened early by GM':'前倒しで入力できます'; stCol='#2563eb';      stIcon='ti-lock-open'; }
   else if(hasCounts){ state=en?'In progress':'入力中（未確定）';           stCol='var(--accent)'; stIcon='ti-edit'; }
   else {              state=en?'Not entered':'未入力';                    stCol='var(--muted)';  stIcon='ti-circle'; }
-  /* 当月以外は帯の色を変える。ここが取り違えの入口なので目立たせる */
-  var edge = rel.warn ? 'var(--yellow)' : stCol;
+  var edge = locked ? 'var(--muted)' : (early ? '#2563eb' : (rel.warn ? 'var(--yellow)' : stCol));
+  var startTxt = invDateLabel(L.start)+' 0:00'+(en?' (Hawaii time)':'（ハワイ時間）');
+  var rule = locked ? (en?('Opens '+startTxt+'.'):(startTxt+'から入力できます。'))
+    : (early ? (en?('Normally from '+invDateLabel(L.start)+'. GM opened this store’s '+invYmShort(ym)+' only.'):('通常は '+invDateLabel(L.start)+' から。GM が この店の '+invYmShort(ym)+'だけ開いています。'))
+    : (en?('From the 25th of each month. Opening on the 1st–24th shows last month.'):('毎月25日から入力できます。1〜24日に開くと前月分、25日からは当月分が開きます。')));
 
-  var h='<div class="card" style="padding:0;overflow:hidden;margin-bottom:10px;border:1.5px solid '+edge+'">';
+  var h='<div class="card" id="inv-month-band" data-store="'+escapeHtml(String(storeId))+'" data-ym="'+escapeHtml(ym)+'" data-lock="'+(snap?'done':(locked?'locked':(early?'early':'open')))+'" style="padding:0;overflow:hidden;margin-bottom:10px;border:1.5px solid '+edge+'">';
   h+='<div style="display:flex;align-items:stretch">';
-  /* 左：前の月へ */
-  h+='<button onclick="invNavMonth(-1)" aria-label="前の月" '
+  h+='<button onclick="invNavMonth(-1)" aria-label="'+(en?'Previous month':'前の月')+'" '
     +'style="flex:0 0 44px;border:0;border-right:1px solid var(--border);background:transparent;color:var(--tm);cursor:pointer;font-size:17px">'
     +'<i class="ti ti-chevron-left"></i></button>';
-  /* 中央：対象月を主役に */
   h+='<div style="flex:1;min-width:0;text-align:center;padding:9px 6px">'
     +'<div style="font-size:10px;color:var(--muted);letter-spacing:.04em">'
     +(en?'INVENTORY FOR':'この画面で入力・表示しているのは')+'</div>'
-    +'<div style="font-size:21px;font-weight:800;line-height:1.25;color:'+edge+'">'+escapeHtml(mLabel)
-    +'<span style="font-size:12px;font-weight:700;color:var(--muted);margin-left:6px">'+escapeHtml(rel.label)+'</span></div>'
-    +'<div style="font-size:11px;font-weight:700;color:'+stCol+';margin-top:2px">'
+    +'<div style="font-size:21px;font-weight:800;line-height:1.25;color:'+edge+'">'+escapeHtml(mLabel)+(en?'':'分')
+    +'<span style="font-size:12px;font-weight:700;color:var(--muted);margin-left:6px;display:inline-block;white-space:nowrap">'+escapeHtml(rel.label)+'</span></div>'
+    +'<div id="inv-lock-state" style="font-size:11.5px;font-weight:700;color:'+stCol+';margin-top:2px">'
     +'<i class="ti '+stIcon+'" style="font-size:11px"></i> '+escapeHtml(state)+'</div>'
+    +'<div style="font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.5">'+escapeHtml(rule)+'</div>'
     +'</div>';
-  /* 右：次の月へ */
-  var atNow=(typeof invMonthOffset==='undefined')||invMonthOffset>=0;
-  h+='<button onclick="invNavMonth(1)" aria-label="次の月" '+(atNow?'disabled':'')+' '
+  var atNow = ym >= bizYm();   /* 今月より先の月は開かない */
+  h+='<button onclick="invNavMonth(1)" aria-label="'+(en?'Next month':'次の月')+'" '+(atNow?'disabled':'')+' '
     +'style="flex:0 0 44px;border:0;border-left:1px solid var(--border);background:transparent;'
     +'color:var(--tm);cursor:'+(atNow?'default':'pointer')+';opacity:'+(atNow?'.3':'1')+';font-size:17px">'
     +'<i class="ti ti-chevron-right"></i></button>';
   h+='</div>';
-  /* 当月以外を見ているときだけ、戻る導線を帯の中に出す */
-  if(rel.warn){
-    h+='<div style="background:var(--surface2);border-top:1px solid var(--border);padding:6px 10px;'
-      +'display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
-      +'<span style="font-size:11px;color:var(--yellow);flex:1;min-width:0">'
-      +'<i class="ti ti-alert-triangle"></i> '
-      +(en?('You are viewing '+mLabel+', not this month.')
-          :(escapeHtml(mLabel)+'（'+escapeHtml(rel.label)+'）を開いています。今月ではありません。'))
-      +'</span>'
-      +'<button class="btn btn-secondary btn-sm" onclick="invMonthOffset=0;window._invEditYm=null;renderPage(\'inventory\')">'
-      +(en?'This month':'今月へ戻る')+'</button></div>';
+  var def=invDefaultYm();
+  /* ロック中：開始日・あと何日・いま入力する月へ・GM の前倒し */
+  if(locked){
+    h+='<div id="inv-lock-panel" style="background:var(--surface2);border-top:1px solid var(--border);padding:10px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+      +'<i class="ti ti-lock" style="font-size:20px;color:var(--muted)"></i>'
+      +'<div style="flex:1;min-width:200px"><div style="font-size:13px;font-weight:800">'+escapeHtml(en?(invYmShort(ym)+' opens '+startTxt):(invYmShort(ym)+'は '+startTxt+' から入力できます'))+'</div>'
+      +'<div style="font-size:11px;color:var(--muted);line-height:1.6">'+escapeHtml(en?(L.days+' day(s) left.'):('あと '+L.days+' 日。'))
+      +(def!==ym?escapeHtml(en?(' Enter '+invYmShort(def)+' now.'):(' 今入力するのは '+invYmShort(def)+'です。')):'')
+      +escapeHtml(invCanUnlock()?(en?' As GM you can open this store’s month early (this store and month only).':' GM は、この店のこの月だけを前倒しで開けます（ほかの店・月・確定済みは変わりません）。'):(en?' To count earlier, ask the GM to open it early.':' 急ぎで早く数えるときは GM に前倒しを頼んでください。'))+'</div></div>'
+      +(def!==ym?'<button class="btn btn-secondary btn-sm" onclick="invSetYm(\''+def+'\')">'+escapeHtml(en?('Open '+invYmShort(def)):(invYmShort(def)+'を開く'))+'</button>':'')
+      +(invCanUnlock()?'<button class="btn btn-primary btn-sm" id="inv-unlock-btn" onclick="invUnlockAsk(\''+escapeHtml(storeId)+'\',\''+ym+'\')"><i class="ti ti-lock-open"></i> '+escapeHtml(en?('Open early'):(invStoreName(storeId)+' の '+invYmShort(ym)+'を前倒しで開く'))+'</button>':'')
+      +'</div>';
+  }
+  /* GM の前倒しで開いている：だれ・いつ・理由・記録・元に戻す（GM） */
+  if(early){
+    var R=L.rec||{};
+    h+='<div id="inv-early-panel" style="background:#eef4ff;border-top:1px solid #c7d7fe;padding:8px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:#1e3a8a">'
+      +'<b>'+escapeHtml(en?'Opened early':'前倒し中')+'</b><span style="flex:1;min-width:180px">'
+      +escapeHtml((R.role==='ceo'?'CEO ':'GM ')+(R.by||'')+(en?' opened it at ':' が ')+invAtLabel(R.at)+(en?'':' に開きました')+(R.reason?(en?(' (reason: '+R.reason+')'):('（理由：'+R.reason+'）')):'')+(en?'. This store and month only.':'。この店のこの月だけです。'))+'</span>'
+      +'<button class="btn btn-secondary btn-sm" onclick="invUnlockLog(\''+escapeHtml(storeId)+'\',\''+ym+'\')">'+escapeHtml(en?'Log':'記録')+'</button>'
+      +(invCanUnlock()?'<button class="btn btn-secondary btn-sm" id="inv-relock-btn" onclick="invUnlockAsk(\''+escapeHtml(storeId)+'\',\''+ym+'\',true)">'+escapeHtml(en?'Lock again':'元に戻す')+'</button>':'')
+      +'</div>';
+  }
+  /* いま入力する月でない（前の月・下書きの続き）を開いているとき */
+  if(rel.warn && !locked){
+    var why = (_invYmWhy==='resume')
+      ? (en?('Continuing the draft you were entering on this device ('+invYmShort(ym)+').'):('この端末で入力していた '+invYmShort(ym)+'（未確定）の続きを開いています。'))
+      : (en?('You are viewing '+mLabel+'.'):(mLabel+'分（'+rel.label+'）を開いています。'));
+    h+='<div style="background:var(--surface2);border-top:1px solid var(--border);padding:6px 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+      +'<span style="font-size:11px;color:var(--yellow);flex:1;min-width:0"><i class="ti ti-alert-triangle"></i> '+escapeHtml(why)
+      +escapeHtml(en?(' The month to enter now is '+invYmShort(def)+'.'):(' 今入力する月は '+invYmShort(def)+'です。'))+'</span>'
+      +'<button class="btn btn-secondary btn-sm" onclick="invSetYm(\''+def+'\')">'+escapeHtml(en?('Open '+invYmShort(def)):(invYmShort(def)+'へ'))+'</button></div>';
+  }
+  /* ほかの月に未確定の下書きがある（UI案113 の 4：20 日から。1〜19 日は出さない＝下書きがあっても別の月を開かない。矢印で選ぶのは今のまま） */
+  var others=[];
+  if (invDraftDay()) for(var k=-3;k<=0;k++){ var oy=ymShift(bizYm(), k); if(oy!==ym && invHasDraft(storeId, oy) && !invLockState(storeId, oy).locked) others.push(oy); }
+  if(others.length){
+    h+='<div id="inv-drafts" style="border-top:1px solid var(--border);padding:6px 10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px">'
+      +'<span style="color:var(--muted)">'+escapeHtml(en?'Unfinalized drafts:':'未確定の下書き：')+'</span>'
+      +others.map(function(oy){ return '<button class="btn btn-secondary btn-sm" onclick="invSetYm(\''+oy+'\')">'+escapeHtml(en?('Continue '+invYmShort(oy)+' ('+Object.keys(getInvCounts(storeId, oy)).length+' items)'):(invYmShort(oy)+'（'+Object.keys(getInvCounts(storeId, oy)).length+'品目）を続ける'))+'</button>'; }).join('')
+      +'</div>';
   }
   return h+'</div>';
 }
@@ -47329,9 +47484,11 @@ function invConfirmMonthText(ym){
   var p=String(ym||'').split('-');
   var y=parseInt(p[0],10), m=parseInt(p[1],10);
   if(!y||!m) return '';
-  var rel=_invMonthRel(typeof invMonthOffset!=='undefined'?invMonthOffset:0);
+  var rel=_invMonthRel(ym);   /* v1260：確定する月そのもので */
   return y+'年'+m+'月分（'+rel.label+'）';
 }
+function invStoreName(storeId){ var s=(typeof STORES!=='undefined'?STORES:[]).find(function(x){ return x.id===storeId; }); return s ? s.name : String(storeId); }
+function invAtLabel(iso){ try{ var d=new Date(iso); if(isNaN(d.getTime())) return ''; var h=new Date(d.getTime()-10*3600*1000); return (h.getUTCMonth()+1)+'/'+h.getUTCDate()+' '+String(h.getUTCHours()).padStart(2,'0')+':'+String(h.getUTCMinutes()).padStart(2,'0'); }catch(e){ return ''; } }
 /* ============================================================
    v1246（Moto さん 12/1「棚卸しを、現場で棚を回る順に入力できるようにする」）
    ・任意順：業者をまたいで品目を並べる（冷蔵庫の上から「業者Aの牛肉 → 業者Bの卵 → 業者Aのチーズ」）。店ごとに保存（inv_order_<店>）し、
@@ -47437,26 +47594,27 @@ function invOrdDrop(ev, storeId){ if(!_invDrag) return; ev.preventDefault(); var
 function invOrdDragEnd(ev){ if(_invDrag){ _invDrag.style.opacity=''; _invDrag.setAttribute('draggable','false'); _invDrag=null; } }
 /* v1246：1 品目の行（業者ごとの表と、任意順・品名順の 1 つの表で同じもの）。flat＝'custom'（任意順：動かすボタン）・'name'（品名順）・''（業者順） */
 function _invItemRowHtml(i, storeId, counts, _spl, flat){
-  var uv=invUnitValue(i,storeId), cnt=counts[i.code];
-  var _pe=invPriceEditable(storeId), _bp=invBasePrice(i,storeId);   /* v783 */
+  var _ym=invYm();   /* v1260：入力欄に月を埋める（日付が変わっても、この月へ保存する） */
+  var uv=invUnitValue(i,storeId,_ym), cnt=counts[i.code];
+  var _pe=invPriceEditable(storeId,_ym), _bp=invBasePrice(i,storeId,_ym);   /* v783 */
   var clsMeta=CLASSES.find(function(c){return c.id===storeIngredientClass(i,storeId);})||{};
   var _vn=flat?_invVendorTag(i):'';
   return `${i.extId?_invItemHeadRow(i, _spl, flat?1:0):''}<tr>${flat?_invOrdCtlCell(storeId, i, flat):''}
     ${i.extId?_invItemSideCell(i, clsMeta, _vn):`<td style="text-align:left"><div style="font-weight:600">${escapeHtml(i.name)}</div><div style="font-size:9px;color:var(--muted)"><span style="color:${clsMeta.color||'var(--muted)'}">${clsMeta.name||''}</span> · ${escapeHtml(i.unit||'')}${_vn}</div></td>`}
     <td style="text-align:right">${_pe
-      ? `<input id="inv-price-${i.code}" type="number" inputmode="decimal" step="0.01" min="0" value="${_bp}" onchange="setInvPrice('${storeId}',${i.code},this.value)" style="width:74px;padding:5px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12px"><div id="inv-ptag-${i.code}" style="font-size:9px;color:var(--muted);margin-top:2px">${_invPriceTagHtml(i,storeId)}</div>`
+      ? `<input id="inv-price-${i.code}" type="number" inputmode="decimal" step="0.01" min="0" value="${_bp}" onchange="setInvPrice('${storeId}',${i.code},this.value,'${_ym}')" style="width:74px;padding:5px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12px"><div id="inv-ptag-${i.code}" style="font-size:9px;color:var(--muted);margin-top:2px">${_invPriceTagHtml(i,storeId)}</div>`
       : (_invNoPrice(i)?`<span style="color:var(--yellow);font-weight:700;font-size:11px">${curLang==='en'?'No price':'単価未設定'}</span>`:`<span style="color:var(--muted)">$${uv.toFixed(uv<1?4:2)}</span>`)+`<div id="inv-ptag-${i.code}" style="font-size:9px;color:var(--muted)">${_invPriceTagHtml(i,storeId)}</div>`}</td>
     ${_spl
       ? INV_SPLIT_PARTS.map(function(P){
           var pv=invSplitVal(storeId, i.code, P.k);
-          return '<td style="text-align:center"><input type="number" inputmode="decimal" step="0.01" value="'+(pv!=null?pv:'')+'" oninput="setInvSplit(\'' + storeId + '\',' + i.code + ',\'' + P.k + '\',this.value)" style="width:52px;padding:6px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px"></td>';
+          return '<td style="text-align:center"><input type="number" inputmode="decimal" step="0.01" value="'+(pv!=null?pv:'')+'" oninput="setInvSplit(\'' + storeId + '\',' + i.code + ',\'' + P.k + '\',this.value,\'' + _ym + '\')" style="width:52px;padding:6px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px"></td>';
         }).join('')
         /* ★分ける前に入っていた数は、内訳を入れると消える。先に見せておく。 */
         + '<td id="inv-qty-'+i.code+'" style="text-align:center;font-weight:600">'
         + (cnt!=null?cnt:'—')
         + ((cnt!=null && !invHasSplit(storeId,i.code)) ? '<div style="font-size:9px;color:var(--muted);font-weight:400">'+(curLang==='en'?'before split':'分ける前の数')+'</div>' : '')
         + '</td>'
-      : `<td style="text-align:center"><input type="number" inputmode="decimal" step="0.01" inputmode="decimal" value="${cnt!=null?cnt:''}" oninput="setInvCount('${storeId}',${i.code},this.value)" style="width:62px;padding:6px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px">${i.extId?`<div style="font-size:9.5px;color:var(--muted);margin-top:2px">${escapeHtml(i.unit||'')}</div>`:''}</td>`}
+      : `<td style="text-align:center"><input type="number" inputmode="decimal" step="0.01" inputmode="decimal" value="${cnt!=null?cnt:''}" oninput="setInvCount('${storeId}',${i.code},this.value,'${_ym}')" style="width:62px;padding:6px;text-align:right;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px">${i.extId?`<div style="font-size:9.5px;color:var(--muted);margin-top:2px">${escapeHtml(i.unit||'')}</div>`:''}</td>`}
     <td id="inv-amt-${i.code}" style="text-align:right;font-weight:600">${(cnt!=null&&!_invNoPrice(i))?invFmtMoney(uv*cnt):'—'}</td>
   </tr>`;
 }
@@ -47464,34 +47622,39 @@ function renderInventory(){
   var storeId = (curStore && curStore!=='ALL' && curStore!=='OFFICE' && !STORES.find(function(s){return s.id===curStore;})) ? ((STORES[0]||{}).id) : soloStoreId('inventory');   /* v1129 ③ */
   var store = STORES.find(function(s){return s.id===storeId;})||STORES[0];
   _invMigrateToJune(storeId);
-  var _ym = invYm();
+  if (_invYmStore !== storeId) { _invYm = null; _invYmStore = storeId; }   /* v1260：店を変えたら、その店の決まりの月（か下書きの続き）から */
+  var _ym = invOpenYm(storeId);   /* v1260：開いた月（新しく開いたときは決まりの月か、この端末の下書きの続き） */
   var _p = _ym.split('-');
   var _mLabel = (curLang==='en'?(parseInt(_p[1],10)+'/'+parseInt(_p[0],10)):(parseInt(_p[0],10)+'年'+parseInt(_p[1],10)+'月'));
   var _snap = invSnapForYm(storeId, _ym);
   var _editing = (window._invEditYm === _ym);
   var _readOnly = !!_snap && !_editing;
+  var _lock = invLockState(storeId, _ym);
+  var _locked = _lock.locked && !_snap;   /* v1260：入力開始前（確定済みは今の決まりのまま） */
   var ings=getIngredients(), codes=getStoreIngredients(storeId);
   var items=codes.map(function(c){return ings.find(function(x){return x.code===c;});}).filter(Boolean);
-  var counts=getInvCounts(storeId), t=invComputeTotals(storeId);
+  var counts=getInvCounts(storeId, _ym), t=invComputeTotals(storeId, _ym);
   var html = pageStoreTabs(storeId,false) + `<div class="section-header">
-    <div><div class="section-title">${escapeHtml(store.name)} · ${curLang==='en'?'Inventory':'棚卸'}</div><div class="section-sub">${_mLabel}${curLang==='en'?' inventory — finalized and stored monthly':'分の棚卸 — 月別に確定・保管されます'}</div></div>
+    <div><div class="section-title">${escapeHtml(store.name)} · ${curLang==='en'?'Inventory':'棚卸'}</div><div class="section-sub" id="inv-target-ym" data-ym="${_ym}">${_mLabel}${curLang==='en'?(_locked?' inventory — not open yet':' inventory — finalized and stored monthly'):(_locked?'分の棚卸 — 入力開始前':'分の棚卸 — 月別に確定・保管されます')}</div></div>
     <div style="display:flex;gap:6px;align-items:center">
       <span id="inv-autosave" style="font-size:10px;color:var(--muted)"></span>
-      ${!_readOnly?`<button class="btn btn-secondary btn-sm" onclick="openInvAddItemModal('${storeId}')"><i class="ti ti-playlist-add"></i> ${curLang==='en'?'Add item':'品目追加'}</button>`:''}
-      ${(!_readOnly && _hasInvSeed(storeId))?`<button class="btn btn-secondary btn-sm" onclick="importInvSeedFor('${storeId}')"><i class="ti ti-file-import"></i> ${curLang==='en'?'Import Excel':'Excel取込'}</button>`:''}
+      ${(!_readOnly && !_locked)?`<button class="btn btn-secondary btn-sm" onclick="openInvAddItemModal('${storeId}')"><i class="ti ti-playlist-add"></i> ${curLang==='en'?'Add item':'品目追加'}</button>`:''}
+      ${(!_readOnly && !_locked && _hasInvSeed(storeId))?`<button class="btn btn-secondary btn-sm" onclick="importInvSeedFor('${storeId}')"><i class="ti ti-file-import"></i> ${curLang==='en'?'Import Excel':'Excel取込'}</button>`:''}
       <button class="btn btn-secondary btn-sm" onclick="showInvHistory('${storeId}')"><i class="ti ti-history"></i> ${curLang==='en'?'History':'履歴'}</button>
       ${_readOnly?`<button class="btn btn-primary btn-sm" onclick="invStartEdit('${storeId}','${_ym}')"><i class="ti ti-pencil"></i> ${curLang==='en'?'Edit':'修正'}</button>`
-        :`<button class="btn btn-success btn-sm" onclick="saveInventory('${storeId}')"><i class="ti ti-circle-check"></i> ${_snap?(curLang==='en'?'Re-finalize (logged)':'再確定（修正記録）'):(curLang==='en'?('Finalize (month '+parseInt(_p[1],10)+')'):(parseInt(_p[1],10)+'月分として確定'))}</button>`}
+        :`<button class="btn btn-success btn-sm" id="inv-finalize-btn" onclick="saveInventory('${storeId}','${_ym}')" ${_locked?'disabled style="opacity:.45"':''}><i class="ti ti-circle-check"></i> ${_snap?(curLang==='en'?'Re-finalize (logged)':'再確定（修正記録）'):(curLang==='en'?('Finalize (month '+parseInt(_p[1],10)+')'):(parseInt(_p[1],10)+'月分として確定'))}</button>`}
     </div>
   </div>`;
   // 月ナビ（v806: 何月分かを取り違えないよう、対象月を主役にした帯にする）
-  html += renderInvMonthBanner(storeId, _ym, _snap, _editing, _mLabel, Object.keys(counts).length>0);
+  html += renderInvMonthBanner(storeId, _ym, _snap, _editing, _mLabel, Object.keys(counts).length>0, _lock);
+  try{ invLockWatch(); }catch(e){}   /* v1260：25 日 0:00・別の端末の前倒しで描き直す */
   if (_editing && _snap) {
     html += `<div class="alert alert-warning" style="padding:8px 12px;margin-bottom:10px"><i class="ti ti-pencil"></i><div style="font-size:12px;flex:1"><b>${_mLabel}${curLang==='en'?' (finalized) — editing':'分（確定済み）を修正中'}</b> — ${curLang==='en'?'Re-finalize overwrites; editor and timestamp are logged.':'「再確定」で上書きされ、修正者・日時が記録されます。'}</div><button class="btn btn-secondary btn-sm" onclick="invCancelEdit()">${curLang==='en'?'Cancel edit':'修正をやめる'}</button></div>`;
   }
   if (_readOnly) {
     return html + invRenderConfirmedView(storeId, _snap, _ym);
   }
+  if (_locked) return html;   /* v1260：入力開始前は入力欄・表紙を出さない（対象月と開始日は帯に出す） */
   if(!items.length){
     html += `<div class="card" style="text-align:center;padding:26px"><i class="ti ti-carrot" style="font-size:34px;color:var(--muted)"></i><div style="font-size:14px;font-weight:600;margin-top:8px">${curLang==='en'?'No ingredients registered for this store':'自店マスターに食材が登録されていません'}</div><div style="font-size:12px;color:var(--muted);margin:6px 0 12px;line-height:1.6">${curLang==='en'?'Register ingredients for this store in Ingredient Master to see them here by vendor.':'食材マスターでこの店舗に食材を登録すると、ここに業者別で表示されます。'}</div><button class="btn btn-primary btn-sm" onclick="go('ingredient_master')"><i class="ti ti-arrow-right"></i> ${curLang==='en'?'To Ingredient Master':'食材マスターへ'}</button>${_hasInvSeed(storeId)?` <button class="btn btn-success btn-sm" onclick="importInvSeedFor('${storeId}')"><i class="ti ti-file-import"></i> ${(INV_SEED_LABELS[recipeOwnerKey(storeId)]||'Excel')}${curLang==='en'?' ingredients':'食材を取込'}</button>`:''}</div>`;
     return html;
@@ -47516,7 +47679,7 @@ function renderInventory(){
     vItems.forEach(function(i){ html += _invItemRowHtml(i, storeId, counts, _spl, ''); });
     html += `</tbody></table></div>`;
   });
-  html += `<div style="font-size:10.5px;color:var(--muted);margin-top:4px;line-height:1.6"><i class="ti ti-info-circle"></i> ${curLang==='en'?'Entries auto-save. Finalize to record the monthly inventory and reflect it in Food Cost ending inventory. Unit price = price / pack size when pack size exists, else purchase price.':'入力すると自動保存されます。「確定」で当月の棚卸として記録し、Food Costの期末在庫額に反映します。単価は内容量があれば「価格÷内容量」、なければ仕入価格を使用します。<b>仕入価格は当月のみ手入力で直せます（食材マスターは変更されません）。</b>'}</div>`;
+  html += `<div style="font-size:10.5px;color:var(--muted);margin-top:4px;line-height:1.6"><i class="ti ti-info-circle"></i> ${curLang==='en'?('Entries auto-save to '+invYmShort(_ym)+' (even after the date changes). Finalize to record the monthly inventory and reflect it in Food Cost ending inventory. Unit price = price / pack size when pack size exists, else purchase price.'):('入力すると <b>'+invYmShort(_ym)+'</b>に自動保存されます（日付が変わっても'+invYmShort(_ym)+'のまま）。「確定」でこの月の棚卸として記録し、Food Costの期末在庫額に反映します。単価は内容量があれば「価格÷内容量」、なければ仕入価格を使用します。<b>仕入価格は入力できる対象月だけ手入力で直せます（食材マスターは変更されません）。</b>')}</div>`;
   /* v1038: 単価未設定・要確認の品目がある店だけ（いまは LaLa） */
   var _npN=items.filter(function(i){ return _invNoPrice(i); }).length, _rvN=items.filter(function(i){ return i.extId && i.review && i.review.length; }).length;
   if(_npN||_rvN) html += `<div style="font-size:10.5px;color:var(--yellow);margin-top:4px;line-height:1.6"><i class="ti ti-alert-triangle"></i> ${curLang==='en'
@@ -47762,23 +47925,25 @@ function invStartEdit(storeId, ym){
 }
 function invCancelEdit(){ window._invEditYm=null; renderPage('inventory'); }
 
-function saveInventory(storeId){
-  var t=invComputeTotals(storeId), counts=getInvCounts(storeId), ings=getIngredients(), codes=getStoreIngredients(storeId);
+function saveInventory(storeId, ymArg){
+  /* v1260：確定する月はボタンに埋めた月（無ければ画面の月）。ロック中は確定しない */
+  var ym = invWriteYm(storeId, ymArg);
+  if(!ym){ var _ly=invIsYm(ymArg)?ymArg:invYm(); alert(invConfirmMonthText(_ly)+'は '+invDateLabel(invStartDate(_ly))+' 0:00（ハワイ時間）から入力・確定できます。'); return; }
+  var t=invComputeTotals(storeId, ym), counts=getInvCounts(storeId, ym), ings=getIngredients(), codes=getStoreIngredients(storeId);
   var lines=[];
   codes.forEach(function(code){
     var i=ings.find(function(x){return x.code===code;}); if(!i) return;
     var cnt=counts[code]; if(cnt==null) return;
-    var uv=invUnitValue(i,storeId);
+    var uv=invUnitValue(i,storeId,ym);
     var _L={code:code, name:i.name, cls:(i.cls||catClass(i.cat)), vendor:i.vendor||'未設定', unit:i.unit||'', actual:cnt, unitVal:uv, value:cnt*uv};
     /* ★v1001: 冷凍/冷蔵で入れた品目は内訳も残す。actual は合計のままなので、
        読み出し側（金額・Food Cost・CSV）は何も変わらない。 */
-    if(invHasSplit(storeId, code)){ _L.frz=invSplitVal(storeId,code,'f'); _L.rfg=invSplitVal(storeId,code,'r'); }
-    if(invPriceOf(storeId, code)!=null) _L.manual=1;   /* v783: 仕入価格を手入力した行 */
+    if(invHasSplit(storeId, code, ym)){ _L.frz=invSplitVal(storeId,code,'f',ym); _L.rfg=invSplitVal(storeId,code,'r',ym); }
+    if(invPriceOf(storeId, code, ym)!=null) _L.manual=1;   /* v783: 仕入価格を手入力した行 */
     if(_invNoPrice(i)) _L.noPrice=1;   /* v1038: 単価未設定（金額 0 は「無料」ではない） */
     lines.push(_L);
   });
   if(!lines.length){ alert('棚卸数が入力されていません'); return; }
-  var ym = invYm();
   var _p = ym.split('-');
   /* v806: 対象月の取り違えを最後に止める。当月か先月かも出す */
   /* v895: ここは _ym ではなく ym。この関数に _ym は無いので ReferenceError で落ち、
@@ -47813,7 +47978,69 @@ function saveInventory(storeId){
     sales:parseFloat(fc.sales)||0,
     history:(fc.history||[]).concat([{date:fmtJP(now), endInv:Math.round(t.grand), by:ROLE_CONFIG[curRole].name, redo:replaced}]) });
   showToast(replaced?(parseInt(_p[1],10)+'月分の棚卸を修正・再確定しました（総額 '+invFmtMoney(t.grand)+'）'):(parseInt(_p[1],10)+'月分の棚卸を確定しました（総額 '+invFmtMoney(t.grand)+'）'),'success');
+  invSelNote(storeId, ym);
   renderPage('inventory');
+}
+
+/* ============================================================
+   v1260（UI案113）：GM の前倒し（店 × 年月）。記録 inv_unlock は関数 secure-state の inv_unlock だけが書く
+   （GM・CEO かはサーバーが決める。だれ・いつもサーバーが書く。公開の鍵では書けない）。書いた値はクラウドの行と同じものを端末に置く（送り返さない）。
+   関数が前の版（答えに invul:1 が無い）のあいだは何もしないで「サーバーが v1260 になるまで」と出す。
+============================================================ */
+var _invUl = { busy:false };
+function invUnlockAsk(storeId, ym, off){
+  if(!invCanUnlock()){ showToast(t('前倒しできるのは GM だけです','Only the GM can open early'),'warning'); return; }
+  var en=(curLang==='en'), L=invLockState(storeId, ym), sn=escapeHtml(invStoreName(storeId)), m=escapeHtml(invYmShort(ym));
+  var body = off
+    ? '<div style="font-size:12.5px;line-height:1.7">'+(en?('Lock '+sn+' '+m+' again until '+escapeHtml(invDateLabel(L.start))+'. Counts already entered stay as they are.'):(sn+' の '+m+'を元に戻し、'+escapeHtml(invDateLabel(L.start))+' 0:00 まで入力できないようにします。入力済みの数はそのまま残ります。'))+'</div>'
+    : '<table style="width:100%;font-size:12.5px;border-collapse:collapse">'
+      +'<tr><td style="color:var(--muted);padding:5px 0;width:34%">'+(en?'Store':'店')+'</td><td><b>'+sn+'</b>'+(en?' (this store only)':'（この店だけ）')+'</td></tr>'
+      +'<tr><td style="color:var(--muted);padding:5px 0">'+(en?'Month':'対象年月')+'</td><td><b>'+escapeHtml(invYmLabel(ym))+(en?'':'分')+'</b></td></tr>'
+      +'<tr><td style="color:var(--muted);padding:5px 0">'+(en?'Normally opens':'いつもの開始')+'</td><td>'+escapeHtml(invDateLabel(L.start))+' 0:00'+(en?' Hawaii':'（ハワイ時間）')+'</td></tr>'
+      +'<tr><td style="color:var(--muted);padding:5px 0;vertical-align:top">'+(en?'After opening':'開いたあと')+'</td><td>'+(en?'Anyone who can enter inventory for this store can enter and finalize this month now.':'この店で棚卸しを入力できる人（SL・Head Chef・AM・経理・GM・店のタブレット）が、今からこの月に入力・確定できます。')+'</td></tr>'
+      +'<tr><td style="color:var(--muted);padding:5px 0;vertical-align:top">'+(en?'Unchanged':'変わらないもの')+'</td><td>'+(en?'Other stores, other months and finalized months.':'ほかの店・ほかの月・確定済みの月')+'</td></tr></table>';
+  openModal('<div class="modal-title">'+(off?(en?'Lock again':(m+'の前倒しを元に戻す')):(en?('Open '+m+' early'):(m+'の棚卸しを前倒しで開く')))+' <button class="modal-close" onclick="closeModalDirect()">×</button></div>'
+    + body
+    + '<label class="form-label" style="margin-top:10px;display:block">'+(en?'Reason (optional, kept in the log)':'理由（任意・記録に残ります）')+'</label>'
+    + '<input class="form-input" id="inv-ul-reason" maxlength="200" placeholder="'+(en?'e.g. counting before the holiday closure':'例：年始の休業前に数えるため')+'">'
+    + '<div style="font-size:10.5px;color:var(--muted);margin-top:6px;line-height:1.6">'+(en?'The log keeps who, when, store, month and reason (written by the server). Other devices see the same state.':'記録：した人・日時・店・年月・理由（サーバーが書きます）。ほかの端末にも同じ状態が出ます。')+'</div>'
+    + '<div id="inv-ul-msg" style="font-size:11.5px;color:var(--red);margin-top:6px"></div>'
+    + '<div class="btn-row"><button class="btn btn-secondary" onclick="closeModalDirect()">'+(en?'Cancel':'やめる')+'</button>'
+    + '<button class="btn btn-primary" id="inv-ul-go" onclick="invUnlockDo(\''+escapeHtml(storeId)+'\',\''+ym+'\','+(off?'false':'true')+')">'+(off?(en?'Lock again':'元に戻す'):(en?'Open early':'前倒しで開く'))+'</button></div>');
+}
+async function invUnlockDo(storeId, ym, on){
+  if(_invUl.busy) return;
+  var en=(curLang==='en'), msg=document.getElementById('inv-ul-msg'), inp=document.getElementById('inv-ul-reason');
+  var reason=inp ? String(inp.value||'').trim().slice(0,200) : '';
+  var say=function(x){ if(msg) msg.textContent=x; else showToast(x,'warning'); };
+  _invUl.busy=true; var go=document.getElementById('inv-ul-go'); if(go) go.disabled=true;
+  var r=null;
+  try{ r=await ssCall({ action:'inv_unlock', store:String(storeId), ym:String(ym), on:!!on, reason:reason }); }catch(e){ r={ net:true }; }
+  _invUl.busy=false; if(go) go.disabled=false;
+  if(r && r.ok && r.j && r.j.value && typeof r.j.value==='object'){
+    try{ _opWriteBack('inv_unlock', _opMergeDef('inv_unlock'), r.j.value); }catch(e){}
+    closeModalDirect();
+    showToast(on?(en?('Opened '+invYmShort(ym)+' early for '+invStoreName(storeId)):(invStoreName(storeId)+' の '+invYmShort(ym)+'を前倒しで開きました')):(en?'Locked again':(invStoreName(storeId)+' の '+invYmShort(ym)+'を元に戻しました')),'success');
+    renderPage('inventory');
+    return;
+  }
+  if(!r || r.none) return say(en?'Please log in again.':'ログインし直してください（サーバーで GM・CEO かを確かめられません）。');
+  if(r.legacy) return say(en?'The server (secure-state) must be updated to v1260 first.':'サーバー（関数 secure-state）が v1260 になるまで前倒しできません。');
+  if(r.net) return say(en?'Could not connect. Nothing was changed.':'通信できませんでした。何も変えていません。');
+  if(r.status===403) return say(en?'Only the GM can do this.':'前倒しできるのは GM だけです（サーバーが断りました）。');
+  if(r.error==='state') return say(en?'This month is already open (or cannot be opened early).':'この月はもう入力できるか、前倒しできない月です（前倒しできるのは今月の 24 日まで）。');
+  if(r.error==='conflict') return say(en?'Someone changed it at the same time. Please try again.':'ほかの人が同時に変えました。もう一度押してください。');
+  return say(en?'Not saved. Please try again.':'保存できませんでした。もう一度押してください。');
+}
+function invUnlockLog(storeId, ym){
+  var en=(curLang==='en'), m=invUnlockMap(), k=String(storeId)+'|'+ym;
+  var rows=Object.keys(m).filter(function(x){ return x.indexOf('log:')===0 && m[x] && m[x].k===k; }).map(function(x){ return m[x]; }).sort(function(a,b){ return String(a.at).localeCompare(String(b.at)); });
+  var h=rows.length ? rows.map(function(e){
+    return '<tr><td style="padding:5px 4px;white-space:nowrap">'+escapeHtml(invAtLabel(e.at))+'</td><td style="padding:5px 4px">'+escapeHtml((e.role==='ceo'?'CEO ':'GM ')+(e.by||''))+'</td><td style="padding:5px 4px;font-weight:700;color:'+(e.on?'#2563eb':'var(--tm)')+'">'+escapeHtml(e.on?(en?'Opened early':'前倒しで開いた'):(en?'Locked again':'元に戻した'))+'</td><td style="padding:5px 4px">'+escapeHtml(e.reason||'')+'</td></tr>';
+  }).join('') : '<tr><td style="padding:8px;color:var(--muted)">'+(en?'No records':'記録はありません')+'</td></tr>';
+  openModal('<div class="modal-title">'+escapeHtml(invStoreName(storeId)+' · '+invYmShort(ym)+(en?' early-open log':'の前倒しの記録'))+' <button class="modal-close" onclick="closeModalDirect()">×</button></div>'
+    +'<div style="overflow-x:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:4px">'+(en?'When (Hawaii)':'日時（ハワイ）')+'</th><th style="text-align:left;padding:4px">'+(en?'By':'した人')+'</th><th style="text-align:left;padding:4px">'+(en?'What':'内容')+'</th><th style="text-align:left;padding:4px">'+(en?'Reason':'理由')+'</th></tr></thead><tbody>'+h+'</tbody></table></div>'
+    +'<div class="btn-row"><button class="btn btn-secondary" onclick="closeModalDirect()">'+(en?'Close':'閉じる')+'</button></div>');
 }
 
 function showInvHistory(storeId){
@@ -52736,7 +52963,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1259';
+const APP_VERSION = '1260';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -71470,6 +71697,7 @@ function renderOfficeExport(){
 }
 function logOfficeExport(label){ var l=ls('office_export_log',[]); l.unshift({label:label, by:(ROLE_CONFIG[curRole]||{}).name||curUserName, date:nowJP()}); lsSet('office_export_log', l.slice(0,50)); }
 var _invExpMonth = 0;
+/* v1260（UI案113 の 5 の A）：初めの月は棚卸しと同じ決まり（1〜24日は前月）。› は今月まで */
 function setInvExpMonth(d){ _invExpMonth += d; if(_invExpMonth>0) _invExpMonth=0; openInvExportModal(); }
 function _invExpYM(){ var now=bizNow(); var dt=new Date(now.getFullYear(), now.getMonth()+_invExpMonth, 1); return {y:dt.getFullYear(), m:dt.getMonth()}; }
 function openInvExportModal(){

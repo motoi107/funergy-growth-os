@@ -75,7 +75,7 @@ test('saving the order: who and when; a view-only screen does not save', () => {
 
 test('the counts, subtotals and reports stay by item and by vendor (the screen only reorders rows)', () => {
   const src = fnSrc('renderInventory');
-  assert.match(src, /invComputeTotals\(storeId\)/, 'the totals are the same computation');
+  assert.match(src, /invComputeTotals\(storeId(, _ym)?\)/, 'the totals are the same computation');   // v1260：開いている月（_ym）を渡す
   assert.match(fnSrc('_invFlatHtml'), /id="inv-vsub-'\+idx\+'"/, 'the vendor subtotals keep the ids that recalculation updates');
-  assert.match(fnSrc('_invItemRowHtml'), /setInvCount\('\$\{storeId\}',\$\{i\.code\},this\.value\)/, 'counts are saved by item code');
+  assert.match(fnSrc('_invItemRowHtml'), /setInvCount\('\$\{storeId\}',\$\{i\.code\},this\.value(,'\$\{_ym\}')?\)/, 'counts are saved by item code');   // v1260：入力欄に月を埋める
 });

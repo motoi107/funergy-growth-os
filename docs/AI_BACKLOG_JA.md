@@ -1,7 +1,16 @@
 # 改修・自動化の作業記録
 
+## 2026-12-07 棚卸しの対象月・25 日からの入力・GM の前倒し（v1260）
+
+1. 済（Claude・ブランチ `claude/inventory-month-1260`）：UI案113・答え（1 A・2 A・3 A・4 毎月1〜19日・5 B・6 A）・アプリ 1260・関数 secure-state の `inv_unlock`・SQL `20261227090000`・試験（`docs/INVENTORY_MONTH_V1260_JA.md`）。
+2. 次：PR #269 → Codex（最新の head）→ Moto さんがマージ（#268 も 1260 → あとの方を上げる）。
+3. 済（Claude 12/7・Moto さんの OK 18:55 HST）：① SQL（18:56 HST・履歴 `20261208045630`）→ ② secure-state v21（18:58 HST・sha256 一致）→ ③ 確認 1〜3 OK。次：マージのあと端末を 1260 に。
+4. 済（Moto さん 12/7 18:55 HST「はい」）：本番の 2 店の「12 月分」として 12/1〜12/3 に確定した記録は、12 月末に「修正」から入れ直して再確定する。
+5. 確かめる（本番・実機）：1〜24 日に前月分が開く・当月分のロックの帯・GM の前倒しと元に戻す・25 日 0:00 の切り替わり（PC とスマホ）。
+
 ## 2026-12-06 メニュー › 注文の傾向（v1259・UI案112 の実装）
 
+0. 見えたこと（Claude 12/7 19:0x HST・読むだけ）：本番に `toast_order_mix` があり、hyper-worker は v95（12/7 09:4x HST 更新）。Moto さんが ① SQL → ② hyper-worker v1259 を入れた可能性が高い（Claude は入れていない・中身は未照合）。次：`deploy/order-mix-v1259/確認_読むだけ.sql` で確かめる。
 1. 済（Claude・ブランチ `claude/menu-trend-1259`）：アプリ 1259（タブ・A・幅・B・料理のまとめ方・Totoya と Marujuu の始まりの形）・段階 2 の SQL と hyper-worker v1259 の差分・試験（`docs/MENU_TREND_V1259_JA.md`）。
 2. 次：PR #267 → Codex（最新の head）→ Moto さんがマージ → 端末を 1259 に（#266 とどちらかを 1260 に）。
 3. 待ち（Moto さんの OK）：`deploy/order-mix-v1259/` の ① SQL → ② hyper-worker v1259 → 次の取り込みで `確認_読むだけ.sql`（1〜8）。
