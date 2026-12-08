@@ -577,6 +577,23 @@ test('each migration changes only what it says', async () => {
     "  execute format('grant execute on function public.%s to service_role', f);",
     ' end loop;',
     'end $$;'].join('\n'), 'only the stop, the columns, the indexes and the grants besides the functions');
+  // FTM の通常レシート (20261229090000, UI案114 段階 2・Moto 2026-12-08): two tables, the FTM key (off), nine new functions and ten
+  // replaced ones (each only takes 'ftm' with 'drive', or a receipt FTM sent with an invoice); all of them can run twice.
+  const fr = read('supabase/migrations/20261229090000_invoice_ftm_receipts.sql');
+  assert.deepEqual([...fr.matchAll(fn)].map(m => m[1]), ['invoice_ftm_key', 'invoice_ftm_employee', 'invoice_ftm_config', 'invoice_ftm_receipt_begin',
+    'invoice_ftm_folder', 'invoice_ftm_receipt_done', 'invoice_ftm_receipt_fail', 'invoice_ftm_meta', 'invoice_ftm_status',
+    'invoice_post', 'invoice_auto_due', 'invoice_rename_waiting_all', 'invoice_rename_waiting', 'invoice_qb_candidates', 'invoice_qb_ready',
+    'invoice_exc_name_waiting', 'invoice_purchase_month', 'invoice_files_due', 'invoice_list']);
+  assert.ok([...fr.matchAll(fn)].every(m => m[0].startsWith('create or replace function')), 'running it twice changes nothing');
+  const frRest = fr.replace(fn, '').replace(/^--.*\n/gm, '');
+  assert.deepEqual([...frRest.matchAll(/^create table (?:if not exists )?public\.(\w+)/gm)].map(m => m[1]), ['invoice_expense_categories', 'invoice_ftm_receipts']);
+  assert.deepEqual([...frRest.matchAll(/^(alter table [^\n]+|insert into [^\n(]+|update [^\n]+|delete [^\n]+|drop [^\n]+)/gm)].map(m => m[1]), [
+    'alter table public.invoice_files drop constraint if exists invoice_files_source_check;',
+    "alter table public.invoice_files add constraint invoice_files_source_check check (source in ('drive','app','backfill','ftm'));",
+    'alter table public.invoice_folders drop constraint if exists invoice_folders_role_check;',
+    'alter table public.invoice_folders add constraint invoice_folders_role_check',
+    'insert into public.invoice_expense_categories', 'insert into public.invoice_settings'], 'only the two checks widened, the categories and the key setting');
+  assert.ok(/'ftm', jsonb_build_object\('sha256', null, 'enabled', false\)\)\non conflict \(key\) do nothing;/.test(frRest), 'the key is off and an existing one is kept');
   // the revert puts back the 段階 3 version of the function, and nothing else
   const rv = read('db/invoice-purchase-posted-revert.sql'), mf3 = read('supabase/migrations/20261021090000_invoice_multi_file.sql');
   const pm3 = [...mf3.matchAll(fn)].find(m => m[1] === 'invoice_purchase_month')[0];
@@ -595,7 +612,7 @@ test('each migration changes only what it says', async () => {
     'supabase/migrations/20261025090000_invoice_item_link.sql', 'supabase/migrations/20261026090000_invoice_qb_gmail.sql',
     'supabase/migrations/20261029100000_invoice_purchase_posted.sql', 'supabase/migrations/20261101100000_invoice_vendor_seed_skip_deleted.sql',
     'supabase/migrations/20261103090000_invoice_price_compare.sql', 'supabase/migrations/20261203211532_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203212104_invoice_drive_id_projection.sql', 'supabase/migrations/20261216090000_invoice_qb_reconcile.sql',
-    'supabase/migrations/20261228090000_invoice_complete_known.sql'])
+    'supabase/migrations/20261228090000_invoice_complete_known.sql', 'supabase/migrations/20261229090000_invoice_ftm_receipts.sql'])
     for (const m of read(f).matchAll(fn)) latest[m[1]] = m[0].replace('create or replace function', 'create function');
   assert.deepEqual(Object.keys(inFull).sort(), Object.keys(latest).sort());
   for (const k of Object.keys(latest)) assert.equal(inFull[k], latest[k], k);

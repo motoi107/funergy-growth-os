@@ -32,7 +32,7 @@ create table public.invoice_folders(
  parent_id text not null,
  name text not null,
  store_id text not null references public.invoice_stores(store_id),
- role text not null check (role in ('year','month','unreconciled','reconciled','reconciled_root','reconciled_month')),
+ role text not null check (role in ('year','month','unreconciled','reconciled','reconciled_root','reconciled_month','ftm_receipts')),
  created_by_worker boolean not null default false,
  created_at timestamptz not null default now(),
  unique(parent_id, name)
@@ -42,7 +42,7 @@ create table public.invoice_files(
  id uuid primary key default gen_random_uuid(),
  drive_file_id text not null unique,
  store_id text not null references public.invoice_stores(store_id),
- source text not null default 'drive' check (source in ('drive','app','backfill')),
+ source text not null default 'drive' check (source in ('drive','app','backfill','ftm')),
  original_name text not null,
  current_name text not null,
  mime_type text,
@@ -628,7 +628,8 @@ begin
   -- store's switch, a store a person chose and every other reason still do.
   known := coalesce((m->>'complete_known')::boolean,false);
   if known then info := public.invoice_auto_codes(true); end if;
-  if not (d.auto_eligible or known) or d.doc_type<>'invoice' then raise exception 'not_eligible'; end if;
+  -- A receipt an employee sent through FTM is a purchase like an invoice (UI案114 段階 2); one put in Drive never is (receipt_route).
+  if not (d.auto_eligible or known) or d.doc_type not in ('invoice','receipt') then raise exception 'not_eligible'; end if;
   if exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;
   if exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;
   if not exists(select 1 from public.invoice_stores where store_id=d.store_id and auto_post and active) then raise exception 'not_eligible'; end if;
@@ -1088,7 +1089,7 @@ begin
   select d.id, d.store_id, d.doc_type, d.vendor_key, d.vendor_name, d.vendor_raw, d.invoice_no, d.invoice_date, d.delivery_date, d.total_cents,
    d.status, d.recon_status, d.reasons, d.needs_adjustment, d.posted_mode, d.version, f.drive_file_id, f.current_name, f.organize_status, f.drive_state,
    f.ingested_at, (select state from public.invoice_qb_outbox o where o.file_id=f.id and o.state<>'cancelled' order by created_at desc limit 1) qb_state,
-   (select count(*) from public.invoice_docs x where x.merged_into=d.id) parts, d.part_no
+   (select count(*) from public.invoice_docs x where x.merged_into=d.id) parts, d.part_no, f.source
   from public.invoice_docs d join public.invoice_files f on f.id=d.file_id
   where (jsonb_typeof(p->'stores') is distinct from 'array' or d.store_id in (select jsonb_array_elements_text(case when jsonb_typeof(p->'stores')='array' then p->'stores' else '[]'::jsonb end)))
    and (p->>'vendor' is null or d.vendor_name ilike '%'||(p->>'vendor')||'%' or d.vendor_raw ilike '%'||(p->>'vendor')||'%')
@@ -1440,7 +1441,7 @@ $$;
 create function public.invoice_files_due(p jsonb) returns jsonb
 language sql stable security invoker set search_path=public,pg_temp as $$
  select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (
-  select f.id, f.drive_file_id, f.store_id, f.original_name, f.mime_type, f.store_assigned_by is not null store_assigned from public.invoice_files f
+  select f.id, f.drive_file_id, f.store_id, f.original_name, f.mime_type, f.store_assigned_by is not null store_assigned, f.source from public.invoice_files f
   where f.drive_state='ok' and f.attempts < 6
    and (f.intake_status in ('pending','error') or (f.intake_status='processing' and f.lease_until < now()))
    and (f.next_attempt_at is null or f.next_attempt_at <= now()) and (f.lease_until is null or f.lease_until < now())
@@ -1529,7 +1530,7 @@ language sql stable security invoker set search_path=public,pg_temp as $$
   join public.invoice_docs d on d.id=coalesce(d0.merged_into, d0.id) and d.status='posted'
   cross join lateral (select 1 + count(*) n from public.invoice_docs x where x.merged_into=d.id) np
   cross join (select public.invoice_setting('mode') m) s
-  where f.id=p_file and f.source='drive' and f.intake_status='posted'
+  where f.id=p_file and f.source in ('drive','ftm') and f.intake_status='posted'
    and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)
     -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.
     or f.rename_key like 'exc:%')
@@ -1548,7 +1549,7 @@ language sql stable security invoker set search_path=public,pg_temp as $$
  join public.invoice_docs d on d.id=coalesce(d0.merged_into, d0.id) and d.status='posted'
  cross join lateral (select 1 + count(*) n from public.invoice_docs x where x.merged_into=d.id) np
  cross join (select public.invoice_setting('mode') m) s
- where f.source='drive' and f.intake_status='posted'
+ where f.source in ('drive','ftm') and f.intake_status='posted'
   and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)
    -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.
    or f.rename_key like 'exc:%')
@@ -1675,7 +1676,7 @@ begin
   left join public.invoice_qb_merges() m on m.head_file=f.id
   cross join lateral (select 'qb-' || coalesce(m.composite, f.current_sha256) || '-' || md5(q->>'to') k) kk
   -- Moto 2026-10-12: an original goes to QuickBooks once it is posted (「この内容で反映」 or automatically) and renamed.
-  where f.source='drive' and f.current_sha256 is not null and f.intake_status='posted'
+  where f.source in ('drive','ftm') and f.current_sha256 is not null and f.intake_status='posted'
    and f.drive_created_at >= (select public.invoice_qb_since_at())
    and exists(select 1 from public.invoice_docs d0 where d0.file_id=f.id and d0.sha256=f.current_sha256 and d0.status='posted')
    -- Possible duplicates, replaced originals and documents that could not be read wait for a person (review): never forwarded before.
@@ -2124,7 +2125,7 @@ begin
    -- store entered it is not known (copies may have been off, or the month closed before it was copied), so it stays to check.
    (d0.mstate is distinct from 'held') appentry,
    -- Not a ledger target (put in Drive before qb.since, or not a Drive original): no ledger row is expected.
-   (v_since is not null and not (d0.fsource='drive' and coalesce(d0.drive_created_at >= v_since, false))) preledger,
+   (v_since is not null and not (d0.fsource in ('drive','ftm') and coalesce(d0.drive_created_at >= v_since, false))) preledger,
    exists(select 1 from jsonb_array_elements(d0.reasons) r where r->>'code'='multi_store') multi,
    exists(select 1 from jsonb_array_elements(d0.reasons) r where r->>'code'='app_duplicate_candidate') appdup
   from d0
@@ -4363,7 +4364,7 @@ declare q jsonb := public.invoice_setting('qb'); f public.invoice_files; m recor
 begin
  select * into f from public.invoice_files where id=p_file;
  if f.id is null or f.current_sha256 is null then return jsonb_build_object('why', 'not_found'); end if;
- if f.source <> 'drive' then return jsonb_build_object('why', 'not_new_intake'); end if;
+ if f.source not in ('drive','ftm') then return jsonb_build_object('why', 'not_new_intake'); end if;
  if coalesce(q->>'route','') not in ('invoice-intake','external') then return jsonb_build_object('why', 'route_not_assigned'); end if;
  if not coalesce(f.drive_created_at >= public.invoice_qb_since_at(), false) then return jsonb_build_object('why', 'before_since'); end if;
  -- Every document of the current content is settled and one is posted: possible duplicates, replaced originals and documents
@@ -4569,7 +4570,7 @@ language sql stable security invoker set search_path=public,pg_temp as $$
   where s.m->>'intake' = 'true' and s.m->>'auto_post' = 'true' and s.m->>'complete_known' = 'true'
    and nullif(s.m->>'start_at', '')::timestamptz <= now()
    and (jsonb_typeof(p->'stores') is distinct from 'array' or d.store_id in (select jsonb_array_elements_text(case when jsonb_typeof(p->'stores')='array' then p->'stores' else '[]'::jsonb end)))
-   and d.status='review' and d.doc_type='invoice' and d.posting_kind='purchase' and d.overrides = '{}'::jsonb
+   and d.status='review' and d.doc_type in ('invoice','receipt') and d.posting_kind='purchase' and d.overrides = '{}'::jsonb
    and d.effective_date is not null and d.vendor_key is not null and d.total_cents is not null
    and (s.closed is null or to_char(coalesce(d.invoice_date, d.effective_date), 'YYYY-MM') > s.closed)
    and exists(select 1 from public.invoice_stores st where st.store_id=d.store_id and st.auto_post and st.active)
@@ -4599,7 +4600,7 @@ language sql stable security invoker set search_path=public,pg_temp as $$
    exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review'
     and d.reasons @> '[{"code":"intake_not_started"}]'::jsonb) before_start
   from public.invoice_files f cross join s
-  where f.source='drive' and f.intake_status in ('review','duplicate') and (s.m->>'exc_name' = 'true' or f.rename_key like 'exc:%'))
+  where f.source in ('drive','ftm') and f.intake_status in ('review','duplicate') and (s.m->>'exc_name' = 'true' or f.rename_key like 'exc:%'))
  select c.id, 'exc'::text, x.k, x.reasons, d0.invoice_date, d0.vendor_name, d0.invoice_no
  from c
  cross join lateral (select 'exc:' || md5(string_agg(d.id::text || ':' || d.version, ',' order by d.doc_index)) k,
@@ -4635,6 +4636,261 @@ $$;
 
 do $$ declare f text; begin
  foreach f in array array['invoice_auto_codes(boolean)','invoice_auto_due(jsonb)','invoice_exc_name_waiting()','invoice_exc_name_due(jsonb)'] loop
+  execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  execute format('grant execute on function public.%s to service_role', f);
+ end loop;
+end $$;
+
+-- ---------------------------------------------------------------- FTM の通常レシート（UI案114 段階 2・Moto 2026-12-08 の 2・7）
+-- The expense categories shared by FTM and Funergy＋ (Funergy＋ keeps them; FTM reads them through ftm-expense). kind decides food or
+-- not for a receipt's lines no product decides; receipt: usable for a normal receipt (sent to QuickBooks); reimburse: usable for a
+-- reimbursement or gas (段階 3). The first values can be changed.
+create table public.invoice_expense_categories(
+ id text primary key check (id ~ '^[a-z0-9_]{1,32}$'),
+ name_ja text not null check (length(name_ja) between 1 and 40),
+ name_en text not null check (length(name_en) between 1 and 40),
+ kind text not null check (kind in ('food','supply','gas','other')),
+ receipt boolean not null default true,
+ reimburse boolean not null default true,
+ active boolean not null default true,
+ sort integer not null default 0,
+ updated_at timestamptz not null default now(),
+ updated_by text
+);
+insert into public.invoice_expense_categories(id, name_ja, name_en, kind, receipt, reimburse, sort) values
+ ('food', '食材', 'Food', 'food', true, true, 10),
+ ('supply', '備品・消耗品', 'Supplies', 'supply', true, true, 20),
+ ('repair', '修繕・メンテナンス', 'Repairs', 'other', true, true, 30),
+ ('gas', 'ガソリン代', 'Gas', 'gas', false, true, 40),
+ ('other', 'その他', 'Other', 'other', true, true, 90)
+on conflict (id) do nothing;
+
+-- A receipt FTM sent: one row per evidence ID (FTM makes it and never uses it again). The original is saved in the store's Drive
+-- folder (FTM Receipts) by ftm-expense and read by the intake like an invoice (invoice_files.source 'ftm'). body_hash: the same ID
+-- with the same content is the same receipt (a retry); with other content it is refused. lease_*: one upload at a time.
+create table public.invoice_ftm_receipts(
+ evidence_id text primary key check (evidence_id ~ '^EV-[A-Za-z0-9_-]{4,60}$'),
+ emp_id text not null check (length(emp_id) between 1 and 64),
+ emp_name text,
+ store_id text not null references public.invoice_stores(store_id),
+ category_id text not null references public.invoice_expense_categories(id),
+ purpose text check (purpose is null or length(purpose) <= 200),
+ amount_cents bigint check (amount_cents is null or amount_cents between 0 and 100000000),
+ file_name text,
+ mime_type text not null check (mime_type in ('application/pdf','image/jpeg','image/png')),
+ size_bytes bigint not null check (size_bytes between 1 and 10485760),
+ sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+ body_hash text not null check (body_hash ~ '^[0-9a-f]{64}$'),
+ state text not null default 'uploading' check (state in ('uploading','received')),
+ lease_token uuid,
+ lease_until timestamptz,
+ attempts integer not null default 0,
+ last_error text,
+ file_id uuid unique references public.invoice_files(id),
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now()
+);
+create index invoice_ftm_receipts_emp on public.invoice_ftm_receipts(emp_id, created_at desc);
+
+do $$ declare t text; begin
+ foreach t in array array['invoice_expense_categories','invoice_ftm_receipts'] loop
+  execute format('alter table public.%I enable row level security', t);
+  execute format('revoke all on public.%I from public, anon, authenticated', t);
+  execute format('grant select, insert, update on public.%I to service_role', t);
+ end loop;
+end $$;
+
+-- The key FTM's server presents (Authorization: Bearer …). Only its SHA-256 is kept here; off until a person sets it.
+insert into public.invoice_settings(key, value) values ('ftm', jsonb_build_object('sha256', null, 'enabled', false))
+on conflict (key) do nothing;
+
+create function public.invoice_ftm_key(p jsonb) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select jsonb_build_object('sha256', value->>'sha256', 'enabled', coalesce((value->>'enabled')::boolean, false)) from public.invoice_settings where key='ftm';
+$$;
+
+-- An employee as the employee master has them (null when not there). Read as a row (no column is assumed beyond id).
+create function public.invoice_ftm_employee(p_emp text) returns jsonb
+language plpgsql stable security invoker set search_path=public,pg_temp as $$
+declare e jsonb;
+begin
+ if coalesce(p_emp, '') = '' or to_regclass('public.employees') is null then return null; end if;
+ execute 'select to_jsonb(x) from public.employees x where x.id::text = $1 limit 1' into e using p_emp;
+ if e is null then return null; end if;
+ return jsonb_build_object('emp_id', e->>'id', 'name', btrim(coalesce(e->>'name', '')), 'store', e->>'store',
+  'active', coalesce(e->>'status', '') <> '退職');
+end $$;
+
+-- What FTM shows: the stores a receipt can be for, the categories and (with p.emp_id) whether that employee can send.
+create function public.invoice_ftm_config(p jsonb) returns jsonb
+language plpgsql stable security invoker set search_path=public,pg_temp as $$
+declare e jsonb := public.invoice_ftm_employee(p->>'emp_id');
+begin
+ return jsonb_build_object(
+  'employee', case when nullif(p->>'emp_id', '') is null then null when e is null then jsonb_build_object('ok', false)
+   else jsonb_build_object('ok', (e->>'active')::boolean, 'name', e->>'name', 'store', e->>'store') end,
+  'stores', (select coalesce(jsonb_agg(jsonb_build_object('store_id', s.store_id, 'label', s.label, 'ready', s.root_folder_id is not null) order by s.store_id), '[]')
+   from public.invoice_stores s where s.active),
+  'categories', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name_ja', c.name_ja, 'name_en', c.name_en, 'kind', c.kind,
+    'receipt', c.receipt, 'reimburse', c.reimburse) order by c.sort, c.id), '[]') from public.invoice_expense_categories c where c.active),
+  'receipt', jsonb_build_object('max_bytes', 10485760, 'mime', jsonb_build_array('application/pdf', 'image/jpeg', 'image/png')));
+end $$;
+
+-- Starts (or resumes) saving one receipt. A new evidence ID is checked (store, category, employee) and recorded; the same ID with
+-- the same content again is the same receipt: done already ('received'), or resumed when the earlier try stopped; with other content
+-- it is refused (evidence_conflict). Answers the lease the upload must show and the store's FTM Receipts folder when known.
+create function public.invoice_ftm_receipt_begin(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare r public.invoice_ftm_receipts; s public.invoice_stores; c public.invoice_expense_categories; e jsonb; tok uuid := gen_random_uuid();
+ v_folder text; v_amount bigint;
+begin
+ if coalesce(p->>'evidence_id', '') !~ '^EV-[A-Za-z0-9_-]{4,60}$' or coalesce(p->>'body_hash', '') !~ '^[0-9a-f]{64}$'
+  or coalesce(p->>'sha256', '') !~ '^[0-9a-f]{64}$' then raise exception 'bad_value'; end if;
+ select * into r from public.invoice_ftm_receipts where evidence_id=p->>'evidence_id' for update;
+ if r.evidence_id is not null then
+  if r.body_hash <> p->>'body_hash' then raise exception 'evidence_conflict'; end if;
+  if r.state = 'received' then return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id); end if;
+  if r.lease_until > now() then raise exception 'busy'; end if;
+  update public.invoice_ftm_receipts set lease_token=tok, lease_until=now() + interval '3 minutes', attempts=attempts + 1, updated_at=now()
+  where evidence_id=r.evidence_id;
+  select * into s from public.invoice_stores where store_id=r.store_id;
+ else
+  select * into s from public.invoice_stores where store_id=p->>'store_id' and active;
+  if s.store_id is null or s.root_folder_id is null then raise exception 'store_not_ready'; end if;
+  select * into c from public.invoice_expense_categories where id=p->>'category_id' and active and receipt;
+  if c.id is null then raise exception 'category_not_usable'; end if;
+  e := public.invoice_ftm_employee(p->>'emp_id');
+  if e is null or not (e->>'active')::boolean then raise exception 'employee_not_active'; end if;
+  if coalesce(p->>'mime_type', '') not in ('application/pdf', 'image/jpeg', 'image/png')
+   or coalesce(p->>'size', '') !~ '^\d{1,9}$' or (p->>'size')::bigint not between 1 and 10485760
+   or length(coalesce(p->>'purpose', '')) > 200 then raise exception 'bad_value'; end if;
+  if nullif(p->>'amount_cents', '') is not null then
+   if p->>'amount_cents' !~ '^\d{1,9}$' then raise exception 'bad_value'; end if;
+   v_amount := (p->>'amount_cents')::bigint;
+   if v_amount > 100000000 then raise exception 'bad_value'; end if;
+  end if;
+  insert into public.invoice_ftm_receipts(evidence_id, emp_id, emp_name, store_id, category_id, purpose, amount_cents, file_name, mime_type,
+   size_bytes, sha256, body_hash, lease_token, lease_until, attempts)
+  values(p->>'evidence_id', p->>'emp_id', nullif(e->>'name', ''), s.store_id, c.id, nullif(btrim(coalesce(p->>'purpose', '')), ''), v_amount,
+   left(nullif(p->>'file_name', ''), 200), p->>'mime_type', (p->>'size')::bigint, p->>'sha256', p->>'body_hash', tok, now() + interval '3 minutes', 1)
+  on conflict (evidence_id) do nothing;
+  -- Another try of the same ID came first: it is saving the receipt now (FTM asks again a little later).
+  if not found then raise exception 'busy'; end if;
+ end if;
+ select fo.id into v_folder from public.invoice_folders fo where fo.store_id=s.store_id and fo.role='ftm_receipts' and fo.parent_id=s.root_folder_id
+ order by fo.created_at limit 1;
+ return jsonb_build_object('state', 'uploading', 'lease', tok, 'store_id', s.store_id, 'root_folder_id', s.root_folder_id, 'folder_id', v_folder,
+  'resumed', r.evidence_id is not null);
+end $$;
+
+-- The store's FTM Receipts folder, right in the store folder (found or made by ftm-expense). The intake's own checks then treat it as
+-- one of the store's folders (a posted receipt is renamed and filed like an invoice).
+create function public.invoice_ftm_folder(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare s public.invoice_stores;
+begin
+ select * into s from public.invoice_stores where store_id=p->>'store_id';
+ if s.store_id is null or s.root_folder_id is null or s.root_folder_id is distinct from p->>'parent_id' or coalesce(p->>'folder_id', '') = '' then
+  raise exception 'bad_value'; end if;
+ insert into public.invoice_folders(id, parent_id, name, store_id, role, created_by_worker)
+ values(p->>'folder_id', s.root_folder_id, coalesce(nullif(p->>'name', ''), 'FTM Receipts'), s.store_id, 'ftm_receipts', coalesce((p->>'created')::boolean, false))
+ on conflict do nothing;
+ return jsonb_build_object('ok', true);
+end $$;
+
+-- The original is in Drive: it is recorded for the intake (read on its next run like a file put in 00_Upload) with the same lease.
+create function public.invoice_ftm_receipt_done(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare r public.invoice_ftm_receipts; f public.invoice_files;
+begin
+ select * into r from public.invoice_ftm_receipts where evidence_id=p->>'evidence_id' for update;
+ if r.evidence_id is null then raise exception 'not_found'; end if;
+ if r.state = 'received' then return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id); end if;
+ if r.lease_token is distinct from nullif(p->>'lease', '')::uuid then raise exception 'busy'; end if;
+ if coalesce(p->>'drive_file_id', '') = '' then raise exception 'bad_value'; end if;
+ select * into f from public.invoice_files where drive_file_id=p->>'drive_file_id' for update;
+ if f.id is null then
+  insert into public.invoice_files(drive_file_id, store_id, source, original_name, current_name, mime_type, size_bytes,
+   drive_created_at, drive_modified_at, drive_md5, parent_ids, submitter)
+  values(p->>'drive_file_id', r.store_id, 'ftm', coalesce(nullif(p->>'name', ''), r.evidence_id), coalesce(nullif(p->>'name', ''), r.evidence_id),
+   coalesce(nullif(p->>'mime_type', ''), r.mime_type), coalesce((p->>'size')::bigint, r.size_bytes),
+   coalesce((p->>'created_time')::timestamptz, now()), (p->>'modified_time')::timestamptz, p->>'md5',
+   coalesce(array(select jsonb_array_elements_text(p->'parents')), '{}'), r.emp_name)
+  returning * into f;
+ elsif f.source <> 'ftm' or f.store_id <> r.store_id or exists(select 1 from public.invoice_ftm_receipts x where x.file_id=f.id and x.evidence_id<>r.evidence_id) then
+  raise exception 'drive_file_conflict';
+ end if;
+ update public.invoice_ftm_receipts set state='received', file_id=f.id, lease_token=null, lease_until=null, last_error=null, updated_at=now()
+ where evidence_id=r.evidence_id;
+ perform public.invoice_event(null, f.id, 'ftm', 'ftm_received', jsonb_build_object('evidence_id', r.evidence_id, 'emp_id', r.emp_id, 'category', r.category_id));
+ return jsonb_build_object('state', 'received', 'file_id', f.id);
+end $$;
+
+-- A try that could not save the original (Drive): kept for the next try of the same content, which may start at once.
+create function public.invoice_ftm_receipt_fail(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+begin
+ update public.invoice_ftm_receipts set lease_token=null, lease_until=null, last_error=left(p->>'error', 200), updated_at=now()
+ where evidence_id=p->>'evidence_id' and state='uploading' and lease_token is not distinct from nullif(p->>'lease', '')::uuid;
+ return jsonb_build_object('ok', found);
+end $$;
+
+-- What the intake and the review screen know of an original FTM sent (null for any other original). kind: the category's food or not.
+create function public.invoice_ftm_meta(p jsonb) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select jsonb_build_object('evidence_id', r.evidence_id, 'emp_id', r.emp_id, 'emp_name', r.emp_name, 'store_id', r.store_id,
+  'category_id', r.category_id, 'category', c.name_ja, 'category_en', c.name_en, 'category_kind', c.kind,
+  'kind', case when c.kind = 'food' then 'food' else 'nonfood' end, 'purpose', r.purpose, 'amount_cents', r.amount_cents, 'received_at', r.created_at)
+ from public.invoice_ftm_receipts r join public.invoice_expense_categories c on c.id=r.category_id
+ where r.file_id = nullif(p->>'file_id', '')::uuid;
+$$;
+
+-- Where the receipts FTM sent stand (FTM shows it; Moto 2026-12-08 の 6: up to 送信済み, nothing about QuickBooks' receipt).
+--  received: saved, not read yet / reading / exception (reasons: what holds it) / duplicate / rejected (set aside by a person) /
+--  failed (the original cannot be read or is gone) / posted / qb_queued / qb_sent / qb_unknown (whether it went is being checked) /
+--  qb_failed / not_found.
+create function public.invoice_ftm_status(p jsonb) returns jsonb
+language plpgsql stable security invoker set search_path=public,pg_temp as $$
+declare ids text[]; v_id text; r public.invoice_ftm_receipts; f public.invoice_files; st text; rs jsonb; qs text; qn int; qat timestamptz; pat timestamptz;
+ v_out jsonb := '[]'; v_to text := public.invoice_setting('qb')->>'to';
+ v_known boolean := coalesce((public.invoice_setting('mode')->>'complete_known')::boolean, false);
+begin
+ if jsonb_typeof(p->'evidence_ids') is distinct from 'array' then raise exception 'bad_value'; end if;
+ ids := array(select distinct x from jsonb_array_elements_text(p->'evidence_ids') x order by 1);
+ if cardinality(ids) > 100 then raise exception 'bad_value'; end if;
+ foreach v_id in array ids loop
+  r := null; f := null; st := null; rs := null; qs := null; qn := null; qat := null; pat := null;
+  select * into r from public.invoice_ftm_receipts where evidence_id=v_id;
+  if r.evidence_id is null then st := 'not_found';
+  elsif r.file_id is null then st := 'received';
+  else
+   select * into f from public.invoice_files where id=r.file_id;
+   if f.drive_state <> 'ok' then st := 'failed'; rs := jsonb_build_array('original_' || f.drive_state);
+   elsif f.intake_status in ('pending', 'processing') or (f.intake_status = 'error' and f.attempts < 6) then st := 'reading';
+   elsif f.intake_status in ('error', 'unsupported') then st := 'failed'; rs := jsonb_build_array(coalesce(nullif(split_part(f.last_error, ':', 1), ''), 'error'));
+   elsif f.intake_status = 'duplicate' then st := 'duplicate';
+   elsif f.intake_status = 'posted' then
+    select max(d.posted_at) into pat from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='posted';
+    select o.state, o.attempts, o.sent_at into qs, qn, qat from public.invoice_qb_outbox o
+    where o.sha256=f.current_sha256 and o.to_address=v_to and o.state<>'cancelled' order by (o.state='sent') desc, o.updated_at desc, o.id limit 1;
+    st := case when qs = 'sent' then 'qb_sent' when qs = 'unknown' then 'qb_unknown' when qs in ('pending', 'sending') then 'qb_queued'
+     when qs = 'error' and qn < 5 then 'qb_queued' when qs = 'error' then 'qb_failed' else 'posted' end;
+   else
+    rs := (select coalesce(jsonb_agg(distinct x->>'code'), '[]') from public.invoice_docs d, jsonb_array_elements(d.reasons) x
+     where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review' and not (x->>'code' = any(public.invoice_auto_codes(v_known))));
+    st := case when exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review') then 'exception'
+     when exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256) then 'rejected' else 'reading' end;
+    if st <> 'exception' then rs := null; end if;
+   end if;
+  end if;
+  v_out := v_out || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('evidence_id', v_id, 'state', st, 'reasons', rs, 'posted_at', pat, 'sent_at', qat)));
+ end loop;
+ return v_out;
+end $$;
+
+do $$ declare f text; begin
+ foreach f in array array['invoice_ftm_key(jsonb)','invoice_ftm_employee(text)','invoice_ftm_config(jsonb)','invoice_ftm_receipt_begin(jsonb)',
+   'invoice_ftm_folder(jsonb)','invoice_ftm_receipt_done(jsonb)','invoice_ftm_receipt_fail(jsonb)','invoice_ftm_meta(jsonb)','invoice_ftm_status(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

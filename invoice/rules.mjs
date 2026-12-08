@@ -41,6 +41,8 @@ export const REASONS = {
   duplicate_candidate:   ['重複の可能性', 'Possible duplicate'],
   app_duplicate_candidate:['アプリで登録済みの可能性', 'May already be registered in the app'],
   original_replaced:     ['同じファイルの中身が差し替えられた（前の版と見比べる）', 'The file was overwritten with new content (compare with the earlier version)'],
+  // UI案114 段階 2 (Moto 2026-12-08 の 2・7): the amount an employee entered in FTM for a receipt is not the total read from it.
+  ftm_amount_differs:    ['FTM で入れた金額とレシートの合計が違う', 'The total differs from the amount entered in FTM'],
   // Moto 2026-10-14 (UI案50 5A): a packing list is treated as an invoice and a same-delivery invoice is a possible duplicate.
   // It always waits for a person (never posted automatically: the invoice of the same delivery may differ in date or total).
   packing_list:          ['Packing list（invoice として扱う・自動では反映しない）', 'Packing list (treated as an invoice; not posted automatically)'],
@@ -134,7 +136,9 @@ export function parseWithUnit(text, parse, expect) {
 const usd = (r, d = 10) => ratioToDecimal({ num: r.num, den: r.den * 1000000n }, d);
 const dec = (v, d = 6) => (v === null || v === undefined ? null : trimDecimal(fromScaled(v, d)));
 
-// ctx: { store, stores, vendors, maps, settings, priceRef, dup, docCount, aiStop, started }
+// ctx: { store, stores, vendors, maps, settings, priceRef, dup, docCount, aiStop, started, ftm }
+// ctx.ftm (UI案114 段階 2, Moto 2026-12-08 の 2・7): the original is a receipt an employee sent through FTM, saved in Drive by
+// Funergy＋: { kind: 'food' | 'nonfood' | null (the expense category the employee chose), amount_cents (entered, or null) }.
 export async function evaluate(ext, ctx) {
   const reasons = [];
   const add = (code, detail, line_no) => { if (!reasons.some(r => r.code === code && r.line_no === line_no)) reasons.push({ code, ...(detail !== undefined ? { detail } : {}), ...(line_no !== undefined ? { line_no } : {}) }); };
@@ -147,10 +151,13 @@ export async function evaluate(ext, ctx) {
   // A packing list is kept as an invoice (Moto 2026-10-14): same checks, same posting, marked so it can be compared.
   const packing = ext.doc_type === 'packing_list';
   h.doc_type = packing ? 'invoice' : ext.doc_type;
-  h.posting_kind = h.doc_type === 'invoice' || h.doc_type === 'credit_memo' ? 'purchase' : 'none';
+  // A receipt sent through FTM is a purchase like an invoice (the same checks, posting, name and QuickBooks ledger). A receipt put
+  // in Drive is not: card and reimbursement receipts go through their own flows (receipt_route).
+  const ftm = ctx.ftm || null, ftmReceipt = !!ftm && ext.doc_type === 'receipt';
+  h.posting_kind = h.doc_type === 'invoice' || h.doc_type === 'credit_memo' || ftmReceipt ? 'purchase' : 'none';
   if (packing) add('packing_list');
   if (ext.doc_type === 'statement') add('statement');
-  else if (ext.doc_type === 'receipt') add('receipt_route');
+  else if (ext.doc_type === 'receipt') { if (!ftmReceipt) add('receipt_route'); }
   else if (ext.doc_type === 'credit_memo') add('credit_memo');
   else if (h.doc_type !== 'invoice') add('doc_type_unknown');
 
@@ -159,8 +166,11 @@ export async function evaluate(ext, ctx) {
   const v = vendorFor(ext.vendor_name, ctx.vendors);
   if (v) { h.vendor_key = v.vendor_key; h.vendor_name = v.display_name; }
   else add('vendor_unknown');
-  if (v && !v.food_kind) add('vendor_kind_unset');
-  h.food_kind = v ? v.food_kind || null : null;
+  // The expense category the employee chose in FTM says food or not for the lines no product decides (it goes before the
+  // vendor's own kind: a store like a supermarket sells both).
+  const ftmKind = ftm && (ftm.kind === 'food' || ftm.kind === 'nonfood') ? ftm.kind : null;
+  if (v && !v.food_kind && !ftmKind) add('vendor_kind_unset');
+  h.food_kind = ftmKind || (v ? v.food_kind || null : null);
   h.vendor_code = ext.customer_account;
 
   // Store is fixed by the upload folder. The printed address can only confirm it.
@@ -176,7 +186,8 @@ export async function evaluate(ext, ctx) {
 
   h.invoice_no = ext.invoice_number;
   h.invoice_no_norm = normInvoiceNo(ext.invoice_number);
-  if (!h.invoice_no_norm && h.posting_kind === 'purchase') add('invoice_no_missing');
+  // A receipt sent through FTM is known by its evidence ID: a receipt without a printed number does not wait for one.
+  if (!h.invoice_no_norm && h.posting_kind === 'purchase' && !ftmReceipt) add('invoice_no_missing');
 
   if (ext.delivery_date_text) {
     const dd = determineDate(ext.delivery_date_text, ext.delivery_date);
@@ -338,6 +349,9 @@ export async function evaluate(ext, ctx) {
     if (Math.abs(calc - h.total_cents) > tol) add('total_mismatch', `calc ${calc} vs ${h.total_cents}`);
   }
   h.lines_sum_cents = lineSum;
+  // The amount the employee entered in FTM (when entered) must be the total read: otherwise a person looks (never changed to agree).
+  if (ftm && ftm.amount_cents != null && h.total_cents !== null && Math.abs(Number(ftm.amount_cents) - h.total_cents) > (st.total_tolerance_cents || 0))
+    add('ftm_amount_differs', `${ftm.amount_cents} vs ${h.total_cents}`);
 
   // Review mode switches. These are gates, not errors.
   if (!ctx.store.auto_post) add('mode_review_store');

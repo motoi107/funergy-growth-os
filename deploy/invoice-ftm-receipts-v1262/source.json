@@ -1,0 +1,36 @@
+{
+ "note": "3_関数・4_関数 は下のファイルを esbuild 0.28.2 で 1 つにまとめたもの（--bundle --format=esm --platform=neutral --target=es2022 --external:npm:*）。npm:pdf-lib@1.17.1 は Supabase が読み込む（1 つにまとめない）。どれかを直したら作り直す（tests/invoice-ftm-receipts-deploy.test.mjs が見張る）",
+ "migration": "supabase/migrations/20261229090000_invoice_ftm_receipts.sql",
+ "intake": {
+  "bundle_sha256": "f0b750af93517433dbfcd243cd6d00251a8905cbd26a9792d1745272863ebe8e",
+  "sources": {
+   "supabase/functions/invoice-intake/index.ts": "3feaca1bdef74a246e4238b8d4a8fd1e83c15ddc557b7c42a564b31c884356b4",
+   "supabase/functions/invoice-intake/handler.mjs": "b45aa219fcf9aa534dfd92261b6ebad439b97fe36cfa9c945a936e6dbc759250",
+   "invoice/dates.mjs": "f26442d70fceb1d4fc4bdd8492b2f91051cac39a4dd23d4a95ab0bffe0b310c2",
+   "invoice/decimal.mjs": "f59149e5514fe952929382ee90eb0535825e8ca12ac2def3b1eadf29114b4ace",
+   "invoice/dedupe.mjs": "6bccd5a1080cc322dea8a7052689ac8957551a81869943338002a95abfad31eb",
+   "invoice/drive.mjs": "fbe4a42969d2fb64a90e45373988d0eaa108045c5bb077d661545c80d7747200",
+   "invoice/extract.mjs": "743212f14f946361d541140c5377706b990da4f6c8a260ce1e8089cc5e1413cf",
+   "invoice/gmail.mjs": "ab0bf523f6eb29f5235c468d09a5ef1461ee551795ad1d541f83b0189f350621",
+   "invoice/link.mjs": "b86918518b4d7863e1e0da475cc94665050189c11af25f1e69a38212709ce550",
+   "invoice/naming.mjs": "dac373d59fb0cfa63b06d43821c8a6aa6a601ee877122b0e22c6a51a044d1494",
+   "invoice/notices.mjs": "796555f7ff5b50b977f9c43a971009acc932914ecef75a1134b1fff05eb5e54e",
+   "invoice/pdfjoin.mjs": "3b8ec9f614b501b350f870d75ee89649516e54dd0296d7ff0b92368cd0e2b832",
+   "invoice/rules.mjs": "2eb5a09de048ba588e762bb943e11d58281a1334d571c8ba7a88ff582f44299d",
+   "invoice/units.mjs": "cc053b2af7760ed60effaa13a6d724eea965842fc4ad7c64be1769bcb96d81ff"
+  }
+ },
+ "ftm_expense": {
+  "bundle_sha256": "6ce25a19fe27bf5127110a614470618cc71c23a6e50594fc7a8948adb5cd5c7d",
+  "sources": {
+   "supabase/functions/ftm-expense/index.ts": "b042ec4d79430b25ffd16631cde22bff1eec0829d79716ae71b0bfab6e5fcb72",
+   "supabase/functions/ftm-expense/handler.mjs": "c4522019a52a954e66763b802c3ee97f8140d9bea71e301cce62adafc272a05e",
+   "invoice/dates.mjs": "f26442d70fceb1d4fc4bdd8492b2f91051cac39a4dd23d4a95ab0bffe0b310c2",
+   "invoice/decimal.mjs": "f59149e5514fe952929382ee90eb0535825e8ca12ac2def3b1eadf29114b4ace",
+   "invoice/dedupe.mjs": "6bccd5a1080cc322dea8a7052689ac8957551a81869943338002a95abfad31eb",
+   "invoice/drive.mjs": "fbe4a42969d2fb64a90e45373988d0eaa108045c5bb077d661545c80d7747200",
+   "invoice/rules.mjs": "2eb5a09de048ba588e762bb943e11d58281a1334d571c8ba7a88ff582f44299d",
+   "invoice/units.mjs": "cc053b2af7760ed60effaa13a6d724eea965842fc4ad7c64be1769bcb96d81ff"
+  }
+ }
+}
