@@ -8,7 +8,7 @@
 - 本番は読むだけ（12/8）：関数 10 個はリポジトリと同じ（改行コードのほか md5 一致）・invoice-intake v27・要確認 108（12 月）のうち分かれば完了で反映 55・残る 53（合計が合わない 28・明細の金額が読めない 19 など）。
 - 試験（合成データ）：invoice-intake 108/108（新しい「UI案114 1」6 段）・invoice-complete-known 6/6・-deploy 2/2・migrations 6/6・invoice の試験 28 ファイル 398 成功・失敗 0（main で落ちていた item-link・vendor-register・vendor-merge の「確認の SQL」3 つも 12/3 の migration に合わせて直した）・壊した写し 26/26 で気づく・static pass/1261。CI に `invoice-complete-known(-deploy)` を足した。本番の画面・Drive・QuickBooks は未確認。
 - `deploy/invoice-qb-reconcile-v1210` の試験は「ソースが進んだ」の扱いに（関数を戻す先）。`db/invoice-intake-postcheck.sql` は functions 131・`complete_known`。
-- 次：PR → Codex → Moto さんがマージ → Moto さんの OK で SQL → 確認 → 関数（入れる前に v27 が v1210 の一式と同じか確かめる）→ アプリ 1261 → スイッチ（要確認の名前 → 分かれば完了）。段階 2（FTM の通常レシート）・段階 3（立替・ガソリン代）は続けて作る。5 は経理の答え待ち。
+- PR #270（base main・コードは `efbf0e0`）。次：Codex → Moto さんがマージ → Moto さんの OK で SQL → 確認 → 関数（入れる前に v27 が v1210 の一式と同じか確かめる）→ アプリ 1261 → スイッチ（要確認の名前 → 分かれば完了）。段階 2（FTM の通常レシート）・段階 3（立替・ガソリン代）は続けて作る。5 は経理の答え待ち。
 
 ## 2026-12-08 UI案114：Invoice・経費レシート → QuickBooks ／ 立替・ガソリン代 → 経理レビュー・経理出力（Claude・ブランチ `claude/receipt-flow-ui114`・main `168f147` の上・提案だけ）
 

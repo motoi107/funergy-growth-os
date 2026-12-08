@@ -6,7 +6,7 @@
 2. 済（Moto さん 12/8 10:39 HST）：1 推奨＋不明の項目が分かる名前・2 Funergy+・3 FTM・4 推奨・6 推奨・7 invoice だけ・レシートを追加で転送。待ち：5（経理に確認）。もとの問い：決めること 1〜7（5 と 7 は今の運用の事実：精算のあとの QuickBooks・ChatGPT が送っているもの）。
 3. 待ち（Codex）：今の FTM の申請・承認・レシートの画面と保管の仕組みの確認（FTM のソースはこの環境から見られない）。
 4. 次（答えのあと）：Funergy＋ 側の実装 → 合成データの試験（Invoice・FTM レシート・食材の立替 $40・ガソリン代・失敗の 5 通り）→ 本番は Moto さんの OK のあと。
-5. 済（Claude・v1261）：段階 1＝分かれば完了（`mode.complete_known`）と要確認の名前（`mode.exc_name`）。SQL `20261228090000`・invoice-intake・アプリ 1261・試験（`docs/RECEIPT_FLOW_STAGE1_V1261_JA.md`）。次：PR → Codex → マージ → Moto さんの OK で `deploy/invoice-receipt-flow-v1261/手順.md` → スイッチ。
+5. 済（Claude・v1261）：段階 1＝分かれば完了（`mode.complete_known`）と要確認の名前（`mode.exc_name`）。SQL `20261228090000`・invoice-intake・アプリ 1261・試験（`docs/RECEIPT_FLOW_STAGE1_V1261_JA.md`）。PR #270。次：Codex → マージ → Moto さんの OK で `deploy/invoice-receipt-flow-v1261/手順.md` → スイッチ。
 6. 次（Claude）：段階 2（FTM の通常レシート：Funergy＋ の口・Drive に保存・明細ごとに食材／それ以外・同じ台帳）→ 段階 3（立替・ガソリン代：FTM で承認した版だけ Drive・経理レビュー・経理出力）。FTM への頼み（API の約束）を Codex に。
 
 ## 2026-12-08 v1260 のマージ
