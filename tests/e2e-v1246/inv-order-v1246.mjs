@@ -73,7 +73,7 @@ const sortBtn = (page, label) => page.locator('#inv-sortbar button', { hasText: 
 // ================= 店長（G3 Uma Doi・F02）・PC =================
 let { ctx, page } = await device('sl-pc');
 await login(page, SL);
-ok('アプリの版が 1246', await page.evaluate(() => APP_VERSION) === '1246', await page.evaluate(() => APP_VERSION));
+ok('アプリの版が 1246 以上', Number(await page.evaluate(() => APP_VERSION)) >= 1246, await page.evaluate(() => APP_VERSION));
 await toInv(page, 'F02');
 const V = await vendorOf(page);
 let order0 = await rowNames(page);
@@ -177,10 +177,10 @@ await ctx.close();
 await login(page, GM);
 await toInv(page, 'F02');
 ok('別の人（GM）の端末でも、スマホで変えた並び', JSON.stringify(await rowNames(page)) === JSON.stringify(want2));
-await page.evaluate(() => { invMonthOffset = -1; window._invEditYm = null; renderPage('inventory'); }); await sleep(800);
+await page.evaluate(() => { invSetYm(ymShift(invYm(), -1)); }); await sleep(800);   // v1260：月は invSetYm で選ぶ（invMonthOffset は無くなった）
 const prevMonth = await page.$('#inv-flat') ? await rowNames(page) : null;
 ok('ほかの月（前の月）を開いても同じ店の並び（月ごとに並べ直さない）', !prevMonth || JSON.stringify(prevMonth) === JSON.stringify(want2), prevMonth);
-await page.evaluate(() => { invMonthOffset = 0; window._invEditYm = null; renderPage('inventory'); }); await sleep(500);
+await page.evaluate(() => { invSetYm(invDefaultYm()); }); await sleep(500);
 await toInv(page, 'F01');
 const ordF01 = await rowNames(page);
 ok('ほかの店（F01）は業者順のまま（F02 の並びは使わない）', JSON.stringify(ordF01) === JSON.stringify([10011, 10013, 10012, 10014]) && !(await page.evaluate(() => ls('inv_order_F01', null))), ordF01);

@@ -94,6 +94,8 @@ function app(empId, page, now) {
     function lsSet(key, val){ ${LSSET_GUARD} WRITES.push(key); return true; }
     /* the inventory count: the real setInvCount with the screen helpers stubbed */
     function invYm(){ return '2026-11'; }
+    /* v1260：書く関数の入口（月とロック）。ここでは開いている月（ロックなし）として通す。月とロックの試験は tests/inventory-month-v1260.test.mjs */
+    function invIsYm(y){ return /^\d{4}-(0[1-9]|1[0-2])$/.test(y||''); } function invWriteYm(s, ym){ return invIsYm(ym) ? ym : invYm(); } function invSelNote(){} function invYmShort(y){ return parseInt(String(y).slice(5,7),10)+'月分'; } function monthSalesOfYm(){ return { sales: 1000 }; }
     function getInvCountsRaw(){ return {}; }
     function invRefreshInputSection(){} function renderInvToppageInner(){ return ''; }
     /* v1194：the other inventory saves (inner screen helpers stubbed; the save and the label are the app's own) */

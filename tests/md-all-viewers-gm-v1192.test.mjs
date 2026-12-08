@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { PGlite } from './runtime/node_modules/@electric-sql/pglite/dist/index.js';
-import { createHandler, swIsKey, tpIsKey, swShapeOk, SW_WRITE, LV_KEYS, CT_KEYS, GH_KEYS, SW2_KEYS, secretKey, gbIsKey } from '../supabase/functions/secure-state/handler.mjs';
+import { createHandler, swIsKey, tpIsKey, swShapeOk, SW_WRITE, LV_KEYS, CT_KEYS, IU_KEY, GH_KEYS, SW2_KEYS, secretKey, gbIsKey } from '../supabase/functions/secure-state/handler.mjs';
 import { makeWorld, URL0, ANON, SERVICE, JWT } from './lib/secure-state-world.mjs';
 
 const rd = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
@@ -377,16 +377,16 @@ test('the SQL rule, the function rule and the app rule agree on every key (the v
   const pick = re => { const m = html.match(re); assert.ok(m, String(re)); return m[0]; };
   const ctx = {}; vm.createContext(ctx);
   vm.runInContext([pick(/var SW_KEYS = \{[^}]*\};/), pick(/var SW2_KEYS = \{[^}]*\};/), pick(/function sw2IsKey\(k\)\{[^\n]*\}/), pick(/var GH_KEYS = \{[^}]*\};/), pick(/function ghIsKey\(k\)\{[^\n]*\}/),
-    pick(/var LV_KEYS = \{[^}]*\};/), pick(/function lvIsKey\(k\)\{[^\n]*\}/), pick(/var CT_KEYS = \{[^}]*\};/), pick(/function ctIsKey\(k\)\{[^\n]*\}/),   // v1248 の cs_tab_cfg（この SQL はまだ守らない）
+    pick(/var LV_KEYS = \{[^}]*\};/), pick(/function lvIsKey\(k\)\{[^\n]*\}/), pick(/var CT_KEYS = \{[^}]*\};/), pick(/function ctIsKey\(k\)\{[^\n]*\}/), pick(/var IU_KEYS = \{[^}]*\};/), pick(/function iuIsKey\(k\)\{[^\n]*\}/),   // v1248 の cs_tab_cfg（この SQL はまだ守らない）
     pick(/function swIsKey\(k\)\{[^\n]*\}/), pick(/var TP_KEYS = \{[^}]*\};/), pick(/var TP_TIP_PRE = '[^']*';/), pick(/function tpIsKey\(k\)\{[^\n]*\}/), pick(/function gwIsKey\(k\)\{[^\n]*\}/),
     'this.appIs = gwIsKey; this.appLv = lvIsKey;'].join('\n'), ctx);
   const fnIs = k => swIsKey(k) || tpIsKey(k);
-  const keys = [KEY, ...CT_KEYS, 'md_all_viewers', KEY + ' ', ' ' + KEY, 'Md_all_viewers_gm', 'md_all_viewers_g', KEY + '\n', KEY + '_x', 'md_all', 'grade_hist', 'prep_certs', 'tasks_all',
+  const keys = [KEY, ...CT_KEYS, IU_KEY, 'md_all_viewers', KEY + ' ', ' ' + KEY, 'Md_all_viewers_gm', 'md_all_viewers_g', KEY + '\n', KEY + '_x', 'md_all', 'grade_hist', 'prep_certs', 'tasks_all',
     'spl_tip_requests_Kai', 'toString', '__proto__', 'constructor', ''];
   for (let i = 0; i < 300; i++) keys.push(['md_', 'md_all_', 'md_all_viewers', 'viewers', 'gm', ''][i % 6] + Math.random().toString(36).slice(2, 2 + (i % 9)));
   for (const k of keys) {
     const s = (await db.query('select public.ss_guard_key($1) s', [k])).rows[0].s;
-    assert.equal(s, fnIs(k) && !CT_KEYS.includes(k), 'sql (v1192: no v1248 key yet) vs function ' + JSON.stringify(k));
+    assert.equal(s, fnIs(k) && !CT_KEYS.includes(k) && k !== IU_KEY, 'sql (v1192: no v1248 key yet) vs function ' + JSON.stringify(k));
     assert.equal(ctx.appIs(k), fnIs(k), 'app vs function ' + JSON.stringify(k));
     assert.equal(ctx.appLv(k), LV_KEYS.includes(k), 'app copy list vs function ' + JSON.stringify(k));
   }

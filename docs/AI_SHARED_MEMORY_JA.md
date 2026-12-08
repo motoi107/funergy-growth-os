@@ -1,5 +1,16 @@
 # Claude / Codex 共通記録
 
+## 2026-12-07 v1260：棚卸しの対象月・各月 25 日からの入力・GM の前倒し（Claude・ブランチ `claude/inventory-month-1260`・main `465dc99` の上・本番未反映）
+
+- 依頼：Moto さん 12/7 12:48 HST。提案 UI案113（https://claude.ai/artifact/82e3JzZYEH8r4M2uTaWaPU ）。答え 13:34 HST：1 A（GM だけ・CEO もできない）・2 A（元に戻せる）・3 A（理由は任意）・4「毎月1〜19日は下書きがあっても別の月を開かない・20日から続き」（確かめの答え）・5 B（出力の初めの月は今月のまま）・6 A（Totoya の仕入価格は入力できる対象月）。仕様・試験：`docs/INVENTORY_MONTH_V1260_JA.md`。入れる順：`deploy/inventory-month-v1260/手順.md`。
+- 前の作り：`invMonthOffset` だけを持ち、`invYm()`＝`ymFromOffset`（端末の時計の今月＋ずらし）を、入力・確定のたびに計算し直していた → 1/1 に開くと 1 月分・0:00 を過ぎた入力は次の月へ。入力できる日の決まりは無かった。
+- アプリ 1260：開いた月を `_invYm` で持つ（1〜24 日は前月・25 日から当月・入り直す／店を変えると開き直す）。入力欄とボタンに月を埋め、書く関数でも月とロックを確かめる（`invWriteYm`）。25 日 0:00（ハワイ時間）までロック（開始日・あと N 日は見える・開いたまま 0:00 を過ぎると描き直す）。端末の印 `fgo_inv_sel_v1` は `LS_LOCAL_ONLY`（IndexedDB 側・送らない）。
+- 前倒し：app_state `inv_unlock`（店|年月・記録 log:）。書くのは secure-state の `inv_unlock` だけ（GM・だれ／いつはサーバー・今月の 25 日前だけ・答えに `invul:1`）。SQL `20261227090000` で公開の鍵で書けない（`ss_guard_key`）。戻す SQL `db/inv-unlock-guard-rollback.sql`。
+- 試験（合成データ）：単体 11/11（壊した写し 5 通りで落ちる）・関数 7/7（PGlite の SQL を含む）・入れる一式 1/1・Chromium `tests/e2e-v1260/inventory-month-v1260.mjs` 54/54・pageerror 0（12/24→25・12/31→1/1・1/1 入力→確定→業者別の出力・1/10 GM 前倒し・B 店と 2 月はロック・店長と CEO は不可・別の端末・元に戻す・1/20 の続き・1/25）・関連の単体 105 ファイルは main と同じ失敗だけ・static pass/1260。本番の画面・実機は未確認。
+- 本番は読むだけ（12/7）：v1248 の SQL あり（前提 OK）・inv_unlock なし。**2 店に 12/1〜12/3 に「12 月分」で確定した記録と 12 月分の下書き**（前の作りの影響の可能性が高い・店はチャットで報告）。扱いは Moto さんが決める。
+- 版：PR #268（Codex・下書き）も 1260・SQL の頭は `20261227110000`（重ならない）。#266 は 1259 のまま。あとにマージする方を上げる。
+- 次：PR → Codex → Moto さんがマージ → Moto さんの OK で ① SQL → ② secure-state（1 ファイル）→ ③ 確認 → 端末を 1260 に。
+
 ## 2026-12-06 v1259：メニュー › 注文の傾向（UI案112 の実装・Totoya と Marujuu・段階 2 の注文ごとの取り込み）（Claude・ブランチ `claude/menu-trend-1259`・`claude/menu-mix-ui112`（`226650b`）の上・本番未反映）
 
 - 依頼：Moto さん 12/6 19:31 HST の答え「1 はい・2 はい・3 はい・4 いいえ・5 誰でも」＋「Marujuu でも同じことを。対象はハンバーグ、ハンバーガー、リブアイステーキ」。仕様・試験：`docs/MENU_TREND_V1259_JA.md`。入れる順：`deploy/order-mix-v1259/手順.md`。

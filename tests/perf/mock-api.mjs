@@ -82,7 +82,8 @@ function finTs() { const d = new Date(); return d.toISOString().replace(/\.(\d{3
 
 export function createMock(data) {
   const T = {}; for (const [k, v] of Object.entries(data.tables)) T[k] = v.slice();
-  const opts = { hasIndex: process.env.HAS_INDEX !== '0', toastDelay: Number(process.env.TOAST_DELAY_MS || 1500), toastStamp: process.env.MOCK_TOAST_STAMP || 'on', finGuard: process.env.FIN_GUARD !== '0', ssReal: process.env.SS_REAL === '1', csq4: process.env.CSQ4_DB === '1', bcReal: process.env.BC_REAL === '1', rlsCs: process.env.RLS_CS === '1', rlsHr: process.env.RLS_HR === '1' };
+  const opts = { hasIndex: process.env.HAS_INDEX !== '0', toastDelay: Number(process.env.TOAST_DELAY_MS || 1500), toastStamp: process.env.MOCK_TOAST_STAMP || 'on', finGuard: process.env.FIN_GUARD !== '0', ssReal: process.env.SS_REAL === '1', csq4: process.env.CSQ4_DB === '1', bcReal: process.env.BC_REAL === '1', rlsCs: process.env.RLS_CS === '1', rlsHr: process.env.RLS_HR === '1', rlsIu: process.env.RLS_IU === '1' };
+  // v1260：RLS_IU=1 は SQL 20261227090000 のあと（棚卸しの前倒し inv_unlock は公開の鍵で読めるが書けない・書くのは secure-state だけ）
   const ss = { calls: 0, anonCs: 0, anonHr: 0 };
   // v1142：RLS_HR=1 は SQL 20261111090000 のあと（公開の鍵では採用・お悩み相談室のキーを読めない・書けない）
   const hid = k => (opts.rlsCs && csIsKey(k)) || (opts.rlsHr && hrIsKey(k));
@@ -98,6 +99,10 @@ export function createMock(data) {
     if ((opts.rlsCs || opts.rlsHr) && anonCs && method !== 'GET' && method !== 'HEAD') {
       let arr = []; try { arr = JSON.parse(body || '[]'); } catch (e) { }
       if ((Array.isArray(arr) ? arr : [arr]).some(r => r && hid(r.key)) || filterRows(T[table], u).some(r => hid(r.key) && method !== 'POST')) return json(401, { code: '42501', message: 'new row violates row-level security policy' });
+    }
+    if (opts.rlsIu && anonCs && method !== 'GET' && method !== 'HEAD') {
+      let arr = []; try { arr = JSON.parse(body || '[]'); } catch (e) { }
+      if ((Array.isArray(arr) ? arr : [arr]).some(r => r && r.key === 'inv_unlock') || (method !== 'POST' && filterRows(T[table], u).some(r => r.key === 'inv_unlock'))) { ss.anonIu = (ss.anonIu || 0) + 1; return json(401, { code: '42501', message: 'new row violates row-level security policy for table "app_state"' }); }
     }
     const rows = T[table];   // 書くのは表そのもの（隠すキーへの書き込みは上で断る）
     if (method === 'GET' || method === 'HEAD') {
@@ -242,7 +247,8 @@ export function createMock(data) {
   let ssHandler = null;
   let csq4 = null;   // v1208：CSQ4_DB=1 のとき、初めて使うときに作る
   function secureState(body) {
-    if (!ssHandler) ssHandler = createSecureState({ env: k => ({ SUPABASE_URL: 'https://mock.local', SUPABASE_SERVICE_ROLE_KEY: SS_SERVICE, SUPABASE_ANON_KEY: 'mock-anon' }[k]),
+    if (!ssHandler) ssHandler = createSecureState({ now: () => (ss.now != null ? ss.now : Date.now()),   // v1260：/__ss_now で関数の時計を合わせる（棚卸しの前倒しは関数がハワイの今日で決める）
+      env: k => ({ SUPABASE_URL: 'https://mock.local', SUPABASE_SERVICE_ROLE_KEY: SS_SERVICE, SUPABASE_ANON_KEY: 'mock-anon' }[k]),
       fetch: async (url, opt = {}) => {
         const u = new URL(url), h = Object.fromEntries(Object.entries(opt.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
         let r;

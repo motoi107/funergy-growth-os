@@ -112,9 +112,32 @@ export const GH_KEYS = ['grade_hist'];
 //   公開の鍵で書けなくするのは SQL 20261210090000（ss_guard_key に足す・今の md_all_viewers を 1 回だけ写す）
 export const LV_KEYS = ['md_all_viewers_gm'];
 export const CT_KEYS = ['cs_tab_cfg'];   // v1248（上の SW2_KEYS の下の説明）
+// v1260（UI案113・Moto さん 12/7 12:48 HST）：棚卸しの前倒し（inv_unlock）。'店|年月' → {on, _at, at, by, emp, role, reason}・記録 'log:<時刻>:<印>' → {k, on, at, by, emp, role, reason}。
+//   書くのはこの関数の inv_unlock の頼みだけ（INV_UNLOCK_ROLES。だれ・いつはここで書く。端末の言う名前・時刻は使わない）。
+//   ふつうの書き込み（put）では、だれも書けない（クラウドと同じ値の送り直しだけ通す）。公開の鍵で書けなくするのは SQL 20261227090000（ss_guard_key に足す）
+export const IU_KEY = 'inv_unlock';
+export const INV_UNLOCK_ROLES = ['gm'];   // UI案113 の 1＝A（Moto さん 12/7 13:34 HST・GM だけ。CEO もできない）。アプリの INV_UNLOCK_ROLES と同じ
+export const INV_START_DAY = 25;
+export const IU_LOG_MAX = 400;
 export const SW_WRITE = { mileage_config: ['ceo', 'gm', 'office'], career_cfg: ['ceo', 'gm'], ...Object.fromEntries(SW2_KEYS.map(k => [k, ['ceo', 'gm']])),
-  ...Object.fromEntries(GH_KEYS.map(k => [k, ['ceo', 'gm']])), ...Object.fromEntries(LV_KEYS.map(k => [k, ['ceo', 'gm']])), ...Object.fromEntries(CT_KEYS.map(k => [k, ['ceo', 'gm']])) };
+  ...Object.fromEntries(GH_KEYS.map(k => [k, ['ceo', 'gm']])), ...Object.fromEntries(LV_KEYS.map(k => [k, ['ceo', 'gm']])), ...Object.fromEntries(CT_KEYS.map(k => [k, ['ceo', 'gm']])),
+  [IU_KEY]: [] };   // v1260：put ではだれも書けない（inv_unlock の頼みで書く）
 export function swIsKey(k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(SW_WRITE, k); }
+// v1260：ハワイ時間の日付（YYYY-MM-DD）
+export function iuHstYmd(ms) { return new Date(ms - 10 * 3600 * 1000).toISOString().slice(0, 10); }
+// v1260：前倒しの記録を足した次の値（同じ状態なら null）。記録は新しい順に IU_LOG_MAX まで残す
+export function iuNext(cur, store, ym, on, a, t, reason, tag) {
+  const v = cur && typeof cur === 'object' && !Array.isArray(cur) ? { ...cur } : {};
+  const k = store + '|' + ym, prev = v[k] && typeof v[k] === 'object' ? v[k] : null;
+  if (!!(prev && prev.on === true && !prev._deleted) === on) return null;
+  const at = new Date(t).toISOString();
+  const who = { by: typeof a.name === 'string' ? a.name.slice(0, 120) : '', emp: typeof a.emp === 'string' ? a.emp.slice(0, 64) : '', role: a.role };
+  v[k] = { on, _at: t, at, ...who, reason };
+  v['log:' + t + ':' + tag] = { k, on, at, ...who, reason };
+  const logs = Object.keys(v).filter(x => x.startsWith('log:')).sort((x, y) => Number(y.split(':')[1]) - Number(x.split(':')[1]));
+  for (const x of logs.slice(IU_LOG_MAX)) delete v[x];
+  return v;
+}
 // 値の形（決めた人が書くときに確かめる：おかしな単価で、ガソリン代の申請が全部止まらないように）
 //   mileage_config：アプリが書く形（包まない）だけ。包んだ形（{__st:…}）は断る（wr_mileage_rate は中身を読み、アプリの画面は外を読むので、
 //     外と中で違う単価になる。アプリは書かない＝独立レビュー P3-1）。単価は 0.01〜5（それより小さいと短い距離が 0 セントになり申請が止まる）。
@@ -3777,6 +3800,31 @@ export function createHandler(deps) {
     return { ok: true, report: r };
   }
 
+  // v1260（UI案113）：棚卸しの前倒し。GM だけ（CEO もできない）。前倒しできるのは今月（ハワイ時間）で 25 日より前のときだけ。元に戻すのはいつでも
+  async function invUnlock(a, b) {
+    if (!INV_UNLOCK_ROLES.includes(a.role)) throw err('forbidden', 403);
+    const store = typeof b.store === 'string' ? b.store : '', ym = typeof b.ym === 'string' ? b.ym : '';
+    if (!/^[A-Za-z0-9_-]{1,20}$/.test(store) || !/^20\d\d-(0[1-9]|1[0-2])$/.test(ym) || typeof b.on !== 'boolean') throw bad();
+    const reason = b.reason === undefined || b.reason === null ? '' : (typeof b.reason === 'string' ? b.reason.trim() : null);
+    if (reason === null || reason.length > 200) throw bad();
+    const st = await rest('stores?select=id&id=eq.' + encodeURIComponent(store));
+    if (!Array.isArray(st) || !st.some(r => r && r.id === store)) throw err('not_found', 404);
+    const today = iuHstYmd(now());
+    if (b.on && !(ym === today.slice(0, 7) && today < ym + '-' + INV_START_DAY)) throw err('state', 409);
+    for (let i = 0; i < 4; i++) {
+      const rows = await rest('app_state?select=value,updated_at&key=eq.' + IU_KEY);
+      const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+      const t = now(), tag = Math.random().toString(36).slice(2, 8) || 'x';
+      const v = iuNext(row && obj(row.value) ? row.value : {}, store, ym, b.on, a, t, reason, tag);
+      if (!v) return { ok: true, same: true, value: row && obj(row.value) ? row.value : {}, updated_at: row ? row.updated_at : null };
+      try {
+        const w = await writeRow(IU_KEY, v, row ? { exists: true, updated_at: row.updated_at } : { exists: false }, a);
+        return { ok: true, value: v, updated_at: w.updated_at };
+      } catch (e) { if (e && e.code === 'conflict' && i < 3) continue; throw e; }
+    }
+    throw err('conflict', 409);
+  }
+
   const ACTIONS = { pull, get, put, hist: csHist, pin_check: pinCheck, pin_set: pinSet, hr_get: hrGet, hr_op: hrOp, hr_match: hrMatch, pii_get: piiGet, pii_op: piiOp, card_match: cardMatch, tcf_status: tcfStatus, change_log: clGet, labor: ltGet, pv_get: pvGet, pv_full: pvFull, pv_save: pvSave, pv_log: pvLog, aff_get: affGet, aff_full: affFull, aff_save: affSave,
     cs4_me: cs4Me, cs4_roster: cs4Roster, cs4_get: cs4Get, cs4_assign: cs4Assign, cs4_start: cs4Start, cs4_reeval: cs4Reeval, cs4_save: cs4Save, cs4_act: cs4Act,
     cs4_req: cs4Req, cs4_answer: cs4Answer, cs4_hist: cs4Hist, cs4_copy: cs4Copy,
@@ -3784,7 +3832,8 @@ export function createHandler(deps) {
     cs_set_list: csSetList, cs_set_get: csSetGet, cs_set_save: csSetSave, cs_set_migrate: csSetMigrate,   // v1246：キャリア設定（csset:1・CEO・GM だけ）
     cs_set_preview: csSetPreview,   // v1247：保存の前の確かめ（csset2:1）
     gp_me: gpMe, gp_roster: gpRoster, gp_get: gpGet, gp_plan_save: gpPlanSave, gp_close: gpClose, gp_task_save: gpTaskSave, gp_task_act: gpTaskAct,
-    gp_note: gpNote, gp_legacy: gpLegacy, gp_copy: gpCopy };   // キャリア・育成 A-2（gpfn:1）
+    gp_note: gpNote, gp_legacy: gpLegacy, gp_copy: gpCopy,   // キャリア・育成 A-2（gpfn:1）
+    inv_unlock: invUnlock };   // v1260：棚卸しの前倒し（invul:1・GM だけ）
   const CODES = { forbidden: 403, bad_value: 400, conflict: 409, locked: 429, gone: 410, not_found: 404, not_installed: 503,
     no_emp: 403, state: 409, not_complete: 409, open_requests: 409, reason_required: 400, no_assign: 409, published: 409, open: 409, too_many: 409, checker_cannot_confirm: 400,
     self_missing: 409, self_done: 409, not_target: 409, overlap: 409 };   // v1246：本人評価・キャリア設定   // no_emp 以降は Career Score Q4（段階 3-1）
@@ -3813,8 +3862,9 @@ export function createHandler(deps) {
     // cs4fn:1＝Career Score 2026 Q4（新制度・cs4_*）を扱う（段階 3-1）。アプリは cs4fn の無い答え（unknown_action）を前の版とみなし、新しい評価の画面を出さない
     // cs4self:1＝本人評価（v1246・cs4_self_*）・csset:1＝キャリア設定（v1246・cs_set_*）を扱う。アプリはそれの無い答えを前の版とみなし、本人評価・キャリア設定の画面で「関数がまだ」と出す
     // cstab:1＝v1248（Career Score のタブの対象区分 cs_tab_cfg を GM・CEO だけが書ける）。アプリはこれの無い答えのあいだは保存しない
+    // invul:1＝v1260（棚卸しの前倒し inv_unlock を GM だけが書く）。アプリはこれの無い答えを前の版とみなし、前倒しを送らない
     // csset2:1＝v1247（保存の前の確かめ cs_set_preview・外れるグレード履歴の記録を replaced に残す・1 人だけ写す）。アプリはそれの無い答えを前の版とみなし、確かめずに保存する（v1246 と同じ）
-    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1, csset2: 1, cstab: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
+    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1, csset2: 1, cstab: 1, invul: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     let body;
