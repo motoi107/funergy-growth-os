@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-08 v1262：Invoice・レシートの 2 つの経路 段階 2（FTM の通常レシート）（Claude・ブランチ `claude/receipt-flow-stage2`・段階 1 の `625eec4` の上・本番未反映）
+
+- 依頼：Moto さんの答え 12/8 10:39 HST の 2「Funergy+」・3「FTM」・7「invoice だけ、レシートを追加で転送」＋ 12:10 HST「次進めてください」。仕様・試験：`docs/RECEIPT_FLOW_STAGE2_V1262_JA.md`。FTM との約束（作った形）：`docs/FTM_EXPENSE_API_JA.md`。入れる順：`deploy/invoice-ftm-receipts-v1262/手順.md`。
+- 流れ：FTM のサーバー → 新しい関数 `ftm-expense`（`config`・`receipt_put`・`status`・Bearer の鍵・Funergy＋ は SHA-256 だけを `invoice_settings.ftm` に・Origin は 403・受け付けは OFF で入る）→ 店の Drive の `FTM Receipts` に `FTM_<日付>_<証憑 ID>`（appProperties）→ `invoice_files` source `ftm`・提出者 → 取り込みで invoice と同じ（receipt でも仕入・食材／それ以外は費目・請求番号なしで止めない・申告額と合計が違えば `ftm_amount_differs`＝`要確認_申告額と違う_…`）→ 反映で名前 → 未照合 → QuickBooks の台帳（送る担当は今のまま）。人が Drive に置いた receipt は今までどおり `receipt_route`。
+- 二重：同じ証憑 ID・同じ中身は同じ答え（Drive に 1 つ）・中身が違えば `evidence_conflict`・3 分のリース（2 つめは `busy`）・Drive のあと記録の前に止まっても送り直しが原本を見つけて使う・Drive の失敗は 503 `retry`。
+- SQL `20261229090000`：費目の表（5 つ・ガソリン代は立替だけ）・FTM のレシートの表・関数 9 つ（service_role だけ）・`ftm` を `drive` と同じに扱う 10 関数。段階 1 が無ければ止まる。戻す `db/invoice-ftm-receipts-rollback.sql`（FTM のレシートがあれば止まる）。
+- 試験（合成データ）：`invoice-ftm-receipts` 10/10・`-ui` 3/3・`-deploy` 2/2（壊した写しで落ちる）・invoice の試験 30 ファイル 402 成功・失敗 0・mutations の段階 2 の 15 通り 15/15・前からの 8 通りの目印を新しいコードに合わせて 8/8・static pass/1262。CI に 3 ファイルを足した。本番の画面・Drive・FTM・QuickBooks は未確認。
+- 気づいたこと：`tests/invoice-mutations.test.mjs` の 29 通りの目印が main でも今のコードに無い（CI は「紐づけ app」だけ流すので出ない）。この PR では直していない。
+- PR #271（base main・#270 のあとにマージ・コードは `1f4d3bb`）。次：Codex（FTM 側・#270 と #271 のレビュー）→ Moto さんが #270 → #271 の順にマージ → Moto さんの OK で SQL → invoice-intake → ftm-expense（新しい関数・Verify JWT OFF）→ Codex が鍵を作り SHA-256 だけを渡す → `invoice_settings.ftm` → パイロット。決めること：本番に入れるか・アプリの「レシート管理」を FTM に移すか・費目の一覧。
+
 ## 2026-12-08 v1261：Invoice・レシートの 2 つの経路 段階 1（分かれば完了・要確認の名前）（Claude・ブランチ `claude/receipt-flow-ui114`・main `168f147` の上・SQL と関数は本番に入れた・スイッチは OFF・アプリは未公開）
 
 - 依頼：UI案114 の Moto さんの答え 12/8 10:39 HST「1 推奨で、ただ不明の場合は何が不明かわかるファイル名に・2 Funergy+・3 FTM・4 推奨・5 経理に確認・6 推奨・7 invoice だけ、レシートを追加で転送」。この段階は 1 だけ。仕様・本番の数・試験：`docs/RECEIPT_FLOW_STAGE1_V1261_JA.md`。入れる順：`deploy/invoice-receipt-flow-v1261/手順.md`。

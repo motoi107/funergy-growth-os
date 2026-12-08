@@ -1,13 +1,16 @@
 # 改修・自動化の作業記録
 
-## 2026-12-08 証憑の 2 つの経路（UI案114 → v1261 段階 1）
+## 2026-12-08 証憑の 2 つの経路（UI案114 → v1261 段階 1 → v1262 段階 2）
 
 1. 済（Claude・ブランチ `claude/receipt-flow-ui114`）：今の作りと設定の照合（コードと本番を読むだけ）・設計の案・FTM 側への頼みの案・UI案114（https://claude.ai/artifact/8HQf7ijqdTT1VMAVomyzcu ・`docs/RECEIPT_FLOW_UI114_JA.md`）。
 2. 済（Moto さん 12/8 10:39 HST）：1 推奨＋不明の項目が分かる名前・2 Funergy+・3 FTM・4 推奨・6 推奨・7 invoice だけ・レシートを追加で転送。待ち：5（経理に確認）。もとの問い：決めること 1〜7（5 と 7 は今の運用の事実：精算のあとの QuickBooks・ChatGPT が送っているもの）。
 3. 待ち（Codex）：今の FTM の申請・承認・レシートの画面と保管の仕組みの確認（FTM のソースはこの環境から見られない）。
 4. 次（答えのあと）：Funergy＋ 側の実装 → 合成データの試験（Invoice・FTM レシート・食材の立替 $40・ガソリン代・失敗の 5 通り）→ 本番は Moto さんの OK のあと。
 5. 済（Claude・v1261）：段階 1＝分かれば完了（`mode.complete_known`）と要確認の名前（`mode.exc_name`）。SQL `20261228090000`・invoice-intake・アプリ 1261・試験（`docs/RECEIPT_FLOW_STAGE1_V1261_JA.md`）。PR #270。済（Claude 12/8・Moto さんの OK 12:10 HST）：SQL（履歴 `20261208221356`）・invoice-intake v28（12:15 HST・sha256 一致）。次：Codex → マージ（アプリ 1261）→ スイッチ（要確認の名前 → 分かれば完了）→ 本番の画面・Drive の名前・台帳。
-6. 次（Claude）：段階 2（FTM の通常レシート：Funergy＋ の口・Drive に保存・明細ごとに食材／それ以外・同じ台帳）→ 段階 3（立替・ガソリン代：FTM で承認した版だけ Drive・経理レビュー・経理出力）。FTM への頼み（API の約束）を Codex に。
+6. 済（Claude・v1262・ブランチ `claude/receipt-flow-stage2`・PR #271）：段階 2＝FTM の通常レシート（関数 ftm-expense・SQL `20261229090000`・invoice-intake・アプリ 1262・入れる一式・試験 `docs/RECEIPT_FLOW_STAGE2_V1262_JA.md`）。本番未反映。次：Codex（FTM 側の約束 `docs/FTM_EXPENSE_API_JA.md`・#270 と #271 のレビュー）→ マージ（#270 → #271）→ Moto さんの OK で SQL → invoice-intake → ftm-expense → Codex が鍵を作り SHA-256 だけ → `invoice_settings.ftm` → パイロット。
+6b. 決める（Moto さん）：#271 を本番に入れるか・アプリの「レシート管理」（Credit Card Receipts）を FTM に移すか（UI 案から）・費目の一覧。
+6c. 次（Claude）：段階 3（立替・ガソリン代：FTM で承認した版だけ Drive・経理レビュー・確認済み・未払い・経理出力・QuickBooks の対象外・食材の立替は経理の確認で店の仕入を 1 回）。
+6d. あとで：`tests/invoice-mutations.test.mjs` の 29 通りの目印が main でも今のコードに無い（CI は一部だけ流す）。直すか外すかを決める。
 
 ## 2026-12-08 v1260 のマージ
 

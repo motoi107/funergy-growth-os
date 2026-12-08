@@ -46,7 +46,7 @@
 | `tests/invoice-ftm-receipts-ui.test.mjs`（index.html の Invoice の部分を VM で） | 3/3（FTM の印は FTM の原本だけ・FTM の行はエスケープ・日英・入れていないものは出さない・理由の言葉） |
 | `tests/invoice-ftm-receipts-deploy.test.mjs` | 2/2（一式の中身・2 つの 1 ファイル版が今のソースの束・手順の順・確認の SQL は読むだけで鍵を出さない・段階 1 が無ければ止まって何も変えない・2 回流して同じ・戻す SQL で関数が元の中身と権限に戻る・FTM のレシートがあれば止まる） |
 | invoice の試験 30 ファイル（mutations のほか） | 402 成功・失敗 0（新しい migration に合わせて 9 ファイルを直した） |
-| `tests/invoice-mutations.test.mjs` の段階 2 の 15 通り（守りを 1 つずつ外す） | 15/15 で試験が気づく。この PR で言葉が変わった前からの 8 通りの目印を新しいコードに合わせた（実行の結果は下の記録） |
+| `tests/invoice-mutations.test.mjs` の段階 2 の 15 通り（守りを 1 つずつ外す） | 15/15 で試験が気づく（鍵の OFF は試験を足してから）。この PR でコードの言葉が変わった前からの 8 通り（C1・UI案114 の 1 つ・auto-post・重複・仕入・段階2・段階3 の 2 つ）は目印を合わせて 8/8 気づく |
 | `python3 scripts/check-static-release.py` | pass／1262 |
 
 本番の画面・Drive・FTM・QuickBooks は未確認（本番に入れていない）。
