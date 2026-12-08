@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+## 2026-12-08 UI案114：Invoice・経費レシート → QuickBooks ／ 立替・ガソリン代 → 経理レビュー・経理出力（Claude・ブランチ `claude/receipt-flow-ui114`・main `168f147` の上・提案だけ）
+
+- 依頼：Moto さん 12/8 10:12 HST の添付（FTM・Drive・Funergy＋・QuickBooks の 2 経路の設計・実装・検証）。照合・設計・決めること：`docs/RECEIPT_FLOW_UI114_JA.md`。提案（Design・架空の名前と金額）：https://claude.ai/artifact/8HQf7ijqdTT1VMAVomyzcu 。アプリ・関数・SQL・FTM の変更なし。
+- 照合（コードと本番を読むだけ・12/8）：Invoice は取込・名前・整理・写しが ON だが業者 71 件の「自動」がすべて OFF → 反映 1,115 件はすべて経理の手・要確認 106 件（業者が確認モード 105・宛先の住所が読めない 108 など）。QuickBooks の送る担当は前の転送（external・ChatGPT 毎時）・送信済み 974・待ち 19・結果不明 21。Gmail はつないであるが切り替えていない。通常レシートはアプリ → drive-sync（`Credit Card Receipts/…`）で Invoice の流れに入らない（Drive に入ると receipt_route で対象外 7 件）。立替（wr reimburse）は前の画面だと承認前に drive-sync で Drive へ。費目の共通マスターなし。「QuickBooks で受領」を知る手段なし。
+- 見られないもの：FTM のソース（Codex）・drive-sync のソース・ChatGPT の転送がレシートのフォルダを見ているか。
+- 案：正は Funergy＋（店・社員・承認の決まり・費目・Drive・名前・QuickBooks）、FTM は読む・送るだけ。通常レシートは FTM → Funergy＋ の口 → Funergy＋ が Drive に保存 → Invoice と同じ取込（明細ごとに食材／備品）→ 名前 → QuickBooks（Gmail・送る担当 1 つ）。立替・ガソリン代は FTM で申請（記録は wr_requests 1 つ）→ 上長の承認 → そのあとだけ Drive（QuickBooks 対象外）→ 経理レビュー → 確認済み・未払い → 経理出力（Payroll）→ 支払済み。証憑 ID と Drive の file ID で追う。
+- 次：Moto さんの答え（決めること 1〜7）→ Funergy＋ 側の実装（invoice-intake・work-requests・SQL・アプリ）と Codex への FTM の頼み → 合成データの試験 → 本番は Moto さんの OK のあと。
+
 ## 2026-12-07 v1260：棚卸しの対象月・各月 25 日からの入力・GM の前倒し（Claude・ブランチ `claude/inventory-month-1260`・main `465dc99` の上・SQL と関数は本番に入れた・アプリは未公開）
 
 - 依頼：Moto さん 12/7 12:48 HST。提案 UI案113（https://claude.ai/artifact/82e3JzZYEH8r4M2uTaWaPU ）。答え 13:34 HST：1 A（GM だけ・CEO もできない）・2 A（元に戻せる）・3 A（理由は任意）・4「毎月1〜19日は下書きがあっても別の月を開かない・20日から続き」（確かめの答え）・5 B（出力の初めの月は今月のまま）・6 A（Totoya の仕入価格は入力できる対象月）。仕様・試験：`docs/INVENTORY_MONTH_V1260_JA.md`。入れる順：`deploy/inventory-month-v1260/手順.md`。

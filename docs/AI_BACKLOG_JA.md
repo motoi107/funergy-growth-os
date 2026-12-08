@@ -1,5 +1,16 @@
 # 改修・自動化の作業記録
 
+## 2026-12-08 証憑の 2 つの経路（UI案114・提案だけ）
+
+1. 済（Claude・ブランチ `claude/receipt-flow-ui114`）：今の作りと設定の照合（コードと本番を読むだけ）・設計の案・FTM 側への頼みの案・UI案114（https://claude.ai/artifact/8HQf7ijqdTT1VMAVomyzcu ・`docs/RECEIPT_FLOW_UI114_JA.md`）。
+2. 待ち（Moto さん）：決めること 1〜7（5 と 7 は今の運用の事実：精算のあとの QuickBooks・ChatGPT が送っているもの）。
+3. 待ち（Codex）：今の FTM の申請・承認・レシートの画面と保管の仕組みの確認（FTM のソースはこの環境から見られない）。
+4. 次（答えのあと）：Funergy＋ 側の実装 → 合成データの試験（Invoice・FTM レシート・食材の立替 $40・ガソリン代・失敗の 5 通り）→ 本番は Moto さんの OK のあと。
+
+## 2026-12-08 v1260 のマージ
+
+- 済（Moto さん）：PR #269 をマージ（main `168f147`）。SQL・関数は 12/7 に入れてある。次：本番の画面で 1〜24 日に前月分が開く・当月分のロックの帯・GM の前倒し。
+
 ## 2026-12-07 棚卸しの対象月・25 日からの入力・GM の前倒し（v1260）
 
 1. 済（Claude・ブランチ `claude/inventory-month-1260`）：UI案113・答え（1 A・2 A・3 A・4 毎月1〜19日・5 B・6 A）・アプリ 1260・関数 secure-state の `inv_unlock`・SQL `20261227090000`・試験（`docs/INVENTORY_MONTH_V1260_JA.md`）。
