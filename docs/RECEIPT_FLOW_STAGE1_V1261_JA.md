@@ -2,7 +2,7 @@
 
 - 依頼：Moto さん 2026-12-08 10:12 HST の添付（Invoice・経費レシート → QuickBooks／立替・ガソリン代 → 経理レビュー・経理出力）。設計と決めること：`docs/RECEIPT_FLOW_UI114_JA.md`（UI案114）。
 - この段階で入れる答え：**1「推奨で、ただ不明の場合は何が不明かわかるファイル名にしてください」**。2〜7（FTM のレシート・立替・ガソリン代）は段階 2・3。
-- ブランチ `claude/receipt-flow-ui114`（main `168f147` の上）。アプリ 1261・SQL `20261228090000`・関数 invoice-intake。本番には入れていない（入れる順：`deploy/invoice-receipt-flow-v1261/手順.md`）。
+- ブランチ `claude/receipt-flow-ui114`（main `168f147` の上）。アプリ 1261・SQL `20261228090000`・関数 invoice-intake。SQL と関数は 12/8 に本番に入れた（Moto さんの OK 12:10 HST・下の 3b）。2 つのスイッチは OFF のまま・アプリ 1261 は未公開（入れる順：`deploy/invoice-receipt-flow-v1261/手順.md`）。
 
 ## 1. 決まり
 
@@ -56,6 +56,19 @@
 - 要確認の書類 108（すべて 12 月）。**分かれば完了なら反映される 55**・残る 53。残る理由（書類の数）：合計が合わない 28・明細の金額が読めない 19・業者がマスターに無い 3・Packing list 3・複数の書類 2・同じ番号で中身が違う 2・種類が分からない 2・合計が無い 2・日付が読めない 1・ページ不足 1。
 - 要確認の名前の原本 0（まだ無い）。
 
+## 3b. 本番に入れた（12/8・Claude・Moto さんの OK 12:10 HST「はい、入れてください」）
+
+| 順 | したこと | 確かめたこと |
+|---|---|---|
+| 前 | 読むだけ | 置き換える 3 つ（`invoice_post`・`invoice_rename_waiting(_all)`）は main の `db/invoice-intake.sql` と md5 一致（改行コードのほか）・足す 4 つは無い・invoice-intake は v27 |
+| ① SQL | 12:13 HST・migration 履歴 `20261208221356 invoice_complete_known`（中身は `20261228090000_invoice_complete_known.sql`） | 7 つの関数の中身がリポジトリと md5 一致・anon／authenticated は呼べない・service_role は呼べる |
+| ② 確認 | `2_確認のSQL_読むだけ.sql` | 1〜5 true・6〜7 false（OFF）・11〜12 は 0。8〜10 の数はチャットで報告 |
+| ③ 関数 | 12:15 HST・Supabase の画面（Edge Functions › invoice-intake › Code）で `3_関数_invoice-intake_index.ts` に置き換えて Deploy → **v28** | 入れる前の v27 の中身は `deploy/invoice-qb-reconcile-v1210/3_関数_invoice-intake_index.ts` と sha256 一致（`0cd71abd…259a`）・読み戻して `efe2c63d…06fa` 一致・Verify JWT は OFF のまま |
+| 後 | 12:20 HST の取り込み（v28） | 200・invoice_runs の intake は ok・数は前の回と同じ（スイッチ OFF なので反映・名前の変更は無し）・関数のログにエラー無し |
+
+- まだ：アプリ 1261（PR #270 のマージ）・スイッチ（要確認の名前 → 分かれば完了・ON にするのは Moto さんか GM）。
+- 戻す：`deploy/invoice-receipt-flow-v1261/手順.md` の「戻す」（関数は v1210 の一式に・SQL は `db/invoice-complete-known-rollback.sql`）。
+
 ## 4. 試験（合成データ）
 
 | 試験 | 結果 |
@@ -68,11 +81,11 @@
 | 壊した写し（`tests/invoice-mutations.test.mjs` の `INVOICE_MUTATION_ONLY='UI案114\|^rename:\|auto-post allowed'`） | 26/26 で試験が気づく（足した 9＝止める理由・直したもの・要確認の名前のまま台帳へ・元の名前に戻さない・止める理由の無い原本に名前・名前の失敗をすぐやり直す・今の要確認を反映しない など／前からの rename 16・auto-post 1） |
 | `python3 scripts/check-static-release.py` | pass／1261 |
 
-- 本番の画面・本物の Drive・本物の QuickBooks の受け取りは確かめていない（関数と SQL を入れていない）。
+- 本番の画面・本物の Drive・本物の QuickBooks の受け取りは確かめていない（関数と SQL は入れたがスイッチは OFF・アプリ 1261 は未公開）。
 - `tests/invoice-mutations.test.mjs` の壊した写しのうち 29 件は main でもアンカー（直す前の文）が見つからない（`index.html` の改行コードなど・この変更の前から）。
 
 ## 5. 次
 
 1. Codex のレビュー（この PR の最新の head）→ Moto さんがマージ。
-2. Moto さんの OK のあと：SQL → 確認 → 関数（入れる前に本番 v27 の中身が v1210 の一式と同じかを確かめる）→ アプリ → スイッチ（要確認の名前 → 分かれば完了）。
+2. 済（12/8）：SQL → 確認 → 関数 v28（3b）。次：アプリ 1261（マージ）→ スイッチ（要確認の名前 → 分かれば完了）→ 本番の画面・Drive の名前・台帳で確かめる。
 3. 段階 2：FTM の通常レシート（Funergy＋ の口・Drive に保存・明細ごとに食材／それ以外・台帳）。段階 3：立替・ガソリン代（FTM で承認した版だけ・経理レビュー・経理出力）。5（精算のあとの QuickBooks）は経理の答え待ち。
