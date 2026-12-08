@@ -7,26 +7,10 @@ import {createHandler} from '../supabase/functions/ftm-benefits/handler.mjs';
 const migration=readFileSync(new URL('../supabase/migrations/20261227110000_ftm_benefits.sql',import.meta.url),'utf8');
 const employeeId='fixture-a';
 const day=(date,type='pto',units=1)=>({date,type,units});
-const envelope=(id,days)=>({operation:'recordApproval',employeeId,requestId:id,approvedAt:'2026-12-01T10:00:00Z',days});
+const envelope=(id,days)=>({operation:'recordApproval',employeeId,requestId:id,approvedBy:'ftm-gm-fixture',approvedAt:'2026-12-01T10:00:00Z',days});
 async function fixture() {
   const db=new PGlite();
-  await db.exec(`
-    create role anon; create role authenticated; create role service_role;
-    create schema auth;
-    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('fixture.uid',true),'')::uuid $$;
-    create table employees(id text primary key,name text,title text,role text,status text,data jsonb);
-    create table wr_people(emp_id text primary key,name text,grade integer);
-    create table employee_field_log(emp_id text,field text,old_value jsonb,new_value jsonb);
-    create table app_state(key text primary key,value jsonb);
-    create table career_settings(emp_id text,starts date,ends date,system text,grade text,status text default 'active',needs_check bool default false);
-    create table career_settings_migrated(emp_id text primary key);
-    create table csq4_assign(emp_id text,period text,system text,grade text);
-    create table manager_auth(user_id uuid,emp_id text,role text);
-    create function wr_emp_out(e employees) returns boolean language sql immutable as $$ select e.status='退職' or coalesce(e.data->>'osDisabled','')='true' $$;
-    create function wr_grade(title text,r text) returns int language sql immutable as $$ select case when title='General Manager' or r='gm' then 6 when title='Store Leader' or r='sl' then 3 else 1 end $$;
-    insert into employees values ('fixture-a','Fixture A','Store Leader','sl','在籍','{}'),('fixture-b','Fixture B','Crew','crew','在籍','{}');
-    insert into wr_people select id,name,case when role='sl' then 3 else 1 end from employees;
-    insert into manager_auth values ('12547124-a32a-4679-9238-b93a613e159f','fixture-a','gm');`);
+  await db.exec(readFileSync(new URL('./fixtures/ftm-benefits-schema.sql',import.meta.url),'utf8'));
   await db.exec(migration);
   return db;
 }
@@ -106,7 +90,7 @@ test('bridge rejects wrong credential before RPC, bounds input, and filters upst
 test('Plus form updates the signed-in balance on year change without losing entered values',async()=>{
   const vm=await import('node:vm');
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  const snippet=html.slice(html.indexOf('function ftmVacationHints(){'),html.indexOf('var _hrYear ='));
+  const snippet=html.slice(html.indexOf('function ftmOldPinServer(who)'),html.indexOf('var _hrYear ='));
   const label={textContent:''}, input={previousElementSibling:{querySelector:()=>label},value:'0.5'};
   let change, respond;
   const start={value:'2026-12-30',isConnected:true,addEventListener:(_,cb)=>{change=cb;}};
@@ -184,7 +168,7 @@ test('unmigrated assignment is scoped to its quarter; deleted or migrated-only p
 test('same-year transitions in the Plus form use the selected day and ignore reversed responses',async()=>{
   const vm=await import('node:vm');
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  const snippet=html.slice(html.indexOf('function ftmVacationHints(){'),html.indexOf('var _hrYear ='));
+  const snippet=html.slice(html.indexOf('function ftmOldPinServer(who)'),html.indexOf('var _hrYear ='));
   const label={}, status={}, field={value:'0.5',previousElementSibling:{querySelector:()=>label}};
   let changed;
   const start={value:'2026-02-01',isConnected:true,addEventListener:(_,f)=>{changed=f;}};
@@ -204,4 +188,71 @@ test('same-year transitions in the Plus form use the selected day and ignore rev
   start.value='2026-03-01';changed();await tick();requests.get(start.value)(result(false));await tick();
   assert.equal(start.ftmEligibility.eligible,false);assert.equal(field.disabled,true);assert.equal(field.value,'');
   assert.match(status.textContent,/公休・無給休暇/);
+});
+test('split cleanup cannot resurrect a root day after FTM records it; hidden full-roster rewrites stay possible',async()=>{
+ const db=await fixture();try{
+   const r=vac('covered','2026-06-01','2026-06-01','承認'), key='spl_my_vacations_Fixture A';
+   await write(db,'my_vacations',[r]);await write(db,key,[{...r,_deleted:true}]);await op(db,envelope('shadow',[day('2026-06-01','sick')]));
+   const second=vac('other','2026-07-01','2026-07-01','申請中',{employee:'Fixture B'});
+   await write(db,'my_vacations',[{...r,reason:'updated metadata'},second]);
+   await assert.rejects(write(db,key,[]),/date_conflict/);
+   await assert.rejects(db.query('delete from app_state where key=$1',[key]),/date_conflict/);
+   await assert.rejects(db.query("update app_state set key='spl_my_vacations_obsolete' where key=$1",[key]),/date_conflict/);
+   assert.equal((await balance(db)).balances.find(b=>b.key==='sick').used,1);
+   await write(db,'my_vacations',[second]);await db.query('delete from app_state where key=$1',[key]);
+ }finally{await db.close();}
+});
+test('rename and restored partitions use stable employee identity in overlap checks',async()=>{
+ const db=await fixture();try{
+   await op(db,envelope('at-original-name',[day('2026-06-01','pto')]));
+   await db.exec("update employees set name='Fixture Renamed' where id='fixture-a'");
+   const overlapping=vac('same','2026-06-01','2026-06-01','申請中',{employee:'Fixture Renamed'});
+   await assert.rejects(write(db,'spl_my_vacations_Fixture Renamed',[overlapping]),/date_conflict/);
+   await db.exec("update wr_people set name='Fixture Renamed' where emp_id='fixture-a'");
+   await assert.rejects(write(db,'my_vacations',[{...overlapping,employee:'Fixture A'}]),/date_conflict/);
+   await write(db,'spl_my_vacations_import',[vac('misfiled','2026-07-02','2026-07-02','承認',{employee:'Fixture B'})]);
+   await assert.rejects(balance(db,'fixture-b'),/identity_unavailable/);
+ }finally{await db.close();}
+});
+test('prior receipt can be recovered after rename or retirement only for identical employee, approver, instant and days',async()=>{
+ const db=await fixture();try{
+  const req=envelope('retry-after-exit',[day('2026-06-11','pto',0.5)]), old=envelope('older-format',[day('2026-06-13','sick')]);
+  await op(db,req);await op(db,old);
+  await db.query("update ftm_benefits_private.receipts set approved_by=null,approver_source=null where request_id=$1",[old.requestId]);
+  await db.exec("update employees set name='After Change',status='退職' where id='fixture-a'");
+  assert.equal((await op(db,req)).recorded,true);assert.equal((await op(db,old)).recorded,true);
+  for(const patch of [{employeeId:'fixture-b'},{days:[day('2026-06-12')]},{approvedAt:'2026-12-02T10:00:00Z'},{approvedBy:'different-id'}])
+    await assert.rejects(op(db,{...req,...patch}),/request_conflict/);
+  for(const approvedBy of [undefined,'not an id','not-an-id@example.invalid',42])
+    await assert.rejects(op(db,{...req,approvedBy}),/invalid_request/);
+  await assert.rejects(op(db,{...req,requestId:'new-after-exit'}),/identity_unavailable/);
+  await assert.rejects(balance(db),/identity_unavailable/);
+  const rows=(await db.query('select request_id,approved_by,approver_source from ftm_benefits_private.receipts order by request_id')).rows;
+  assert.deepEqual(rows,[{request_id:old.requestId,approved_by:old.approvedBy,approver_source:'legacy_ftm_confirmation'}, {request_id:req.requestId,approved_by:req.approvedBy,approver_source:'ftm_approval'}]);
+  assert.equal((await db.query('select count(*)::int n from ftm_benefits_private.days')).rows[0].n,2);
+ }finally{await db.close();}
+});
+test('normal Plus per-person saves isolate real conflicts and allow unrelated settings, root records and ON CONFLICT DO NOTHING',async()=>{
+ const db=await fixture();try{
+   const ra=vac('a','2026-08-10','2026-08-10','承認'), rb=vac('b','2026-08-10','2026-08-10','承認',{employee:'Fixture B'});
+   await write(db,'my_vacations',[{...ra,status:'却下'},rb]);
+   await op(db,envelope('record-a',[day('2026-08-10','sick')]));
+   await assert.rejects(write(db,'spl_my_vacations_Fixture A',[ra]),/date_conflict/);
+   await write(db,'spl_my_vacations_Fixture B',[{...rb,status:'申請中'}]);
+   await write(db,'unrelated_config',{changed:true});
+   await db.query("insert into app_state values('my_vacations',$1::jsonb) on conflict do nothing",[JSON.stringify([ra])]);
+   await db.query("update app_state set value=value where key='my_vacations'");
+   assert.equal((await balance(db,'fixture-b')).balances.find(b=>b.key==='paid').pending,1);
+ }finally{await db.close();}
+});
+test('late roster rename never displays a combined HR amount for leave previously imported under the new name',async()=>{
+ const db=await fixture();try{
+  await op(db,envelope('before-name-change',[day('2026-07-03','sick')]));
+  await write(db,'my_vacations',[vac('preimport','2026-07-03','2026-07-03','承認',{employee:'New Fixture Name',type:'傷病休暇'})]);
+  await db.exec("update employees set name='New Fixture Name' where id='fixture-a';update wr_people set name='New Fixture Name' where emp_id='fixture-a'");
+  await assert.rejects(balance(db),/identity_unavailable/);
+  await db.exec("set role authenticated; set fixture.uid='12547124-a32a-4679-9238-b93a613e159f'");
+  const rows=(await db.query("select kind,used,grade from public.ftm_benefits_hr_year(2026) where employee_id=$1",[employeeId])).rows;
+  assert.deepEqual(rows,[{kind:'identity_review',used:null,grade:null}]);
+ }finally{await db.close();}
 });

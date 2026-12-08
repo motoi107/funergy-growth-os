@@ -64171,8 +64171,13 @@ function submitVacation() {
   var meEmp = getEmployees().find(e=>e.name===me);
   /* v1119：福利厚生の種別は、開始日に G3〜G6 の人だけ（その日のグレード。前の画面を開いたままの人・グレードが変わった人も止める） */
   var _bTypes = Object.keys(breakdown).filter(function(k){ return !!benefitByType(k); });
-  if (_bTypes.length) { var field=document.getElementById('v-start'), secure=typeof window.wrAPI==='function' || !!window._authSession;
-    var _el = secure ? {ok:field.ftmEligibility && field.ftmEligibility.day===start && field.ftmEligibility.session===window._authSession && field.ftmEligibility.pin===window._hwSession && field.ftmEligibility.eligible,why:'キャリア設定の対象等級を確認してください'} : benefitElig(meEmp||null, start); if (!_el.ok) { alert('有給などの福利厚生は G3〜G6・S3〜S6 の人が対象です（'+start+' の時点：'+_el.why+'）。公休・無給休暇で申請してください。'); return; } }
+  if (_bTypes.length) {
+    var field=document.getElementById('v-start'), verified=field.ftmEligibility;
+    var secure=typeof window.wrAPI==='function' || !!window._authSession;
+    var allowed=secure ? verified && verified.day===start && verified.session===window._authSession && verified.pin===window._hwSession && verified.eligible : ftmLegacyBenefitElig(meEmp,start).ok;
+    if(allowed && secure && verified.legacy) allowed=ftmLegacyBenefitElig(meEmp,start).ok;
+    if(!allowed){ alert(t('開始日の有給資格を確認できません。公休・無給休暇は申請できます。','Paid leave eligibility could not be confirmed for the start date. Regular and unpaid days off are available.')); return; }
+  }
   var storeId = (meEmp && meEmp.store) || (curStore!=='ALL'?curStore:STORES[0].id);
   var summary = Object.keys(breakdown).map(function(k){ return shortBenefitLabel(k)+breakdown[k]; }).join('・');
   var vac = {id:'v'+Date.now(), employee:me, storeId:storeId, type:summary, breakdown:breakdown, startDate:start, endDate:end, reason:reason||'', status:'申請中', date:todayJP()};
@@ -64225,12 +64230,18 @@ function benefitGradeOn(e, d){
 function benefitElig(e, d){
   d = d || ghToday();
   if(!e) return { ok:false, g:'', missing:true, why:'従業員マスターに見つかりません' };
-  if(typeof _ftmHr!=='undefined' && _ftmHr && _ftmHr.state==='ready' && _ftmHr.session===window._authSession && d===ghToday() && _ftmHr.grades.has(String(e.id))){
-    var g=_ftmHr.grades.get(String(e.id)) || '', ok=/^[GS][3-6]$/.test(g);
-    return {ok:ok,g:g,missing:!g,why:g ? g+'（キャリア設定）' : '対象日の等級は要確認'};
+  if(typeof _ftmHr!=='undefined' && _ftmHr && _ftmHr.session===window._authSession && _ftmHr.pin===window._hwSession && d===ghToday()){
+    if(_ftmHr.state==='ready'){
+      if(_ftmHr.checkIds.has(String(e.id))) return {ok:false,g:'',identityReview:true,why:'社員IDと氏名の照合が必要'};
+      var g=_ftmHr.grades.get(String(e.id)) || '', ok=/^[GS][3-6]$/.test(g);
+      return {ok:ok,g:g,missing:!g,why:g ? g+'（キャリア設定）' : '対象日の等級は要確認'};
+    }
+    if(_ftmHr.state!=='legacy') return {ok:false,g:'',pending:true,why:'キャリア設定の資格を未確認'};
   }
-  if(d===ghToday() && (typeof window.wrAPI==='function' || !!window._authSession))
-    return {ok:false, g:'', pending:true, why:'キャリア設定を確認中です'};
+  return ftmLegacyBenefitElig(e,d);
+}
+function ftmLegacyBenefitElig(e,d){
+  if(!e) return {ok:false,g:'',missing:true,why:'従業員マスターに見つかりません'};
   var r = benefitGradeOn(e, d), n = gradeNum(r.g), min = benefitMinGradeOn(d);
   if(r.out) return { ok:false, g:'', out:r.out, why:(r.out==='before' ? '入社日（'+r.at+'）より前' : '退職日（'+r.at+'）より後') };
   if(!r.g) return { ok:false, g:'', missing:true, why:'グレード未設定（従業員マスターで設定が必要）' };
@@ -64280,8 +64291,11 @@ function setBenefitManual(year, name, key, days, memo){
 function openBenefitManualModal(){
   var year=_hrYear;
   var emps=getEmployees().filter(function(e){return (e.status==='在籍'||!e.status) && benefitElig(e, ghToday()).ok;}).slice().sort(function(a,b){return String(a.name).localeCompare(String(b.name));});   /* v1119：今日 G3〜G6 の人 */
+  var totals=ftmHrTotals(year);
+  if(!['ready','legacy'].includes(totals.state)) return;
+  var hiddenNames=new Set(getEmployees().filter(function(e){return totals.state==='ready' && totals.checkIds.has(String(e.id));}).map(function(e){return e.name;}));
   var m=getBenefitManual()[year]||{};
-  var rows=Object.keys(m).map(function(nm){
+  var rows=Object.keys(m).filter(function(nm){return !hiddenNames.has(nm);}).map(function(nm){
     return Object.keys(m[nm]).map(function(k){
       var b=BENEFITS.find(function(x){return x.key===k;})||{label:k}; var r=m[nm][k];
       return '<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;padding:5px 0;border-bottom:1px solid var(--border)">'
@@ -64313,25 +64327,60 @@ function benefitUsed(name, year, type, status){
 }
 // Signed-in HR totals are memory-only and scoped to the current login and calendar year.
 var _ftmHr=null;
+function ftmLegacyNotice(){
+  return t('FTM連携は未反映です。従来のFunergy＋の等級・消化記録を表示しています。','FTM integration is not active yet. Showing existing Funergy+ eligibility and leave records.');
+}
 function ftmManagerRequest(name,year,session,day){
   if(!session || !session.access_token) return Promise.reject(new Error('signin'));
   return fetch(SUPABASE_URL+'/rest/v1/rpc/'+name,{method:'POST',headers:supaHeaders({Authorization:'Bearer '+session.access_token}),
-    body:JSON.stringify(day ? {p_year:year,p_day:day} : {p_year:year}),cache:'no-store'}).then(function(r){if(!r.ok) throw new Error('unavailable'); return r.json();});
+    body:JSON.stringify(day ? {p_year:year,p_day:day} : {p_year:year}),cache:'no-store'}).then(async function(r){
+      if(r.ok) return r.json();
+      var body=await r.json().catch(function(){return null;}), error=new Error('unavailable');
+      if(r.status===404 && body && body.code==='PGRST202' && String(body.message).includes('public.'+name+'(')) error.code='benefits_old';
+      throw error;
+    });
+}
+function ftmOldPinServer(who){
+  return who && who.me && who.me.emp && Number.isInteger(who.fn) && who.fn>0 && who.ftm_benefits!==true;
+}
+async function ftmPinBalance(year,day){
+  try { return await window.wrAPI({action:'benefits_self',year:year,day:day}); }
+  catch(error){
+    if(error.code==='unknown_action'){
+      var who=await window.wrAPI({action:'whoami'});
+      if(ftmOldPinServer(who)) error.code='benefits_old';
+    }
+    throw error;
+  }
 }
 function ftmHrTotals(year){
-  var session=window._authSession, now=Date.now();
-  if(!session || !managerSessionAllowed()){ _ftmHr=null; return {state:'signin'}; }
-  if(_ftmHr && _ftmHr.session===session && _ftmHr.year===year && now-_ftmHr.at<60000) return _ftmHr;
-  var snap=_ftmHr={session:session,year:year,at:now,state:'loading',rows:new Map(),grades:new Map()};
-  ftmManagerRequest('ftm_benefits_hr_year',year,session).then(function(rows){
+  var session=window._authSession, pin=window._hwSession, now=Date.now();
+  if(_ftmHr && _ftmHr.session===session && _ftmHr.pin===pin && _ftmHr.year===year && now-_ftmHr.at<60000) return _ftmHr;
+  var snap=_ftmHr={session:session,pin:pin,year:year,at:now,state:'loading',rows:new Map(),grades:new Map(),checkIds:new Set()};
+  var lookup;
+  if(session && managerSessionAllowed()) lookup=ftmManagerRequest('ftm_benefits_hr_year',year,session);
+  else if(pin && typeof window.wrAPI==='function'){
+    lookup=window.wrAPI({action:'whoami'}).then(async function(who){
+      snap.state='signin';
+      if(!who || !who.me || !['ceo','gm','office'].includes(who.me.role)) return;
+      if(ftmOldPinServer(who)) snap.state='legacy';
+      else if(who.ftm_benefits===true) {
+        try { await window.wrAPI({action:'benefits_self',year:year}); }
+        catch(error){ if(error.code==='benefits_old') snap.state='legacy'; }
+      }
+    });
+  } else { snap.state='signin'; return snap; }
+  lookup.then(function(rows){
+    if(snap.state!=='loading') return;
     if(!Array.isArray(rows)) throw new Error('unavailable');
     rows.forEach(function(r){
-      if(r.kind==='grade') snap.grades.set(String(r.employee_id),r.grade);
+      if(r.kind==='identity_review') snap.checkIds.add(String(r.employee_id));
+      else if(r.kind==='grade') snap.grades.set(String(r.employee_id),r.grade);
       else snap.rows.set(String(r.employee_id)+'|'+(r.kind==='pto'?'paid':r.kind),Number(r.used));
     });
     snap.state='ready';
-  }).catch(function(){ snap.state='error'; }).finally(function(){
-    if(_ftmHr===snap && window._authSession===session && curPage==='hr' && _hrYear===year) renderPage('hr');
+  }).catch(function(e){ snap.state=e.code==='benefits_old' ? 'legacy' : 'error'; }).finally(function(){
+    if(_ftmHr===snap && window._authSession===session && window._hwSession===pin && curPage==='hr' && _hrYear===year) renderPage('hr');
   });
   return snap;
 }
@@ -64350,7 +64399,7 @@ function ftmVacationHints(){
     start.ftmEligibility=null;
     fields.forEach(function(f){ f.input.disabled=true; f.label.textContent=t('確認中…','Checking…'); });
     var balance=session && managerSessionAllowed() ? ftmManagerRequest('ftm_benefits_manager_self',year,session,day)
-      : Promise.resolve().then(function(){ return window.wrAPI({action:'benefits_self',year:year,day:day}); });
+      : ftmPinBalance(year,day);
     function active(){return seq===request && start.isConnected && session===window._authSession && pin===window._hwSession;}
     balance.then(function(data){
       if(!active()) return;
@@ -64364,10 +64413,25 @@ function ftmVacationHints(){
         f.label.textContent=data.eligible && row ? t('残'+row.remaining+'日',row.remaining+' days left') : t('対象外','Ineligible');
       });
       if(typeof vacBreakdownPreview==='function') vacBreakdownPreview();
-    }).catch(function(){ if(active()) {
-      fields.forEach(function(f){f.label.textContent=t('残数を確認できません','Balance unavailable');});
-      if(status) status.textContent=t('有給の対象資格を確認できません。','Paid leave eligibility is unavailable.');
-    }});
+    }).catch(function(error){
+      if(!active()) return;
+      if(error.code==='benefits_old'){
+        var emp=typeof _curEmp==='function' ? _curEmp() : null, old=ftmLegacyBenefitElig(emp,day);
+        start.ftmEligibility={day:day,eligible:old.ok,legacy:true,session:session,pin:pin};
+        fields.forEach(function(f){
+          f.input.disabled=!old.ok;
+          if(!old.ok) f.input.value='';
+          var item=BENEFITS.find(function(b){return b.key===f.key;});
+          var remaining=old.ok ? item.days+benefitAdjust(year,emp.name,item.key)-benefitUsed(emp.name,year,item.type,'承認')-benefitManualUsed(year,emp.name,item.key) : 0;
+          f.label.textContent=old.ok ? t('残'+remaining+'日',remaining+' days left') : t('対象外','Ineligible');
+        });
+        if(status) status.textContent=ftmLegacyNotice();
+        if(typeof vacBreakdownPreview==='function') vacBreakdownPreview();
+      } else {
+        fields.forEach(function(f){f.label.textContent=t('残数を確認できません','Balance unavailable');});
+        if(status) status.textContent=t('有給の対象資格を確認できません。','Paid leave eligibility is unavailable.');
+      }
+    });
   }
   start.addEventListener('change',load); load();
 }
@@ -64391,19 +64455,24 @@ function renderHR(){
   var targets=emps.filter(function(e){ return elOf(e).ok; })
     .sort(function(a,b){ return Number(elOf(b).g.slice(1))-Number(elOf(a).g.slice(1)) || String(a.name).localeCompare(String(b.name)); });
   var noGrade=emps.filter(function(e){ return elOf(e).missing; });
+  var reviewIds=emps.filter(function(e){ return elOf(e).identityReview; });
   var _hasRec=function(e){ return BENEFITS.some(function(b){ return ftmUsed(e,b)>0 || benefitUsed(e.name,year,b.type)>0 || benefitManualUsed(year,e.name,b.key)>0 || benefitAdjust(year,e.name,b.key)!==0; }); };
-  var formerly=emps.filter(function(e){ var x=elOf(e); return !x.ok && !x.missing && !x.pending && _hasRec(e); });
+  var formerly=emps.filter(function(e){ var x=elOf(e); return !x.ok && !x.missing && !x.pending && !x.identityReview && _hasRec(e); });
   var _stName=function(id){ var st=(typeof STORES!=='undefined'?STORES:[]).find(function(x){ return x.id===id; }); return st?st.name:(id||'—'); };
 
   var html=`<div class="section-header"><div><div class="section-title">HR・福利厚生</div><div class="section-sub">ベネフィット消化状況（暦年）</div></div>
-    <button class="btn btn-secondary btn-sm" onclick="openBenefitManualModal()"><i class="ti ti-pencil-plus"></i> 手動消化の入力</button>
+    ${['ready','legacy'].includes(ftm.state)?'<button class="btn btn-secondary btn-sm" onclick="openBenefitManualModal()"><i class="ti ti-pencil-plus"></i> 手動消化の入力</button>':''}
     <select class="form-select" style="width:auto;padding:6px" onchange="setHrYear(this.value)">
       ${[year+1,year,year-1,year-2].map(function(y){return `<option value="${y}" ${y===year?'selected':''}>${y}年</option>`;}).join('')}
     </select></div>`;
 
-  if(ftm.state!=='ready') html+='<div class="card" role="status">'+(ftm.state==='loading'
+  if(ftm.state!=='ready' && ftm.state!=='legacy') return html+'<div class="card" role="status">'+(ftm.state==='signin'
+    ? t('対象者と消化記録を確認するには、本部のメール認証でログインしてください。','Sign in with your headquarters email to see eligibility and leave records.')
+    : ftm.state==='loading'
     ? t('対象等級とFTMの消化分を確認中です。','Checking eligibility and FTM usage.')
     : t('対象等級とFTMの消化分を取得できません。','Eligibility and FTM usage are unavailable.'))+'</div>';
+  if(reviewIds.length) html+='<div class="card" role="status">'+t('社員IDと氏名の照合が必要','Employee ID and name need verification')+' · '+reviewIds.map(function(e){return escapeHtml(e.name);}).join('、')+'</div>';
+  if(ftm.state==='legacy') html+='<div class="card" role="status">'+ftmLegacyNotice()+'</div>';
   // ベネフィット規定（参考）
   html+=`<div class="card"><div class="card-title"><i class="ti ti-gift" style="color:var(--accent)"></i>ベネフィット規定（${year}年）</div>
     <div style="overflow-x:auto"><table class="inv-table" style="min-width:360px"><thead><tr><th>種別</th><th style="text-align:right">付与</th><th>対象・備考</th></tr></thead><tbody>

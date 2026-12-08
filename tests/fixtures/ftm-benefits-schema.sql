@@ -1,0 +1,16 @@
+create role anon; create role authenticated; create role service_role;
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('fixture.uid',true),'')::uuid $$;
+create table employees(id text primary key,name text,title text,role text,status text,data jsonb);
+create table wr_people(emp_id text primary key,name text,grade integer);
+create table employee_field_log(emp_id text,field text,old_value jsonb,new_value jsonb);
+create table app_state(key text primary key,value jsonb);
+create table career_settings(emp_id text,starts date,ends date,system text,grade text,status text default 'active',needs_check bool default false);
+create table career_settings_migrated(emp_id text primary key);
+create table csq4_assign(emp_id text,period text,system text,grade text);
+create table manager_auth(user_id uuid,emp_id text,role text);
+create function wr_emp_out(e employees) returns boolean language sql immutable as $$ select e.status='退職' or coalesce(e.data->>'osDisabled','')='true' $$;
+create function wr_grade(title text,r text) returns int language sql immutable as $$ select case when title='General Manager' or r='gm' then 6 when title='Store Leader' or r='sl' then 3 else 1 end $$;
+insert into employees values ('fixture-a','Fixture A','Store Leader','sl','在籍','{}'),('fixture-b','Fixture B','Crew','crew','在籍','{}');
+insert into wr_people select id,name,case when role='sl' then 3 else 1 end from employees;
+insert into manager_auth values ('12547124-a32a-4679-9238-b93a613e159f','fixture-a','gm');
