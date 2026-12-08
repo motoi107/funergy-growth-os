@@ -11,7 +11,12 @@ export function postgrestDb({ fetch, url, key }) {
       if (!/^(wr|chat|ar)_[a-z0-9_]+$/.test(name)) throw new Error('bad_rpc');
       const r = await fetch(`${url}/rest/v1/rpc/${name}`, { method: 'POST', headers: h, body: JSON.stringify({ p: p ?? {} }) });
       const t = await r.text();
-      if (!r.ok) { let m = t; try { m = JSON.parse(t).message || t; } catch { /* keep text */ } const e = new Error(String(m).slice(0, 400)); e.status = r.status; throw e; }
+      if (!r.ok) {
+        let body; try { body = JSON.parse(t); } catch { /* preserve plain error */ }
+        const e = new Error(String(body?.message || t).slice(0, 400));
+        e.status = r.status; e.pgCode = body?.code;
+        throw e;
+      }
       return t ? JSON.parse(t) : null;
     },
   };
@@ -411,9 +416,14 @@ export function createHandler(deps) {
     // v1184 から fn 12（経費の申請の権限：exp_grant_list・exp_grant_save。SQL は 20261204090000 から＝whoami の exp_grants。無ければ grant_old）
     // v1190 から fn 13（承認・閲覧の共通ルール：ar_*・bulk_approve。SQL は 20261209090000 から＝whoami の ar・sql 8。無ければ ar_old）
     // v1202 から fn 14（紛失届 lost を受ける。SQL は 20261213090000 から＝sql 9。SQL が前の版なら SQL が lost を bad_value で断る）
+    benefits_self: (w, b) => {
+      if (!Number.isInteger(b.year) || b.year < 2000 || b.year > 2100) throw bad();
+      if (b.day !== undefined && (typeof b.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.day) || Number(b.day.slice(0,4)) !== b.year)) throw bad();
+      return db.rpc('wr_ftm_benefits_self', {emp_id:w.emp_id, year:b.year, ...(b.day ? {day:b.day} : {})});
+    },
     whoami: async w => {
       const [me, st, cs] = await Promise.all([db.rpc('wr_whoami', w), db.rpc('wr_stage', {}).catch(() => null), db.rpc('chat_stage', {}).catch(() => null)]);
-      return { ...me, fn: 14, push: pushReady, sql: (st && Number.isInteger(st.stage)) ? st.stage : 1, chat: (cs && Number.isInteger(cs.chat)) ? cs.chat : 0 };
+      return { ...me, fn: 14, ftm_benefits: true, push: pushReady, sql: (st && Number.isInteger(st.stage)) ? st.stage : 1, chat: (cs && Number.isInteger(cs.chat)) ? cs.chat : 0 };
     },
     // v1184：G2 より下の人の経費の申請の権限（ガソリン代・立替経費）。GM・CEO だけ（SQL が確かめる）。
     // save：mileage・reimburse は true／false／null（＝初期値）。expect_rev は見ていた設定の番号（無ければ 0）。同じ設定なら何もしない（same）
@@ -750,7 +760,7 @@ export function createHandler(deps) {
     file_type: 400, file_big: 413, file_bad: 409, file_missing: 409, file_many: 409, files_missing: 503, storage: 502,
     pre_bad: 409, pre_taken: 409, pre_missing: 503, case_exists: 409, last_admin: 409, chat_old: 503,
     chat_pin_required: 423, chat_key_required: 423, guard_old: 503, push_off: 503, last_member: 409, fix_old: 503, done_old: 503,
-    no_exp_right: 403, grant_old: 503, not_crew: 409,
+    benefits_old: 503, no_exp_right: 403, grant_old: 503, not_crew: 409,
     no_route: 409, rule_invalid: 400, delegate_cycle: 409, rules_missing: 409, no_approver: 409, ar_old: 503 };
   // チャットの SQL がまだ無い（関数が見つからない）＝ 503 chat_missing（アプリは「サーバーの準備がまだ」と出す）
   const chatMissing = (action, e) => typeof action === 'string' && action.startsWith('chat_')
@@ -778,6 +788,7 @@ export function createHandler(deps) {
   const fixMissing = (action, e) => {
     const m = String(e.message || ''), miss = e.status === 404 || /does not exist|Could not find the function/i.test(m);
     if (action === 'chat_create_group' && /chat_create_group_k/.test(m) && miss) return 'fix_old';
+    if (action === 'benefits_self' && e.pgCode === 'PGRST202' && e.status === 404 && /(?:^|\W)wr_ftm_benefits_self\s*\(/.test(m)) return 'benefits_old';
     if (action === 'acct_done' && /wr_acct_done/.test(m) && miss) return 'done_old';
     // v1184：経費の申請の権限の SQL（20261204090000）がまだ
     if ((action === 'exp_grant_list' || action === 'exp_grant_save') && /wr_exp_grant_/.test(m) && miss) return 'grant_old';
