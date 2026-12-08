@@ -64174,9 +64174,16 @@ function submitVacation() {
   if (_bTypes.length) {
     var field=document.getElementById('v-start'), verified=field.ftmEligibility;
     var secure=typeof window.wrAPI==='function' || !!window._authSession;
-    var allowed=secure ? verified && verified.day===start && verified.session===window._authSession && verified.pin===window._hwSession && verified.eligible : ftmLegacyBenefitElig(meEmp,start).ok;
-    if(allowed && secure && verified.legacy) allowed=ftmLegacyBenefitElig(meEmp,start).ok;
-    if(!allowed){ alert(t('開始日の有給資格を確認できません。公休・無給休暇は申請できます。','Paid leave eligibility could not be confirmed for the start date. Regular and unpaid days off are available.')); return; }
+    if(secure && (!verified || verified.day!==start || verified.session!==window._authSession || verified.pin!==window._hwSession || !verified.eligible)){
+      alert(t('開始日の有給資格を確認できません。公休・無給休暇は申請できます。','Paid leave eligibility could not be confirmed for the start date. Regular and unpaid days off are available.')); return;
+    }
+    if(!secure || verified.legacy){
+      var legacy=ftmLegacyBenefitElig(meEmp,start);
+      if(!legacy.ok){
+        alert(t('有給などの福利厚生は G3〜G6 の人が対象です（'+start+' の時点：'+legacy.why+'）。公休・無給休暇で申請してください。','Paid leave requires grades G3–G6 under the existing rules. Regular and unpaid days off are available.'));
+        return;
+      }
+    }
   }
   var storeId = (meEmp && meEmp.store) || (curStore!=='ALL'?curStore:STORES[0].id);
   var summary = Object.keys(breakdown).map(function(k){ return shortBenefitLabel(k)+breakdown[k]; }).join('・');

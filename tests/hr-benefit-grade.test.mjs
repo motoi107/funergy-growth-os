@@ -42,7 +42,7 @@ function blockSrc(start) { const i = SRC.indexOf(start); if (i < 0) throw new Er
 
 const FNS = ['ghNormG', 'ghDate', 'ghT', 'ghAdd', 'ghDays', 'ghHire', 'ghResign', 'ghAll', 'ghCmp', 'ghRecs', 'ghTimeline', 'ghSegments', 'gradeOf', 'gradeNum', 'empGrade',
   'benefitByType', 'benefitMinGradeOn', 'benefitGradeOn', 'benefitElig', 'vacationDays', 'getBenefitAdjust', 'benefitAdjust', 'getBenefitManual', 'benefitManualUsed',
-  'benefitUsed', 'ftmHrTotals', 'renderHR', 'openVacationModal', 'submitVacation', 'shortBenefitLabel', 'openBenefitManualModal'];
+  'benefitUsed', 'ftmLegacyBenefitElig', 'ftmLegacyNotice', 'ftmHrTotals', 'renderHR', 'openVacationModal', 'submitVacation', 'shortBenefitLabel', 'openBenefitManualModal'];
 const STORES = [{ id: 'F01', name: 'Store One' }, { id: 'F02', name: 'Store Two' }];
 function app({ emps = [], gh = {}, vac = [], today = '2026-10-30', role = 'gm', user = 'Synthetic GM', st = {} } = {}) {
   const S = Object.assign({ grade_hist: gh, my_vacations: vac }, JSON.parse(JSON.stringify(st)));
@@ -102,7 +102,15 @@ test('HR list: only today\'s G3〜G6 with store, role, grade and reason; no grad
   const emps = [E('a', 'Ann', 'Server Leader'), E('b', 'Ben', 'Crew Leader', { store: 'F02' }), E('c', 'Cy', 'Crew'), E('x', 'Xu', 'Mystery Title'),
     E('q', 'Quit', 'Store Manager', { status: '退職' })];
   const vac = [{ id: 'v1', employee: 'Ben', type: '有給2', breakdown: { '有給休暇': 2 }, startDate: '2026-06-01', endDate: '2026-06-02', status: '承認' }];
-  const html = run(app({ emps, vac }), 'renderHR()');
+  // These cases cover the original HR data when an authenticated older server is confirmed.
+  const renderLegacyHR = () => {
+    const c = app({ emps, vac });
+    const session = {access_token:'synthetic'};
+    c.window._authSession = session;
+    c._ftmHr = {session, year:2026, at:Date.now(), state:'legacy'};
+    return run(c, 'renderHR()');
+  };
+  const html = renderLegacyHR();
   const main = html.slice(html.indexOf('消化状況'), html.indexOf('グレードが未設定'));
   assert.match(main, /消化状況 — G3・S3以上 1名/);
   assert.match(main, /<td style="font-size:12px">Ann<\/td><td style="font-size:11px">Store One<\/td><td style="font-size:11px">Server Leader<\/td>/);
@@ -112,7 +120,7 @@ test('HR list: only today\'s G3〜G6 with store, role, grade and reason; no grad
   const former = html.slice(html.indexOf('今は対象外'));
   assert.match(former, /今は対象外・2026年の記録あり 1名/); assert.match(former, />Ben</); assert.match(former, /G2（G3 未満）/);
   assert.doesNotMatch(former, />Cy</, 'no records: not listed');
-  assert.equal(run(app({ emps, vac }), 'renderHR()'), html, 'the same data gives the same list');
+  assert.equal(renderLegacyHR(), html, 'the same data gives the same list');
   assert.match(run(app({ emps, role: 'am' }), 'renderHR()'), /経理・GM・CEOのみ/, 'who can see the page is unchanged');
 });
 
@@ -163,7 +171,7 @@ test('Codex (PR #109・9efea22): before the hire day and after the resign day no
 test('HR uses the signed-in grade of zero-usage S3 staff; a previous G6 does not override a Prep period',()=>{
   const c=app({emps:[E('S','Synthetic Specialist','Crew'),E('P','Synthetic Prep','General Manager')]});
   const sess={};c.window._authSession=sess;c.managerSessionAllowed=()=>true;
-  c._ftmHr={session:sess,year:2026,at:Date.now(),state:'ready',rows:new Map(),grades:new Map([['S','S3'],['P','PREP']])};
+  c._ftmHr={session:sess,year:2026,at:Date.now(),state:'ready',checkIds:new Set(),rows:new Map(),grades:new Map([['S','S3'],['P','PREP']])};
   const html=run(c,'renderHR()');
   assert.match(html,/消化状況 — G3・S3以上 1名/);assert.match(html,/Synthetic Specialist/);assert.match(html,/S3（キャリア設定）/);
   assert.doesNotMatch(html,/Synthetic Prep/);
