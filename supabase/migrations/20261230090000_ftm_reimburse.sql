@@ -171,6 +171,12 @@ begin
   if sqlerrm = 'forbidden' then raise exception 'employee_not_active'; end if;
   raise;
  end;
+ -- 店は今の店（有効なもの）か、本部（'---'）を出せる人の本部だけ（Codex #274 P1：設定に無い店の食材が経理を通り、店の原価から漏れた）
+ if p_c->>'store_id' = '---' then
+  if not public.wr_exp_hq(a) then raise exception 'not_allowed'; end if;
+ elsif not exists (select 1 from public.stores st where st.id = p_c->>'store_id' and coalesce(st.active, true)) then
+  raise exception 'store_not_usable';
+ end if;
  v_ftm := jsonb_build_object('request_id', p_c->>'request_id', 'version', (p_c->>'version')::int, 'approvals', p_c->'approvals');
  if v_kind = 'reimburse' then
   select * into c from public.invoice_expense_categories x where x.id = p_c->>'category_id';
@@ -327,7 +333,9 @@ begin
    raise exception 'version_conflict';
   end if;
   select max(k::int) into v_last from jsonb_object_keys(f.taken) k;
-  if v_ver < coalesce(v_last, 0) then raise exception 'stale_version'; end if;
+  -- 版は 1 から 1 つずつ（Codex #274 の 3：初めの版が 1000 だと次の版が作れない）
+  if v_ver <= coalesce(v_last, 0) then raise exception 'stale_version'; end if;
+  if v_ver > coalesce(v_last, 0) + 1 then raise exception 'version_gap'; end if;
   if f.state = 'saving' and f.version = v_ver and f.body_hash <> v_h then raise exception 'version_conflict'; end if;
   if f.state = 'saving' and f.lease_until > v_now then raise exception 'busy'; end if;
   if f.wr_id is not null then
@@ -337,8 +345,9 @@ begin
    if r.status <> 'returned' then raise exception 'in_review'; end if;
   end if;
  end if;
- if not coalesce((s->>'enabled')::boolean, false) then raise exception 'reimburse_off'; end if;
- if s->>'folder_id' is null and jsonb_array_length(c->'files') > 0 then raise exception 'reimburse_off'; end if;
+ if f.ftm_id is null and v_ver <> 1 then raise exception 'version_gap'; end if;
+ -- 受け付けるのは config の enabled と同じとき（受付 ON・フォルダあり・申請が使える）。添付の無いガソリン代も同じ（Codex #274 の 3）
+ if not coalesce((s->>'enabled')::boolean, false) or s->>'folder_id' is null or not public.wr_live() then raise exception 'reimburse_off'; end if;
  perform public.wr_ftm_try(c);
  if f.ftm_id is null then
   insert into public.wr_ftm(ftm_id, kind, emp_id, store_id, version, body, body_hash, state, lease_token, lease_until, attempts)
@@ -508,10 +517,11 @@ create or replace function public.wr_ftm_food_trg() returns trigger
 language plpgsql security invoker set search_path = public, pg_temp as $$
 declare v_old boolean := false; v_new boolean;
 begin
- v_new := new.kind = 'reimburse' and (new.payload->>'src') = 'ftm' and (new.payload->'ftm'->>'cat_kind') = 'food';
- if tg_op = 'UPDATE' then v_old := old.kind = 'reimburse' and (old.payload->>'src') = 'ftm' and (old.payload->'ftm'->>'cat_kind') = 'food'; end if;
+ -- FTM でない申請（src が無い＝NULL）は false（12/9 のレビュー：NULL のまま進んで通常の立替でも集計を書いていた）
+ v_new := coalesce(new.kind = 'reimburse' and (new.payload->>'src') = 'ftm' and (new.payload->'ftm'->>'cat_kind') = 'food', false);
+ if tg_op = 'UPDATE' then v_old := coalesce(old.kind = 'reimburse' and (old.payload->>'src') = 'ftm' and (old.payload->'ftm'->>'cat_kind') = 'food', false); end if;
  if not (v_old or v_new) then return null; end if;
- if tg_op = 'UPDATE' and old.status is not distinct from new.status and old.use_date is not distinct from new.use_date and old.store_id = new.store_id
+ if tg_op = 'UPDATE' and old.status is not distinct from new.status and old.use_date is not distinct from new.use_date and old.store_id is not distinct from new.store_id
     and old.amount_cents is not distinct from new.amount_cents and old.payload is not distinct from new.payload then return null; end if;
  -- only checked or paid claims count: a change that leaves a claim outside them on both sides moves nothing
  if not ((v_new and new.status in ('checked','paid')) or (v_old and old.status in ('checked','paid'))) then return null; end if;

@@ -68,8 +68,8 @@ FTM が送った申請を、Funergy＋ の中で**人がするのと同じ関数
 ## 7. 決めること・残り
 
 1. 本番に入れるか（`deploy/ftm-reimburse-v1264/手順.md`・Moto さんの OK）と、Reimbursements のフォルダ（今の画面の立替の置き場か新しく作るか）。
+   済（Claude 12/9 07:3x HST・Moto さんの OK）：段階 2・3 の SQL と関数を本番に（`docs/AI_SHARED_MEMORY_JA.md` の 12/9）。受付は閉じたまま。フォルダは Moto さんが Funergy Operations の中に作って URL を渡す。
 2. 済（Moto さん 12/9）：**承認は本部の上長**（Funergy＋ の承認ルールのまま：立替・ガソリン代は GM・CEO・経理マネージャー・事務Crew の 1 段）。FTM の承認する人をこれに合わせる。
-1b. 済（Claude 12/9 07:3x HST・Moto さんの OK）：段階 2・3 の SQL と関数を本番に（`docs/AI_SHARED_MEMORY_JA.md` の 12/9）。受付は閉じたまま。フォルダは Moto さんが Funergy Operations の中に作って URL を渡す。
 3. ワークセンターから立替・ガソリン代を新しく出す入口を FTM へ案内する時期（答え 3「切り替えのあと」・この版では入口は今のまま）。
 4. 答え 5（精算のあとの QuickBooks）は経理の答え待ち。
 5. Codex：FTM 側（`docs/FTM_EXPENSE_API_JA.md` の操作・本文・状態・送り直し）。

@@ -24,7 +24,7 @@ const ERR = { bad_json: 400, bad_value: 400, unknown_op: 400, bad_file: 400, sha
   // 段階 3
   not_found: 404, version_conflict: 409, stale_version: 409, in_review: 409, already_checked: 409, closed: 409, reimburse_off: 409,
   reimburse_folder_not_ready: 409, not_allowed: 409, approver_not_allowed: 409, approval_incomplete: 409, amount_differs: 409, no_rate: 409,
-  no_route: 409, not_live: 409,
+  no_route: 409, not_live: 409, store_not_usable: 409, version_gap: 409,
   drive_unavailable: 503 };
 
 export function postgrestDb({ fetch, url, key }) {
@@ -188,15 +188,17 @@ export function createHandler(deps) {
     const person = safeName(b.person);
     const pf = (await drive.findFolders(b.folder_id, person))[0] || await drive.createFolder(b.folder_id, person);
     const mf = (await drive.findFolders(pf.id, b.ym))[0] || await drive.createFolder(pf.id, b.ym);
-    // A try that stopped after an upload left the file there: it is used, never uploaded twice.
-    const before = (await drive.findByAppProperty(mf.id, 'ftm_request', id)).filter(f => !f.trashed);
+    // A try of this version that stopped after an upload left the file there: it is used, never uploaded twice. Another version
+    // (after 経理 returned it) is saved again under its own name and amount, even with the same photo (Codex #274 P2).
+    const before = (await drive.findByAppProperty(mf.id, 'ftm_request', id)).filter(f => !f.trashed && f.appProperties && f.appProperties.ftm_version === String(version));
     const amount = b.amount_cents != null ? (Number(b.amount_cents) / 100).toFixed(2) : null;
     const out = [];
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      let d = before.find(x => x.appProperties && x.appProperties.ftm_sha256 === f.sha256);
+      let d = before.find(x => x.appProperties.ftm_sha256 === f.sha256);
       if (!d) {
-        const name = [person, b.used_on, safeName(b.store_label), ...(amount ? [amount] : []), id].join('_') + (files.length > 1 ? '_' + (i + 1) : '') + '.' + EXT[f.mime];
+        const name = [person, b.used_on, safeName(b.store_label), ...(amount ? [amount] : []), id].join('_') + (Number(version) > 1 ? '_v' + Number(version) : '')
+          + (files.length > 1 ? '_' + (i + 1) : '') + '.' + EXT[f.mime];
         d = await drive.upload({ parentId: mf.id, name, mime: f.mime, bytes: f.bytes,
           appProperties: { ftm_request: id, ftm_version: String(version), ftm_sha256: f.sha256, qb: 'excluded' } });
       }

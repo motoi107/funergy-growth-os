@@ -83,7 +83,7 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 | `request_id` | FTM の申請 ID（`^[A-Za-z0-9_-]{4,64}$`・差戻し・再申請でも同じ） | 同じ |
 | `version` | 1 から。経理の差戻しのあと FTM で直して上長がまた承認したら 1 つ上げる | 同じ |
 | `emp_id` | 申請した本人の Funergy＋ の社員 ID | 同じ |
-| `store_id` | Funergy＋ の店 ID（本部は `---`） | 同じ |
+| `store_id` | Funergy＋ の今の店 ID（止めた店・無い店は 409 `store_not_usable`）。本部は `---`（本部を出せる人だけ） | 同じ |
 | `used_on` | 利用日 `YYYY-MM-DD` | 同じ |
 | `approvals` | 承認した人を順に `[{ emp_id, at }]`（`at` はタイムゾーンつきの時刻）。Funergy＋ の承認ルールの段の数だけ（12/8 の本番は 1 段：GM・CEO・経理マネージャー・事務Crew のだれか）。1 人なら `approver_emp_id`・`approved_at` でもよい | 同じ |
 | `amount_cents` | 必須（1〜100000000） | 任意。送るなら Funergy＋ の計算（マイル × 単価）と同じであること |
@@ -96,8 +96,9 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 
 - 承認の時刻 `at` は秒までの同じ時刻なら書き方（`Z`・`+00:00`・ミリ秒）が違っても同じ。ほかの項目は前と同じ文字で送り直す（前後の空白の違いも別の本文になる）。
 - 同じ `request_id`・同じ `version`・同じ本文（上の項目と原本の sha256・mime。ファイル名は含まない）なら同じ版：何度送っても Funergy＋ の申請 1 つ・Drive の原本は 1 回で、今の状態を返す（`replay: true`）。同じ版で本文が違えば 409 `version_conflict`。前に受け取った版より古い版は 409 `stale_version`。
+- 版は **1 から 1 つずつ**：初めて送る申請 ID は `version: 1`。差戻しのあとは前に受け取った版＋1。飛ばすと 409 `version_gap`、受け取った版以下で本文が違えば `stale_version`／`version_conflict`（12/9 の Codex のレビュー）。
 - 新しい版を受け取るのは**経理が差し戻したあとだけ**。経理の確認待ちのあいだは 409 `in_review`、確認済み・支払済みのあとは 409 `already_checked`、取り下げ・却下のあとは 409 `closed`。
-- 原本：Drive の Reimbursements のフォルダ（`ftm_reimburse.folder_id`）の `<申請者>/<YYYY-MM>/` に `<申請者>_<利用日>_<店>_<金額>_<request_id>(_n).<拡張子>`（今の画面の立替と同じ並び＋ FTM の申請 ID）。`appProperties` に `ftm_request`・`ftm_version`・`ftm_sha256`・`qb: excluded`。取込（Invoice）はこのフォルダを読まず、QuickBooks の台帳にも入らない。新しい版の原本は足す（前の版の原本は消さない）。
+- 原本：Drive の Reimbursements のフォルダ（`ftm_reimburse.folder_id`）の `<申請者>/<YYYY-MM>/` に `<申請者>_<利用日>_<店>_<金額>_<request_id>(_n).<拡張子>`（今の画面の立替と同じ並び＋ FTM の申請 ID）。`appProperties` に `ftm_request`・`ftm_version`・`ftm_sha256`・`qb: excluded`。取込（Invoice）はこのフォルダを読まず、QuickBooks の台帳にも入らない。新しい版の原本は、同じ写真でもその版の名前（金額・`_v<版>`）で足す（前の版の原本は消さない・同じ版の送り直しは同じ原本）。
 - 送り直し・`retry: true`・`busy`・`saving` は通常レシートと同じ（**同じ本文で**少し待って送り直す。1 つの申請 ID は 1 度に 1 つだけ保存・10 分のリース）。
 
 ### 状態（`expenses[].state`）
@@ -121,7 +122,9 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 |---|---|---|
 | 400 | `bad_value`・`bad_file`・`sha_mismatch` | 送るものを直す |
 | 404 | `not_found` | 取り下げ：その申請 ID は届いていない |
-| 409 | `reimburse_off`・`reimburse_folder_not_ready` | 受付が OFF・Drive のフォルダが無い（人が直す。直れば同じ本文で） |
+| 409 | `reimburse_off`・`reimburse_folder_not_ready` | 受付が OFF・Drive のフォルダが無い（`config` の `expense.enabled` が false のときは添付の無いガソリン代も受けない。人が直す。直れば同じ本文で） |
+| 409 | `store_not_usable` | 今の店ではない（止めた店・無い店）。FTM の店の一覧を `config` に合わせる |
+| 409 | `version_gap` | 版が 1 から 1 つずつでない |
 | 409 | `approver_not_allowed`・`approval_incomplete` | 承認した人が Funergy＋ の承認ルールに合わない・段が足りない／多い（何も残っていない）。承認する人を Funergy＋ に合わせて承認し直す |
 | 409 | `not_allowed`・`employee_not_active`・`category_not_usable`・`no_route`・`not_live`・`no_rate` | その人・店・費目では出せない・承認ルールが無い・申請が止まっている・単価が無い（人が確かめる） |
 | 409 | `amount_differs` | ガソリン代の金額が Funergy＋ の計算と違う（`config` の単価で計算し直す） |

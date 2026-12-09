@@ -348,6 +348,8 @@ var ERR = {
   no_rate: 409,
   no_route: 409,
   not_live: 409,
+  store_not_usable: 409,
+  version_gap: 409,
   drive_unavailable: 503
 };
 function postgrestDb({ fetch, url, key }) {
@@ -550,14 +552,14 @@ function createHandler(deps) {
     const person = safeName(b.person);
     const pf = (await drive.findFolders(b.folder_id, person))[0] || await drive.createFolder(b.folder_id, person);
     const mf = (await drive.findFolders(pf.id, b.ym))[0] || await drive.createFolder(pf.id, b.ym);
-    const before = (await drive.findByAppProperty(mf.id, "ftm_request", id)).filter((f) => !f.trashed);
+    const before = (await drive.findByAppProperty(mf.id, "ftm_request", id)).filter((f) => !f.trashed && f.appProperties && f.appProperties.ftm_version === String(version));
     const amount = b.amount_cents != null ? (Number(b.amount_cents) / 100).toFixed(2) : null;
     const out = [];
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      let d = before.find((x) => x.appProperties && x.appProperties.ftm_sha256 === f.sha256);
+      let d = before.find((x) => x.appProperties.ftm_sha256 === f.sha256);
       if (!d) {
-        const name = [person, b.used_on, safeName(b.store_label), ...amount ? [amount] : [], id].join("_") + (files.length > 1 ? "_" + (i + 1) : "") + "." + EXT[f.mime];
+        const name = [person, b.used_on, safeName(b.store_label), ...amount ? [amount] : [], id].join("_") + (Number(version) > 1 ? "_v" + Number(version) : "") + (files.length > 1 ? "_" + (i + 1) : "") + "." + EXT[f.mime];
         d = await drive.upload({
           parentId: mf.id,
           name,

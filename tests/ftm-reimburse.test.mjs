@@ -349,3 +349,67 @@ test('レビュー P3：経理が事前経費に結ぶ（予定を超えると�
   assert.deepEqual([approvalAt('2026-12-08T19:00:00Z'), approvalAt('2026-12-08T19:00:00.999+00:00'), approvalAt('2026-12-08T19:00'), approvalAt(5)],
     ['2026-12-08T19:00:00Z', '2026-12-08T19:00:00Z', '2026-12-08T19:00', 5]);
 });
+
+test('Codex 12/9（#274）：設定に無い店・止めた店は断る／本部は本部を出せる人だけ', async () => {
+  const s = await world();
+  const none = async (body, code) => {
+    const r = await s.ftm(body);
+    assert.deepEqual([r.status, r.body.error], [409, code], JSON.stringify(r.body));
+    assert.equal(await s.row(body.request_id), undefined, code);
+  };
+  // 本部を出せる人（GM の E2・承認は CEO の E1）が、設定に無い店 S9 の食材 $40 を出す：前は 200 で経理も通り、S9 に 4000 が集まった
+  await none(reimb(s, { emp_id: 'E2', store_id: 'S9', approver_emp_id: 'E1' }), 'store_not_usable');
+  await s.pg.exec('reset role'); await s.pg.exec(`update stores set active = false where id = 'S3'`); await s.pg.exec('set role service_role');
+  await none(reimb(s, { emp_id: 'E2', store_id: 'S3', approver_emp_id: 'E1' }), 'store_not_usable');
+  await none(reimb(s, { store_id: '---' }), 'not_allowed');   // 店のスタッフは本部を出せない
+  assert.equal(s.drive.uploads, 0);
+  const hq = reimb(s, { emp_id: 'E2', store_id: '---', approver_emp_id: 'E1' });
+  const a = await s.ftm(hq);
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.equal(a.body.store_id, '---');
+  assert.equal((await s.ftm(reimb(s, { emp_id: 'E2', approver_emp_id: 'E1' }))).status, 200, '有効な店はそのまま');
+});
+
+test('Codex 12/9（#274）：版は 1 から 1 つずつ・受付の条件は config と同じ・差戻しのあとの版は同じ写真でも原本を別に', async () => {
+  const s = await world();
+  // 初めの版が 1 でない（1000 だと次の版が作れない）
+  for (const v of [1000, 2]) {
+    const r = await s.ftm(reimb(s, { version: v }));
+    assert.deepEqual([r.status, r.body.error], [409, 'version_gap']);
+  }
+  assert.equal((await s.q(`select count(*)::int n from wr_ftm`))[0].n, 0);
+  // 40 ドル → 差戻し → 同じ写真で 59 ドルに直して版 2：原本は版ごと（版 2 は 59.00・_v2）
+  const v1 = reimb(s);
+  assert.equal((await s.ftm(v1)).status, 200);
+  const r = await s.row(v1.request_id);
+  assert.equal((await s.act('E3', await s.fresh(r), 'return', { note: '金額の誤り' })).status, 200);
+  assert.deepEqual([(await s.ftm({ ...v1, version: 3, amount_cents: 5900 })).body.error], ['version_gap']);
+  const v2 = { ...v1, version: 2, amount_cents: 5900, approved_at: new Date().toISOString() };
+  const a2 = await s.ftm(v2);
+  assert.equal(a2.status, 200, JSON.stringify(a2.body));
+  const files = s.drive.files().sort((x, y) => x.id.localeCompare(y.id, 'en', { numeric: true }));
+  assert.equal(files.length, 2, '版 1 と版 2 の原本');
+  assert.match(files[0].name, new RegExp(`_40\\.00_${v1.request_id}\\.jpg$`));
+  assert.match(files[1].name, new RegExp(`_59\\.00_${v1.request_id}_v2\\.jpg$`));
+  assert.deepEqual([files[0].appProperties.ftm_version, files[1].appProperties.ftm_version], ['1', '2']);
+  const r2 = await s.row(v1.request_id);
+  assert.deepEqual([r2.amount_cents, r2.payload.receipt.drive_file_id], [5900, files[1].id]);
+  // 版 2 の送り直しは同じ原本（増えない）
+  assert.equal((await s.ftm(v2)).body.replay, true);
+  assert.equal(s.drive.uploads, 2);
+  // 受付が ON でもフォルダが無ければ、添付の無いガソリン代も受けない（config の enabled と同じ）
+  await s.pg.exec('reset role'); await s.pg.exec(`update invoice_settings set value = '{"enabled":true,"folder_id":null}' where key = 'ftm_reimburse'`); await s.pg.exec('set role service_role');
+  assert.equal((await s.ftm({ op: 'config', emp_id: 'E8' })).body.expense.enabled, false);
+  const g = await s.ftm(gas(s));
+  assert.deepEqual([g.status, g.body.error], [409, 'reimburse_off']);
+});
+
+test('Codex・Claude 12/9（#274）：FTM でない通常の立替を確認・支払しても、食材の集計は書かない', async () => {
+  const s = await world();
+  const n = await s.subOk('E8', 'reimburse', 'S1', { purpose: '仕入れ' });
+  const r1 = await s.act('E2', await s.fresh({ id: n.id }), 'approve');
+  assert.equal(r1.status, 200, JSON.stringify(r1.body));
+  assert.equal((await s.act('E3', await s.fresh({ id: n.id }), 'check')).status, 200);
+  assert.equal((await s.act('E3', await s.fresh({ id: n.id }), 'pay', { pay_date: s.today, pay_method: 'Payroll' })).status, 200);
+  assert.equal(await s.food(), null, '空の行も作らない');
+});
