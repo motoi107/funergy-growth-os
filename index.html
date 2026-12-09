@@ -52963,7 +52963,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1262';
+const APP_VERSION = '1263';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -59360,8 +59360,10 @@ function invInToCheckAll(rs){
   return (rs||[]).filter(function(r){ return !!r && INVIN_INFO.indexOf(r.code)<0 && INVIN_MODE.indexOf(r.code)<0; });
 }
 function invInModeOf(rs){ var c = invInCodes(rs); return INVIN_MODE.filter(function(x){ return c.indexOf(x)>=0; }); }
-/* まとめて反映できる：要確認の invoice で、確かめることが1つも無い（確認モード・商品の参考だけ） */
-function invInBatchable(r){ return !!r && r.status==='review' && r.doc_type==='invoice' && !invInToCheck(r.reasons).length; }
+/* まとめて反映できる：要確認の invoice で、確かめることが1つも無い（確認モード・商品の参考だけ）。
+   v1263（Moto さん 12/8 18:48 HST「3 はい」）：FTM で届いた通常レシートも同じ（確かめることが無ければ、invoice と一緒にまとめて反映）。
+   人が Drive に置いたレシートは入れない（receipt_route で止まる・source でも分ける）。申告額と違う・重複の疑いは「確認すること」に出るので 1 件ずつ */
+function invInBatchable(r){ return !!r && r.status==='review' && (r.doc_type==='invoice' || (r.doc_type==='receipt' && r.source==='ftm')) && !invInToCheck(r.reasons).length; }
 function invInHint(r){
   /* v1079：宛先が別の店舗のときは、どの店舗宛てかを出す（「店舗を選ぶ」で変えられる） */
   if (r.code==='store_mismatch' || r.code==='multi_store') {

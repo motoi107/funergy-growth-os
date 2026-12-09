@@ -460,6 +460,10 @@ test('4. the work that was there before goes on as before (vendor invoices, a re
       const [d] = await S.q(`select d.* from invoice_docs d join invoice_files f on f.id=d.file_id where f.drive_file_id=$1`, [id]);
       assert.deepEqual([d.status, d.posting_kind], ['review', 'none']);
       assert.ok(d.reasons.some(x => x.code === 'receipt_route'));
+      // v1263: the list never ticks it for 「まとめて反映」; sent anyway with that reason, the server still refuses it.
+      const p = await S.api({ action: 'post', doc_id: d.id, version: d.version, reason: '経理の確認（業者・invoice番号・金額・店舗）' });
+      assert.deepEqual([p.status, p.body.error], [409, 'not_a_purchase'], JSON.stringify(p.body));
+      assert.equal((await S.q(`select status from invoice_docs where id=$1`, [d.id]))[0].status, 'review');
       assert.equal((await S.q(`select count(*) n from invoice_qb_outbox o join invoice_files f on f.id=o.file_id where f.drive_file_id=$1`, [id]))[0].n, 0);
     });
 

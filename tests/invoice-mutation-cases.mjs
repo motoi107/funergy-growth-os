@@ -22,7 +22,7 @@ export const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-pre
   'supabase/migrations/20261216090000_invoice_qb_reconcile.sql', 'tests/invoice-qb-reconcile.test.mjs', 'tests/invoice-qb-reconcile-ui.test.mjs',
   'supabase/migrations/20261228090000_invoice_complete_known.sql', 'tests/invoice-complete-known.test.mjs',
   'supabase/migrations/20261229090000_invoice_ftm_receipts.sql', 'db/invoice-ftm-receipts-rollback.sql', 'supabase/functions/ftm-expense', 'tests/invoice-ftm-receipts.test.mjs',
-  'tests/invoice-ftm-transactions.test.mjs'];
+  'tests/invoice-ftm-transactions.test.mjs', 'tests/invoice-ftm-receipts-ui.test.mjs'];
 
 export const E2E = 'tests/invoice-intake.test.mjs', UNIT = 'tests/invoice-rules.test.mjs';
 export const AD = 'tests/invoice-adapters.test.mjs';   // the Google Drive / AI / database adapters
@@ -37,7 +37,12 @@ export const RC = 'tests/invoice-qb-reconcile.test.mjs';   // 照合済み → Q
 export const RU = 'tests/invoice-qb-reconcile-ui.test.mjs';   // その画面（照合待ちの表・6 つの言葉・未転送の一覧）
 export const FT = 'tests/invoice-ftm-receipts.test.mjs';   // FTM のレシート（UI案114 段階 2）
 export const TX = 'tests/invoice-ftm-transactions.test.mjs';   // 保存・同期の通し（2026-12-08 の依頼 3）
+export const FU = 'tests/invoice-ftm-receipts-ui.test.mjs';   // FTM のレシートの画面（v1262）・まとめて反映（v1263）
 export const CASES = [
+  // v1263（Moto 2026-12-08 18:48 HST「3 はい」）：確かめることの無い FTM のレシートも、要確認の一覧でまとめて反映できる
+  ['app v1263: FTM receipts are not posted together', FU, [['index.html', "(r.doc_type==='invoice' || (r.doc_type==='receipt' && r.source==='ftm'))", "r.doc_type==='invoice'"]], { expect: /^batch: FTM receipts/ }],
+  ['app v1263: a receipt put in Drive is posted together', FU, [['index.html', "(r.doc_type==='receipt' && r.source==='ftm')", "r.doc_type==='receipt'"]], { expect: /^batch: FTM receipts/ }],
+  ['app v1263: an FTM receipt with something to check is posted together', FU, [['index.html', "(r.doc_type==='receipt' && r.source==='ftm')) && !invInToCheck(r.reasons).length;", "(r.doc_type==='receipt' && r.source==='ftm')) && (r.doc_type==='receipt' || !invInToCheck(r.reasons).length);"]], { expect: /^batch: FTM receipts/ }],
   // 保存・同期の通し（Moto 2026-12-08 15:38 HST の依頼 3・PR #271 のレビュー P3-2・P3-3）
   ['保存・同期: the lease is shorter than an Edge Function may run', TX, [['db/invoice-intake.sql', "lease_until=now() + interval '10 minutes', attempts=attempts + 1", "lease_until=now() + interval '3 minutes', attempts=attempts + 1"],
     ['db/invoice-intake.sql', "p->>'sha256', p->>'body_hash', tok, now() + interval '10 minutes', 1)", "p->>'sha256', p->>'body_hash', tok, now() + interval '3 minutes', 1)"]], { expect: /a slow upload is never overlapped/ }],
