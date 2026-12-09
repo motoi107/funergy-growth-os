@@ -100,9 +100,7 @@ export function createHandler(deps) {
       if (g.status >= 500 || g.limited) { const e = new Error('drive_unavailable'); e.retry = true; throw e; }
       const f = g.file;
       if (f && !f.trashed && String(f.mimeType || '').includes('folder') && (f.parents || []).includes(b.root_folder_id)) return b.folder_id;
-      // Moved out of the store folder (not in the bin): a try that stopped may have left this receipt's original there, so it is looked
-      // for there too before anything is uploaded (PR #272 review P3-3). An original in the bin is not used.
-      if (f && !f.trashed && String(f.mimeType || '').includes('folder')) b.moved_from = b.folder_id;
+      // Moved out of the store folder or removed: replaced below. An original a stopped try left in it is found under its Drive ID (receiptPut).
     }
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
@@ -158,23 +156,16 @@ export function createHandler(deps) {
       if (pin) saved = await pinned(pin, sha);
       if (!saved) {
         const folder = await folderFor(b);
-        if (!pin) {
-          // A try of the version before the ID was recorded (none in production) left the file in the folder: it is used, never uploaded twice.
-          const before = [...await drive.findByAppProperty(folder, 'ftm_evidence', id),
-            ...(b.moved_from && b.moved_from !== folder ? await drive.findByAppProperty(b.moved_from, 'ftm_evidence', id) : [])].filter(f => !f.trashed);
-          saved = before.find(f => f.appProperties && f.appProperties.ftm_sha256 === sha);
-          if (!saved && before.length) throw new Error('drive_file_conflict');
-        }
-        if (!saved) {
-          if (!pin) pin = (await db.rpc('invoice_ftm_receipt_pin', { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;
-          try {
-            saved = await drive.upload({ id: pin, parentId: folder, name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`, mime, bytes,
-              appProperties: { ftm_evidence: id, ftm_sha256: sha } });
-          } catch (e) {
-            // Made all the same (the answer was lost, or a try whose lease ran out made it first under the same ID): that one is used.
-            saved = await pinned(pin, sha);
-            if (!saved) throw e;
-          }
+        // (Before the ID was recorded, a retry looked for the file by its appProperties in the folder. No receipt was ever taken that way:
+        // production had none when this changed on 2026-12-09, so every original has its ID recorded before it is uploaded.)
+        if (!pin) pin = (await db.rpc('invoice_ftm_receipt_pin', { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;
+        try {
+          saved = await drive.upload({ id: pin, parentId: folder, name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`, mime, bytes,
+            appProperties: { ftm_evidence: id, ftm_sha256: sha } });
+        } catch (e) {
+          // Made all the same (the answer was lost, or a try whose lease ran out made it first under the same ID): that one is used.
+          saved = await pinned(pin, sha);
+          if (!saved) throw e;
         }
       }
     } catch (e) {

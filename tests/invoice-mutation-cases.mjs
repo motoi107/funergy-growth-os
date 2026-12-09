@@ -50,12 +50,12 @@ export const CASES = [
   // 保存・同期の通し（Moto 2026-12-08 15:38 HST の依頼 3・PR #271 のレビュー P3-2・P3-3）
   ['保存・同期: the lease is shorter than an Edge Function may run', TX, [['db/invoice-intake.sql', "lease_until=now() + interval '10 minutes', attempts=attempts + 1", "lease_until=now() + interval '3 minutes', attempts=attempts + 1"],
     ['db/invoice-intake.sql', "p->>'sha256', p->>'body_hash', tok, now() + interval '10 minutes', 1)", "p->>'sha256', p->>'body_hash', tok, now() + interval '3 minutes', 1)"]], { expect: /a slow upload is never overlapped/ }],
-  ['保存・同期: an original left in a moved FTM Receipts folder is not looked for', TX, [['supabase/functions/ftm-expense/handler.mjs', "      if (f && !f.trashed && String(f.mimeType || '').includes('folder')) b.moved_from = b.folder_id;", "      void 0;"]], { expect: /the next try finds that original/ }],
+  ['保存・同期: an original left in a moved FTM Receipts folder is not looked for', TX, [['supabase/functions/ftm-expense/handler.mjs', "      if (pin) saved = await pinned(pin, sha);\n", "      if (pin) saved = null;\n"]], { expect: /one original each|the next try finds that original/ }],
   ['保存・同期: a remembered FTM Receipts folder is used without looking', TX, [['supabase/functions/ftm-expense/handler.mjs', "      if (f && !f.trashed && String(f.mimeType || '').includes('folder') && (f.parents || []).includes(b.root_folder_id)) return b.folder_id;", "      return b.folder_id;"]], { expect: /remembered FTM Receipts folder that a person removed/ }],
   ['保存・同期: a folder found again does not take the place of the remembered one', TX, [['db/invoice-intake.sql', " elsif v_folder = nullif(p->>'replaces', '') and v_folder <> p->>'folder_id' then\n", " elsif false then\n"]], { expect: /remembered FTM Receipts folder that a person removed/ }],
   // Codex 2026-12-09（#272）：原本の Drive の ID を上げる前に決めて記録・店舗のフォルダの外の原本は「止まっている」と FTM に
   ['#272: a receipt keeps no Drive ID: a second try uploads a second original', TX, [['supabase/functions/ftm-expense/handler.mjs',
-    "          if (!pin) pin = (await db.rpc('invoice_ftm_receipt_pin', { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;\n", ""]],
+    "        if (!pin) pin = (await db.rpc('invoice_ftm_receipt_pin', { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;\n", ""]],
     { expect: /one original under the one ID|the original in the moved folder was used/ }],
   ['#272: the upload does not ask for the ID the receipt keeps', AD, [['invoice/drive.mjs',
     "        + JSON.stringify({ ...(id ? { id } : {}), name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} })",
@@ -75,7 +75,7 @@ export const CASES = [
   ['UI案114 2: a browser (Origin) may call ftm-expense', FT, [['supabase/functions/ftm-expense/handler.mjs', "    if (req.headers.get('origin')) return json({ error: 'origin' }, 403);\n", ""]]],
   ['UI案114 2: a file that is not what its SHA-256 says is saved', FT, [['supabase/functions/ftm-expense/handler.mjs', "    if (sha !== file.sha256) throw new Error('sha_mismatch');\n", ""]]],
   ['UI案114 2: a retry uploads the original again', FT, [['supabase/functions/ftm-expense/handler.mjs', "      if (pin) saved = await pinned(pin, sha);\n", "      if (pin) saved = null;\n"],
-    ['supabase/functions/ftm-expense/handler.mjs', "            saved = await drive.upload({ id: pin, parentId: folder,", "            saved = await drive.upload({ id: null, parentId: folder,"]]],
+    ['supabase/functions/ftm-expense/handler.mjs', "          saved = await drive.upload({ id: pin, parentId: folder,", "          saved = await drive.upload({ id: null, parentId: folder,"]]],
   ['UI案114 2: the same evidence ID with other content is the same receipt', FT, [['db/invoice-intake.sql', "  if r.body_hash <> p->>'body_hash' then raise exception 'evidence_conflict'; end if;\n", ""]]],
   ['UI案114 2: a second try while the first is saving goes on', FT, [['db/invoice-intake.sql', "  if r.lease_until > now() then raise exception 'busy'; end if;\n", ""]], { expect: /two tries of the same receipt at once/ }],
   ['UI案114 2: a store without its Drive folder takes receipts', FT, [['db/invoice-intake.sql', "  if s.store_id is null or s.root_folder_id is null then raise exception 'store_not_ready'; end if;\n", "  if s.store_id is null then raise exception 'store_not_ready'; end if;\n"]]],
