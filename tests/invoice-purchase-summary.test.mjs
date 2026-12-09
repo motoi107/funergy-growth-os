@@ -746,7 +746,8 @@ test('2026-10-29 deploy: the old summary is kept, the compare SQL shows before, 
   assert.deepEqual([tot(before.stores.F06, 'A').n, N(tot(before.stores.F06, 'A').cost), tot(before.stores.F06, 'B').n, tot(before.stores.F06, 'C').n], [1, 20000, 1, 6]);
   const ledger = async () => (await E.q(`select id, state, attempt_key from invoice_qb_outbox order by id`));
   const ledger0 = await ledger();
-  const cmp = async () => { await E.pg.exec('reset role'); const r = (await E.pg.exec(CMP)).at(-1).rows; await E.pg.exec('set role service_role'); return r; };
+  // the compare SQL is read only and answers for every month, kept or not (stopping on one is a failure of this check)
+  const cmp = async () => { await E.pg.exec('reset role'); const r = (await E.pg.exec(CMP).catch(e => assert.fail('the compare SQL stops: ' + e.message))).at(-1).rows; await E.pg.exec('set role service_role'); return r; };
   const POST = rd('db/invoice-intake-postcheck.sql');
   const posted = async () => { await E.pg.exec('reset role'); const r = (await E.pg.query(POST)).rows[0]; await E.pg.exec('set role service_role'); return [r.purchase_posted, Number(r.tables)]; };
   // (the two tables of FTM の通常レシート, 20261229090000, are there too: 26 and 27)
@@ -779,7 +780,7 @@ test('2026-10-29 deploy: the old summary is kept, the compare SQL shows before, 
   // a month first made after the change (November) has no kept summary: the compare SQL still runs and says so
   await E.doc({ total: 9000, date: '2026-11-03', recon: 'unreconciled', qb: null });   // no ledger row (the ledger is compared below)
   assert.deepEqual((await E.publish()).changed, ['2026-11']);
-  const cmpAt = async ym => { await E.pg.exec('reset role'); const r = (await E.pg.exec(CMP.replace("'2026-10'::text ym", `'${ym}'::text ym`))).at(-1).rows; await E.pg.exec('set role service_role'); return r; };
+  const cmpAt = async ym => { await E.pg.exec('reset role'); const r = (await E.pg.exec(CMP.replace("'2026-10'::text ym", `'${ym}'::text ym`)).catch(e => assert.fail(`the compare SQL stops on ${ym}: ` + e.message))).at(-1).rows; await E.pg.exec('set role service_role'); return r; };
   rows = await cmpAt('2026-11'); all = row(rows, '合計');
   assert.deepEqual([all['前：確認済み 件'], all['後：確認済み 件'], row(rows, 'F06')['前の出どころ'], row(rows, 'F06')['後の決まり']],
     ['1', '1', 'この月は残していない（前も新しい決まり）', 'posted_or_reconciled']);

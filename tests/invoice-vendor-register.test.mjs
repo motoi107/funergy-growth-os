@@ -227,11 +227,11 @@ test('新しい業者を決める: a name a vendor has already is not registered
   for (const [tok, key, name] of [['tok-crew', 'v902', 'Crew Vendor'], ['tok-gm', 'v903', 'GM Vendor'], ['tok-ceo', 'v904', 'CEO Vendor']]) {
     const x = await E.api(tok, { action: 'vendor_register', vendor: { vendor_key: key, display_name: name, food_kind: 'nonfood' } });
     assert.equal(x.status, 200, JSON.stringify(x.body)); assert.equal(x.body.ok, true); assert.deepEqual(x.body.doc_ids, []);
-    assert.deepEqual([(await rule(E, key)).display_name, (await rule(E, key)).aliases, (await rule(E, key)).food_kind], [name, [], 'nonfood']);
+    assert.deepEqual([(await rule(E, key))?.display_name, (await rule(E, key))?.aliases, (await rule(E, key))?.food_kind], [name, [], 'nonfood']);
   }
   // A merged vendor's own name is free (an invoice is never read as a merged vendor; its kept vendor has only the names it was given).
   const om = await E.api('tok-office', { action: 'vendor_register', vendor: { vendor_key: 'v906', display_name: 'Old VendorB', food_kind: 'food' } });
-  assert.deepEqual([om.body.ok, (await rule(E, 'v906')).display_name], [true, 'Old VendorB']);
+  assert.deepEqual([om.body.ok, (await rule(E, 'v906'))?.display_name], [true, 'Old VendorB']);
   // The same name twice: the second one is refused (one writer at a time, then the name is taken).
   assert.equal((await E.api('tok-office', { action: 'vendor_register', vendor: { vendor_key: 'v905', display_name: 'crew vendor', food_kind: 'food' } })).body.taken.vendor_key, 'v902');
   await E.pg.close();
@@ -279,7 +279,7 @@ test('新しい業者を決める: vendor_apply gives the waiting invoices the v
   await E.q(`update invoice_vendor_rules set aliases=aliases||'{"SHARED NAME"}' where vendor_key in ('v1','v2')`);
   const before = await snap(E);
   const s = await E.api('tok-office', { action: 'vendor_apply', name: 'SHARED NAME' });
-  assert.deepEqual([s.body.ok, s.body.vendors.map(x => x.vendor_key)], [false, ['v1', 'v2']]);
+  assert.deepEqual([s.body.ok, s.body.vendors?.map(x => x.vendor_key)], [false, ['v1', 'v2']]);
   const z = await E.api('tok-office', { action: 'vendor_apply', name: 'NOBODY CO' });
   assert.deepEqual(z.body, { ok: false, vendors: [] });
   assert.deepEqual(await snap(E), before);
@@ -426,7 +426,7 @@ test('新しい業者を決める: an invoice that cannot be worked out never ho
   assert.deepEqual(await Promise.all(['L-1', 'L-2', 'L-3', 'L-4'].map(async k => (await one(E, D[k].id)).vendor_key)), [null, 'v930', 'v930', 'v930']);
   // The vendor the screen showed is checked: another one has the name now → nothing.
   const b = await E.api('tok-office', { action: 'vendor_apply', name: 'SLOW CO', vendor_key: 'v1' });
-  assert.deepEqual([b.body.ok, b.body.vendors.map(v => v.vendor_key)], [false, ['v930']]);
+  assert.deepEqual([b.body.ok, b.body.vendors?.map(v => v.vendor_key)], [false, ['v930']]);
   await E.pg.close();
 });
 

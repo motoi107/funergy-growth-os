@@ -222,7 +222,7 @@ test('今の業者に統合 is not sent when the intake refuses, cannot be check
   c = app({ api: b => b.action === 'vendor_usage' ? { ...USAGE(), merges: [{ id: 'mmmmmmmm-0000-4000-8000-000000000002', to_key: 'v1', names: ['Sakura Produce', 'SAKURA PRODUCF'], group_id: 'vmlost01', merged_at: '2026-10-16T19:00:00.000Z' },
     { id: 'mmmmmmmm-0000-4000-8000-000000000003', to_key: 'v1', names: ['Sakura Produce', 'SAKURA PRODUCF', 'OTHER'], group_id: 'vmmaster1' }] } : PV(b) });
   await c.fn('ivdOpenRow')(D1); await flush();
-  assert.deepEqual([Object.keys(c.mem.vendor_merges).sort(), c.mem.vendor_merges['g:vmlost01'].server.id], [['g:vmlost01', 'n:sakura producf'], 'mmmmmmmm-0000-4000-8000-000000000002']);
+  assert.deepEqual([Object.keys(c.mem.vendor_merges).sort(), c.mem.vendor_merges['g:vmlost01']?.server?.id], [['g:vmlost01', 'n:sakura producf'], 'mmmmmmmm-0000-4000-8000-000000000002']);
   assert.match(c.toasts.at(-1)[0], /この印字名の統合（「SAKURA PRODUCF」→ Sakura Produce）の記録が無かったので/);
   // Written later, it keeps the time of the merge at the intake (so a newer merge or 外す of the same name still wins).
   assert.deepEqual([c.mem.vendor_merges['g:vmlost01'].at, c.mem.vendor_merges['g:vmlost01'].ms], ['2026-10-16T19:00:00.000Z', Date.parse('2026-10-16T19:00:00.000Z')]);
@@ -367,7 +367,7 @@ test('who may, one at a time, the open invoice’s unsaved values, an older serv
   for (const role of ['am', 'chef', 'store_leader']) {
     const c = app({ role });
     await c.fn('ivdOpenRow')(D1); await flush();
-    assert.deepEqual([c.box(), c.calls.length, /経理・事務Crew・GM・CEO/.test(c.toasts.at(-1)[0])], [null, 0, true], role);
+    assert.deepEqual([c.box(), c.calls.length, /経理・事務Crew・GM・CEO/.test(c.toasts.at(-1)?.[0])], [null, 0, true], role);
   }
   for (const role of ['office_crew', 'gm', 'ceo']) { const c = app({ role }); await c.fn('ivdOpenRow')(D1); await flush(); assert.ok(c.box(), role); }
   // While one is being saved, another is not opened.
@@ -379,9 +379,9 @@ test('who may, one at a time, the open invoice’s unsaved values, an older serv
   assert.match(c.box(), /決めています…/);
   await c.fn('ivdOpenRow')(D2); await flush();
   assert.match(c.toasts.at(-1)[0], /前の業者を決めています/);
-  await c.fn('ivdMerge')(); await flush();
+  const p2 = c.fn('ivdMerge')(); await flush();   // not awaited: a second send would wait behind the gate
   assert.equal(c.calls.filter(b => b.action === 'vendor_merge_into' && !b.preview).length, 1, 'pressed twice: sent once');
-  release(); await p; await flush();
+  release(); await p; await p2; await flush();
   // The open invoice has unsaved values: asked first.
   const d = app();
   d._invIn.doc = { doc: { id: D1, version: 3, vendor_raw: 'SAKURA PRODUCF' } }; d._invIn.docId = D1; d.edits = true;
