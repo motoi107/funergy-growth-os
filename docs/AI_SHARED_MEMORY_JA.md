@@ -10,7 +10,7 @@
 - SQL `20261230090000`（受付は OFF・フォルダなしで入る・段階 2 と v1260 の SQL が無ければ止まる）・戻す `db/ftm-reimburse-rollback.sql`（FTM の申請があれば止まる）。
 - 試験（合成データ）：`ftm-reimburse` 11/11・`-app` 3/3・`-deploy` 3/3・書き換え 12 通りのうち 11 通りは意図した試験の assertion で落ちる（1 通りは同じ動き）・段階 2 の試験 2 つを直した（ftm-expense の段階 2 の 1 ファイルは sha256 で固定＝戻す先・`expense_approved` は段階 3 の SQL が無ければ受けない）・static pass/1264。CI に 3 ファイル。本番の Drive・FTM・画面は未確認。
 - 決めること：本番に入れるか・Reimbursements のフォルダ・**FTM の承認する人と Funergy＋ の承認ルールを合わせるか**・ワークセンターの入口を FTM へ案内する時期。答え 5 は経理の答え待ち。
-- 次：PR → Codex（FTM 側・#270〜#273 とこの PR のレビュー）→ Moto さんが順にマージ → Moto さんの OK で SQL → ftm-expense → 受付。
+- PR #274（base main・#273 の上・コードは `6977e296`）。次：Codex（FTM 側・#270〜#274 のレビュー）→ Moto さんが順にマージ → Moto さんの OK で SQL → ftm-expense → 受付。
 
 ## 2026-12-08 v1263：確かめることの無い FTM のレシートもまとめて反映（Claude・ブランチ `claude/ftm-batch-1263`・#272 の `41efb89` の上・本番未反映）
 
