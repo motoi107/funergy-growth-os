@@ -62,6 +62,12 @@ function fromBase64(s) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+// An approval time (with its zone) as UTC to the second, the way the SQL keeps it; anything else as it came.
+export const approvalAt = v => {
+  if (typeof v !== 'string' || v.length > 40 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/.test(v)) return v;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(Math.floor(t / 1000) * 1000).toISOString().replace('.000Z', 'Z') : v;
+};
 // A part of a Drive name (the legacy screen's safeFileName: no path or reserved characters).
 export const safeName = v => String(v == null ? '' : v).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || '_';
 const safeErr = e => String((e && (e.code || e.message)) || e || 'error').replace(/(key|token|secret|bearer)[^\s]*/gi, '$1:***').slice(0, 200);
@@ -221,9 +227,11 @@ export function createHandler(deps) {
       }
     }
     // What makes it the same version (the files' names are not part of it). One approver may come as approver_emp_id / approved_at.
+    // An approval time is the moment to the second: 'Z', '+00:00' or milliseconds written another way is the same version (the SQL
+    // keeps it the same way); a time this cannot read goes as it came (the SQL refuses it).
     const ap = body.approvals !== undefined ? body.approvals : [{ emp_id: body.approver_emp_id, at: body.approved_at }];
     const fields = { request_id: id, version: body.version, kind: body.kind, emp_id: body.emp_id, store_id: body.store_id, used_on: body.used_on,
-      approvals: Array.isArray(ap) ? ap.map(a => ({ emp_id: a && a.emp_id, at: a && a.at })) : ap,
+      approvals: Array.isArray(ap) ? ap.map(a => ({ emp_id: a && a.emp_id, at: approvalAt(a && a.at) })) : ap,
       files: files.map(f => ({ sha256: f.sha256, mime: f.mime, size: f.size })) };
     for (const k of ['amount_cents', 'memo', 'category_id', 'vendor', 'purpose', 'one_way_miles', 'round_trip', 'mileage_purpose', 'origin', 'destination']) {
       if (body[k] !== undefined) fields[k] = body[k];

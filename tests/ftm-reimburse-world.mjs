@@ -90,4 +90,3 @@ export function reimb(s, over = {}) {
 export const gas = (s, over = {}) => ({ op: 'expense_approved', request_id: 'GS-' + (++seq), version: 1, kind: 'gas', emp_id: 'E8', store_id: 'S1', used_on: s.today,
   one_way_miles: 10, round_trip: true, mileage_purpose: '買い出し', origin: 'Store One', destination: 'Market A', approver_emp_id: 'E2', approved_at: new Date().toISOString(), ...over });
 export const ym = s => s.today.slice(0, 7);
-

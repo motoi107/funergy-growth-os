@@ -94,6 +94,7 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 | `memo` | 任意（600 文字まで） | 同じ |
 | `files` | **1〜5 つ**：`{ name, mime, base64, sha256 }`（PDF・JPEG・PNG・合わせて 10 MB まで） | 0〜5 つ（任意） |
 
+- 承認の時刻 `at` は秒までの同じ時刻なら書き方（`Z`・`+00:00`・ミリ秒）が違っても同じ。ほかの項目は前と同じ文字で送り直す（前後の空白の違いも別の本文になる）。
 - 同じ `request_id`・同じ `version`・同じ本文（上の項目と原本の sha256・mime。ファイル名は含まない）なら同じ版：何度送っても Funergy＋ の申請 1 つ・Drive の原本は 1 回で、今の状態を返す（`replay: true`）。同じ版で本文が違えば 409 `version_conflict`。前に受け取った版より古い版は 409 `stale_version`。
 - 新しい版を受け取るのは**経理が差し戻したあとだけ**。経理の確認待ちのあいだは 409 `in_review`、確認済み・支払済みのあとは 409 `already_checked`、取り下げ・却下のあとは 409 `closed`。
 - 原本：Drive の Reimbursements のフォルダ（`ftm_reimburse.folder_id`）の `<申請者>/<YYYY-MM>/` に `<申請者>_<利用日>_<店>_<金額>_<request_id>(_n).<拡張子>`（今の画面の立替と同じ並び＋ FTM の申請 ID）。`appProperties` に `ftm_request`・`ftm_version`・`ftm_sha256`・`qb: excluded`。取込（Invoice）はこのフォルダを読まず、QuickBooks の台帳にも入らない。新しい版の原本は足す（前の版の原本は消さない）。
@@ -128,7 +129,8 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 | 409 | `busy`（`retry: true`） | 同じ申請 ID の前の保存が途中（最大 10 分） |
 | 503・500 | `drive_unavailable`・`unavailable`・`error`（`retry: true`） | 少し待って同じ本文で |
 
-- Funergy＋ の中では、FTM の申請を直す・出し直す・取り下げる・承認する・承認待ちに戻すことはできない（FTM でする）。経理の確認・差戻し・支払・重複の確認・確認と支払の取り消しは Funergy＋ でする。
+- Funergy＋ の中では、FTM の申請を直す・出し直す・取り下げる・承認する・承認待ちに戻すことはできない（FTM でする）。経理の確認・差戻し・支払・重複の確認・確認と支払の取り消しは Funergy＋ でする。経理が予定（事前経費）の内で結ぶことはできるが、予定を超えるもの（GM の承認待ちに戻る）は結べない。
+- Drive に保存したあと、記録の前に決まりが変わって断られた（承認ルールの変更・退職など）ときは、保存した原本が Reimbursements に残る（QuickBooks には行かない・同じ本文の送り直しはそれを使う）。
 - 精算のあとの QuickBooks（答え 5）は経理の答え待ち。この約束には入っていない。
 
 ## Codex に確かめてほしいこと

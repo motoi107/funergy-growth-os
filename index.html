@@ -120365,6 +120365,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     var pr = S.pre, r = S.d; if (!pr || !r || pr.id !== r.id || !pr.pick || S.busy) return;
     var x = (pr.rows || []).find(function(q){ return q.id === pr.pick; }); if (!x) return;
     var over = (Number(r.amount_cents) || 0) > (Number(x.amount_cents) || 0);
+    /* v1264：FTM の立替は Funergy＋ では承認待ちに戻せない（承認は FTM だけ）。予定を超えるなら結ばずに知らせる（サーバーも断る） */
+    if (over && isFtm(r)) { showToast(T('FTM の立替は予定を超えると結べません（Funergy＋ では承認待ちに戻せません）。差し戻して FTM で直してもらうか、FTM で承認し直してください','An FTM reimbursement over the plan cannot be linked (it cannot go back to approval in Funergy+). Return it so it is fixed in FTM, or have it approved again in FTM'), 'warning'); return; }
     if (over && !confirm(T('実費 ','The actual ') + money(r.amount_cents) + T(' は予定 ',' is over the plan ') + money(x.amount_cents) + T(' を超えています。結ぶと GM の承認待ちに戻ります（GM がもう一度承認したら経理の確認に戻ります）。結びますか？','. Linking sends it back to the GM (after the GM approves again it returns to accounting). Link it?'))) return;
     preSend(r, x.id);
   };

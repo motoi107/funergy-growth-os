@@ -4,7 +4,7 @@
 // 合成データだけ（名前・金額は架空）。本番にはつながない。仕様：docs/RECEIPT_FLOW_STAGE3_V1264_JA.md
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHandler as ftmHandler, safeName } from '../supabase/functions/ftm-expense/handler.mjs';
+import { createHandler as ftmHandler, safeName, approvalAt } from '../supabase/functions/ftm-expense/handler.mjs';
 import { createHandler as peHandler } from '../supabase/functions/payroll-expense/handler.mjs';
 import { world, reimb, gas, file, jpg, sha, ym, FakeDrive, FTM_KEY, NAME } from './ftm-reimburse-world.mjs';
 
@@ -208,7 +208,7 @@ test('Funergy＋ の中で FTM の申請を承認待ちに戻さない・直さ�
   assert.equal((await s.act('E3', e3, 'check')).status, 200);
   assert.ok((await s.ok('E3', { action: 'get', id: r.id })).can.includes('undo'));
   // 表を直接書いても（関数の外）止まる
-  await assert.rejects(s.q(`update wr_requests set status = 'pending' where id = $1`, [r.id]), /ftm_only/);
+  await assert.rejects(s.q(`update wr_requests set status = 'pending' where id = $1`, [r.id]), /forbidden: ftm_only/);
   await assert.rejects(s.q(`update wr_requests set amount_cents = 1 where id = $1`, [r.id]), /ftm_only/);
   // 画面からの申請に src: ftm を入れても FTM の申請にはならない
   const fake = await s.sub('E8', 'reimburse', 'S1', { src: 'ftm', ftm: { cat_kind: 'food', request_id: 'RQ-fake' } });
@@ -317,4 +317,35 @@ test('経理出力（Payroll・v1212）：食材の立替 $40 は支払 $40 が 
   assert.ok(g3.periods.every(p => (p.rows || []).every(x => x.emp !== 'E8')), JSON.stringify(g3.periods.map(p => p.rows)));
   // 店の仕入は経理の確認のときの 1 回のまま（利用日の月）
   assert.deepEqual((await s.food()).months[ym(s)].S1, { c: 4000, n: 1, d: { [s.today]: 4000 } });
+});
+
+test('レビュー P3：経理が事前経費に結ぶ（予定を超えると承認待ちに戻る）・承認の時刻の書き方', async () => {
+  const s = await world();
+  const a = reimb(s);   // $40
+  assert.equal((await s.ftm(a)).status, 200);
+  const r = await s.row(a.request_id);
+  const pre = async (code, cents) => (await s.q(`insert into wr_requests(code, kind, status, store_id, requester_emp, requester_name, payload, amount_cents, use_date, checked_at)
+    values ($1, 'expense_pre', 'done', 'S1', 'E8', $2, '{"purpose":"仕入れ"}', $3, current_date, now()) returning id`, [code, NAME.E8, cents]))[0].id;
+  const small = await pre('EX-T-1', 1000), big = await pre('EX-T-2', 5000);
+  // 予定（$10）を超える：Funergy＋ では承認待ちに戻せないので、いつもの「この操作はできません」（403 forbidden）・何も変わらない
+  const f = await s.fresh(r);
+  const over = await s.call('E3', { action: 'link_pre', id: r.id, pre: small, expect_rev: f.rev, client_key: 'link-over-0001' });
+  assert.deepEqual([over.status, over.body.error], [403, 'forbidden'], JSON.stringify(over.body));
+  const r1 = await s.row(a.request_id);
+  assert.deepEqual([r1.status, r1.pre_id, r1.rev], ['approved', null, r.rev]);
+  // 予定（$50）の内なら結べる（状態は変わらない）
+  const ok = await s.call('E3', { action: 'link_pre', id: r.id, pre: big, expect_rev: r1.rev, client_key: 'link-in-00001' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const r2 = await s.row(a.request_id);
+  assert.deepEqual([r2.status, r2.pre_id], ['approved', big]);
+  // 同じ時刻を別の書き方（+00:00・ミリ秒）で送り直しても同じ版
+  const at = new Date(Date.UTC(2026, 11, 8, 19, 0, 0)).toISOString();   // 2026-12-08T19:00:00.000Z
+  const b = reimb(s, { approved_at: at });
+  const b1 = await s.ftm(b);
+  assert.equal(b1.status, 200);
+  const b2 = await s.ftm({ ...b, approved_at: '2026-12-09T05:00:00.400+10:00' });
+  assert.deepEqual([b2.status, b2.body.replay, b2.body.code], [200, true, b1.body.code], JSON.stringify(b2.body));
+  assert.equal((await s.ftm({ ...b, approved_at: '2026-12-08T19:00:01Z' })).body.error, 'version_conflict', '1 秒違えば別の本文');
+  assert.deepEqual([approvalAt('2026-12-08T19:00:00Z'), approvalAt('2026-12-08T19:00:00.999+00:00'), approvalAt('2026-12-08T19:00'), approvalAt(5)],
+    ['2026-12-08T19:00:00Z', '2026-12-08T19:00:00Z', '2026-12-08T19:00', 5]);
 });

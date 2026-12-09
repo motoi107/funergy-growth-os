@@ -451,12 +451,14 @@ end $$;
 
 -- The same rule in the table, whatever function writes: an FTM claim is made and changed (its body, version, amount, store, people)
 -- and put back to 承認待ち only by ftm-expense (wr_ftm_apply); a claim not from FTM cannot be made to look like one.
+-- It answers 'forbidden: ftm_only …' so that work-requests shows its usual「この操作はできません」(for example 経理 linking an FTM
+-- reimbursement to a smaller pre-approval, which would put it back to the GM, or the applicant using a chat photo as its receipt).
 create or replace function public.wr_ftm_guard() returns trigger
 language plpgsql security invoker set search_path = public, pg_temp as $$
 begin
  if coalesce(current_setting('wr.ftm_write', true), '') = 'on' then return new; end if;
  if tg_op = 'INSERT' then
-  if (new.payload->>'src') = 'ftm' then raise exception 'ftm_only'; end if;
+  if (new.payload->>'src') = 'ftm' then raise exception 'forbidden: ftm_only (FTM の申請は ftm-expense だけが作る)'; end if;
   return new;
  end if;
  if (old.payload->>'src') is distinct from 'ftm' and (new.payload->>'src') is distinct from 'ftm' then return new; end if;
@@ -464,7 +466,7 @@ begin
     or new.amount_cents is distinct from old.amount_cents or new.use_date is distinct from old.use_date or new.store_id <> old.store_id
     or new.kind <> old.kind or new.requester_emp is distinct from old.requester_emp
     or (new.status = 'pending' and old.status is distinct from 'pending') then
-  raise exception 'ftm_only';
+  raise exception 'forbidden: ftm_only (FTM の申請は FTM で直す・承認する)';
  end if;
  return new;
 end $$;

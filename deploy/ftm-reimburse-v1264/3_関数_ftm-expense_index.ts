@@ -392,6 +392,11 @@ function fromBase64(s) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+var approvalAt = (v) => {
+  if (typeof v !== "string" || v.length > 40 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/.test(v)) return v;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(Math.floor(t / 1e3) * 1e3).toISOString().replace(".000Z", "Z") : v;
+};
 var safeName = (v) => String(v == null ? "" : v).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 80) || "_";
 var safeErr = (e) => String(e && (e.code || e.message) || e || "error").replace(/(key|token|secret|bearer)[^\s]*/gi, "$1:***").slice(0, 200);
 var hstDate = (ms) => new Date(ms - 10 * 36e5).toISOString().slice(0, 10);
@@ -594,7 +599,7 @@ function createHandler(deps) {
       emp_id: body.emp_id,
       store_id: body.store_id,
       used_on: body.used_on,
-      approvals: Array.isArray(ap) ? ap.map((a) => ({ emp_id: a && a.emp_id, at: a && a.at })) : ap,
+      approvals: Array.isArray(ap) ? ap.map((a) => ({ emp_id: a && a.emp_id, at: approvalAt(a && a.at) })) : ap,
       files: files.map((f) => ({ sha256: f.sha256, mime: f.mime, size: f.size }))
     };
     for (const k of ["amount_cents", "memo", "category_id", "vendor", "purpose", "one_way_miles", "round_trip", "mileage_purpose", "origin", "destination"]) {
