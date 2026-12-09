@@ -88,13 +88,15 @@ export function createHandler(deps) {
     return rows.map(r => (r.reasons ? { ...r, reasons: r.reasons.map(label) } : r));
   }
 
-  // The store's FTM Receipts folder: remembered, found right in the store folder, or made there.
+  // The store's FTM Receipts folder: remembered, found right in the store folder, or made there. The database keeps the first one
+  // recorded for the store and returns it (Codex 2026-12-09 #271): two receipts sent at the same time never save into two folders.
   async function folderFor(b) {
     if (b.folder_id) return b.folder_id;
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
-    await db.rpc('invoice_ftm_folder', { store_id: b.store_id, folder_id: id, parent_id: b.root_folder_id, name: FOLDER_NAME, created: !found.length });
-    return id;
+    const r = await db.rpc('invoice_ftm_folder', { store_id: b.store_id, folder_id: id, parent_id: b.root_folder_id, name: FOLDER_NAME, created: !found.length });
+    if (!r || typeof r.folder_id !== 'string' || !r.folder_id) throw new Error('folder_not_recorded');
+    return r.folder_id;
   }
 
   async function receiptPut(body) {

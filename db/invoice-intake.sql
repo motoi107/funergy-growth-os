@@ -4740,13 +4740,19 @@ $$;
 -- An employee as the employee master has them (null when not there). Read as a row (no column is assumed beyond id).
 create function public.invoice_ftm_employee(p_emp text) returns jsonb
 language plpgsql stable security invoker set search_path=public,pg_temp as $$
-declare e jsonb;
+declare e jsonb; blocked boolean;
 begin
  if coalesce(p_emp, '') = '' or to_regclass('public.employees') is null then return null; end if;
  execute 'select to_jsonb(x) from public.employees x where x.id::text = $1 limit 1' into e using p_emp;
  if e is null then return null; end if;
- return jsonb_build_object('emp_id', e->>'id', 'name', btrim(coalesce(e->>'name', '')), 'store', e->>'store',
-  'active', coalesce(e->>'status', '') <> '退職');
+ -- Codex 2026-12-09 (#271): stopped as the employee master stops a person (emp_blocked_of, 20261023090000): the status in data first,
+ -- 退職, or the OS account turned off (osDisabled). The same reading inline where that function is not there (it is in production).
+ if to_regprocedure('public.emp_blocked_of(text,jsonb)') is not null then
+  execute 'select public.emp_blocked_of($1, $2)' into blocked using e->>'status', e->'data';
+ else
+  blocked := coalesce(nullif(e->'data'->>'status', ''), e->>'status', '') = '退職' or coalesce(e->'data'->'osDisabled' = 'true'::jsonb, false);
+ end if;
+ return jsonb_build_object('emp_id', e->>'id', 'name', btrim(coalesce(e->>'name', '')), 'store', e->>'store', 'active', not coalesce(blocked, false));
 end $$;
 
 -- What FTM shows: the stores a receipt can be for, the categories and (with p.emp_id) whether that employee can send.
@@ -4815,15 +4821,24 @@ end $$;
 -- one of the store's folders (a posted receipt is renamed and filed like an invoice).
 create function public.invoice_ftm_folder(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
-declare s public.invoice_stores;
+declare s public.invoice_stores; v_folder text;
 begin
- select * into s from public.invoice_stores where store_id=p->>'store_id';
+ -- Codex 2026-12-09 (#271): two receipts of a store sent at the same time may each find no folder and make one. The store's row is
+ -- locked and the folder recorded first is the store's: every try uses the one returned (folder_id), never its own.
+ select * into s from public.invoice_stores where store_id=p->>'store_id' for update;
  if s.store_id is null or s.root_folder_id is null or s.root_folder_id is distinct from p->>'parent_id' or coalesce(p->>'folder_id', '') = '' then
   raise exception 'bad_value'; end if;
- insert into public.invoice_folders(id, parent_id, name, store_id, role, created_by_worker)
- values(p->>'folder_id', s.root_folder_id, coalesce(nullif(p->>'name', ''), 'FTM Receipts'), s.store_id, 'ftm_receipts', coalesce((p->>'created')::boolean, false))
- on conflict do nothing;
- return jsonb_build_object('ok', true);
+ select fo.id into v_folder from public.invoice_folders fo where fo.store_id=s.store_id and fo.role='ftm_receipts' and fo.parent_id=s.root_folder_id
+ order by fo.created_at limit 1;
+ if v_folder is null then
+  insert into public.invoice_folders(id, parent_id, name, store_id, role, created_by_worker)
+  values(p->>'folder_id', s.root_folder_id, coalesce(nullif(p->>'name', ''), 'FTM Receipts'), s.store_id, 'ftm_receipts', coalesce((p->>'created')::boolean, false))
+  on conflict do nothing;
+  select fo.id into v_folder from public.invoice_folders fo where fo.store_id=s.store_id and fo.role='ftm_receipts' and fo.parent_id=s.root_folder_id
+  order by fo.created_at limit 1;
+ end if;
+ if v_folder is null then raise exception 'bad_value'; end if;
+ return jsonb_build_object('ok', true, 'folder_id', v_folder);
 end $$;
 
 -- The original is in Drive: it is recorded for the intake (read on its next run like a file put in 00_Upload) with the same lease.
