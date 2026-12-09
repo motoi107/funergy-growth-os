@@ -11,7 +11,7 @@ const rd = f => fs.readFileSync(new URL('../' + f, import.meta.url));
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const D = 'deploy/invoice-ftm-receipts-v1262/';
 const MIG = '20261229090000_invoice_ftm_receipts.sql';
-const FTM_V1262_BUNDLE = 'e2eb14d4183556370e73d2306e2d7ebc58da3167841f6a3dc958397ad4a97680';   // deploy/invoice-ftm-receipts-v1262 の ftm-expense（段階 2 だけ）
+const FTM_V1262_BUNDLE = '5f1a4f018c69f387d5d465ffb3ae1723c25ab16ba22466b2b45db0f8e4bb38bb';   // deploy/invoice-ftm-receipts-v1262 の ftm-expense（段階 2 だけ）
 const dir = new URL('../supabase/migrations/', import.meta.url);
 const files = fs.readdirSync(dir).filter(f => /^\d{14}_invoice_.*\.sql$/.test(f)).sort();
 const prior = files.slice(0, files.indexOf(MIG));
