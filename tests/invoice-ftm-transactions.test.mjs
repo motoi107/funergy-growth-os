@@ -25,7 +25,7 @@ const NOW = Date.parse('2026-10-06T20:00:00Z');
 const holding = d => d.reasons.map(x => x.code).filter(c => !INFO_REASONS.includes(c)).sort();
 
 class FakeDrive {
-  constructor() { this.items = new Map(); this.n = 0; this.uploads = 0; this.gate = null; }
+  constructor() { this.items = new Map(); this.n = 0; this.uploads = 0; this.uploadCalls = 0; this.gate = null; }
   folder(id, name, parent) { this.items.set(id, { id, name, mimeType: 'application/vnd.google-apps.folder', parents: parent ? [parent] : [], trashed: false }); return id; }
   file(name, bytes, parent, { mime = 'application/pdf', created = '2026-10-06T19:00:00Z', id: want } = {}) {
     const id = want || 'f' + (++this.n), b = Buffer.from(bytes);
@@ -59,6 +59,7 @@ class FakeDrive {
     const gate = this.gate;
     if (gate) await gate;
     if (!this.items.has(parentId) || this.items.get(parentId).trashed) { const e = new Error('drive_upload_404'); e.status = 404; throw e; }
+    this.uploadCalls++;   // also the ones Drive refuses (an ID in use): a try should look under the ID first, not send the bytes again
     if (want && this.items.has(want)) { const e = new Error('drive_upload_409'); e.status = 409; throw e; }
     this.uploads++;
     const id = this.file(name, bytes, parentId, { mime, created: new Date(NOW).toISOString(), id: want });
@@ -528,11 +529,12 @@ test('5b. a try that uploaded and stopped, the folder moved out of the store fol
     const now = await S.q(`select id from invoice_folders where role='ftm_receipts' and store_id='F06'`);
     assert.equal(now.length, 1); assert.notEqual(now[0].id, fo.id, 'a new FTM Receipts folder is used from now on');
     assert.equal(W.drive.pathOf(W.drive.copies(B)[0].id), 'LaLa/FTM Receipts');
-    // A again: its original is the one under its ID (in the moved folder), never a second one.
-    const up = W.drive.uploads;
+    // A again: its original is the one under its ID (in the moved folder), never a second one; the bytes are not sent again.
+    const up = W.drive.uploads, calls = W.drive.uploadCalls;
     const r = await S.ftm(a);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(W.drive.uploads, up, 'the original in the moved folder was used');
+    assert.equal(W.drive.uploadCalls, calls, 'looked for under its ID first: no upload sent');
     assert.equal(W.drive.copies(A).length, 1);
     assert.equal((await fileOf(S, A)).drive_file_id, pinned);
     // Read and posted; it is outside the store's folders, so it is never renamed, filed or sent from there: FTM is told it is held.
