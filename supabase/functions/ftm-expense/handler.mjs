@@ -287,7 +287,8 @@ export function createHandler(deps) {
       return await db.rpc('wr_ftm_done', { request_id: id, lease: b.lease, files: saved });
     } catch (e) {
       // Saved in Drive but not taken: the lease is let go, so the next try (same body) finds the files and takes it.
-      await db.rpc('wr_ftm_fail', { request_id: id, lease: b.lease, error: 'record:' + safeErr(e) }).catch(() => null);
+      // The refusal's own code (not PostgreSQL's P0001), so status can say what refused it (wr_ftm_state).
+      await db.rpc('wr_ftm_fail', { request_id: id, lease: b.lease, error: 'record:' + (e && ERR[e.message] ? e.message : safeErr(e)) }).catch(() => null);
       throw e;
     }
   }

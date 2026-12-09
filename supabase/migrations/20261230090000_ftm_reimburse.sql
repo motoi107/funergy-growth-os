@@ -268,6 +268,12 @@ declare r public.wr_requests; v_last integer;
 begin
  select max(k::int) into v_last from jsonb_object_keys(f.taken) k;
  if f.wr_id is null then
+  -- Decided 2026-12-09 (#275・Moto「任せます」): Funergy＋ refused the claim while its originals were being saved (a category or store
+  -- stopped, the employee or the approvers no longer allowed…). The refusal is the answer, not "saving": FTM shows it and does not send
+  -- the same body again (once fixed in Funergy＋ the same body is taken, using the originals already saved; or FTM sends a new version).
+  if f.lease_token is null and f.last_error ~ '^record:(category_not_usable|store_not_usable|not_allowed|employee_not_active|approver_not_allowed|approval_incomplete|amount_differs|no_rate|no_route|not_live|reimburse_off)$' then
+   return jsonb_build_object('request_id', f.ftm_id, 'state', 'refused', 'version', f.version, 'reason', substr(f.last_error, 8), 'retry', false);
+  end if;
   return jsonb_build_object('request_id', f.ftm_id, 'state', 'saving', 'version', f.version, 'retry', true);
  end if;
  select * into r from public.wr_requests x where x.id = f.wr_id;

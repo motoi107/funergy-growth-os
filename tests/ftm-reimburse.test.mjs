@@ -413,3 +413,30 @@ test('Codex・Claude 12/9（#274）：FTM でない通常の立替を確認・�
   assert.equal((await s.act('E3', await s.fresh({ id: n.id }), 'pay', { pay_date: s.today, pay_method: 'Payroll' })).status, 200);
   assert.equal(await s.food(), null, '空の行も作らない');
 });
+
+// 12/9（#275 の決めること・Moto さん「任せます」）：保存中に費目を止めた → 409 が答え。照会も refused（同じ本文で送り直さない）。
+// 費目を戻せば同じ本文で受け取り、Drive に置いた原本を使う（2 つ置かない）。
+test('#275：保存中に費目が止められた → 409 category_not_usable・照会は refused（送り直さない）・戻せば同じ原本で受け取る', async () => {
+  const s = await world();
+  const a = reimb(s, { category_id: 'repair' });
+  let open; s.drive.gate = new Promise(res => { open = res; });
+  const first = s.ftm(a);
+  await new Promise(res => setTimeout(res, 50));
+  await s.pg.exec('reset role'); await s.pg.exec(`update invoice_expense_categories set active = false where id = 'repair'`); await s.pg.exec('set role service_role');
+  open(); s.drive.gate = null;
+  const x = await first;
+  assert.deepEqual([x.status, x.body.error], [409, 'category_not_usable'], JSON.stringify(x.body));
+  assert.equal(s.drive.uploads, 1, 'the original was saved before the refusal (kept, outside QuickBooks)');
+  assert.equal(await s.row(a.request_id), undefined);
+  const st = (await s.ftm({ op: 'status', request_ids: [a.request_id] })).body.expenses[0];
+  assert.deepEqual([st.state, st.reason, st.retry], ['refused', 'category_not_usable', false], JSON.stringify(st));
+  // The same body again: the same answer, nothing new in Drive.
+  assert.equal((await s.ftm(a)).body.error, 'category_not_usable');
+  assert.equal(s.drive.uploads, 1);
+  // Fixed in Funergy＋: the same body is taken with the original already saved.
+  await s.pg.exec('reset role'); await s.pg.exec(`update invoice_expense_categories set active = true where id = 'repair'`); await s.pg.exec('set role service_role');
+  const y = await s.ftm(a);
+  assert.equal(y.status, 200, JSON.stringify(y.body));
+  assert.equal(s.drive.uploads, 1, 'the same original');
+  assert.equal((await s.ftm({ op: 'status', request_ids: [a.request_id] })).body.expenses[0].state, 'accounting');
+});
