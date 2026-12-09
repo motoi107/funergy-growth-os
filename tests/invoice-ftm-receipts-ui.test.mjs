@@ -99,7 +99,8 @@ test('batch: FTM receipts with nothing to check are ticked and posted with the i
   assert.match(h, /選んだ 3 件を反映する/);
   // The FTM rows carry the FTM mark; the checkbox of a row that cannot be batched is disabled.
   const row = n => h.split('<tr class="ivx-row"').find(x => x.includes("invInOpen('" + uid(n) + "'")) || '';
-  for (const n of [2, 3]) { assert.match(row(n), /FTM/); assert.match(row(n), /aria-label="反映する" checked onchange/); assert.match(row(n), /4 項目とも問題なし/); }
+  // Codex 2026-12-09 (#273): they have no number, which is not asked for: three items (the number is 対象外).
+  for (const n of [2, 3]) { assert.match(row(n), /FTM/); assert.match(row(n), /aria-label="反映する" checked onchange/); assert.match(row(n), /3 項目とも問題なし（番号は対象外）/); }
   for (const n of [4, 5, 6, 7, 8]) assert.match(row(n), /aria-label="反映する" disabled onchange/, 'row ' + n);
   assert.match(row(6), /FTM で入れた金額とレシートの合計が違う|レシートを見て合計を確かめる/);
   // Posting together sends the invoice and the two FTM receipts, each with its version and the accounting reason, nothing else.
@@ -107,6 +108,33 @@ test('batch: FTM receipts with nothing to check are ticked and posted with the i
   assert.match(c.modals.at(-1), /<b>3 件<\/b>・合計 <b>\$60\.00<\/b>/);
   await c.fn('invInBatchPost')(true);
   const posts = c.calls.filter(b => b.action === 'post');
-  assert.deepEqual(posts.map(b => [b.doc_id, b.version, b.reason]), [1, 2, 3].map(n => [uid(n), n, '経理の確認（業者・invoice番号・金額・店舗）']));
+  assert.deepEqual(posts.map(b => [b.doc_id, b.version, b.reason]), [1, 2, 3].map(n => [uid(n), n, n === 1 ? '経理の確認（業者・invoice番号・金額・店舗）' : '経理の確認（業者・金額・店舗。番号は対象外）']));
   assert.match(c.toasts.at(-1)[0], /反映しました：3 件/);
+});
+
+// Codex 2026-12-09（#273）: an FTM receipt without a number is not asked for one (it is not made required): the list says 対象外 for
+// the number, three items OK, and posting it together records only what was checked (no invoice number); an invoice keeps the four.
+test('an FTM receipt without a number: 対象外, three items, and a history without the invoice number (Japanese and English)', async () => {
+  for (const lang of ['ja', 'en']) {
+    const c = listApp(); c.curLang = lang;
+    const rows = [R(1, { doc_type: 'invoice', source: 'drive', invoice_no: '1001', reasons: [] }),
+      R(2, { doc_type: 'receipt', source: 'ftm', reasons: [] }), R(3, { doc_type: 'receipt', source: 'ftm', invoice_no: 'R-77', reasons: [] })];
+    c.M._invIn.review = { rows, total: 3 };
+    const h = c.fn('invInQueueHtml')('review');
+    const row = n => h.split('<tr class="ivx-row"').find(x => x.includes("invInOpen('" + uid(n) + "'")) || '';
+    const na = lang === 'ja' ? '対象外' : 'N/A', three = lang === 'ja' ? '3 項目とも問題なし（番号は対象外）' : 'Three items OK (no number on the receipt)';
+    const four = lang === 'ja' ? '4 項目とも問題なし' : 'Four items OK';
+    assert.ok(row(2).includes(na) && row(2).includes(three) && !row(2).includes(four), lang + ': the receipt without a number');
+    assert.doesNotMatch(row(2), /title="(読めない・決まっていない|Missing)">\?/, lang + ': no ? for the number');
+    for (const n of [1, 3]) assert.ok(row(n).includes(four) && !row(n).includes(three), lang + ': row ' + n + ' keeps the four items');
+    assert.ok(row(3).includes('R-77'));
+    c.fn('invInBatchAsk')();
+    const ask = c.modals.at(-1);
+    assert.ok(ask.includes(lang === 'ja' ? '経理の確認（業者・金額・店舗。番号は対象外）' : 'Accounting check (vendor, amount, store; no number on the receipt)'), lang + ': the question names both');
+    await c.fn('invInBatchPost')(true);
+    const by = Object.fromEntries(c.calls.filter(b => b.action === 'post').map(b => [b.doc_id, b.reason]));
+    const withNo = lang === 'ja' ? '経理の確認（業者・invoice番号・金額・店舗）' : 'Accounting check (vendor, invoice no., amount, store)';
+    const without = lang === 'ja' ? '経理の確認（業者・金額・店舗。番号は対象外）' : 'Accounting check (vendor, amount, store; no number on the receipt)';
+    assert.deepEqual(by, { [uid(1)]: withNo, [uid(2)]: without, [uid(3)]: withNo }, lang);
+  }
 });

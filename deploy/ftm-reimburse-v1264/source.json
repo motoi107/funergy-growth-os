@@ -2,15 +2,15 @@
  "note": "3_関数 は下のファイルを esbuild 0.28.2 で 1 つにまとめたもの（--bundle --format=esm --platform=neutral --target=es2022 --external:npm:*）。どれかを直したら作り直す（tests/ftm-reimburse-deploy.test.mjs が見張る）",
  "migration": "supabase/migrations/20261230090000_ftm_reimburse.sql",
  "ftm_expense": {
-  "bundle_sha256": "0cd8ecc91c1f649d9540f0349a144fc02ac1261099da028b79086af6c3370d21",
+  "bundle_sha256": "90b3ed45dd514a678173af5049580f2415e2f5afe32d36d5b46c0e3035a6b364",
   "sources": {
    "invoice/dates.mjs": "f26442d70fceb1d4fc4bdd8492b2f91051cac39a4dd23d4a95ab0bffe0b310c2",
    "invoice/decimal.mjs": "f59149e5514fe952929382ee90eb0535825e8ca12ac2def3b1eadf29114b4ace",
    "invoice/dedupe.mjs": "6bccd5a1080cc322dea8a7052689ac8957551a81869943338002a95abfad31eb",
-   "invoice/drive.mjs": "fbe4a42969d2fb64a90e45373988d0eaa108045c5bb077d661545c80d7747200",
+   "invoice/drive.mjs": "a97f0e7bb86b591d4e1b7b6c1be7380bfbd17d13697b17a35e57f9d464e204f5",
    "invoice/rules.mjs": "2eb5a09de048ba588e762bb943e11d58281a1334d571c8ba7a88ff582f44299d",
    "invoice/units.mjs": "cc053b2af7760ed60effaa13a6d724eea965842fc4ad7c64be1769bcb96d81ff",
-   "supabase/functions/ftm-expense/handler.mjs": "c31560bb82bdad0c7ce3a23b6bdf4b02e7c8cf5e1934be48dc4a0ef1fe3d9865",
+   "supabase/functions/ftm-expense/handler.mjs": "be57a327f55511ccfc333ec976a4f5cccf17e61b7c7d4526233888361f1e52bf",
    "supabase/functions/ftm-expense/index.ts": "b042ec4d79430b25ffd16631cde22bff1eec0829d79716ae71b0bfab6e5fcb72"
   }
  }

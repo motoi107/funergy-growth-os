@@ -2,9 +2,10 @@
 -- 入ったか、受け付けの状態、FTM から届いた数を 1 行で見ます。1〜6 がすべて true なら SQL は入っています。
 -- 鍵（SHA-256）の値そのものは出しません（入っているかどうかだけ）。
 select
- (select count(*) = 9 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('invoice_ftm_key','invoice_ftm_employee',
-   'invoice_ftm_config','invoice_ftm_receipt_begin','invoice_ftm_folder','invoice_ftm_receipt_done','invoice_ftm_receipt_fail','invoice_ftm_meta',
-   'invoice_ftm_status')) as "1_関数がある",
+ (select count(*) = 10 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('invoice_ftm_key','invoice_ftm_employee',
+   'invoice_ftm_config','invoice_ftm_receipt_begin','invoice_ftm_folder','invoice_ftm_receipt_done','invoice_ftm_receipt_fail','invoice_ftm_receipt_pin',
+   'invoice_ftm_meta','invoice_ftm_status')
+   and exists(select 1 from information_schema.columns where table_schema='public' and table_name='invoice_ftm_receipts' and column_name='drive_id')) as "1_関数がある",
  (to_regclass('public.invoice_ftm_receipts') is not null and to_regclass('public.invoice_expense_categories') is not null
   and (select bool_and(c.relrowsecurity) from pg_class c where c.oid in ('public.invoice_ftm_receipts'::regclass, 'public.invoice_expense_categories'::regclass))) as "2_表がある",
  (pg_get_constraintdef((select oid from pg_constraint where conname = 'invoice_files_source_check' and conrelid = 'public.invoice_files'::regclass)) like '%ftm%'

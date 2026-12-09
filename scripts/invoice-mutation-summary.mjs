@@ -29,6 +29,9 @@ const missingPlan = names.filter(n => !planned.has(n));
 const twice = [...planned].filter(([, k]) => k > 1).map(([n]) => n);
 const unknown = [...planned.keys()].filter(n => !names.includes(n));
 const notRun = names.filter(n => planned.has(n) && !ran.has(n));
+// Codex 2026-12-09 (#272): a case with two results (two reports, or one report twice) is never decided by the first of them.
+const twiceRun = [...ran].filter(([, x]) => x.length > 1).map(([n, x]) => `${n} (${x.map(c => c.verdict).join(', ')})`);
+const ranUnplanned = [...ran.keys()].filter(n => !planned.has(n));
 const rows = [...ran.values()].map(x => x[0]);
 const noticed = rows.filter(c => c.verdict === 'noticed');
 const bad = rows.filter(c => c.verdict !== 'noticed');
@@ -36,6 +39,8 @@ if (missingPlan.length) problems.push(`${missingPlan.length} case(s) in no shard
 if (twice.length) problems.push(`${twice.length} case(s) in two shards: ${twice.slice(0, 10).join(' | ')}`);
 if (unknown.length) problems.push(`${unknown.length} planned name(s) not in the list: ${unknown.slice(0, 10).join(' | ')}`);
 if (notRun.length) problems.push(`${notRun.length} planned case(s) without a result: ${notRun.slice(0, 10).join(' | ')}`);
+if (twiceRun.length) problems.push(`${twiceRun.length} case(s) with more than one result: ${twiceRun.slice(0, 10).join(' | ')}`);
+if (ranUnplanned.length) problems.push(`${ranUnplanned.length} result(s) for a case no shard planned: ${ranUnplanned.slice(0, 10).join(' | ')}`);
 for (const c of bad) problems.push(`${c.verdict}: ${c.name}${c.error ? ' — ' + c.error : ''}${c.failed && c.failed.length ? '\n      ' + c.failed.slice(0, 3).join('\n      ') : ''}`);
 const byVerdict = rows.reduce((a, c) => ({ ...a, [c.verdict]: (a[c.verdict] || 0) + 1 }), {});
 const minutes = Math.round(rows.reduce((a, c) => a + (c.ms || 0), 0) / 60000);
