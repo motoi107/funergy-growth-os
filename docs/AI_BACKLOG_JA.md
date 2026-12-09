@@ -10,7 +10,10 @@
 6. 済（Claude・v1262・ブランチ `claude/receipt-flow-stage2`・PR #271）：段階 2＝FTM の通常レシート（関数 ftm-expense・SQL `20261229090000`・invoice-intake・アプリ 1262・入れる一式・試験 `docs/RECEIPT_FLOW_STAGE2_V1262_JA.md`）。本番未反映。次：Codex（FTM 側の約束 `docs/FTM_EXPENSE_API_JA.md`・#270 と #271 のレビュー）→ マージ（#270 → #271）→ Moto さんの OK で SQL → invoice-intake → ftm-expense → Codex が鍵を作り SHA-256 だけ → `invoice_settings.ftm` → パイロット。
 6b. 決める（Moto さん）：#271 を本番に入れるか・アプリの「レシート管理」（Credit Card Receipts）を FTM に移すか（UI 案から）・費目の一覧。
 6c. 次（Claude）：段階 3（立替・ガソリン代：FTM で承認した版だけ Drive・経理レビュー・確認済み・未払い・経理出力・QuickBooks の対象外・食材の立替は経理の確認で店の仕入を 1 回）。
-6d. あとで：`tests/invoice-mutations.test.mjs` の 29 通りの目印が main でも今のコードに無い（CI は一部だけ流す）。直すか外すかを決める。
+6d. 済（Claude・PR #272・ブランチ `claude/invoice-mutations-repair`）：29 件を今のコードに戻して 30/30 が意図した試験の assertion で落ちる・「気づいた」は assertion だけ・全件を CI の 16 シャードで（2 回目 668/668）・FTM レシートの保存と同期の通しと直し 4 つ（`docs/INVOICE_MUTATIONS_SYNC_CHECK_JA.md`）。次：Codex のレビュー → #270 → #271 → #272 の順にマージ。
+6e. 片づけ（Moto さんか Codex）：一時のブランチ `claude/tmp-mutation-ci-demo`（CI が落ちることの確かめだけ・マージしない）を消す（このセッションからは消せなかった）。
+6f. 決める（Moto さん）：#271 のレビュー P3-1（確かめることの無い FTM のレシートをまとめて反映できるようにするか）・同じ業者・日・合計のレシートを重複の疑いにするままでよいか・品目が紐づかない明細を費目で分けるままでよいか。
+6g. Codex（FTM 側）：`status` が `saving`（retry）なら同じ本文で送り直す・`busy` は最大 10 分・遅れて届いた古い答えで画面の状態を戻さない（`docs/FTM_EXPENSE_API_JA.md`）。
 
 ## 2026-12-08 v1260 のマージ
 
