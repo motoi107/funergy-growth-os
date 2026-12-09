@@ -21,10 +21,10 @@
   }
  },
  "ftm_expense": {
-  "bundle_sha256": "dfde127427fe48f29c403886f61b6e793a149f32ec72bd2ab8da80bf47ea78b3",
+  "bundle_sha256": "317fcf39c41f220e29c1f8e5bae57371056b91fad3924c9e4179d4af3f8654e6",
   "sources": {
    "supabase/functions/ftm-expense/index.ts": "b042ec4d79430b25ffd16631cde22bff1eec0829d79716ae71b0bfab6e5fcb72",
-   "supabase/functions/ftm-expense/handler.mjs": "bb17da5d47113f62818a6819170eb76771b433975083a6f87d2972d92b11e1a2",
+   "supabase/functions/ftm-expense/handler.mjs": "1c93454500e58dbe51478b6bea129269b624a17affc64e6c9756dcad11f972db",
    "invoice/dates.mjs": "f26442d70fceb1d4fc4bdd8492b2f91051cac39a4dd23d4a95ab0bffe0b310c2",
    "invoice/decimal.mjs": "f59149e5514fe952929382ee90eb0535825e8ca12ac2def3b1eadf29114b4ace",
    "invoice/dedupe.mjs": "6bccd5a1080cc322dea8a7052689ac8957551a81869943338002a95abfad31eb",

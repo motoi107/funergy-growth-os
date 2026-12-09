@@ -422,6 +422,7 @@ function createHandler(deps) {
       }
       const f = g.file;
       if (f && !f.trashed && String(f.mimeType || "").includes("folder") && (f.parents || []).includes(b.root_folder_id)) return b.folder_id;
+      if (f && !f.trashed && String(f.mimeType || "").includes("folder")) b.moved_from = b.folder_id;
     }
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
@@ -473,7 +474,10 @@ function createHandler(deps) {
     let saved;
     try {
       const folder = await folderFor(b);
-      const before = (await drive.findByAppProperty(folder, "ftm_evidence", id)).filter((f) => !f.trashed);
+      const before = [
+        ...await drive.findByAppProperty(folder, "ftm_evidence", id),
+        ...b.moved_from && b.moved_from !== folder ? await drive.findByAppProperty(b.moved_from, "ftm_evidence", id) : []
+      ].filter((f) => !f.trashed);
       saved = before.find((f) => f.appProperties && f.appProperties.ftm_sha256 === sha);
       if (!saved && before.length) throw new Error("drive_file_conflict");
       if (!saved) {
