@@ -13,6 +13,8 @@ const D = 'deploy/invoice-receipt-flow-v1261/';
 const MIG = '20261228090000_invoice_complete_known.sql';
 const dir = new URL('../supabase/migrations/', import.meta.url);
 const files = fs.readdirSync(dir).filter(f => /^\d{14}_invoice_.*\.sql$/.test(f)).sort();
+// The migrations production had before this one (FTM の通常レシート, 20261229090000, came after it).
+const prior = files.slice(0, files.indexOf(MIG));
 const base = `create role anon; create role authenticated; create role service_role bypassrls;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
   alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
@@ -25,13 +27,16 @@ test('deploy/invoice-receipt-flow-v1261: copies of the repository files; the one
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(),
     ['1_追加のSQL_分かれば完了と要確認の名前.sql', '2_確認のSQL_読むだけ.sql', '3_関数_invoice-intake_index.ts', 'source.json', '手順.md'].sort());
   assert.ok(rd(D + '1_追加のSQL_分かれば完了と要確認の名前.sql').equals(rd('supabase/migrations/' + MIG)));
-  assert.equal(files[files.length - 1], MIG, 'the last invoice migration');
+  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20261229090000_invoice_ftm_receipts.sql'], 'what came after it');
+  // The sources moved on with FTM の通常レシート (deploy/invoice-ftm-receipts-v1262 is built from the current ones): this folder is
+  // 段階 1 as PR #270 has it after the fixes of 2026-12-09 (Codex's re-review; v28 of 2026-12-08 was efe2c63d…), the function to go back
+  // to from v1262.
   const src = JSON.parse(rd(D + 'source.json'));
   assert.equal(sha(rd(D + '3_関数_invoice-intake_index.ts')), src.bundle_sha256);
+  assert.equal(src.bundle_sha256, 'a1d21a26191fc781768676f09e6e0d4e817f20c148338cb7ed213fe8c0081294');
   const want = ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
     ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).sort().map(f => 'invoice/' + f)];
   assert.deepEqual(Object.keys(src.sources).sort(), want.sort());
-  for (const [f, h] of Object.entries(src.sources)) assert.equal(sha(rd(f)), h, `${f} changed: build the one-file function again`);
   const bundle = rd(D + '3_関数_invoice-intake_index.ts').toString();
   const imports = bundle.match(/^\s*import\s.*$/gm) || [];
   assert.deepEqual(imports.map(s => s.trim()), ['import { PDFDocument } from "npm:pdf-lib@1.17.1";'], 'pdf-lib is the only import');
@@ -56,13 +61,13 @@ test('the check SQL: 1-5 true after the SQL, the switches as set; the migration 
   try {
     // Without 20261216090000 it stops and changes nothing.
     await early.exec(base);
-    for (const f of files.filter(f => f !== MIG && f !== '20261216090000_invoice_qb_reconcile.sql')) await early.exec(fs.readFileSync(new URL(f, dir), 'utf8'));
+    for (const f of prior.filter(f => f !== '20261216090000_invoice_qb_reconcile.sql')) await early.exec(fs.readFileSync(new URL(f, dir), 'utf8'));
     const before0 = await fns(early);
     await assert.rejects(early.exec(fs.readFileSync(new URL(MIG, dir), 'utf8')), /先に 20261216090000_invoice_qb_reconcile\.sql を流してください/);
     assert.deepEqual(await fns(early), before0);
     // A database like production's (everything before it), then the migration.
     await pg.exec(base);
-    for (const f of files.filter(f => f !== MIG)) await pg.exec(fs.readFileSync(new URL(f, dir), 'utf8'));
+    for (const f of prior) await pg.exec(fs.readFileSync(new URL(f, dir), 'utf8'));
     const before = await fns(pg);
     await pg.exec(fs.readFileSync(new URL(MIG, dir), 'utf8'));
     let c = (await pg.query(CHECK)).rows[0];

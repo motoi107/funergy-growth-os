@@ -97,6 +97,8 @@ jobs:
         run: node --test --test-concurrency=1 tests/inventory-month-v1260.test.mjs tests/inventory-unlock-server-v1260.test.mjs tests/inventory-month-deploy-v1260.test.mjs
       - name: Invoice・レシートの 2 つの経路 段階 1（v1261：分かれば完了＝業者の「確認」と宛先の不一致だけは止めない・ほかは今までどおり・今の要確認も少しずつ。要確認の名前＝要確認_何が_日付_業者_番号・反映したら今の名前にしてから QuickBooks の台帳へ・取消や OFF で元の名前。2 つの一覧は JS と SQL で同じ・画面のスイッチ・入れる一式と戻す SQL。本物の SQL は PGlite・偽の Drive と Gmail・合成データ）
         run: node --test --test-concurrency=1 tests/invoice-complete-known.test.mjs tests/invoice-complete-known-deploy.test.mjs
+      - name: Invoice・レシートの 2 つの経路 段階 2（v1262：FTM の通常レシート＝FTM のサーバーだけが鍵（SHA-256 だけを保存）で呼ぶ・ブラウザは断る・Funergy＋ が店の Drive の FTM Receipts に 1 回だけ保存・同じ証憑 ID の送り直しは同じ答え・中身が違えば断る・invoice と同じに読んで費目で食材／それ以外・申告額と合計の違いは要確認・反映で名前を変えて QuickBooks の台帳へ・状態は送信済みまで。入れる一式と戻す SQL。本物の SQL は PGlite・偽の Drive と AI・合成データ）
+        run: node --test --test-concurrency=1 tests/invoice-ftm-receipts.test.mjs tests/invoice-ftm-receipts-ui.test.mjs tests/invoice-ftm-receipts-deploy.test.mjs
       - name: S の等級の権限（v1243：承認のルートの S の役割・画面の表示の S の列・従業員マスターの Career Score 2026 Q4 の欄。本物の SQL は PGlite・合成データ）
         run: node --test tests/ar-s-grade-v1243.test.mjs tests/ar-s-grade-deploy-v1243.test.mjs tests/pv-s-grade-v1243.test.mjs tests/s-grade-app-v1243.test.mjs
       - name: 賞与の表の S Chef・S Office（v1244：S の行の基準額と 4 項目・同じ数字の G の行から始める・グレード履歴の数字を S の等級に・未設定の人は除いて確定・区間ごとの ①）

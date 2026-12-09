@@ -185,8 +185,16 @@ export function createHandler(deps) {
     }
   }
 
+  // What FTM sent with an original it saved (UI案114 段階 2): the category's food or not and the amount entered. Only an original FTM
+  // sent is asked about (files_due and invoice_get say the source).
+  async function ftmOf(file) {
+    if (!file || file.source !== 'ftm') return null;
+    return db.rpc('invoice_ftm_meta', { file_id: file.id });
+  }
+
   async function stageDocs(f, store, sha, raw, ctx, pageCount, stats, owner) {
     const docs = raw && raw.readable && raw.documents && raw.documents.length ? raw.documents : [null];
+    const ftm = await ftmOf(f);
     let posted = 0;
     for (let i = 0; i < docs.length; i++) {
       const ext = docs[i];
@@ -196,7 +204,7 @@ export function createHandler(deps) {
           reasons: [{ code: raw && raw.failed ? 'ai_failed' : 'unreadable', detail: raw && raw.reason ? String(raw.reason).slice(0, 200) : null }], autoEligible: false };
       } else {
         result = await evaluate(ext, { store, stores: ctx.stores, vendors: ctx.vendors, maps: ctx.maps, settings: ctx.rules, started: ctx.started,
-          docCount: docs.length, aiStop: raw.stop_reason, pageCount,
+          docCount: docs.length, aiStop: raw.stop_reason, pageCount, ftm,
           priceRef: p => db.rpc('invoice_price_ref', { ...p, store_id: store.store_id }) });
         const h = result.header;
         h.content_sig = await contentSignature(h, result.lines);
@@ -957,7 +965,8 @@ export function createHandler(deps) {
   // Rebuilds reasons after a person's correction from the current values, never from the AI's.
   // ai: the AI's transcription of this document (invoice_get's ai_doc), used only for what was printed.
   // exclude: ids of documents not to compare with (the pages being merged into this invoice, UI案50 5).
-  async function recheck(doc, lines, edits, ctx, ai, exclude) {
+  // file: the original's record (invoice_get's file): a receipt FTM sent is read again with what FTM sent with it.
+  async function recheck(doc, lines, edits, ctx, ai, exclude, file) {
     const H = { ...doc, ...(edits.header || {}) };
     const dateIn = invoiceDateInput(doc, edits.header || {}, ai);
     const byId = Object.fromEntries((edits.lines || []).map(e => [e.line_id, e.set || {}]));
@@ -989,8 +998,9 @@ export function createHandler(deps) {
       return m && m.vendor_key === H.vendor_key && (!m.store_id || m.store_id === doc.store_id) ? id : null;
     });
     const maps = ctx.maps;
+    const ftm = await ftmOf(file && file.id === doc.file_id ? file : null);
     const result = await evaluate(ext, { store, stores: ctx.stores, vendors: ctx.vendors, maps, settings: ctx.rules, started: ctx.started,
-      docCount: 1, pageCount: null, forcedMaps: forced, dateFallback: dateIn.derived,
+      docCount: 1, pageCount: null, forcedMaps: forced, dateFallback: dateIn.derived, ftm,
       priceRef: p => db.rpc('invoice_price_ref', { ...p, store_id: doc.store_id }) });
     const h = result.header;
     h.content_sig = await contentSignature(h, result.lines);
@@ -1021,7 +1031,7 @@ export function createHandler(deps) {
     if ('doc_type' in header && !['invoice', 'packing_list', 'credit_memo', 'statement', 'receipt', 'other', 'unknown'].includes(header.doc_type)) throw new Error('bad_value');
     // A screen opened before a merge may still offer a merged vendor: the invoice gets the vendor it ended at (業者の統合).
     if (typeof header.vendor_key === 'string' && header.vendor_key) { const fv = finalVendor(ctx.vendors, header.vendor_key); if (fv) header.vendor_key = fv.vendor_key; }
-    const result = await recheck(g.doc, g.lines, { header, lines: b.lines || [] }, ctx, g.ai_doc || null);
+    const result = await recheck(g.doc, g.lines, { header, lines: b.lines || [] }, ctx, g.ai_doc || null, null, g.file);
     const h = result.header;
     // An invoice with no printed invoice date takes its delivery date. When that gives a date the record does not
     // have yet (an older record, or a corrected delivery date), it is saved with this correction, so the stored
@@ -1143,7 +1153,7 @@ export function createHandler(deps) {
     }
     const ctx = await context();
     const exclude = new Set([...order, ...dupIds, ...(main.parts || []).map(x => x.id)]);
-    const result = await recheck(doc, lines, { header: {}, lines: [] }, ctx, main.ai_doc || null, exclude);
+    const result = await recheck(doc, lines, { header: {}, lines: [] }, ctx, main.ai_doc || null, exclude, main.file);
     const h = result.header;
     const where = f => { const i = seq.map(g => g.doc[f]).map(v => (v === null || v === undefined || Number(v) === 0 ? null : v)).lastIndexOf(doc[f]); return i < 0 ? null : seq[i].doc.id; };
     const plan = {
@@ -1469,7 +1479,9 @@ export function createHandler(deps) {
   const ACTIONS = {
     backfill,
     list: (a, b) => db.rpc('invoice_list', { ...b, actor: a }).then(r => ({ ...r, rows: r.rows.map(x => ({ ...x, original_url: viewUrl(x.drive_file_id) })) })),
-    get: (a, b) => db.rpc('invoice_get', { actor: a, doc_id: b.doc_id }).then(r => ({ ...r, original_url: r.file ? viewUrl(r.file.drive_file_id) : null })),
+    // A receipt FTM sent also shows who sent it, the category, what for and the amount entered (UI案114 段階 2).
+    get: (a, b) => db.rpc('invoice_get', { actor: a, doc_id: b.doc_id }).then(async r => ({ ...r, original_url: r.file ? viewUrl(r.file.drive_file_id) : null,
+      ...(r.file && r.file.source === 'ftm' ? { ftm: await ftmOf(r.file) } : {}) })),
     health: a => db.rpc('invoice_health', { actor: a }),
     config: a => db.rpc('invoice_config', { actor: a }),
     problems: a => db.rpc('invoice_problems', { actor: a }).then(r => ({ files: r.files.map(f => ({ ...f, original_url: viewUrl(f.drive_file_id) })),

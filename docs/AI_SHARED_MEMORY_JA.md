@@ -1,5 +1,11 @@
 # Claude / Codex 共通記録
 
+## 2026-12-09 #271 の直し：従業員マスターと同じ止め方・同じ店の最初の 2 枚（Claude・ブランチ `claude/receipt-flow-stage2`・#270 の直しを取り込んだ上・本番未反映）
+
+- Codex の判定（#271・2026-12-09T17:39Z・対象 `e78e0d59`）の P1（利用停止の判定）と P2 のフォルダの部分を直した。`invoice_ftm_employee` は `emp_blocked_of`（本番にある・無い DB では同じ式）・`invoice_ftm_folder` は店の行をロックして先に記録したフォルダを返す・ftm-expense はそれを使う。#270 の直しを段階 2 の同じ関数（FTM の原本を含む）にも。詳しく：`docs/RECEIPT_FLOW_STAGE2_V1262_JA.md` の 2b。
+- 試験（合成データ）：新しい 2 段は直す前のコードで落ちる。FTM のレシート・rules・migrations・段階 1 の配備の試験 48/48。invoice の試験は #270 の取り込みのあとに 26 ファイル 399 成功（配備の見張りを直したあと）。
+- 残り（#272 で）：リースが切れたときの原本の重複（原本の ID を固定）・フォルダが店の外に移ったときの状態・証憑ごとの保存先。
+
 ## 2026-12-09 #270 の直し：今の原本だけを自動で反映・OFF でも反映済みの要確認の名前を変える・複数の書類（Claude・ブランチ `claude/receipt-flow-ui114`・`625eec4c` の上・本番未反映）
 
 - 依頼：Moto さん 12/9 08:59 HST（Codex の再レビュー：#223・#270〜#274 の 6 件ともマージ保留・先に #270 の「現行の原本だけを計上する」と #274 の「有効な店舗だけを受け付ける」）。Codex の判定（#270・コメント 2026-12-09T17:39Z・対象 `625eec4c`）：P1 差し替え前の請求書が自動で反映／P2 両方 OFF で反映済みの `要確認_` が待ちに残り台帳に積まれない（12/8 の Claude のルーティンのレビューの P2 と同じ）／P2 書類が 2 つ以上の原本が `要確認_` の名前のまま台帳へ。
@@ -7,6 +13,16 @@
 - 試験（合成データ）：新しい「#270 (Codex 2026-12-09)」3 段は直す前の `625eec4c` で 3 段とも落ち、直したあと通る。invoice の試験 26 ファイル 384 成功（`invoice-mutations` は別）・`invoice-complete-known(-deploy)` 8/8・static pass/1261。壊した写し（`INVOICE_MUTATION_ONLY` で #270 の 8 件・アンカーの変わった 13 件）は 21/21 で試験が気づく（最初の回で気づかなかった「読んだ直後の自動の反映に owner を渡さない」は、owner の無い呼び出しが NULL で条件をすり抜けていたのが原因。`f4315a47` で直して 2/2）。
 - 本番：12/8 の直す前の段階 1 の SQL と、段階 2・3 の一式（invoice-intake v29）が入っている。スイッチは OFF・`要確認_` の名前の原本 0 なので P1・P2 はまだ起きない。直したものを入れるのは Moto さんの OK のあと（SQL を流し直す＋いちばん上の段階の関数を作り直して入れる。v1261 の関数だけは入れない）。
 - 次：#271〜#274 にこの直しを取り込み、Codex の指摘（#271 利用停止の判定・同時の初回送信で原本が 3 つ／#272 フォルダが店の外に移ると台帳 0・原本の重複／#273 番号の無いレシートの履歴・CI の並び順の試験／#274 有効な店だけ・差戻しの版の原本）を直す。#223 は cursor の PR（Claude は触らない）。
+
+## 2026-12-08 v1262：Invoice・レシートの 2 つの経路 段階 2（FTM の通常レシート）（Claude・ブランチ `claude/receipt-flow-stage2`・段階 1 の `625eec4` の上・本番未反映）
+
+- 依頼：Moto さんの答え 12/8 10:39 HST の 2「Funergy+」・3「FTM」・7「invoice だけ、レシートを追加で転送」＋ 12:10 HST「次進めてください」。仕様・試験：`docs/RECEIPT_FLOW_STAGE2_V1262_JA.md`。FTM との約束（作った形）：`docs/FTM_EXPENSE_API_JA.md`。入れる順：`deploy/invoice-ftm-receipts-v1262/手順.md`。
+- 流れ：FTM のサーバー → 新しい関数 `ftm-expense`（`config`・`receipt_put`・`status`・Bearer の鍵・Funergy＋ は SHA-256 だけを `invoice_settings.ftm` に・Origin は 403・受け付けは OFF で入る）→ 店の Drive の `FTM Receipts` に `FTM_<日付>_<証憑 ID>`（appProperties）→ `invoice_files` source `ftm`・提出者 → 取り込みで invoice と同じ（receipt でも仕入・食材／それ以外は費目・請求番号なしで止めない・申告額と合計が違えば `ftm_amount_differs`＝`要確認_申告額と違う_…`）→ 反映で名前 → 未照合 → QuickBooks の台帳（送る担当は今のまま）。人が Drive に置いた receipt は今までどおり `receipt_route`。
+- 二重：同じ証憑 ID・同じ中身は同じ答え（Drive に 1 つ）・中身が違えば `evidence_conflict`・3 分のリース（2 つめは `busy`）・Drive のあと記録の前に止まっても送り直しが原本を見つけて使う・Drive の失敗は 503 `retry`。
+- SQL `20261229090000`：費目の表（5 つ・ガソリン代は立替だけ）・FTM のレシートの表・関数 9 つ（service_role だけ）・`ftm` を `drive` と同じに扱う 10 関数。段階 1 が無ければ止まる。戻す `db/invoice-ftm-receipts-rollback.sql`（FTM のレシートがあれば止まる）。
+- 試験（合成データ）：`invoice-ftm-receipts` 10/10・`-ui` 3/3・`-deploy` 2/2（壊した写しで落ちる）・invoice の試験 30 ファイル 402 成功・失敗 0・mutations の段階 2 の 15 通り 15/15・前からの 8 通りの目印を新しいコードに合わせて 8/8・static pass/1262。CI に 3 ファイルを足した。本番の画面・Drive・FTM・QuickBooks は未確認。
+- 気づいたこと：`tests/invoice-mutations.test.mjs` の 29 通りの目印が main でも今のコードに無い（CI は「紐づけ app」だけ流すので出ない）。この PR では直していない。
+- PR #271（base main・#270 のあとにマージ・コードは `1f4d3bb`）。次：Codex（FTM 側・#270 と #271 のレビュー）→ Moto さんが #270 → #271 の順にマージ → Moto さんの OK で SQL → invoice-intake → ftm-expense（新しい関数・Verify JWT OFF）→ Codex が鍵を作り SHA-256 だけを渡す → `invoice_settings.ftm` → パイロット。決めること：本番に入れるか・アプリの「レシート管理」を FTM に移すか・費目の一覧。
 
 ## 2026-12-08 v1261：Invoice・レシートの 2 つの経路 段階 1（分かれば完了・要確認の名前）（Claude・ブランチ `claude/receipt-flow-ui114`・main `168f147` の上・SQL と関数は本番に入れた・スイッチは OFF・アプリは未公開）
 

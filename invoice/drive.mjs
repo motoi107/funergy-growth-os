@@ -1,8 +1,10 @@
 // Google Drive v3 access for the intake worker. The worker only lists the
 // configured 00_Upload folders, reads files it has recorded, and renames/moves
 // files inside the configured store folders. It never deletes or trashes.
+// ftm-expense (UI案114 段階 2) also saves the receipts FTM sends into the store's own folder (upload).
 
 const API = 'https://www.googleapis.com/drive/v3';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const FILE_FIELDS = 'id,name,mimeType,size,md5Checksum,createdTime,modifiedTime,parents,trashed,owners(emailAddress),lastModifyingUser(emailAddress)';
 
@@ -27,7 +29,7 @@ export function createDrive({ fetch, getToken }) {
   async function call(path, init = {}, raw = false) {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (!token) { const t = await getToken(); if (!t.ok) { const e = new Error(t.error); e.code = t.error; throw e; } token = t.token; }
-      const r = await fetch(API + path, { ...init, headers: { ...(init.headers || {}), authorization: 'Bearer ' + token } });
+      const r = await fetch((path.startsWith(UPLOAD) ? '' : API) + path, { ...init, headers: { ...(init.headers || {}), authorization: 'Bearer ' + token } });
       if (r.status === 401 && attempt === 0) { token = null; continue; }
       if (raw) return r;
       let body = null; try { body = await r.json(); } catch { body = null; }
@@ -94,6 +96,29 @@ export function createDrive({ fetch, getToken }) {
         body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [parentId] }) });
       if (r.status !== 200) { const e = new Error('drive_create_' + r.status); e.status = r.status; throw e; }
       return r.body;
+    },
+    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below).
+    async upload({ parentId, name, mime, bytes, appProperties }) {
+      const boundary = 'fgo-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      const enc = new TextEncoder();
+      const head = enc.encode(`--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n`
+        + JSON.stringify({ name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} })
+        + `\r\n--${boundary}\r\ncontent-type: ${mime}\r\n\r\n`);
+      const tail = enc.encode(`\r\n--${boundary}--`);
+      const body = new Uint8Array(head.length + bytes.length + tail.length);
+      body.set(head, 0); body.set(bytes, head.length); body.set(tail, head.length + bytes.length);
+      const r = await call(UPLOAD + '/files?uploadType=multipart&supportsAllDrives=true&fields=' + encodeURIComponent(FILE_FIELDS + ',appProperties'),
+        { method: 'POST', headers: { 'content-type': 'multipart/related; boundary=' + boundary }, body });
+      if (r.status !== 200) { const e = new Error('drive_upload_' + r.status); e.status = r.status; throw e; }
+      return r.body;
+    },
+    // Files in a folder that carry one appProperty (set by upload above).
+    async findByAppProperty(folderId, key, value) {
+      const p = new URLSearchParams({ q: `'${q(folderId)}' in parents and trashed=false and appProperties has { key='${q(key)}' and value='${q(value)}' }`,
+        fields: `files(${FILE_FIELDS},appProperties)`, pageSize: '10' });
+      const r = await call('/files?' + p + '&' + common + await scope(folderId));
+      if (r.status !== 200) { const e = new Error('drive_list_' + r.status); e.status = r.status; throw e; }
+      return r.body.files || [];
     },
     async listNames(folderId) {
       const names = []; let pageToken = null;

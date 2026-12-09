@@ -22,7 +22,8 @@ const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-precheck.s
   'supabase/migrations/20261103090000_invoice_price_compare.sql', 'tests/invoice-price-compare.test.mjs', 'tests/purchase-price-ui.test.mjs',
   'supabase/migrations/20261203211532_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203212104_invoice_drive_id_projection.sql',
   'supabase/migrations/20261216090000_invoice_qb_reconcile.sql', 'tests/invoice-qb-reconcile.test.mjs', 'tests/invoice-qb-reconcile-ui.test.mjs',
-  'supabase/migrations/20261228090000_invoice_complete_known.sql', 'tests/invoice-complete-known.test.mjs'];
+  'supabase/migrations/20261228090000_invoice_complete_known.sql', 'tests/invoice-complete-known.test.mjs',
+  'supabase/migrations/20261229090000_invoice_ftm_receipts.sql', 'db/invoice-ftm-receipts-rollback.sql', 'supabase/functions/ftm-expense', 'tests/invoice-ftm-receipts.test.mjs'];
 
 function run(mutations, testFile) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-mut-'));
@@ -53,13 +54,30 @@ const QG = 'tests/invoice-qb-gmail.test.mjs', QU = 'tests/invoice-qb-gmail-ui.te
 const PC = 'tests/invoice-price-compare.test.mjs', PP = 'tests/purchase-price-ui.test.mjs';   // 仕入れの単価を比べる（10/30 の依頼 ②）
 const RC = 'tests/invoice-qb-reconcile.test.mjs';   // 照合済み → QuickBooks（Moto 2026-11-23・B-3）
 const RU = 'tests/invoice-qb-reconcile-ui.test.mjs';   // その画面（照合待ちの表・6 つの言葉・未転送の一覧）
+const FT = 'tests/invoice-ftm-receipts.test.mjs';   // FTM のレシート（UI案114 段階 2）
 const CASES = [
+  // Invoice・レシートの 2 つの経路 段階 2（UI案114・Moto さんの答え 2026-12-08 の 2・3・7）：FTM のレシートを Funergy＋ が Drive に保存して取り込む
+  ['UI案114 2: the FTM key works while switched off', FT, [['supabase/functions/ftm-expense/handler.mjs', "    if (!stored || stored.enabled !== true || !/^[0-9a-f]{64}$/.test(stored.sha256 || '')) return false;\n", "    if (!stored || !/^[0-9a-f]{64}$/.test(stored.sha256 || '')) return false;\n"]]],
+  ['UI案114 2: a browser (Origin) may call ftm-expense', FT, [['supabase/functions/ftm-expense/handler.mjs', "    if (req.headers.get('origin')) return json({ error: 'origin' }, 403);\n", ""]]],
+  ['UI案114 2: a file that is not what its SHA-256 says is saved', FT, [['supabase/functions/ftm-expense/handler.mjs', "    if (sha !== file.sha256) throw new Error('sha_mismatch');\n", ""]]],
+  ['UI案114 2: a retry uploads the original again', FT, [['supabase/functions/ftm-expense/handler.mjs', "      saved = before.find(f => f.appProperties && f.appProperties.ftm_sha256 === sha);\n      if (!saved && before.length) throw new Error('drive_file_conflict');\n", "      saved = null;\n"]]],
+  ['UI案114 2: the same evidence ID with other content is the same receipt', FT, [['db/invoice-intake.sql', "  if r.body_hash <> p->>'body_hash' then raise exception 'evidence_conflict'; end if;\n", ""]]],
+  ['UI案114 2: a second try while the first is saving goes on', FT, [['db/invoice-intake.sql', "  if r.lease_until > now() then raise exception 'busy'; end if;\n", ""]]],
+  ['UI案114 2: a store without its Drive folder takes receipts', FT, [['db/invoice-intake.sql', "  if s.store_id is null or s.root_folder_id is null then raise exception 'store_not_ready'; end if;\n", "  if s.store_id is null then raise exception 'store_not_ready'; end if;\n"]]],
+  ['UI案114 2: a reimbursement category takes normal receipts', FT, [['db/invoice-intake.sql', "where id=p->>'category_id' and active and receipt;", "where id=p->>'category_id' and active;"]]],
+  ['UI案114 2: an employee no longer active can send', FT, [['db/invoice-intake.sql', "  if e is null or not (e->>'active')::boolean then raise exception 'employee_not_active'; end if;\n", "  if e is null then raise exception 'employee_not_active'; end if;\n"]]],
+  ['UI案114 2: a receipt from FTM is not a purchase', FT, [['invoice/rules.mjs', "h.doc_type === 'credit_memo' || ftmReceipt ? 'purchase' : 'none';", "h.doc_type === 'credit_memo' ? 'purchase' : 'none';"]]],
+  ['UI案114 2: a receipt put in Drive by hand is a purchase', FT, [['invoice/rules.mjs', "  const ftm = ctx.ftm || null, ftmReceipt = !!ftm && ext.doc_type === 'receipt';", "  const ftm = ctx.ftm || null, ftmReceipt = ext.doc_type === 'receipt';"]]],
+  ['UI案114 2: the amount entered in FTM is not compared', FT, [['invoice/rules.mjs', "    add('ftm_amount_differs', `${ftm.amount_cents} vs ${h.total_cents}`);\n", "    void 0;\n"]]],
+  ['UI案114 2: the vendor decides food or not over the FTM category', FT, [['invoice/rules.mjs', "  h.food_kind = ftmKind || (v ? v.food_kind || null : null);", "  h.food_kind = v ? v.food_kind || ftmKind || null : ftmKind;"]]],
+  ['UI案114 2: the intake does not know an original came from FTM', FT, [['supabase/functions/invoice-intake/handler.mjs', "    if (!file || file.source !== 'ftm') return null;\n", "    return null;\n"]]],
+  ['UI案114 2: a correction forgets what FTM sent', FT, [['supabase/functions/invoice-intake/handler.mjs', "ctx, g.ai_doc || null, null, g.file);", "ctx, g.ai_doc || null, null, null);"]]],
   // Invoice・レシートの 2 つの経路 段階 1（UI案114・Moto さんの答え 2026-12-08 の 1）：分かれば完了と要確認の名前
   ['UI案114: complete_known still holds a vendor in review mode (database)', E2E, [['db/invoice-intake.sql', "  if known then info := public.invoice_auto_codes(true); end if;\n", ""]]],
   ['UI案114: complete_known lets a total that does not add up pass', E2E, [['db/invoice-intake.sql',
     "  || case when p_known then array['mode_review_vendor','ship_to_unrecognized'] else array[]::text[] end;", "  || case when p_known then array['mode_review_vendor','ship_to_unrecognized','total_mismatch'] else array[]::text[] end;"]]],
   ['UI案114: an invoice a person corrected is completed by the worker', E2E, [['db/invoice-intake.sql',
-    "   and d.status='review' and d.doc_type='invoice' and d.posting_kind='purchase' and d.overrides = '{}'::jsonb\n", "   and d.status='review' and d.doc_type='invoice' and d.posting_kind='purchase'\n"]]],
+    "   and d.status='review' and d.doc_type in ('invoice','receipt') and d.posting_kind='purchase' and d.overrides = '{}'::jsonb\n", "   and d.status='review' and d.doc_type in ('invoice','receipt') and d.posting_kind='purchase'\n"]]],
   ['UI案114: an original with a 要確認 name goes to QuickBooks with renaming off', E2E, [
     ['db/invoice-intake.sql', "   -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.\n   or f.rename_key like 'exc:%')\n", ")\n"],
     ['db/invoice-intake.sql', "    -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.\n    or f.rename_key like 'exc:%')\n", ")\n"]]],
@@ -89,8 +107,8 @@ const CASES = [
   ['#270: an original of several documents keeps its 要確認 name once posted', E2E, [['db/invoice-intake.sql',
     " where c.rename_key like 'exc:%' and (not c.settled or c.multi)\n", " where c.rename_key like 'exc:%' and not c.settled\n"]]],
   ['#270: an original of several documents goes to QuickBooks with its 要確認 name', E2E, [['db/invoice-intake.sql',
-    " from public.invoice_files f\n where f.source='drive' and f.intake_status='posted' and f.rename_key like 'exc:%'\n", " from public.invoice_files f\n where false and f.rename_key like 'exc:%'\n"],
-    ['db/invoice-intake.sql', "  or exists(select 1 from public.invoice_files f where f.id=p_file and f.source='drive' and f.intake_status='posted' and f.rename_key like 'exc:%'\n", "  or exists(select 1 from public.invoice_files f where false and f.rename_key like 'exc:%'\n"]]],
+    " from public.invoice_files f\n where f.source in ('drive','ftm') and f.intake_status='posted' and f.rename_key like 'exc:%'\n", " from public.invoice_files f\n where false and f.rename_key like 'exc:%'\n"],
+    ['db/invoice-intake.sql', "  or exists(select 1 from public.invoice_files f where f.id=p_file and f.source in ('drive','ftm') and f.intake_status='posted' and f.rename_key like 'exc:%'\n", "  or exists(select 1 from public.invoice_files f where false and f.rename_key like 'exc:%'\n"]]],
   ['UI案114: the worker never completes the invoices already waiting', E2E, [['supabase/functions/invoice-intake/handler.mjs',
     "      await autoStep(ctx, stores, stats, t0 + budget * 1.3);\n", ""]]],
   // B-3 の画面（照合待ちの表・6 つの言葉・もう一度送る・照合済みだが未転送）
@@ -123,7 +141,7 @@ const CASES = [
   ['invoice numbers compared as text for the latest price', E2E, [['db/invoice-intake.sql', "h.effective_date desc, h.invoice_date desc nulls last, lpad(h.invoice_no_norm, 40, '0') desc nulls last, h.id desc) x;", 'h.effective_date desc, h.invoice_date desc nulls last, h.invoice_no_norm desc nulls last, h.id desc) x;']]],
   ['auto-post allowed with open reasons (worker and database)', E2E, [
     ['supabase/functions/invoice-intake/handler.mjs', 'if (!st.existed && result.autoEligible && ctx.mode.auto_post && ctx.started)', 'if (!st.existed && ctx.mode.auto_post)'],
-    ['db/invoice-intake.sql', "  if not (d.auto_eligible or known) or d.doc_type<>'invoice' then raise exception 'not_eligible'; end if;", ''],
+    ['db/invoice-intake.sql', "  if not (d.auto_eligible or known) or d.doc_type not in ('invoice','receipt') then raise exception 'not_eligible'; end if;", ''],
     ['db/invoice-intake.sql', "  if exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;", ''],
     ['db/invoice-intake.sql', "  if exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;", ''],
     ['db/invoice-intake.sql', "select r->>'code' into blocking from jsonb_array_elements(d.reasons) r where r->>'code' = any(must_fix) limit 1;", 'blocking := null;']]],
@@ -162,11 +180,11 @@ const CASES = [
   // Candidates and queuing check the same thing (double protection), so both are removed together.
   // From 2026-10-12 an original is forwarded once it is posted (and renamed); a possible duplicate waits in review.
   ['possible duplicates forwarded before a decision', E2E, [['db/invoice-intake.sql',
-    "  where f.source='drive' and f.current_sha256 is not null and f.intake_status='posted'\n", "  where f.source='drive' and f.current_sha256 is not null and f.intake_status in ('review','posted')\n"],
+    "  where f.source in ('drive','ftm') and f.current_sha256 is not null and f.intake_status='posted'\n", "  where f.source in ('drive','ftm') and f.current_sha256 is not null and f.intake_status in ('review','posted')\n"],
     ['db/invoice-intake.sql', "   and not exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review')\n", ""],
     ['db/invoice-intake.sql', "  return jsonb_build_object('why', 'not_ready');\n", "  null;\n"]]],
   ['C1: a failed or pending reading is forwarded', E2E, [['db/invoice-intake.sql',
-    "  where f.source='drive' and f.current_sha256 is not null and f.intake_status='posted'\n", "  where f.source='drive' and f.current_sha256 is not null and f.intake_status not in ('pending','processing','duplicate','unsupported')\n"],
+    "  where f.source in ('drive','ftm') and f.current_sha256 is not null and f.intake_status='posted'\n", "  where f.source in ('drive','ftm') and f.current_sha256 is not null and f.intake_status not in ('pending','processing','duplicate','unsupported')\n"],
     ['db/invoice-intake.sql', "   and exists(select 1 from public.invoice_docs d0 where d0.file_id=f.id and d0.sha256=f.current_sha256 and d0.status='posted')\n", ""],
     ['db/invoice-intake.sql', "   and not exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review')\n", ""],
     ['db/invoice-intake.sql', "  return jsonb_build_object('why', 'not_ready');\n", "  null;\n"]]],
@@ -345,7 +363,7 @@ const CASES = [
   ['app: 10/29 a month before October says it is in the cost', PU, [['index.html', "    + (ym >= IPS_START ? t('原価には入っています", "    + (true ? t('原価には入っています"]]],
   ['app: 10/29 the reason names "not forwarded" when there is none', PU, [['index.html', "[sum.B.n ? '未転送' : '', sum.C.n ? '確認待ち' : ''", "['未転送', sum.C.n ? '確認待ち' : ''"]]],
   ['app: 10/29 the posted-by-accounting line is gone', PU, [['index.html', "    + (_ipsHas(A.by, 'posted_manual') && A.by.posted_manual.n ?", "    + (false ?"]]],
-  ['purchases: every original exempt from the ledger when qb.since is not set', PS, [['db/invoice-intake.sql', "(v_since is not null and not (d0.fsource='drive'", "(not (d0.fsource='drive'"]]],
+  ['purchases: every original exempt from the ledger when qb.since is not set', PS, [['db/invoice-intake.sql', "(v_since is not null and not (d0.fsource in ('drive','ftm')", "(not (d0.fsource in ('drive','ftm')"]]],
   ['purchases: taken in before the start counted (twice with the app entry)', PS, [['db/invoice-intake.sql', "    when not link then 'E'\n", '']]],
   ['purchases: a credit memo printed positive is added', PS, [['db/invoice-intake.sql', "case when d1.credit then -1 else d1.f end mul", 'd1.f mul']]],
   ['purchases: the rounding remainder of the shares is lost', PS, [['db/invoice-intake.sql', " + case when l4.wsum > 0 and l4.rn <= l4.rem - l4.flsum then 1 else 0 end", '']]],
@@ -407,7 +425,7 @@ const CASES = [
   ['段階2: any document type accepted', E2E, [['supabase/functions/invoice-intake/handler.mjs', "    if ('doc_type' in header && !['invoice', 'packing_list', 'credit_memo', 'statement', 'receipt', 'other', 'unknown'].includes(header.doc_type)) throw new Error('bad_value');\n", '']]],
   ['段階2: a chosen store is posted automatically (worker)', E2E, [['supabase/functions/invoice-intake/handler.mjs', "      if (f.store_assigned && !result.reasons.some(r => r.code === 'store_assigned'))", "      if (false && !result.reasons.some(r => r.code === 'store_assigned'))"]]],
   ['段階2: a chosen store is posted automatically (database)', E2E, [['db/invoice-intake.sql', "  if exists(select 1 from public.invoice_files where id=d.file_id and store_assigned_by is not null) then raise exception 'not_eligible'; end if;\n", '']]],
-  ['段階2: the files due do not say the store was chosen', E2E, [['db/invoice-intake.sql', ", f.store_assigned_by is not null store_assigned from public.invoice_files f", " from public.invoice_files f"]]],
+  ['段階2: the files due do not say the store was chosen', E2E, [['db/invoice-intake.sql', ", f.store_assigned_by is not null store_assigned, f.source from public.invoice_files f", ", f.source from public.invoice_files f"]]],
   ['段階2: a correction forgets a document that could not be read', E2E, [['supabase/functions/invoice-intake/handler.mjs', "'original_replaced', 'unreadable', 'ai_failed', 'store_assigned'].includes(r.code)", "'original_replaced', 'store_assigned'].includes(r.code)"]]],
   ['段階2: a correction forgets the chosen store', E2E, [['supabase/functions/invoice-intake/handler.mjs', "'original_replaced', 'unreadable', 'ai_failed', 'store_assigned'].includes(r.code)", "'original_replaced', 'unreadable', 'ai_failed'].includes(r.code)"]]],
   ['段階2: the list order changes between pages', E2E, [['db/invoice-intake.sql', "   (select * from q order by invoice_date desc nulls first, ingested_at desc, id\n", "   (select * from q order by invoice_date desc nulls first, ingested_at desc\n"]]],
@@ -494,7 +512,7 @@ const CASES = [
   ["段階3: posting renames and files the first original only", E2E, [["supabase/functions/invoice-intake/handler.mjs", "      const files = Array.isArray(r.file_ids) && r.file_ids.length ? r.file_ids : (r.file_id ? [r.file_id] : []);", "      const files = r.file_id ? [r.file_id] : [];"]]],
   ["段階3: a correction renames the first original only", E2E, [["supabase/functions/invoice-intake/handler.mjs", "      for (const x of g.parts || []) await renameNow(actor, x.file_id, ctx);   // the other originals of the invoice (_p2 …)\n", ""]]],
   ["段階3: a page added to a posted invoice is renamed later", E2E, [["supabase/functions/invoice-intake/handler.mjs", "      saved.rename = []; for (const f of saved.file_ids || []) { const x = await renameNow(actor, f, ctx); if (x) saved.rename.push(x); }\n", ""]]],
-  ["段階3: the merge leaves a page with its reasons", E2E, [["supabase/functions/invoice-intake/handler.mjs", "    const result = await recheck(doc, lines, { header: {}, lines: [] }, ctx, main.ai_doc || null, exclude);", "    const result = await recheck(doc, lines, { header: {}, lines: [] }, ctx, main.ai_doc || null, null);"]]],
+  ["段階3: the merge leaves a page with its reasons", E2E, [["supabase/functions/invoice-intake/handler.mjs", "    const result = await recheck(doc, lines, { header: {}, lines: [] }, ctx, main.ai_doc || null, exclude, main.file);", "    const result = await recheck(doc, lines, { header: {}, lines: [] }, ctx, main.ai_doc || null, null, main.file);"]]],
   ["段階3: the post check misses the merge", E2E, [["db/invoice-intake-postcheck.sql", "'%multi_file%'", "'%'"]]],
   ["段階3 screen: a merge is saved without the preview", MU, [["index.html", "  if (S.how!=='merge' || invInSameProblem(S) || S.pvErr || !S.pv) return false;", "  if (S.how!=='merge' || invInSameProblem(S)) return S.how==='merge';"]]],
   ["段階3 screen: a late preview for an earlier choice is used", MU, [["index.html", "  if (_invIn.same !== S || S.how!=='merge' || JSON.stringify(invInSamePlan(S)) !== key) return;   /* 選び直したあとに届いた古い結果は使わない */", "  if (_invIn.same !== S) return;"]]],
@@ -526,7 +544,7 @@ const CASES = [
   ["段階3: the manual entry is recorded while QuickBooks is sending", E2E, [["db/invoice-intake.sql", "  elsif o.state in ('sending','unknown') then raise exception 'qb_in_progress';\n", ""]]],
   ["段階3: adding pages resets the kind of purchase", E2E, [["supabase/functions/invoice-intake/handler.mjs", "food_kind: first('food_kind') ?? h.food_kind ?? null, ", ""]]],
   ["段階3: a duplicate is set aside without its version (worker and database)", E2E, [["supabase/functions/invoice-intake/handler.mjs", "    if (!b.preview) for (const id of dupIds) if (versions[id] == null || !Number.isInteger(Number(versions[id]))) throw new Error('conflict');\n", ""], ["db/invoice-intake.sql", "  if x.version is distinct from (e->>'version')::int then raise exception 'conflict'; end if;\n  if x.status <> 'review' or x.id = any(ids) or x.id = any(dups)", "  if x.version <> (e->>'version')::int then raise exception 'conflict'; end if;\n  if x.status <> 'review' or x.id = any(ids) or x.id = any(dups)"]]],
-  ["段階3: the list does not say which page an original is", E2E, [["db/invoice-intake.sql", "parts, d.part_no\n", "parts\n"]]],
+  ["段階3: the list does not say which page an original is", E2E, [["db/invoice-intake.sql", "parts, d.part_no, f.source\n", "parts, f.source\n"]]],
   ["段階3 screen: a replaced original is added without a tick", MU, [["db/invoice-intake.sql", " may_ack text[] := array['total_mismatch','original_replaced','line_amount_missing','line_value_missing'];\n ack text[] := coalesce(array(select jsonb_array_elements_text(p->'ack')), '{}');\nbegin\n perform public.invoice_require(actor, array['ceo','gm','office','office_crew']);\n if jsonb_typeof(p->'parts')", " may_ack text[] := array['total_mismatch','line_amount_missing','line_value_missing'];\n ack text[] := coalesce(array(select jsonb_array_elements_text(p->'ack')), '{}');\nbegin\n perform public.invoice_require(actor, array['ceo','gm','office','office_crew']);\n if jsonb_typeof(p->'parts')"]]],
   ["段階3 screen: a page is added while QuickBooks is sending", MU, [["index.html", "  if (invInSameQb(S, S.pv.main).busy) return invInL(INVIN_ERR.qb_in_progress);", "  if (false) return invInL(INVIN_ERR.qb_in_progress);"]]],
   ["段階3 screen: the waiting QuickBooks row is not mentioned", MU, [["index.html", "        : qb.wait ? (invInQbRoute()==='invoice-intake' ? t('足したページと合わせ", "        : false ? (invInQbRoute()==='invoice-intake' ? t('足したページと合わせ"]]],

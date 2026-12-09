@@ -52963,7 +52963,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1261';
+const APP_VERSION = '1262';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -59235,6 +59235,7 @@ var INVIN_REASONS = {
   duplicate_certain:['同じ invoice が登録済み（計上しない）','Already registered (not posted again)'], same_number_different:['同じ番号で内容が違う（訂正版か別書類）','Same number, different content'],
   duplicate_candidate:['重複の可能性','Possible duplicate'], app_duplicate_candidate:['アプリで登録済みの可能性','May already be registered in the app'],
   original_replaced:['同じファイルの中身が差し替えられた（前の版と見比べる）','The file was overwritten with new content (compare with the earlier version)'],
+  ftm_amount_differs:['FTM で入れた金額とレシートの合計が違う','The total differs from the amount entered in FTM'],   /* v1262：FTM の通常レシート（UI案114 段階 2） */
   packing_list:['Packing list（invoice として扱う・自動では反映しない）','Packing list (treated as an invoice; not posted automatically)'], store_assigned:['店舗を人が選んだ（自動では反映しない）','Store chosen by a person (not posted automatically)'],
   line_value_missing:['数量・単価・金額のどれかが読めない明細（前の版の読み取り）','Line quantity, price or amount not legible (earlier reading)'],
   line_qty_price_missing:['数量・単価が読めない明細（金額は読めた）','Line quantity/price not legible (amount read)'],
@@ -59261,6 +59262,7 @@ var INVIN_MODE = ['mode_review_store','mode_review_vendor','store_assigned'];
 /* 4 項目（と日付）のどこに付く理由か。? は読めない・決まっていない、! は合わない・食い違う */
 var INVIN_FIELD = {
   vendor_unknown:['vendor','?'], vendor_kind_unset:['vendor','?'],
+  ftm_amount_differs:['amount','!'],   /* v1262 */
   invoice_no_missing:['no','?'], duplicate_certain:['no','!'], same_number_different:['no','!'], duplicate_candidate:['no','!'], app_duplicate_candidate:['no','!'], original_replaced:['no','!'],
   total_missing:['amount','?'], total_mismatch:['amount','!'], line_amount_missing:['amount','!'], line_value_missing:['amount','!'], currency:['amount','!'], missing_pages:['amount','!'],
   store_mismatch:['store','!'], ship_to_unrecognized:['store','?'], multi_store:['store','!'],
@@ -59278,6 +59280,7 @@ var INVIN_HINT = {
   packing_list:['Packing list → 開いて、同じ納品の invoice が来ていないか（日付・合計が違っても）見てから反映','Packing list → open it and check that no invoice of the same delivery is in (even with another date or total), then post'],
   app_duplicate_candidate:['アプリで登録済みの可能性 → 見比べる','May already be in the app → compare'],
   original_replaced:['原本が差し替えられた → 前の版と見比べる','The original was overwritten → compare with the earlier version'],
+  ftm_amount_differs:['FTM で入れた金額とレシートの合計が違う → レシートを見て合計を確かめる（違えば合計を直す。合っていれば理由を書いて反映）','The amount entered in FTM differs from the total → check the receipt (correct the total, or post with a reason)'],   /* v1262 */
   total_missing:['合計が読めない → 原本の合計を入れる','No total → enter it from the original'],
   total_mismatch:['合計が明細＋税などと合わない → 原本の合計を確かめる','Total differs from lines + charges → check the original'],
   line_amount_missing:['明細の金額が読めない → 原本の合計を確かめる','Line amounts not legible → check the total on the original'],
@@ -59696,6 +59699,19 @@ function invInProcChip(r){
   return invInChip(escapeHtml(r.status||'—'), INVIN_COL.gray);
 }
 function invInPartsChip(n){ return invInChip('<i class="ti ti-files"></i> '+n+t(' 枚',' originals'), '#5b3fb0'); }
+/* v1262（UI案114 段階 2）：FTM で社員が送った通常レシート（Funergy＋ が Drive に保存して取り込んだもの）の印 */
+function invInFtmChip(r){ return r && r.source==='ftm' ? ' '+invInChip('<i class="ti ti-receipt"></i> FTM', '#0f766e') : ''; }
+/* v1262：1 件の画面の「FTM から」の行（だれが・費目・何のため・入れた金額・証憑 ID） */
+function invInFtmLine(G){
+  var m = G && G.ftm; if (!m) return '';
+  var e = escapeHtml, parts = [];
+  if (m.emp_name) parts.push(e(m.emp_name));
+  parts.push(e(curLang==='en' ? (m.category_en || m.category_id) : (m.category || m.category_id)));
+  if (m.purpose) parts.push(e(m.purpose));
+  if (m.amount_cents != null) parts.push(t('入れた金額 ','Entered ')+'$'+(Number(m.amount_cents)/100).toFixed(2));
+  return '<div style="margin-top:6px;font-size:12px;color:var(--muted)"><i class="ti ti-receipt"></i> '+t('FTM から：','From FTM: ')+parts.join(' · ')
+    + ' <span style="font-family:ui-monospace,monospace">'+e(m.evidence_id||'')+'</span></div>';
+}
 function invInReconChip(r){
   if (r.recon_status==='reconciled') return invInChip(t('照合済み','Reconciled'), INVIN_COL.blue);
   if (r.recon_status==='discrepancy') return invInChip(t('差異あり','Difference'), INVIN_COL.org);
@@ -59835,7 +59851,7 @@ function invInList(){
     + '<th style="text-align:right">'+t('合計','Total')+'</th><th>'+t('仕入れ処理','Purchase')+'</th><th>'+t('経理照合','Reconciliation')+'</th><th>'+t('原本の整理','Original filing')+'</th><th>'+t('QuickBooks転送','QuickBooks')+'</th><th></th></tr></thead><tbody>'
     + L.rows.map(function(r){
         var id = invInId(r.id);
-        return '<tr class="ivx-row" onclick="invInOpen(\''+id+'\',\''+(r.status==='review'?'dreview':'drecon')+'\')"><td>'+invInStoreHtml(r.store_id)+'</td><td><b>'+e(r.vendor_name||r.vendor_raw||t('（業者不明）','(vendor unknown)'))+'</b>'
+        return '<tr class="ivx-row" onclick="invInOpen(\''+id+'\',\''+(r.status==='review'?'dreview':'drecon')+'\')"><td>'+invInStoreHtml(r.store_id)+'</td><td><b>'+e(r.vendor_name||r.vendor_raw||t('（業者不明）','(vendor unknown)'))+'</b>'+invInFtmChip(r)
           + (Number(r.parts) ? ' '+invInPartsChip(Number(r.parts)+1) : '')
           + (r.doc_type && r.doc_type!=='invoice' ? '<div class="ivx-sub">'+e(r.doc_type)+'</div>' : '')+'</td><td style="white-space:nowrap">'+invInDate(r.invoice_date)+' ／ '+invInDate(r.delivery_date)+'</td>'
           + '<td style="font-family:ui-monospace,monospace;font-size:11.5px">'+e(r.invoice_no||'—')+'</td><td style="text-align:right;font-weight:700">'+invInMoney(r.total_cents)+'</td>'
@@ -59955,7 +59971,7 @@ function invInReconTable(Q){
     var ok = invInReconSel(r), open = 'onclick="invInOpen(\''+id+'\',\'drecon\')"';
     h += '<tr class="ivx-row"'+(r.recon_status==='discrepancy' ? ' style="background:rgba(240,102,31,.05)"' : '')+'>'
       + '<td onclick="event.stopPropagation()">'+(edit && ok ? '<input type="checkbox" aria-label="'+t('照合済みにする','Reconcile')+'"'+(sel[id] ? ' checked' : '')+dis+' onchange="invInReconToggle(\''+id+'\',this.checked)">' : '')+'</td>'
-      + '<td '+open+'><b>'+e(r.vendor_name || r.vendor_raw || t('（業者不明）','(vendor unknown)'))+'</b>'+(Number(r.parts) ? ' '+invInPartsChip(Number(r.parts)+1) : '')+'</td>'
+      + '<td '+open+'><b>'+e(r.vendor_name || r.vendor_raw || t('（業者不明）','(vendor unknown)'))+'</b>'+invInFtmChip(r)+(Number(r.parts) ? ' '+invInPartsChip(Number(r.parts)+1) : '')+'</td>'
       + '<td '+open+' style="font-family:ui-monospace,monospace;font-size:11.5px;white-space:nowrap">'+e(r.invoice_no || '—')+'</td>'
       + '<td '+open+' style="text-align:right;font-weight:700;white-space:nowrap">'+invInMoney(r.total_cents)+'</td>'
       + '<td '+open+' style="white-space:nowrap">'+invInStoreHtml(r.store_id)+'</td>'
@@ -60066,7 +60082,7 @@ function invInQueueHtml(kind){
   return '<div class="card" style="padding:4px 10px">' + Q.rows.map(function(r){
     var id = invInId(r.id);
     return '<div class="ivx-row" style="display:flex;gap:10px;align-items:center;border-top:1px solid var(--border);padding:9px 2px;flex-wrap:wrap" onclick="invInOpen(\''+id+'\',\''+(kind==='review'?'dreview':'drecon')+'\')">'
-      + '<div style="flex:1;min-width:220px"><div><b>'+e(r.vendor_name||r.vendor_raw||t('（業者不明）','(vendor unknown)'))+'</b> <span style="font-size:11.5px;color:var(--muted)">'+invInStoreHtml(r.store_id)+' · '+e(r.invoice_no||'—')+' · '+invInDate(r.invoice_date)+'</span></div>'
+      + '<div style="flex:1;min-width:220px"><div><b>'+e(r.vendor_name||r.vendor_raw||t('（業者不明）','(vendor unknown)'))+'</b>'+invInFtmChip(r)+' <span style="font-size:11.5px;color:var(--muted)">'+invInStoreHtml(r.store_id)+' · '+e(r.invoice_no||'—')+' · '+invInDate(r.invoice_date)+'</span></div>'
       + (kind==='review' ? '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">'+(r.reasons||[]).slice(0,3).map(function(x){ return invInChip(e(invInReason(x.code)), INVIN_MUST_FIX.indexOf(x.code)>=0 ? INVIN_COL.red : INVIN_COL.yel); }).join('')+((r.reasons||[]).length>3?'<span class="ivx-sub">+'+((r.reasons||[]).length-3)+'</span>':'')+'</div>'
         : '<div style="margin-top:4px">'+invInProcChip(r)+' '+invInReconChip(r)+'</div>')
       + '</div><b>'+invInMoney(r.total_cents)+'</b><i class="ti ti-chevron-right" style="color:var(--muted)"></i></div>';
@@ -60220,7 +60236,7 @@ function invInReviewTable(Q){
       + md.map(function(c){ return ' '+invInChip(e(invInReason(c)), INVIN_COL.gray); }).join('');
     h += '<tr class="ivx-row"'+(ok ? '' : ' style="background:rgba(240,102,31,.05)"')+'>'
       + '<td onclick="event.stopPropagation()">'+(edit ? '<input type="checkbox" aria-label="'+t('反映する','Post')+'"'+(invInSelected(r) ? ' checked' : '')+(ok && !B ? '' : ' disabled')+' onchange="invInSel(\''+id+'\',this.checked)">' : '')+'</td>'
-      + '<td '+open+'><b>'+e(r.vendor_name || r.vendor_raw || t('（業者不明）','(vendor unknown)'))+'</b>'+m('vendor')+(Number(r.parts) ? ' '+invInPartsChip(Number(r.parts)+1) : '')+'</td>'
+      + '<td '+open+'><b>'+e(r.vendor_name || r.vendor_raw || t('（業者不明）','(vendor unknown)'))+'</b>'+invInFtmChip(r)+m('vendor')+(Number(r.parts) ? ' '+invInPartsChip(Number(r.parts)+1) : '')+'</td>'
       + '<td '+open+' style="font-family:ui-monospace,monospace;font-size:11.5px;white-space:nowrap">'+e(r.invoice_no || '—')+m('no')+'</td>'
       + '<td '+open+' style="text-align:right;font-weight:700;white-space:nowrap">'+invInMoney(r.total_cents)+m('amount')+'</td>'
       + '<td '+open+' style="white-space:nowrap">'+invInStoreHtml(r.store_id)+m('store')+'</td>'
@@ -61389,7 +61405,9 @@ function invInDetail(mode){
   var h = back + '<div class="card" style="padding:12px 14px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:15px">'+e(d.vendor_name||d.vendor_raw||t('（業者不明）','(vendor unknown)'))+'</b>'
     + invInStoreHtml(d.store_id) + '<span style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted)">'+e(d.invoice_no||'—')+'</span>' + invInProcChip(d) + ' ' + invInReconChip(d)
     + ((G.parts||[]).length ? ' '+invInPartsChip((G.parts||[]).length + 1) : '')
-    + '<span style="margin-left:auto;font-size:11px;color:var(--muted)">'+t('取込','Received')+' '+e(invInTime(f.ingested_at))+(f.submitter?' · '+t('提出者','by')+' '+e(f.submitter)+t('（Drive の記録）',' (Drive record)'):'')+'</span></div>';
+    + invInFtmChip(f)
+    + '<span style="margin-left:auto;font-size:11px;color:var(--muted)">'+t('取込','Received')+' '+e(invInTime(f.ingested_at))+(f.submitter?' · '+t('提出者','by')+' '+e(f.submitter)+(f.source==='ftm'?t('（FTM）',' (FTM)'):t('（Drive の記録）',' (Drive record)')):'')+'</span></div>'
+    + invInFtmLine(G);
   if (rv) {
     /* v1056：経理が確かめることだけ（商品・単価は明細の中）。確認モードは灰色 */
     var md = invInModeOf(d.reasons);
@@ -61397,7 +61415,7 @@ function invInDetail(mode){
       + (chk.length ? chk.map(function(r){ if (r.code==='currency' && invInHVal(d, 'currency')==='USD') return invInChip('<i class="ti ti-check"></i> '+t('通貨は USD と確かめた（反映するときに保存）','Currency confirmed as USD (saved when you post)'), INVIN_COL.green);   /* v1070 */
           if (invInSuppressed(d, r.code)) return invInChip('<i class="ti ti-check"></i> '+t('書類の種類：','Document type: ')+e(invInDocTypeLabel(invInIsPl(d) ? 'pl' : invInHVal(d, 'doc_type')))+t('（保存すると確かめ直します）',' (re-checked when saved)'), INVIN_COL.green);   /* v1079 */
           return invInChip('<i class="ti ti-'+(invInHintCol(r.code)===INVIN_COL.red?'alert-triangle':'info-circle')+'"></i> '+e(invInHint(r)), invInHintCol(r.code)); }).join('')
-          : d.status==='review' && d.doc_type==='invoice' ? invInChip('<i class="ti ti-circle-check"></i> '+t('4 項目とも問題なし','Four items OK'), INVIN_COL.green) : '')
+          : d.status==='review' && (d.doc_type==='invoice' || d.doc_type==='receipt') ? invInChip('<i class="ti ti-circle-check"></i> '+t('4 項目とも問題なし','Four items OK'), INVIN_COL.green) : '')
       + md.map(function(c){ return invInChip(e(invInReason(c)), INVIN_COL.gray); }).join('') + '</div>';
   } else if ((d.reasons||[]).length) h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + d.reasons.map(function(r){
       return invInChip('<i class="ti ti-'+(INVIN_MUST_FIX.indexOf(r.code)>=0?'alert-triangle':'info-circle')+'"></i> '+e(invInReason(r.code)), INVIN_MUST_FIX.indexOf(r.code)>=0 ? INVIN_COL.red : INVIN_COL.yel); }).join('') + '</div>';

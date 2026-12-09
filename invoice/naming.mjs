@@ -63,6 +63,7 @@ export const EXCEPTION_LABELS = [
   ['date_missing', '日付不明'], ['date_unreadable', '日付不明'], ['date_disagree', '日付不一致'], ['delivery_date_invalid', '納品日不明'], ['closed_month', '締め済み月'],
   ['total_missing', '合計不明'], ['total_mismatch', '合計不一致'], ['line_amount_missing', '明細金額不明'], ['line_value_missing', '明細金額不明'], ['no_lines', '明細なし'],
   ['currency', '通貨不明'], ['invoice_no_missing', '番号不明'],
+  ['ftm_amount_differs', '申告額と違う'],
   ['duplicate_certain', '重複'], ['same_number_different', '番号重複'], ['duplicate_candidate', '重複の疑い'], ['app_duplicate_candidate', '重複の疑い'], ['original_replaced', '差し替え'],
   ['doc_type_unknown', '種類不明'], ['receipt_route', 'レシート'], ['statement', 'Statement'], ['credit_memo', 'クレジットメモ'], ['packing_list', '納品書'],
   ['multiple_documents', '複数書類'], ['missing_pages', 'ページ不足'], ['unreadable', '読めない'], ['ai_failed', '読取失敗'], ['ai_truncated', '読取途中'],
