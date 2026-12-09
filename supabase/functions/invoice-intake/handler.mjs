@@ -2,9 +2,9 @@
 // posts the clean ones, queues the rest for review, organises originals and
 // keeps the QuickBooks forwarding ledger. Runs from a schedule; no browser needed.
 import { callModel, PROMPT_VERSION } from '../../../invoice/extract.mjs';
-import { evaluate, applyDuplicates } from '../../../invoice/rules.mjs';
+import { evaluate, applyDuplicates, completesKnown, INFO_REASONS, COMPLETE_KNOWN_REASONS } from '../../../invoice/rules.mjs';
 import { sha256Hex, contentSignature, classifyDuplicates, aliasKey } from '../../../invoice/dedupe.mjs';
-import { postedName, uniqueName, monthFolders, reconciledFolders, FOLDER, extensionFor } from '../../../invoice/naming.mjs';
+import { postedName, uniqueName, monthFolders, reconciledFolders, FOLDER, extensionFor, exceptionName, exceptionLabels } from '../../../invoice/naming.mjs';
 import { hstDate } from '../../../invoice/dates.mjs';
 import { createDrive, googleAccessToken, viewUrl, folderUrl } from '../../../invoice/drive.mjs';
 import { groupItems, relink } from '../../../invoice/link.mjs';
@@ -185,7 +185,7 @@ export function createHandler(deps) {
     }
   }
 
-  async function stageDocs(f, store, sha, raw, ctx, pageCount, stats) {
+  async function stageDocs(f, store, sha, raw, ctx, pageCount, stats, owner) {
     const docs = raw && raw.readable && raw.documents && raw.documents.length ? raw.documents : [null];
     let posted = 0;
     for (let i = 0; i < docs.length; i++) {
@@ -206,6 +206,9 @@ export function createHandler(deps) {
         const app = await db.rpc('invoice_app_records', { store_id: store.store_id });
         applyDuplicates(result, classifyDuplicates({ sha256: sha, store_id: store.store_id, ...h, packing: result.reasons.some(r => r.code === 'packing_list') }, existing, app));
       }
+      // Moto 2026-12-08 (UI案114 1): with mode.complete_known an invoice whose store, vendor, date and total are known is completed
+      // without a person (a vendor in its 「確認」 mode and a ship-to the store's names do not match no longer hold it). The database checks again.
+      if (ext && ctx.mode.complete_known && result.header.doc_type === 'invoice') result.autoEligible = completesKnown(result.reasons);
       // A person chose the store for this file (reassign): it waits for a person even when nothing else needs checking.
       if (f.store_assigned && !result.reasons.some(r => r.code === 'store_assigned')) { result.reasons.push({ code: 'store_assigned' }); result.autoEligible = false; }
       const h = result.header;
@@ -216,7 +219,8 @@ export function createHandler(deps) {
         ai: ext ? { prompt_version: PROMPT_VERSION, doc_index: i } : null });
       stats.staged = (stats.staged || 0) + (st.existed ? 0 : 1);
       if (!st.existed && result.autoEligible && ctx.mode.auto_post && ctx.started) {
-        try { await db.rpc('invoice_post', { doc_id: st.doc_id, version: st.version }); stats.posted = (stats.posted || 0) + 1; posted++; }
+        // owner: this run reads the file now (the database posts automatically only the document of the original as it is now).
+        try { await db.rpc('invoice_post', { doc_id: st.doc_id, version: st.version, owner }); stats.posted = (stats.posted || 0) + 1; posted++; }
         catch (e) { stats.post_refused = (stats.post_refused || 0) + 1; }
       }
       // Filed by invoice month only when vendor, date and store are not in doubt; otherwise it stays in 00_Upload.
@@ -261,14 +265,14 @@ export function createHandler(deps) {
         const value = { readable: res.readable, reason: res.reason || null, documents: res.documents, stop_reason: res.stop_reason || null };
         raw = await db.rpc('invoice_extraction', { sha256: sha, prompt_version: PROMPT_VERSION, model: res.model || null, raw: value });
       } else stats.ai_reused = (stats.ai_reused || 0) + 1;
-      const posted = await stageDocs(f, store, sha, raw, ctx, mime === 'application/pdf' ? pdfPages(bytes) : 1, stats);
+      const posted = await stageDocs(f, store, sha, raw, ctx, mime === 'application/pdf' ? pdfPages(bytes) : 1, stats, owner);
       await db.rpc('invoice_file_settle', { file_id: f.id, owner });
       // Posted automatically: the same way as a person's posting (UI案56): renamed now, queued now, and the send starts now.
       if (posted) {
-        if (ctx.mode.rename) await renameNow(null, f.id, ctx);
+        await renameNow(null, f.id, ctx);   // only an original that waits for its name (invoice_rename_due)
         const q = await qbAfterPost([f.id], ctx, 'auto');
         if (q && q.queued) stats.qb_queued = (stats.qb_queued || 0) + q.queued;
-      }
+      } else if (ctx.mode.exc_name) await excNameNow(f.id, ctx);   // waits for a person: 要確認_… (UI案114 1)
     } catch (e) {
       stats.file_errors = (stats.file_errors || 0) + 1;
       await fail(safeErr(e));
@@ -390,6 +394,20 @@ export function createHandler(deps) {
   // Moto 2026-10-12: 「この内容で反映」 (or an automatic posting) → the original's name in Drive becomes 日付_業者名_番号
   // (2026-10-07_Marujuu-Produce_12345.pdf) where it is; only then is it queued for QuickBooks. Nothing is moved here. A file
   // that is no longer in the store's folders (a person moved it away) is not touched: the error is shown and retried.
+  // Where an original may be renamed in place: 00_Upload, the store folder and the folders this worker made in it (t.store_folder_ids),
+  // another store's 00_Upload for a file a person assigned (t.upload_folder_ids), or a folder staff keep right in the store folder.
+  async function renamable(parents, store, ctx, t) {
+    const allowed = new Set([store.upload_folder_id, store.root_folder_id, ...(t.store_folder_ids || []), ...(t.upload_folder_ids || [])].filter(Boolean));
+    return !!parents.length && (parents.every(p => allowed.has(p)) || !!(await staffPlace(parents, store, ctx, t)));
+  }
+
+  // Another file in the same folder already has this name: "_2" is added (nothing is overwritten).
+  async function freeName(name, parents, fileId) {
+    const taken = [];
+    for (const p of parents) taken.push(...(await drive.listNames(p)).filter(x => x.id !== fileId).map(x => x.name));
+    return uniqueName(name, taken);
+  }
+
   // t: a row of invoice_rename_due. actor: the person whose posting or correction asked for it (null: the worker).
   async function renameOne(t, ctx, actor) {
     const store = ctx.all_stores.find(s => s.store_id === t.store_id);
@@ -399,19 +417,13 @@ export function createHandler(deps) {
       const g = await drive.get(t.drive_file_id);
       if (g.status !== 200 || !g.file || g.file.trashed) throw new Error('original_unavailable_' + (g.status === 200 ? 'trashed' : g.status));
       const parents = g.file.parents || [];
-      const allowed = new Set([store.upload_folder_id, store.root_folder_id, ...(t.store_folder_ids || []), ...(t.upload_folder_ids || [])].filter(Boolean));
-      if (!parents.length || !(parents.every(p => allowed.has(p)) || await staffPlace(parents, store, ctx, t))) throw new Error('outside_store_folders');
+      if (!(await renamable(parents, store, ctx, t))) throw new Error('outside_store_folders');
       // An invoice of several originals: _p1, _p2 … in page order (UI案50 5).
       name = postedName({ invoiceDate: t.invoice_date, vendor: t.vendor_name, docType: t.doc_type, invoiceNo: t.invoice_no, internalNo: t.internal_no,
         part: Number(t.parts) > 1 ? Number(t.part_no) || 1 : null,
         ext: extensionFor(t.original_name, g.file.mimeType), version: t.version_no });
       if (!name) throw new Error('name_not_determined');
-      if (g.file.name !== name) {
-        // Another file in the same folder already has this name: "_2" is added (nothing is overwritten).
-        const taken = [];
-        for (const p of parents) taken.push(...(await drive.listNames(p)).filter(x => x.id !== t.drive_file_id).map(x => x.name));
-        name = uniqueName(name, taken);
-      }
+      if (g.file.name !== name) name = await freeName(name, parents, t.drive_file_id);
       if (g.file.name !== name) { const done = await drive.update(t.drive_file_id, { name }); name = (done && done.name) || name; }
     } catch (e) {
       await db.rpc('invoice_rename_result', { file_id: t.file_id, ok: false, error: safeErr(e), actor: actor || null });
@@ -431,12 +443,80 @@ export function createHandler(deps) {
   }
 
   async function renameStep(ctx, stats, until) {
-    if (!ctx.mode.rename) return;
+    // An original named 要確認_… (UI案114 1) gets its posted name also with both switches off (invoice_rename_waiting_all, Codex
+    // 2026-12-09 #270): invoice_rename_due gives only originals that wait for their names, so it is asked on every run.
+    await renamePosted(ctx, stats, until);
+    await excNameStep(ctx, stats, until);
+  }
+  async function renamePosted(ctx, stats, until) {
     for (const t of await db.rpc('invoice_rename_due', { limit: 10 })) {
       if (now() > until) break;
       let r;
       try { r = await renameOne(t, ctx, null); } catch (e) { r = { ok: false }; }
       stats[r.ok ? 'renamed' : 'rename_errors'] = (stats[r.ok ? 'renamed' : 'rename_errors'] || 0) + 1;
+    }
+  }
+
+  // Moto 2026-12-08 (UI案114 1)「不明の場合は何が不明かわかるファイル名」(mode.exc_name): an original that waits for a person is named
+  // 要確認_<what>_<date>_<vendor>_<number>.ext where it is (invoice/naming.mjs exceptionName), e.g. 要確認_合計不一致_2026-12-05_VendorA_1234.pdf;
+  // what is not known is 不明. Posted, it gets its usual name (renameOne); rejected or set aside as a duplicate, or with the switch turned
+  // off while it waited, its name as it was put in Drive comes back (kind 'restore'). Nothing is moved, and, as in renameOne, a file that
+  // is no longer in the store's folders is not touched (the error is shown and retried).
+  async function renameExc(t, ctx) {
+    const store = ctx.all_stores.find(s => s.store_id === t.store_id);
+    let name = null;
+    try {
+      if (!store) throw new Error('store_not_found');
+      const g = await drive.get(t.drive_file_id);
+      if (g.status !== 200 || !g.file || g.file.trashed) throw new Error('original_unavailable_' + (g.status === 200 ? 'trashed' : g.status));
+      const parents = g.file.parents || [];
+      if (!(await renamable(parents, store, ctx, t))) throw new Error('outside_store_folders');
+      if (t.kind === 'restore') name = String(t.original_name || '').trim() || null;
+      else name = exceptionName({ labels: exceptionLabels(t.reasons, ctx.mode.complete_known ? COMPLETE_KNOWN_REASONS : INFO_REASONS),
+        invoiceDate: t.invoice_date, vendor: t.vendor_name, invoiceNo: t.invoice_no, ext: extensionFor(t.original_name, g.file.mimeType) });
+      if (!name) throw new Error('name_not_determined');
+      if (g.file.name !== name) name = await freeName(name, parents, t.drive_file_id);
+      if (g.file.name !== name) { const done = await drive.update(t.drive_file_id, { name }); name = (done && done.name) || name; }
+    } catch (e) {
+      await db.rpc('invoice_rename_result', { file_id: t.file_id, ok: false, error: safeErr(e), actor: null });
+      return { ok: false, error: safeErr(e) };
+    }
+    await db.rpc('invoice_rename_result', { file_id: t.file_id, ok: true, key: t.target_key, name, actor: null });
+    return { ok: true, name, kind: t.kind };
+  }
+
+  async function excNameNow(fileId, ctx) {
+    try {
+      const [t] = await db.rpc('invoice_exc_name_due', { file_id: fileId, limit: 1 });
+      return t ? await renameExc(t, ctx) : null;
+    } catch (e) { return { ok: false, error: safeErr(e) }; }
+  }
+
+  async function excNameStep(ctx, stats, until) {
+    for (const t of await db.rpc('invoice_exc_name_due', { limit: 10 })) {
+      if (now() > until) break;
+      let r;
+      try { r = await renameExc(t, ctx); } catch (e) { r = { ok: false }; }
+      const k = !r.ok ? 'exc_name_errors' : r.kind === 'restore' ? 'exc_name_restored' : 'exc_named';
+      stats[k] = (stats[k] || 0) + 1;
+    }
+  }
+
+  // Moto 2026-12-08 (UI案114 1): with mode.complete_known, invoices already waiting whose store, vendor, date and total are known are
+  // completed too, a few per run, oldest first (invoice_auto_due; invoice_post checks everything again), the same way as one posted when it
+  // is read: renamed now, then queued for QuickBooks. One the database refuses stays waiting for a person.
+  async function autoStep(ctx, stores, stats, until) {
+    if (!ctx.mode.complete_known || !ctx.mode.auto_post || !ctx.started) return;
+    for (const c of await db.rpc('invoice_auto_due', { limit: 10, stores: stores.map(s => s.store_id) })) {
+      if (now() > until) break;
+      try { await db.rpc('invoice_post', { doc_id: c.doc_id, version: c.version }); }
+      catch (e) { stats.auto_refused = (stats.auto_refused || 0) + 1; continue; }
+      stats.auto_completed = (stats.auto_completed || 0) + 1;
+      await renameNow(null, c.file_id, ctx);
+      try {
+        const q = await qbAfterPost([c.file_id], ctx, 'auto');
+        if (q && q.queued) stats.qb_queued = (stats.qb_queued || 0) + q.queued;
+      } catch (e) { stats.qb_errors = (stats.qb_errors || 0) + 1; }
     }
   }
 
@@ -830,6 +910,8 @@ export function createHandler(deps) {
       const rec = ctx.mode.organize_reconciled ?? ctx.mode.organize;
       const targets = [ctx.mode.organize && 'unreconciled', rec && 'reconciled'].filter(Boolean), back = !!rec && !ctx.mode.organize;
       if (targets.length) for (const o of await db.rpc('invoice_organize_due', { limit: 10, targets, back })) { if (now() - t0 > budget * 1.3) break; await organizeOne(o, ctx, stats); }
+      // Invoices already waiting that are complete with what is known (mode.complete_known, UI案114 1), before the names.
+      await autoStep(ctx, stores, stats, t0 + budget * 1.3);
       // Posted originals are renamed before the QuickBooks step queues them (Moto 2026-10-12).
       await renameStep(ctx, stats, t0 + budget * 1.3);
       try { await qbStep(ctx, owner, stats, t0 + budget * 1.5); } catch (e) { stats.qb_errors = (stats.qb_errors || 0) + 1; console.error('invoice-intake qb', safeErr(e)); }
@@ -976,8 +1058,9 @@ export function createHandler(deps) {
       // b.learn === false: the vendor of this invoice only (業者を決める: no printed name, or a name two vendors have).
       learn_alias: b.learn !== false && !!(header.vendor_key && !g.doc.vendor_key && aliasKey(g.doc.vendor_raw)) });
     // A correction of a posted invoice (date, vendor, number) gives its original the new name at once (Moto 2026-10-12).
-    if (g.doc.status === 'posted' && ctx.mode.rename && saved) {
-      saved.rename = await renameNow(actor, g.doc.file_id, ctx);
+    if (g.doc.status === 'posted' && saved) {   // only an original that waits for its name (invoice_rename_due)
+      const nm = await renameNow(actor, g.doc.file_id, ctx);
+      if (nm || ctx.mode.rename) saved.rename = nm;
       for (const x of g.parts || []) await renameNow(actor, x.file_id, ctx);   // the other originals of the invoice (_p2 …)
     }
     // An original that was waiting for its name goes to the ledger now (one already queued or sent is not queued again).
@@ -1087,7 +1170,8 @@ export function createHandler(deps) {
     // A posted invoice: its originals get their names (_p1, _p2 …) and are filed with it now.
     if (saved && saved.posted) {
       if (ctx.mode.organize) for (const f of saved.file_ids || []) await db.rpc('invoice_organize_request', { file_id: f, target: 'unreconciled' });
-      if (ctx.mode.rename) { saved.rename = []; for (const f of saved.file_ids || []) saved.rename.push(await renameNow(actor, f, ctx)); }
+      // Only the originals that waited for their names are answered (null: nothing to rename; the screen counts a missing answer as a failure).
+      saved.rename = []; for (const f of saved.file_ids || []) { const x = await renameNow(actor, f, ctx); if (x) saved.rename.push(x); }
     }
     return { ...saved, plan };
   }
@@ -1400,9 +1484,11 @@ export function createHandler(deps) {
       // An invoice of several originals (UI案50 5): every one of them, in page order (file_ids).
       const files = Array.isArray(r.file_ids) && r.file_ids.length ? r.file_ids : (r.file_id ? [r.file_id] : []);
       if (ctx.mode.organize) for (const f of files) await db.rpc('invoice_organize_request', { file_id: f, target: 'unreconciled' });
-      // Moto 2026-10-12: 「この内容で反映」 → the original's name becomes 日付_業者名_番号 now; QuickBooks follows (worker).
-      if (ctx.mode.rename && files.length) {
-        r.rename = await renameNow(a, files[0], ctx);
+      // Moto 2026-10-12: 「この内容で反映」 → the original's name becomes 日付_業者名_番号 now; QuickBooks follows (worker). Asked whatever
+      // the switches: invoice_rename_due gives only an original that waits for its name (one named 要確認_…, Codex 2026-12-09 #270).
+      if (files.length) {
+        const x = await renameNow(a, files[0], ctx);
+        if (x || ctx.mode.rename) r.rename = x;   // with renaming off the answer has no rename unless an original was renamed
         for (const f of files.slice(1)) await renameNow(a, f, ctx);
       }
       // UI案56: queued at once, and this system's send starts now (it goes on after this answer; the posting stands either way).
@@ -1428,7 +1514,10 @@ export function createHandler(deps) {
         let ctx = null; try { ctx = await context(); } catch (e) { ctx = null; }
         // The saved reconciliation raised the document's version, and the name is made for its id and version: the originals
         // are named again now (the name stays the same, Drive is not changed then), as after a posting; the worker otherwise.
-        if (ctx && ctx.mode.rename) { r.rename = []; for (const f of files) r.rename.push(await renameNow(a, f, ctx)); }
+        if (ctx) {
+          const rn = []; for (const f of files) { const x = await renameNow(a, f, ctx); if (x || ctx.mode.rename) rn.push(x); }
+          if (rn.length || ctx.mode.rename) r.rename = rn;
+        }
         if (b.result === 'reconciled' && ctx) {
           try { r.qb = await qbAfterPost(files, ctx, 'reconcile'); } catch (e) { r.qb = null; console.error('invoice-intake qb after reconcile', safeErr(e)); }
         }

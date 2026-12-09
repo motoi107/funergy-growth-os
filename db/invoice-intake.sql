@@ -595,7 +595,7 @@ end $$;
 create function public.invoice_post(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
 declare d public.invoice_docs; old public.invoice_docs; actor uuid := nullif(p->>'actor','')::uuid; who text; mode text; rules jsonb; m jsonb;
- closed text; n int := 0; l public.invoice_lines; skipped int := 0; blocking text; ack text[];
+ closed text; n int := 0; l public.invoice_lines; skipped int := 0; blocking text; ack text[]; known boolean := false; fl public.invoice_files;
  -- Accounting checks the vendor, the invoice number, the amount and the store (Moto 2026-10-07). Products and unit prices
  -- are kept for reference only: they never stop posting (info), and a line that cannot be matched is not price history.
  must_fix text[] := array['duplicate_certain','total_missing','date_missing','date_unreadable','date_disagree','vendor_unknown',
@@ -623,11 +623,26 @@ begin
  if actor is null then
   -- Automatic posting: only a document whose reasons are all for reference (products, unit prices), with every switch on.
   if not coalesce((m->>'auto_post')::boolean,false) then raise exception 'auto_off'; end if;
-  if not d.auto_eligible or d.doc_type<>'invoice' then raise exception 'not_eligible'; end if;
+  -- Moto 2026-12-08 (UI案114 1): with mode.complete_known an invoice whose store, vendor, date and total are known is completed without
+  -- a person. The vendor's 「確認」 mode and a ship-to the store's names do not match no longer hold it (invoice_auto_codes(true)); the
+  -- store's switch, a store a person chose and every other reason still do.
+  known := coalesce((m->>'complete_known')::boolean,false);
+  if known then info := public.invoice_auto_codes(true); end if;
+  if not (d.auto_eligible or known) or d.doc_type<>'invoice' then raise exception 'not_eligible'; end if;
+  -- Codex 2026-12-09 (#270): only the document of the original as it is now in Drive. One whose original was replaced (read again with
+  -- other content), waits to be read again or is being read by another run waits for a person. The file is locked so it cannot change
+  -- meanwhile; p.owner: the run that is reading it now (a document it has just read, before the file settles).
+  select * into fl from public.invoice_files where id=d.file_id for update;
+  if fl.id is null or fl.current_sha256 is distinct from d.sha256
+     or not (fl.intake_status='review' or (fl.intake_status='processing' and coalesce(fl.lease_owner=p->>'owner', false))) then
+   raise exception 'not_current';
+  end if;
+  if exists(select 1 from public.invoice_docs x join public.invoice_files xf on xf.id=x.file_id
+            where x.merged_into=d.id and xf.current_sha256 is distinct from x.sha256) then raise exception 'not_current'; end if;
   if exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;
   if exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;
   if not exists(select 1 from public.invoice_stores where store_id=d.store_id and auto_post and active) then raise exception 'not_eligible'; end if;
-  if not exists(select 1 from public.invoice_vendor_rules where vendor_key=d.vendor_key and auto_post) then raise exception 'not_eligible'; end if;
+  if not exists(select 1 from public.invoice_vendor_rules where vendor_key=d.vendor_key and (auto_post or known)) then raise exception 'not_eligible'; end if;
   -- A file whose store a person chose waits for a person (UI案50).
   if exists(select 1 from public.invoice_files where id=d.file_id and store_assigned_by is not null) then raise exception 'not_eligible'; end if;
   who := 'auto'; mode := 'auto';
@@ -1524,10 +1539,16 @@ language sql stable security invoker set search_path=public,pg_temp as $$
   join public.invoice_docs d on d.id=coalesce(d0.merged_into, d0.id) and d.status='posted'
   cross join lateral (select 1 + count(*) n from public.invoice_docs x where x.merged_into=d.id) np
   cross join (select public.invoice_setting('mode') m) s
-  where f.id=p_file and f.source='drive' and f.intake_status='posted' and s.m->>'rename' = 'true'
-   and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz
+  where f.id=p_file and f.source='drive' and f.intake_status='posted'
+   and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)
+    -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.
+    or f.rename_key like 'exc:%')
    and f.rename_key is distinct from (d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end)
-   and not exists(select 1 from public.invoice_docs d2 where d2.file_id=f.id and d2.sha256=f.current_sha256 and d2.doc_index>0));
+   and not exists(select 1 from public.invoice_docs d2 where d2.file_id=f.id and d2.sha256=f.current_sha256 and d2.doc_index>0))
+  -- Codex 2026-12-09 (#270): an original of several documents named 要確認_… (before 2026-12-09, or replaced by such content) has no
+  -- posted name: it waits until its name as it was put in Drive is back (invoice_exc_name_waiting 'restore'), never goes on with that name.
+  or exists(select 1 from public.invoice_files f where f.id=p_file and f.source='drive' and f.intake_status='posted' and f.rename_key like 'exc:%'
+   and exists(select 1 from public.invoice_docs d2 where d2.file_id=f.id and d2.sha256=f.current_sha256 and d2.doc_index>0));
 $$;
 
 -- Every posted original still waiting for its name, with its posted document and the key the name is made for: the
@@ -1541,10 +1562,19 @@ language sql stable security invoker set search_path=public,pg_temp as $$
  join public.invoice_docs d on d.id=coalesce(d0.merged_into, d0.id) and d.status='posted'
  cross join lateral (select 1 + count(*) n from public.invoice_docs x where x.merged_into=d.id) np
  cross join (select public.invoice_setting('mode') m) s
- where f.source='drive' and f.intake_status='posted' and s.m->>'rename' = 'true'
-  and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz
+ where f.source='drive' and f.intake_status='posted'
+  and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)
+   -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.
+   or f.rename_key like 'exc:%')
   and f.rename_key is distinct from (d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end)
-  and not exists(select 1 from public.invoice_docs d2 where d2.file_id=f.id and d2.sha256=f.current_sha256 and d2.doc_index>0);
+  and not exists(select 1 from public.invoice_docs d2 where d2.file_id=f.id and d2.sha256=f.current_sha256 and d2.doc_index>0)
+ union all
+ -- Codex 2026-12-09 (#270): an original of several documents still named 要確認_… waits until its name as it was put in Drive is back
+ -- (invoice_exc_name_waiting 'restore'). It has no document here, so invoice_rename_due (which needs one) never gives it a posted name.
+ select f.id, null::uuid, 'orig:' || f.id::text
+ from public.invoice_files f
+ where f.source='drive' and f.intake_status='posted' and f.rename_key like 'exc:%'
+  and exists(select 1 from public.invoice_docs d2 where d2.file_id=f.id and d2.sha256=f.current_sha256 and d2.doc_index>0);
 $$;
 
 -- Originals to rename now (from invoice_rename_waiting_all), with what the name is made of. The worker takes them on every
@@ -4529,6 +4559,110 @@ do $$ declare f text; begin
  foreach f in array array['invoice_qb_merges_of(uuid[])','invoice_qb_merges()','invoice_qb_ready(uuid)','invoice_qb_doc_states(jsonb)','invoice_qb_retry(jsonb)','invoice_qb_unsent(jsonb)',
    'invoice_qb_enqueue(jsonb)','invoice_qb_candidates(jsonb)','invoice_qb_send_context(jsonb)','invoice_qb_content_changed(jsonb)','invoice_qb_manual(jsonb)',
    'invoice_reconcile(jsonb)'] loop
+  execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  execute format('grant execute on function public.%s to service_role', f);
+ end loop;
+end $$;
+
+-- ---------------------------------------------------------------- Invoice・レシートの 2 つの経路 段階 1 (UI案114, Moto 2026-12-08)
+-- supabase/migrations/20261228090000_invoice_complete_known.sql: mode.complete_known and mode.exc_name (both off until turned on).
+-- The reasons that do not hold an automatic posting: those for reference (products, unit prices: info in invoice_post) and, with
+-- mode.complete_known (Moto 2026-12-08・UI案114 1), a vendor still in its 「確認」 mode and a ship-to that does not match the store's
+-- names (the store is the one whose folder the original was put in). invoice/rules.mjs INFO_REASONS and COMPLETE_KNOWN_REASONS are the
+-- same two lists (tests/invoice-complete-known keeps them equal).
+create function public.invoice_auto_codes(p_known boolean) returns text[]
+language sql immutable security invoker set search_path=public,pg_temp as $$
+ select array['unmapped','map_ambiguous','map_unverified','unit_mismatch','unit_unverified','spec_changed','no_price_ref','price_jump',
+  'mode_review_item','catch_weight','line_math','zero_price','negative_line','line_qty_price_missing','discount_allocation','mixed_tax']
+  || case when p_known then array['mode_review_vendor','ship_to_unrecognized'] else array[]::text[] end;
+$$;
+
+-- Moto 2026-12-08 (UI案114 1): with mode.complete_known, invoices already waiting for a person whose store, vendor, date and total are
+-- known are completed by the worker too, a few at a time, oldest first (invoice_post checks everything again). One a person corrected
+-- (overrides), whose store a person chose, with pages put together by a person, or of a closed month waits for a person as before.
+-- p.stores: the stores the run reads (the pilot), as invoice_files_due.
+create function public.invoice_auto_due(p jsonb) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select coalesce(jsonb_agg(jsonb_build_object('doc_id', x.id, 'version', x.version, 'file_id', x.file_id) order by x.created_at, x.doc_index), '[]') from (
+  select d.id, d.version, d.file_id, d.created_at, d.doc_index
+  from public.invoice_docs d
+  cross join (select public.invoice_setting('mode') m, public.invoice_setting('rules')->>'closed_through' closed) s
+  where s.m->>'intake' = 'true' and s.m->>'auto_post' = 'true' and s.m->>'complete_known' = 'true'
+   and nullif(s.m->>'start_at', '')::timestamptz <= now()
+   and (jsonb_typeof(p->'stores') is distinct from 'array' or d.store_id in (select jsonb_array_elements_text(case when jsonb_typeof(p->'stores')='array' then p->'stores' else '[]'::jsonb end)))
+   and d.status='review' and d.doc_type='invoice' and d.posting_kind='purchase' and d.overrides = '{}'::jsonb
+   and d.effective_date is not null and d.vendor_key is not null and d.total_cents is not null
+   and (s.closed is null or to_char(coalesce(d.invoice_date, d.effective_date), 'YYYY-MM') > s.closed)
+   and exists(select 1 from public.invoice_stores st where st.store_id=d.store_id and st.auto_post and st.active)
+   and exists(select 1 from public.invoice_vendor_rules v where v.vendor_key=d.vendor_key)
+   and not exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(public.invoice_auto_codes(true))))
+   and not exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(public.invoice_auto_codes(true))))
+   and not exists(select 1 from public.invoice_files f where f.id=d.file_id and f.store_assigned_by is not null)
+   and not exists(select 1 from public.invoice_docs x where x.merged_into=d.id)
+   -- Codex 2026-12-09 (#270): only the document of the original as it is now (not one replaced, waiting to be read again or being read).
+   and exists(select 1 from public.invoice_files f where f.id=d.file_id and f.intake_status='review' and f.current_sha256=d.sha256)
+  order by d.created_at, d.doc_index limit least(greatest(coalesce((p->>'limit')::int, 10), 1), 50)) x;
+$$;
+
+-- Moto 2026-12-08 (UI案114 1)「不明の場合は何が不明かわかるファイル名」: with mode.exc_name, an original that something holds (held: a
+-- reason other than those for reference and, with complete_known, the two it lets pass) is named 要確認_<what>_<date>_<vendor>_<number>.ext
+-- in Drive (invoice/naming.mjs exceptionName); not one before the start. target_key 'exc:'… changes when a reading or a correction changes
+-- its documents (their versions), so the name follows. Once posted, the posted name replaces it (invoice_rename_waiting_all). 'restore':
+-- an original with such a name that nothing holds any more without being posted (rejected, set aside as a duplicate, corrected and waiting
+-- for that person, or the switch was turned off): its name as it was put in Drive comes back.
+create function public.invoice_exc_name_waiting() returns table(file_id uuid, kind text, target_key text, reasons jsonb,
+  invoice_date date, vendor_name text, invoice_no text)
+language sql stable security invoker set search_path=public,pg_temp as $$
+ with s as (select public.invoice_setting('mode') m),
+ c as (
+  select f.id, f.rename_key, f.intake_status, f.current_sha256, coalesce(s.m->>'exc_name' = 'true', false) exc_on,
+   exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.status in ('posted','merged')) settled,
+   -- Codex 2026-12-09 (#270): one name cannot describe several documents (as the posted name): such an original is never named
+   -- 要確認_…, and one named so before gets its name as it was put in Drive back, also once posted (before it goes to QuickBooks).
+   exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.doc_index>0) multi,
+   exists(select 1 from public.invoice_docs d, jsonb_array_elements(d.reasons) r where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review'
+    and not (r->>'code' = any(public.invoice_auto_codes(coalesce((s.m->>'complete_known')::boolean, false))))) held,
+   exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review'
+    and d.reasons @> '[{"code":"intake_not_started"}]'::jsonb) before_start
+  from public.invoice_files f cross join s
+  where f.source='drive' and ((f.intake_status in ('review','duplicate') and (s.m->>'exc_name' = 'true' or f.rename_key like 'exc:%'))
+   or (f.intake_status='posted' and f.rename_key like 'exc:%')))
+ select c.id, 'exc'::text, x.k, x.reasons, d0.invoice_date, d0.vendor_name, d0.invoice_no
+ from c
+ cross join lateral (select 'exc:' || md5(string_agg(d.id::text || ':' || d.version, ',' order by d.doc_index)) k,
+   coalesce((select jsonb_agg(distinct r->'code') from public.invoice_docs dd, jsonb_array_elements(dd.reasons) r
+     where dd.file_id=c.id and dd.sha256=c.current_sha256 and dd.status='review'), '[]'::jsonb) reasons
+   from public.invoice_docs d where d.file_id=c.id and d.sha256=c.current_sha256 and d.status='review') x
+ cross join lateral (select coalesce(d.invoice_date, d.effective_date) invoice_date, coalesce(d.vendor_name, d.vendor_raw) vendor_name, nullif(d.invoice_no, '') invoice_no
+   from public.invoice_docs d where d.file_id=c.id and d.sha256=c.current_sha256 and d.status='review' order by d.doc_index limit 1) d0
+ where c.exc_on and c.intake_status='review' and not c.settled and not c.multi and c.held and not c.before_start and c.rename_key is distinct from x.k
+ union all
+ select c.id, 'restore'::text, 'orig:' || c.id::text, null::jsonb, null::date, null::text, null::text
+ from c
+ where c.rename_key like 'exc:%' and (not c.settled or c.multi)
+  and not (c.exc_on and c.intake_status='review' and not c.multi and c.held and not c.before_start);
+$$;
+
+-- The originals to name now (as invoice_rename_due): a failed one is tried again later, at most 8 times; p.file_id: that one, now.
+create function public.invoice_exc_name_due(p jsonb) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (
+  select f.id file_id, f.drive_file_id, f.store_id, f.original_name, f.current_name, w.kind, w.target_key, w.reasons,
+   w.invoice_date, w.vendor_name, w.invoice_no,
+   (select coalesce(jsonb_agg(fo.id), '[]') from public.invoice_folders fo where fo.store_id=f.store_id) store_folder_ids,
+   -- A file a person assigned to another store may still sit in a store's 00_Upload; it may be renamed there.
+   case when f.store_assigned_by is not null then (select coalesce(jsonb_agg(s2.upload_folder_id), '[]') from public.invoice_stores s2 where s2.upload_folder_id is not null)
+        else '[]'::jsonb end upload_folder_ids
+  from public.invoice_exc_name_waiting() w
+  join public.invoice_files f on f.id=w.file_id
+  where f.drive_state='ok'
+   and (case when nullif(p->>'file_id', '') is not null then f.id=(p->>'file_id')::uuid
+        else (f.rename_state<>'error' or (f.rename_next_at <= now() and f.rename_attempts < 8)) end)
+  order by f.updated_at limit least(greatest(coalesce((p->>'limit')::int, 10), 1), 50)) x;
+$$;
+
+do $$ declare f text; begin
+ foreach f in array array['invoice_auto_codes(boolean)','invoice_auto_due(jsonb)','invoice_exc_name_waiting()','invoice_exc_name_due(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

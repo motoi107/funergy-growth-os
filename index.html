@@ -52963,7 +52963,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1260';
+const APP_VERSION = '1261';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -62358,6 +62358,9 @@ function invInSettings(){
     + '<div class="card" style="padding:10px 12px"><div class="card-title"><i class="ti ti-player-play"></i>'+t('運用（GM・CEO）','Operation (GM, CEO)')+'</div>'
     + tog('mode','intake',M.intake,t('新しい invoice を取り込む','Read new invoices'),!admin)
     + tog('mode','auto_post',M.auto_post,t('確認の要らない invoice は自動で反映する','Post invoices that need no check automatically')+' <span style="color:var(--muted);font-size:11px">'+t('（条件は下の「自動反映の条件」）','(conditions below)')+'</span>',!admin)
+    /* v1261（Moto さん 12/8・UI案114 の 1）：店・業者・日付・合計が分かれば完了。業者の「確認」と宛先の住所の不一致では止めない */
+    + tog('mode','complete_known',M.complete_known,t('店舗・業者・日付・合計が分かれば完了する（業者の「確認」・宛先の住所の不一致では止めない）','Complete when the store, vendor, date and total are known (a vendor in review mode or a ship-to mismatch does not hold it)'),!admin)
+    + '<div class="ivx-note" style="margin:-2px 0 4px 26px">'+t('上の「自動で反映する」が ON のときに働きます。合計が合わない・明細の金額が読めない・重複の疑い・締めた月・店舗を人が選んだ・業者が分からないものは、今までどおり要確認です。ON にすると、今の要確認のうち当てはまるものも 5 分ごとに少しずつ反映します（人が直したものは直した人が反映）。','Works while automatic posting is on. Totals that do not add up, unreadable line amounts, possible duplicates, closed months, stores chosen by a person and unknown vendors still wait for a check. When turned on, invoices already waiting that meet it are posted a few at a time every 5 minutes (one a person corrected is posted by that person).')+'</div>'
     + tog('mode','organize',M.organize,t('00_Upload の原本を月ごとのフォルダに整理する（年 / 月 / 未照合）','File originals in 00_Upload by month (year / month / unreconciled)'),!admin)
     /* v1081（Moto 10/14・UI案50 1A・3A・4A）：照合したら「照合済み / 年-月」へ。決めるまでは上と同じ（前は上のスイッチで照合済みも整理していた） */
     + tog('mode','organize_reconciled',(M.organize_reconciled===undefined || M.organize_reconciled===null) ? !!M.organize : !!M.organize_reconciled,
@@ -62367,6 +62370,10 @@ function invInSettings(){
     + '<div class="ivx-note" style="margin:-2px 0 4px 26px">'+t('例：','e.g. ')+'<span style="font-family:ui-monospace,monospace">2026-10-07_Marujuu-Produce_12345.pdf</span>'
       + t('（日付_業者名_invoice番号）。ON にした時より後に反映したものから。QuickBooks へは名前を変えたあとで送ります。ChatGPT 側の切り替えと同じ時に ON にしてください。',' (date_vendor_invoice no.). From invoices posted after it is turned on. Originals go to QuickBooks after the rename. Turn it on together with the ChatGPT-side switch.')
       + (M.rename && M.rename_since ? '<br>'+t('ON にした時：','Turned on: ')+e(invInHstLocal(M.rename_since).replace('T',' '))+t('（ハワイ）',' (Hawaii)') : '')+'</div>'
+    /* v1261（Moto さん 12/8・UI案114 の 1「不明の場合は何が不明かわかるファイル名」） */
+    + tog('mode','exc_name',M.exc_name,t('要確認の原本の名前に、分からないこと・確かめることを入れる','Name originals that wait for a check after what is not known'),!admin)
+    + '<div class="ivx-note" style="margin:-2px 0 4px 26px">'+t('例：','e.g. ')+'<span style="font-family:ui-monospace,monospace">要確認_合計不一致_2026-12-05_Marujuu-Produce_12345.pdf</span>'
+      + t('（要確認_何が_日付_業者名_番号。分からない所は「不明」）。反映すると上の名前に変わり、そのあとで QuickBooks へ送ります。要確認の名前のまま送ることはありません。取消・重複にしたもの、OFF にしたときは元の名前に戻します。',' (要確認_what_date_vendor_number; what is not known is 不明). When posted it gets the name above, and only then goes to QuickBooks: it is never sent with this name. Rejected or duplicate originals, and all of them when this is turned off, get their own name back.')+'</div>'
     + tog('mode','mirror',M.mirror,t('アプリの Food Cost・仕入明細に反映する','Reflect in Food Cost and purchase details')+' <span style="color:var(--muted);font-size:11px">'+t('（開始日に ON）','(turn on at the start date)')+'</span>',!admin)
     + '<div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:12px;margin-top:6px">'
     + '<span style="color:var(--muted)">'+t('開始日時（ハワイ）','Start (Hawaii time)')+'</span><div style="display:flex;gap:4px"><input class="form-input ivx-in" type="datetime-local" id="ivs-start" value="'+e(invInHstLocal(M.start_at))+'"'+(admin?'':' disabled')+'>'
@@ -62392,10 +62399,12 @@ function invInSettings(){
     + (admin && autoSt.length < actSt.length ? '<button class="btn btn-secondary btn-sm" onclick="invInStoreAutoAll()">'+t('取込中の店舗をすべて「自動」にする','Set all reading stores to auto')+'</button>' : '')
     + '<span style="color:var(--muted)">'+t('（店舗ごとに止めるときは下の表の「編集」）','(to stop one store, use Edit below)')+'</span></div>'
     + '<ol style="margin:0;padding-left:20px;font-size:12px;line-height:1.85">'
-    + '<li>'+t('<b>業者</b>がマスターと一致し、その業者を「自動」にしてある（食材／食材以外も決めてある）','<b>Vendor</b> matches the master and is set to auto (food/non-food set)')+'</li>'
+    + '<li>'+(M.complete_known ? t('<b>業者</b>がマスターと一致している（食材／食材以外も決めてある）。業者の「自動」「確認」は問わない','<b>Vendor</b> matches the master (food/non-food set); the vendor’s auto/review setting does not matter')
+        : t('<b>業者</b>がマスターと一致し、その業者を「自動」にしてある（食材／食材以外も決めてある）','<b>Vendor</b> matches the master and is set to auto (food/non-food set)'))+'</li>'
     + '<li>'+t('<b>invoice番号</b>が読めて、同じ invoice が先に入っていない（アプリ登録済みの疑いもない）','<b>Invoice number</b> is read and the invoice is not already registered (nor possibly in the app)')+'</li>'
     + '<li>'+t('<b>金額</b>：合計と明細の金額が読めて、明細＋税＋送料−値引き と合う','<b>Amount</b>: the total and line amounts are read, and lines + tax + shipping − discount equal the total')+'</li>'
-    + '<li>'+t('<b>店舗</b>：提出した店舗の 00_Upload。宛先が印字されていれば一致','<b>Store</b>: submitted in that store’s 00_Upload; a printed ship-to matches')+'</li>'
+    + '<li>'+(M.complete_known ? t('<b>店舗</b>：提出した店舗の 00_Upload（宛先の住所が登録と一致しなくても止めない。別の店舗の宛先なら要確認）','<b>Store</b>: submitted in that store’s 00_Upload (a ship-to that matches no store does not hold it; another store’s does)')
+        : t('<b>店舗</b>：提出した店舗の 00_Upload。宛先が印字されていれば一致','<b>Store</b>: submitted in that store’s 00_Upload; a printed ship-to matches'))+'</li>'
     + '<li>'+t('日付が読める・締めた月でない・USD・invoice（Statement・Credit memo・レシートは確認へ）・開始日時より後・店舗も「自動」','Date read, month not closed, USD, an invoice (statements, credit memos and receipts go to review), after the start time, store set to auto')+'</li></ol>'
     + '<div class="ivx-note">'+t('商品の対応・単価の変化・新商品は<b>条件にしない</b>（明細に参考として残し、確認済みの対応だけを食材の単価の記録に使う）。1 つでも当てはまらなければ「要確認」へ。サーバーでも同じ条件を確かめます。','Product mapping, price changes and new items are <b>not conditions</b> (they stay in the lines for reference; only verified mappings feed ingredient prices). Anything else goes to review. The server checks the same conditions.')+'</div></div>';
   /* ---- 店舗と Drive のフォルダ ---- */
@@ -62524,6 +62533,13 @@ function invInSetting(key, sub, on){
       + '<div style="font-size:12px;line-height:1.75">'+t('このあと反映した invoice は、Google Drive の原本のファイル名を「日付_業者名_invoice番号」に変えます（例：2026-10-07_Marujuu-Produce_12345.pdf）。原本の中身と置き場所は変えません。ON にする前に反映したものは今の名前のままです。','Invoices posted from now on get their Drive original renamed date_vendor_invoice no. (e.g. 2026-10-07_Marujuu-Produce_12345.pdf). The content and folder stay the same. Invoices posted before keep their names.')
       + '<br>'+t('QuickBooks へは名前を変えたあとで送ります。ChatGPT 側の転送を「台帳を見て送る」に切り替えたのと同じ時に ON にしてください（今の転送が Drive から直接拾っていると、名前の変わったファイルをもう一度送るおそれがあります）。','Originals go to QuickBooks after the rename. Turn this on together with switching the ChatGPT-side forwarder to the ledger (a forwarder that still picks files from Drive could send a renamed file again).')+'</div>'
       + '<div class="btn-row"><button class="btn btn-secondary" onclick="closeModalDirect();invInRerender()">'+t('キャンセル','Cancel')+'</button><button class="btn btn-primary" onclick="closeModalDirect();invInSaveSetting(\'mode\',{rename:true})">'+t('ON にする','Turn on')+'</button></div>');
+    return;
+  }
+  /* v1261（UI案114 の 1）：ON にすると、今の要確認のうち当てはまるものも反映される。先に何が変わるかを確かめる */
+  if (key==='mode' && sub==='complete_known' && on) {
+    openModal('<div class="modal-title">'+t('分かれば完了を ON にする','Turn on: complete when known')+' <button class="modal-close" onclick="closeModalDirect();invInRerender()">×</button></div>'
+      + '<div style="font-size:12px;line-height:1.75">'+t('店舗・業者・日付・合計が分かる invoice は、業者が「確認」のままでも、宛先の住所が登録と一致しなくても、自動で反映します（「自動で反映する」が ON のとき）。今の要確認のうち当てはまるものも、5 分ごとに少しずつ反映し、名前を変えて QuickBooks へ送ります。人が直したもの・合計が合わないもの・重複の疑い・締めた月などは今までどおり要確認です。OFF にすれば止まります（反映したものは戻りません）。','Invoices whose store, vendor, date and total are known are posted automatically even if the vendor is in review mode or the ship-to does not match (while automatic posting is on). Invoices already waiting that meet it are also posted a few at a time every 5 minutes, renamed and sent to QuickBooks. Corrected ones, totals that do not add up, possible duplicates and closed months still wait. Turning it off stops it (posted invoices stay posted).')+'</div>'
+      + '<div class="btn-row"><button class="btn btn-secondary" onclick="closeModalDirect();invInRerender()">'+t('キャンセル','Cancel')+'</button><button class="btn btn-primary" onclick="closeModalDirect();invInSaveSetting(\'mode\',{complete_known:true})">'+t('ON にする','Turn on')+'</button></div>');
     return;
   }
   if (key==='mode' && sub==='auto_post' && on) {

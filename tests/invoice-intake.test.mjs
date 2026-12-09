@@ -1150,7 +1150,7 @@ test('deploy checks and the guarded rollback', async () => {
   assert.deepEqual({ ...post, tables: Number(post.tables), functions: Number(post.functions), browser_can_read: Number(post.browser_can_read), browser_can_run: Number(post.browser_can_run) },
     { tables: 25, functions: new Set(created).size, worker_enabled: 'false', intake_on: 'false', auto_post_on: 'false', app_copy_on: 'false', qb_on: 'false', qb_external_on: 'false',
       rename_on: 'false', rls_on: true, browser_can_read: 0, browser_can_run: 0, review_fixes: true, accounting_checks: true, store_folder_intake: true,
-      office_crew_accounting: true, rename_after_post: true, purchase_summary: true, reconciled_folder: true, multi_file: true, vendor_merge: true, vendor_register: true, item_link: true, qb_gmail: true, purchase_posted: true, price_compare: true, qb_reconcile: true });
+      office_crew_accounting: true, rename_after_post: true, purchase_summary: true, reconciled_folder: true, multi_file: true, vendor_merge: true, vendor_register: true, item_link: true, qb_gmail: true, purchase_posted: true, price_compare: true, qb_reconcile: true, complete_known: true });
   assert.ok(!/key/.test(Object.keys(post).join()) && !JSON.stringify(post).match(/[0-9a-f]{32}/), 'the postcheck shows no key');
   await assert.rejects(pg.exec(SQL), /already exists/, 'running the migration twice stops at the first statement');
   // the rollback names exactly the objects the migration creates
@@ -2927,4 +2927,265 @@ test('Drive scan falls back only when its own comparison RPC is missing', async 
       } finally { await E.pg.close(); }
     });
   }
+});
+
+// Invoice・レシートの 2 つの経路 段階 1（UI案114・Moto さんの答え 2026-12-08 の 1）on synthetic data:
+//  mode.complete_known: store, vendor, date and total known → completed without a person (the vendor's 「確認」 mode and a ship-to that
+//  does not match no longer hold it; everything else still does). mode.exc_name: an original that waits is named 要確認_<what>_… so that
+//  what is not known shows in Drive; posted, it gets its usual name before it goes to QuickBooks (also with renaming off).
+test('UI案114 1: complete with what is known; an original that waits says what is not known in its name', async (t) => {
+  const E = await setup();
+  const mode = async v => E.pg.exec(`reset role; update invoice_settings set value=value||'${JSON.stringify(v)}'::jsonb where key='mode'; set role service_role`);
+  const name = id => E.drive.items.get(id).name;
+  const outbox = async id => E.q(`select o.state from invoice_qb_outbox o join invoice_files f on f.id=o.file_id where f.drive_file_id=$1`, [id]);
+  const B = (no, date, opts = {}) => doc(no, date, [['B-100', 'RICE 50LB', '1', '30.00', '30.00', 'BG']], { vendor: 'VendorB', ...opts });
+  try {
+    await t.test('both switches are off until a person turns them on: a vendor in review mode waits, the original keeps its name', async () => {
+      E.fixtures.set('CK-B1', { readable: true, documents: [B('2001', '2026-10-06')] });
+      E.fixtures.set('CK-B2', { readable: true, documents: [B('2003', '2026-10-06')] });
+      const b1 = E.drive.file('scan b1.pdf', pdf('CK-B1'), 'U6'), b2 = E.drive.file('scan b2.pdf', pdf('CK-B2'), 'U6');
+      await E.worker();
+      const [d] = await docsOf(E, b1);
+      assert.equal(d.status, 'review'); assert.ok(codes(d).includes('mode_review_vendor'), JSON.stringify(d.reasons));
+      assert.equal(name(b1), 'scan b1.pdf'); assert.equal(name(b2), 'scan b2.pdf');
+      assert.deepEqual(await outbox(b1), []);
+      // A person corrects one of them (it then waits for that person, also after complete_known is turned on).
+      const [d2] = await docsOf(E, b2);
+      const r = await E.api('tok-office', { action: 'edit', doc_id: d2.id, version: d2.version, reason: '番号を原本どおりに', header: { invoice_no: '2003A' } });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+    });
+
+    await t.test('exc_name: the waiting original is named 要確認_<what>_<date>_<vendor>_<number>; nothing goes to QuickBooks', async () => {
+      await mode({ exc_name: true });
+      await E.worker();
+      const b1 = [...E.drive.items.values()].find(f => f.bytes && f.bytes.toString().includes('CK-B1')).id;
+      assert.equal(name(b1), '要確認_業者確認_2026-10-06_VendorB_2001.pdf');
+      assert.equal(name([...E.drive.items.values()].find(f => f.bytes && f.bytes.toString().includes('CK-B2')).id), '要確認_業者確認_2026-10-06_VendorB_2003A.pdf');
+      assert.deepEqual(await outbox(b1), []);
+      const [f] = await E.q(`select rename_key, current_name from invoice_files where drive_file_id=$1`, [b1]);
+      assert.match(f.rename_key, /^exc:/); assert.equal(f.current_name, name(b1));
+      // Run again: nothing renamed twice.
+      const n = E.drive.log.filter(x => x[0] === 'update').length;
+      await E.worker();
+      assert.equal(E.drive.log.filter(x => x[0] === 'update').length, n);
+    });
+
+    await t.test('complete_known: the waiting invoice is completed by the worker, named as posted, then sent; a corrected one waits', async () => {
+      await mode({ complete_known: true });
+      await E.worker(); await E.worker();
+      const id = tag => [...E.drive.items.values()].find(f => f.bytes && f.bytes.toString().includes(tag)).id;
+      const [d] = await docsOf(E, id('CK-B1'));
+      assert.equal(d.status, 'posted'); assert.equal(d.posted_mode, 'auto'); assert.equal(d.posted_by, 'auto');
+      assert.equal(name(id('CK-B1')), '2026-10-06_VendorB_2001.pdf');
+      assert.deepEqual((await outbox(id('CK-B1'))).map(o => o.state), ['sent']);
+      assert.ok(E.sent.some(m => m.attachment.name === '2026-10-06_VendorB_2001.pdf'));
+      assert.ok(!E.sent.some(m => m.attachment.name.startsWith('要確認')), 'an exception name never goes to QuickBooks');
+      const [d2] = await docsOf(E, id('CK-B2'));
+      assert.equal(d2.status, 'review', 'a person corrected it: that person posts it');
+      // Nothing holds it any more but the person who corrected it: no 要確認 name (what it said is no longer so).
+      assert.equal(name(id('CK-B2')), 'scan b2.pdf');
+      // Read with complete_known on: a ship-to the store's names do not match does not hold it (the store is the folder's).
+      E.fixtures.set('CK-S1', { readable: true, documents: [doc('2101', '2026-10-06', [['06263', 'SHIRO MISO 12/500G', '1', '60.00', '60.00', 'CS', '12/500G']], { ship: 'Somewhere Else, 9 Other Road' })] });
+      const s1 = E.drive.file('s1.pdf', pdf('CK-S1'), 'U6');
+      await E.worker();
+      const [ds] = await docsOf(E, s1);
+      assert.ok(codes(ds).includes('ship_to_unrecognized'), JSON.stringify(ds.reasons));
+      assert.equal(ds.status, 'posted'); assert.equal(ds.posted_mode, 'auto'); assert.equal(name(s1), '2026-10-06_VendorA_2101.pdf');
+    });
+
+    await t.test('what still holds an invoice holds it, named after what is wrong; a person posts it and it gets its usual name', async () => {
+      E.fixtures.set('CK-T1', { readable: true, documents: [doc('3001', '2026-10-07', [['06263', 'SHIRO MISO 12/500G', '1', '60.00', '60.00', 'CS', '12/500G']], { total: '65.00' })] });
+      E.fixtures.set('CK-C1', { readable: true, documents: [B('2002', '2026-08-20')] });   // a closed month (rules.closed_through 2026-08)
+      const t1 = E.drive.file('t1.pdf', pdf('CK-T1'), 'U6'), c1 = E.drive.file('c1.pdf', pdf('CK-C1'), 'U6');
+      await E.worker(); await E.worker();
+      const [dt] = await docsOf(E, t1), [dc] = await docsOf(E, c1);
+      assert.equal(dt.status, 'review'); assert.equal(dc.status, 'review');
+      assert.equal(name(t1), '要確認_合計不一致_2026-10-07_VendorA_3001.pdf');
+      assert.equal(name(c1), '要確認_締め済み月_2026-08-20_VendorB_2002.pdf', 'complete_known does not name what it lets pass');
+      assert.deepEqual(await outbox(t1), []); assert.deepEqual(await outbox(c1), []);
+      // Renaming after posting is off: the exception name is replaced all the same, at the posting (Codex 2026-12-09 #270), before it is queued.
+      await mode({ rename: false });
+      const r = await E.api('tok-office', { action: 'post', doc_id: dt.id, version: dt.version, reason: '原本の合計を確認', ack: ['total_mismatch'] });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual(r.body.rename, { ok: true, name: '2026-10-07_VendorA_3001.pdf' });
+      assert.equal(name(t1), '2026-10-07_VendorA_3001.pdf');
+      await E.worker();
+      assert.deepEqual((await outbox(t1)).map(o => o.state), ['sent']);
+      assert.ok(!E.sent.some(m => m.attachment.name.startsWith('要確認')));
+      await mode({ rename: true });
+    });
+
+    await t.test('unknown vendor and date: 不明 in their places; rejected → its own name back; reopened → named again; switch off → own name', async () => {
+      E.fixtures.set('CK-U1', { readable: true, documents: [doc('4001', null, [['X-1', 'SOMETHING', '1', '12.00', '12.00', 'EA']], { vendor: 'Mystery Foods LLC' })] });
+      const u1 = E.drive.file('mystery.pdf', pdf('CK-U1'), 'U6');
+      await E.worker();
+      let [d] = await docsOf(E, u1);
+      assert.equal(d.status, 'review'); assert.ok(codes(d).includes('vendor_unknown') && codes(d).includes('date_missing'), JSON.stringify(d.reasons));
+      assert.match(name(u1), /^要確認_業者不明・日付不明(・[^_]+)?_不明_Mystery-Foods-LLC_4001\.pdf$/);
+      let r = await E.api('tok-crew', { action: 'mark', doc_id: d.id, version: d.version, mark: 'reject', reason: '請求書ではない' });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      await E.worker();
+      assert.equal(name(u1), 'mystery.pdf');
+      [d] = await docsOf(E, u1);
+      r = await E.api('tok-crew', { action: 'mark', doc_id: d.id, version: d.version, mark: 'reopen', reason: '戻す' });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      await E.worker();
+      assert.match(name(u1), /^要確認_業者不明・日付不明/);
+      await mode({ exc_name: false });
+      await E.worker();
+      assert.equal(name(u1), 'mystery.pdf');
+      const c1 = [...E.drive.items.values()].find(f => f.bytes && f.bytes.toString().includes('CK-C1')).id;
+      assert.equal(name(c1), 'c1.pdf');
+      // Off: nothing is named again.
+      const n = E.drive.log.filter(x => x[0] === 'update').length;
+      await E.worker();
+      assert.equal(E.drive.log.filter(x => x[0] === 'update').length, n);
+    });
+
+    await t.test('a failed rename is recorded and tried again later; the database never posts automatically with the switch off', async () => {
+      await mode({ exc_name: true });
+      E.drive.failUpdate = 1;
+      await E.worker();
+      const failed = await E.q(`select drive_file_id, rename_attempts, rename_error from invoice_files where rename_state='error'`);
+      assert.equal(failed.length, 1); assert.equal(failed[0].rename_attempts, 1); assert.match(failed[0].rename_error, /drive_update_500/);
+      const was = name(failed[0].drive_file_id);
+      assert.ok(!was.startsWith('要確認'), 'not renamed: ' + was);
+      await E.worker();
+      assert.equal(name(failed[0].drive_file_id), was, 'not tried again at once');
+      await E.q(`update invoice_files set rename_next_at=now() - interval '1 minute' where rename_state='error'`);
+      await E.worker();
+      assert.match(name(failed[0].drive_file_id), /^要確認_/);
+      const u1 = [...E.drive.items.values()].find(x => x.bytes && x.bytes.toString().includes('CK-U1')).id;
+      assert.match(name(u1), /^要確認_業者不明/);
+      // complete_known off: the vendor in review mode holds the invoice again, also when asked directly.
+      await mode({ complete_known: false });
+      E.fixtures.set('CK-B4', { readable: true, documents: [B('2004', '2026-10-08')] });
+      const b4 = E.drive.file('b4.pdf', pdf('CK-B4'), 'U6');
+      await E.worker();
+      const [d] = await docsOf(E, b4);
+      assert.equal(d.status, 'review');
+      await assert.rejects(E.db.rpc('invoice_post', { doc_id: d.id, version: d.version }), /not_eligible/);
+      assert.deepEqual(await E.db.rpc('invoice_auto_due', {}), []);
+    });
+  } finally { await E.pg.close(); }
+});
+
+// Codex 2026-12-09（#270 の再レビュー）on synthetic data:
+//  1. Only the document of the original as it is now is completed automatically: one whose original was replaced in Drive (read again
+//     with other content), waits to be read again or is being read by another run waits for a person, also when asked directly.
+//  2. With both switches off (the way to stop in deploy/invoice-receipt-flow-v1261/手順.md), an original posted while it had a 要確認 name
+//     still gets its posted name and goes to QuickBooks (at the posting, or by the worker when that rename failed).
+//  3. An original of several documents is never named 要確認 (one name cannot say what is wrong with each), and one named so earlier
+//     gets its own name back before it goes to QuickBooks.
+test('#270 (Codex 2026-12-09): the current original only; no 要確認 name after posting; an original of several documents', async (t) => {
+  const E = await setup();
+  const mode = async v => E.pg.exec(`reset role; update invoice_settings set value=value||'${JSON.stringify(v)}'::jsonb where key='mode'; set role service_role`);
+  const name = id => E.drive.items.get(id).name;
+  const outbox = async id => E.q(`select o.state from invoice_qb_outbox o join invoice_files f on f.id=o.file_id where f.drive_file_id=$1`, [id]);
+  const B = (no, date, opts = {}) => doc(no, date, [['B-100', 'RICE 50LB', '1', '30.00', '30.00', 'BG']], { vendor: 'VendorB', ...opts });
+  const MISO = ['06263', 'SHIRO MISO 12/500G', '1', '60.00', '60.00', 'CS', '12/500G'];
+  try {
+    await t.test('an original replaced in Drive: the earlier reading is not completed automatically, also when asked directly', async () => {
+      // Read while complete_known is off: VendorB (its 「確認」 mode) waits; the total adds up.
+      E.fixtures.set('R1-OLD', { readable: true, documents: [B('5001', '2026-10-05')] });
+      const id = E.drive.file('r1.pdf', pdf('R1-OLD'), 'U6');
+      await E.worker();
+      const [old] = await docsOf(E, id);
+      assert.equal(old.status, 'review'); assert.ok(codes(old).includes('mode_review_vendor'), JSON.stringify(old.reasons));
+      // Waiting to be read again, or being read by another run: not now.
+      await mode({ complete_known: true });
+      await E.q(`update invoice_files set intake_status='pending' where drive_file_id=$1`, [id]);
+      assert.deepEqual(await E.db.rpc('invoice_auto_due', {}), []);
+      await assert.rejects(E.db.rpc('invoice_post', { doc_id: old.id, version: old.version }), /not_current/);
+      await E.q(`update invoice_files set intake_status='processing', lease_owner='another-run' where drive_file_id=$1`, [id]);
+      assert.deepEqual(await E.db.rpc('invoice_auto_due', {}), []);
+      await assert.rejects(E.db.rpc('invoice_post', { doc_id: old.id, version: old.version, owner: 'this-run' }), /not_current/);
+      await assert.rejects(E.db.rpc('invoice_post', { doc_id: old.id, version: old.version }), /not_current/, 'no run named: not the one reading it');
+      await E.q(`update invoice_files set intake_status='review', lease_owner=null where drive_file_id=$1`, [id]);
+      assert.deepEqual((await E.db.rpc('invoice_auto_due', {})).map(c => c.doc_id), [old.id], 'the original as it is now: it may be completed');
+      await mode({ complete_known: false });
+      // New content (the total does not add up) replaces it in Drive and is read.
+      E.fixtures.set('R1-NEW', { readable: true, documents: [B('5001', '2026-10-05', { total: '35.00' })] });
+      E.drive.replaceContent(id, pdf('R1-NEW'));
+      await E.q(`update invoice_files set drive_checked_at=now()-interval '7 hours'`);
+      await E.worker(); await E.worker();
+      let rows = await docsOf(E, id);
+      assert.equal(rows.length, 2, JSON.stringify(rows.map(x => [x.status, x.total_cents])));
+      assert.ok(codes(rows[1]).includes('original_replaced'), JSON.stringify(rows[1].reasons));
+      // complete_known on: neither the earlier reading (it adds up) nor the new one (it does not) is posted, nor sent.
+      await mode({ complete_known: true });
+      assert.deepEqual(await E.db.rpc('invoice_auto_due', {}), []);
+      await E.worker(); await E.worker();
+      rows = await docsOf(E, id);
+      assert.ok(rows.every(x => x.status !== 'posted'), JSON.stringify(rows.map(x => [x.invoice_no, x.status, x.total_cents])));
+      assert.equal(rows[0].status, 'review');
+      await assert.rejects(E.db.rpc('invoice_post', { doc_id: rows[0].id, version: rows[0].version }), /not_current/);
+      assert.deepEqual(await outbox(id), []);
+      await mode({ complete_known: false });
+    });
+
+    await t.test('both switches off after an original was named 要確認: posted by a person, it gets its posted name and goes to QuickBooks', async () => {
+      await mode({ exc_name: true });
+      E.fixtures.set('X1', { readable: true, documents: [doc('6001', '2026-10-05', [MISO], { total: '65.00' })] });
+      E.fixtures.set('X2', { readable: true, documents: [doc('6002', '2026-10-05', [MISO], { total: '66.00' })] });
+      const x1 = E.drive.file('x1.pdf', pdf('X1'), 'U6'), x2 = E.drive.file('x2.pdf', pdf('X2'), 'U6');
+      await E.worker();
+      assert.equal(name(x1), '要確認_合計不一致_2026-10-05_VendorA_6001.pdf');
+      assert.equal(name(x2), '要確認_合計不一致_2026-10-05_VendorA_6002.pdf');
+      // Stopped as the steps say: both switches off. A person posts them: the name changes at the posting …
+      await mode({ exc_name: false, rename: false });
+      const [d1] = await docsOf(E, x1), [d2] = await docsOf(E, x2);
+      let r = await E.api('tok-office', { action: 'post', doc_id: d1.id, version: d1.version, reason: '原本の合計を確認', ack: ['total_mismatch'] });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual(r.body.rename, { ok: true, name: '2026-10-05_VendorA_6001.pdf' });
+      assert.equal(name(x1), '2026-10-05_VendorA_6001.pdf');
+      // … or, when that rename fails, by the worker with both switches off.
+      E.drive.failUpdate = 1;
+      r = await E.api('tok-office', { action: 'post', doc_id: d2.id, version: d2.version, reason: '原本の合計を確認', ack: ['total_mismatch'] });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(name(x2), '要確認_合計不一致_2026-10-05_VendorA_6002.pdf');
+      assert.deepEqual(await outbox(x2), [], 'not queued while it has the 要確認 name');
+      await E.q(`update invoice_files set rename_next_at=now() - interval '1 minute' where rename_state='error'`);
+      await E.worker(); await E.worker();
+      assert.equal(name(x2), '2026-10-05_VendorA_6002.pdf');
+      for (const x of [x1, x2]) assert.deepEqual((await outbox(x)).map(o => o.state), ['sent']);
+      assert.ok(!E.sent.some(m => m.attachment.name.startsWith('要確認')));
+      // The check SQL's 11 is 0: the rollback SQL may run.
+      assert.equal((await E.q(`select count(*)::int n from invoice_files where rename_key like 'exc:%'`))[0].n, 0);
+      assert.equal((await E.q(`select count(*)::int n from invoice_rename_waiting_all()`))[0].n, 0);
+      await mode({ rename: true });
+    });
+
+    await t.test('an original of several documents: never named 要確認; one named so before gets its own name back before QuickBooks', async () => {
+      await mode({ exc_name: true });
+      E.fixtures.set('M1', { readable: true, documents: [doc('7001', '2026-10-05', [MISO], { total: '65.00' }), B('7002', '2026-10-05')] });
+      const id = E.drive.file('two invoices.pdf', pdf('M1', 2), 'U6');
+      await E.worker(); await E.worker();
+      let rows = await docsOf(E, id);
+      assert.equal(rows.length, 2); assert.ok(rows.every(x => x.status === 'review'));
+      assert.equal(name(id), 'two invoices.pdf', 'one name cannot say what is wrong with two documents');
+      assert.deepEqual(await E.db.rpc('invoice_exc_name_due', {}), []);
+      // Named 要確認 before this was fixed: posting both does not send that name; its own name comes back first.
+      const was = '要確認_合計不一致_2026-10-05_VendorA_7001.pdf';
+      await E.q(`update invoice_files set rename_key='exc:earlier', current_name=$2 where drive_file_id=$1`, [id, was]);
+      E.drive.items.get(id).name = was;
+      await mode({ exc_name: false });
+      for (const d of rows) {
+        const r = await E.api('tok-office', { action: 'post', doc_id: d.id, version: d.version, reason: '1 枚に 2 通', ack: ['total_mismatch'] });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+      }
+      rows = await docsOf(E, id);
+      assert.ok(rows.every(x => x.status === 'posted'));
+      assert.deepEqual(await outbox(id), [], 'not queued with the 要確認 name');
+      const [f] = await E.q(`select id from invoice_files where drive_file_id=$1`, [id]);
+      assert.equal(await E.db.rpc('invoice_qb_enqueue', { file_id: f.id }).then(x => x.why), 'rename_waiting');
+      assert.deepEqual((await E.q(`select target_key from invoice_rename_waiting_all() where file_id=$1`, [f.id])).map(x => x.target_key), ['orig:' + f.id]);
+      assert.deepEqual(await E.db.rpc('invoice_rename_due', { file_id: f.id }), [], 'no posted name for several documents');
+      await E.worker(); await E.worker();
+      assert.equal(name(id), 'two invoices.pdf');
+      assert.deepEqual((await outbox(id)).map(o => o.state), ['sent']);
+      assert.ok(E.sent.some(m => m.attachment.name === 'two invoices.pdf'));
+      assert.ok(!E.sent.some(m => m.attachment.name.startsWith('要確認')));
+    });
+  } finally { await E.pg.close(); }
 });

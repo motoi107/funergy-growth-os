@@ -75,6 +75,13 @@ export const INFO_REASONS = ['unmapped', 'map_ambiguous', 'map_unverified', 'uni
   'mode_review_item', 'catch_weight', 'line_math', 'zero_price', 'negative_line', 'line_qty_price_missing', 'discount_allocation', 'mixed_tax'];
 const INFO = new Set(INFO_REASONS);
 export const blocksPosting = reasons => (reasons || []).some(r => !INFO.has(r.code));
+// Moto 2026-12-08 (UI案114 1): with mode.complete_known an invoice whose store, vendor, date and total are known is completed
+// without a person: the vendor's 「確認」 mode and a ship-to that does not match the store's names (the store is the one whose
+// folder the original was put in) no longer hold it. Everything else that holds an invoice still does. The same list is
+// invoice_auto_codes(true) in db/invoice-intake.sql; tests/invoice-complete-known keeps them equal.
+export const COMPLETE_KNOWN_REASONS = [...INFO_REASONS, 'mode_review_vendor', 'ship_to_unrecognized'];
+const COMPLETE_KNOWN = new Set(COMPLETE_KNOWN_REASONS);
+export const completesKnown = reasons => (reasons || []).every(r => COMPLETE_KNOWN.has(r.code));
 
 const norm = s => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 

@@ -53,6 +53,45 @@ export function postedName({ invoiceDate, vendor, docType = 'invoice', invoiceNo
   return base + extPart;
 }
 
+// Moto 2026-12-08 (UI案114 1)「不明の場合は何が不明かわかるファイル名」: while an original waits for a person, its name says what
+// is not known or must be checked first. Short words, most important first (store, vendor, date, amount, number, then the rest).
+// Reasons for reference (products, unit prices) and, with mode.complete_known, a vendor in review mode and a ship-to that does not
+// match never hold an invoice: they are not named. A reason not listed here is named 確認 (never left out silently).
+export const EXCEPTION_LABELS = [
+  ['store_mismatch', '店舗違い'], ['multi_store', '複数店舗'], ['ship_to_unrecognized', '宛先不明'], ['store_assigned', '店舗確認'], ['mode_review_store', '店舗確認'],
+  ['vendor_unknown', '業者不明'], ['vendor_kind_unset', '食材区分不明'], ['mode_review_vendor', '業者確認'],
+  ['date_missing', '日付不明'], ['date_unreadable', '日付不明'], ['date_disagree', '日付不一致'], ['delivery_date_invalid', '納品日不明'], ['closed_month', '締め済み月'],
+  ['total_missing', '合計不明'], ['total_mismatch', '合計不一致'], ['line_amount_missing', '明細金額不明'], ['line_value_missing', '明細金額不明'], ['no_lines', '明細なし'],
+  ['currency', '通貨不明'], ['invoice_no_missing', '番号不明'],
+  ['duplicate_certain', '重複'], ['same_number_different', '番号重複'], ['duplicate_candidate', '重複の疑い'], ['app_duplicate_candidate', '重複の疑い'], ['original_replaced', '差し替え'],
+  ['doc_type_unknown', '種類不明'], ['receipt_route', 'レシート'], ['statement', 'Statement'], ['credit_memo', 'クレジットメモ'], ['packing_list', '納品書'],
+  ['multiple_documents', '複数書類'], ['missing_pages', 'ページ不足'], ['unreadable', '読めない'], ['ai_failed', '読取失敗'], ['ai_truncated', '読取途中'],
+];
+const LABEL_OF = new Map(EXCEPTION_LABELS);
+const LABEL_RANK = new Map(EXCEPTION_LABELS.map(([c], i) => [c, i]));
+
+// The words for an original's reasons, in order and once each. ok: codes that do not hold it (they are not named).
+export function exceptionLabels(reasons, ok = []) {
+  const skip = new Set(ok), seen = new Set(), out = [];
+  const codes = [...new Set((reasons || []).map(r => (r && typeof r === 'object' ? r.code : r)).filter(c => typeof c === 'string' && c && !skip.has(c)))];
+  codes.sort((a, b) => (LABEL_RANK.has(a) ? LABEL_RANK.get(a) : 999) - (LABEL_RANK.has(b) ? LABEL_RANK.get(b) : 999));
+  for (const c of codes) { const w = LABEL_OF.get(c) || '確認'; if (!seen.has(w)) { seen.add(w); out.push(w); } }
+  return out;
+}
+
+// 要確認_<words>_<date>_<vendor>_<number>.ext: what is known as it is, what is not as 不明. Three words at most (then 他N).
+// The vendor is the master's name, else the name printed on the original; the number is the one printed.
+export function exceptionName({ labels, invoiceDate, vendor, invoiceNo, ext }) {
+  const words = (labels || []).map(w => safePart(w, 12)).filter(Boolean);
+  const extPart = '.' + String(ext || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!words.length || extPart === '.') return null;
+  const what = words.slice(0, 3).join('・') + (words.length > 3 ? '・他' + (words.length - 3) : '');
+  const v = safePart(vendor, 40), num = safeNumber(invoiceNo);
+  let base = ['要確認', what, validYmd(invoiceDate) ? invoiceDate : '不明', v || '不明', num || '不明'].join('_');
+  if (base.length + extPart.length > MAX_TOTAL) base = base.slice(0, MAX_TOTAL - extPart.length);
+  return base + extPart;
+}
+
 // Avoids a name clash in the destination folder without overwriting anything.
 export function uniqueName(name, taken) {
   const set = new Set(taken || []);

@@ -95,6 +95,8 @@ jobs:
         run: node --test --test-concurrency=1 tests/menu-trend-v1259.test.mjs tests/menu-trend-sql-v1259.test.mjs tests/order-mix-v1259.test.mjs
       - name: 棚卸しの対象月（v1260：1〜24 日は前月分・25 日から入力・GM だけの前倒し（関数 secure-state・公開の鍵で書けない SQL）・1〜19 日は下書きでも別の月を開かない・入れる一式）
         run: node --test --test-concurrency=1 tests/inventory-month-v1260.test.mjs tests/inventory-unlock-server-v1260.test.mjs tests/inventory-month-deploy-v1260.test.mjs
+      - name: Invoice・レシートの 2 つの経路 段階 1（v1261：分かれば完了＝業者の「確認」と宛先の不一致だけは止めない・ほかは今までどおり・今の要確認も少しずつ。要確認の名前＝要確認_何が_日付_業者_番号・反映したら今の名前にしてから QuickBooks の台帳へ・取消や OFF で元の名前。2 つの一覧は JS と SQL で同じ・画面のスイッチ・入れる一式と戻す SQL。本物の SQL は PGlite・偽の Drive と Gmail・合成データ）
+        run: node --test --test-concurrency=1 tests/invoice-complete-known.test.mjs tests/invoice-complete-known-deploy.test.mjs
       - name: S の等級の権限（v1243：承認のルートの S の役割・画面の表示の S の列・従業員マスターの Career Score 2026 Q4 の欄。本物の SQL は PGlite・合成データ）
         run: node --test tests/ar-s-grade-v1243.test.mjs tests/ar-s-grade-deploy-v1243.test.mjs tests/pv-s-grade-v1243.test.mjs tests/s-grade-app-v1243.test.mjs
       - name: 賞与の表の S Chef・S Office（v1244：S の行の基準額と 4 項目・同じ数字の G の行から始める・グレード履歴の数字を S の等級に・未設定の人は除いて確定・区間ごとの ①）

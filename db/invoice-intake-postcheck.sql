@@ -1,6 +1,6 @@
 -- 入ったことの確認（読むだけ。鍵は表示しません）
--- 対象はこの migration の表 25・関数 126（Driveスキャン追加後は127） の名前だけ（別の仕組みの invoice_uploads などは数えない）。
--- 期待：tables 25 / functions 126（Driveスキャン追加後は127） / 運転の項目は配備直後はすべて false / rls_on true / browser_can_read 0 / browser_can_run 0 / review_fixes true / accounting_checks true / store_folder_intake true / office_crew_accounting true / rename_after_post true / purchase_summary true / reconciled_folder true / multi_file true / vendor_merge true / vendor_register true / item_link true / qb_gmail true / purchase_posted true / price_compare true / qb_reconcile true
+-- 対象はこの migration の表 25・関数 126（Driveスキャン追加後は127・分かれば完了の追加後は131） の名前だけ（別の仕組みの invoice_uploads などは数えない）。
+-- 期待：tables 25 / functions 126（Driveスキャン追加後は127・20261228090000 の追加後は131） / 運転の項目は配備直後はすべて false / rls_on true / browser_can_read 0 / browser_can_run 0 / review_fixes true / accounting_checks true / store_folder_intake true / office_crew_accounting true / rename_after_post true / purchase_summary true / reconciled_folder true / multi_file true / vendor_merge true / vendor_register true / item_link true / qb_gmail true / purchase_posted true / price_compare true / qb_reconcile true
 -- （20261012120000 を入れる前の本番では functions 65・rename_after_post false。入れたあとは 70・true。rename_on は「反映したら名前を変える」の設定で、入れた直後は false）
 -- （20261019090000＝確認済みの仕入れ集計 を入れる前は tables 16・functions 70・purchase_summary false。入れたあとは 18・74・true）
 -- （20261020090000＝照合済みフォルダ・Packing list を入れる前は reconciled_folder false。入れたあとは true。表と関数の数は変わらない）
@@ -12,6 +12,7 @@
 -- （20261029100000＝確認済み＝人の反映か照合済み を入れる前は tables 24・purchase_posted false。入れたあとは 25・true。関数の数は変わらない）
 -- （20261103090000＝仕入れの単価を比べる を入れる前は functions 117・price_compare false。入れたあとは 120・true）
 -- （20261216090000＝照合済みを QuickBooks へ（B-3）を入れる前は functions 120・qb_reconcile false。入れたあとは 126・true。表の数は変わらない）
+-- （20261228090000＝分かれば完了と要確認の名前（UI案114 の 1）を入れる前は functions 127・complete_known false。入れたあとは 131・true。表の数は変わらない）
 with mine as (select unnest(array['invoice_settings', 'invoice_stores', 'invoice_folders', 'invoice_files', 'invoice_file_versions', 'invoice_extractions', 'invoice_vendor_rules', 'invoice_docs', 'invoice_lines', 'invoice_item_maps', 'invoice_price_history', 'invoice_events', 'invoice_qb_outbox', 'invoice_leases', 'invoice_runs', 'invoice_app_mirror', 'invoice_purchase_checks', 'invoice_purchase_published', 'invoice_vendor_merges', 'invoice_link_members', 'invoice_link_marks', 'invoice_gmail_auth', 'invoice_gmail_oauth', 'invoice_qb_alerts', 'invoice_purchase_snapshots']) as t), fn as (select unnest(array[
    'invoice_actor_role', 'invoice_app_drive_ids', 'invoice_app_records', 'invoice_backfill_register', 'invoice_config', 'invoice_drive_conn',
    'invoice_drive_credentials', 'invoice_drive_status', 'invoice_scan_unchanged', 'invoice_dup_scope', 'invoice_edit', 'invoice_event', 'invoice_extraction',
@@ -33,7 +34,8 @@ with mine as (select unnest(array['invoice_settings', 'invoice_stores', 'invoice
    'invoice_qb_row', 'invoice_qb_status', 'invoice_qb_alerts_publish', 'invoice_qb_alert_put', 'invoice_qb_alert_scan', 'invoice_qb_alert_claim',
    'invoice_qb_alert_done', 'invoice_line_route', 'invoice_qb_release', 'invoice_qb_probe_row',
    'invoice_price_cmp', 'invoice_price_compare_data', 'invoice_price_compare_publish',
-   'invoice_qb_merges_of', 'invoice_qb_merges', 'invoice_qb_ready', 'invoice_qb_doc_states', 'invoice_qb_retry', 'invoice_qb_unsent']) as f)
+   'invoice_qb_merges_of', 'invoice_qb_merges', 'invoice_qb_ready', 'invoice_qb_doc_states', 'invoice_qb_retry', 'invoice_qb_unsent',
+   'invoice_auto_codes', 'invoice_auto_due', 'invoice_exc_name_waiting', 'invoice_exc_name_due']) as f)
 select
   (select count(*) from mine where to_regclass('public.' || t) is not null) as tables,
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace join fn on fn.f = p.proname where n.nspname = 'public') as functions,
@@ -233,4 +235,9 @@ select
         else false end)
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname in ('invoice_reconcile', 'invoice_qb_enqueue', 'invoice_qb_ready', 'invoice_qb_merges_of', 'invoice_qb_merges', 'invoice_qb_doc_states',
-        'invoice_qb_retry', 'invoice_qb_unsent', 'invoice_qb_send_context', 'invoice_qb_result', 'invoice_qb_release')), false) as qb_reconcile;
+        'invoice_qb_retry', 'invoice_qb_unsent', 'invoice_qb_send_context', 'invoice_qb_result', 'invoice_qb_release')), false) as qb_reconcile,
+  -- 分かれば完了と要確認の名前（20261228090000・UI案114 の 1）: the four functions, and posting and renaming that use them
+  (to_regprocedure('public.invoice_auto_codes(boolean)') is not null and to_regprocedure('public.invoice_auto_due(jsonb)') is not null
+   and to_regprocedure('public.invoice_exc_name_waiting()') is not null and to_regprocedure('public.invoice_exc_name_due(jsonb)') is not null
+   and exists(select 1 from pg_proc p where p.oid = to_regprocedure('public.invoice_post(jsonb)') and p.prosrc like '%invoice_auto_codes(true)%')
+   and exists(select 1 from pg_proc p where p.oid = to_regprocedure('public.invoice_rename_waiting_all()') and p.prosrc like '%exc:%%')) as complete_known;
