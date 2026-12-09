@@ -96,7 +96,7 @@ const CASES = [
   ['#270: the database posts automatically a document of an earlier original', E2E, [['db/invoice-intake.sql',
     "  if fl.id is null or fl.current_sha256 is distinct from d.sha256\n", "  if fl.id is null\n"]]],
   ['#270: the database posts automatically while the original waits to be read again', E2E, [['db/invoice-intake.sql',
-    "     or not (fl.intake_status='review' or (fl.intake_status='processing' and fl.lease_owner is not null and fl.lease_owner=p->>'owner')) then\n",
+    "     or not (fl.intake_status='review' or (fl.intake_status='processing' and coalesce(fl.lease_owner=p->>'owner', false))) then\n",
     "     or false then\n"]]],
   ['#270: a document just read is not posted automatically', E2E, [['supabase/functions/invoice-intake/handler.mjs',
     "await db.rpc('invoice_post', { doc_id: st.doc_id, version: st.version, owner });", "await db.rpc('invoice_post', { doc_id: st.doc_id, version: st.version });"]]],
