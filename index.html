@@ -52963,7 +52963,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1262';
+const APP_VERSION = '1263';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -59360,8 +59360,10 @@ function invInToCheckAll(rs){
   return (rs||[]).filter(function(r){ return !!r && INVIN_INFO.indexOf(r.code)<0 && INVIN_MODE.indexOf(r.code)<0; });
 }
 function invInModeOf(rs){ var c = invInCodes(rs); return INVIN_MODE.filter(function(x){ return c.indexOf(x)>=0; }); }
-/* まとめて反映できる：要確認の invoice で、確かめることが1つも無い（確認モード・商品の参考だけ） */
-function invInBatchable(r){ return !!r && r.status==='review' && r.doc_type==='invoice' && !invInToCheck(r.reasons).length; }
+/* まとめて反映できる：要確認の invoice で、確かめることが1つも無い（確認モード・商品の参考だけ）。
+   v1263（Moto さん 12/8 18:48 HST「3 はい」）：FTM で届いた通常レシートも同じ（確かめることが無ければ、invoice と一緒にまとめて反映）。
+   人が Drive に置いたレシートは入れない（receipt_route で止まる・source でも分ける）。申告額と違う・重複の疑いは「確認すること」に出るので 1 件ずつ */
+function invInBatchable(r){ return !!r && r.status==='review' && (r.doc_type==='invoice' || (r.doc_type==='receipt' && r.source==='ftm')) && !invInToCheck(r.reasons).length; }
 function invInHint(r){
   /* v1079：宛先が別の店舗のときは、どの店舗宛てかを出す（「店舗を選ぶ」で変えられる） */
   if (r.code==='store_mismatch' || r.code==='multi_store') {
@@ -59392,7 +59394,12 @@ function invInMarkHtml(m){
   if (m==='ok') return '<span style="color:'+INVIN_COL.green+';font-weight:800" title="'+t('確かめられた','Checked')+'">✓</span>';
   return '<span style="color:'+(m==='!'?INVIN_COL.red:INVIN_COL.yel)+';font-weight:800" title="'+(m==='!'?t('合わない','Does not match'):t('読めない・決まっていない','Missing'))+'">'+m+'</span>';
 }
-function invInBatchReason(){ return invInL(INVIN_BATCH_REASON); }
+/* v1263（Codex 12/9・#273）：FTM で届いた通常レシートは番号が無くてよい（必須にしない）。番号が無ければ一覧は「対象外」、
+   「問題なし」は 3 項目、確認の履歴にも番号を入れない（確かめた項目だけを残す）。人が Drive に置いたレシートはまとめて反映に入らない */
+var INVIN_BATCH_REASON_NONO = ['経理の確認（業者・金額・店舗。番号は対象外）','Accounting check (vendor, amount, store; no number on the receipt)'];
+function invInNoNA(r){ return !!r && r.doc_type==='receipt' && r.source==='ftm' && !r.invoice_no; }
+function invInOkLabel(na){ return na ? t('3 項目とも問題なし（番号は対象外）','Three items OK (no number on the receipt)') : t('4 項目とも問題なし','Four items OK'); }
+function invInBatchReason(na){ return invInL(na ? INVIN_BATCH_REASON_NONO : INVIN_BATCH_REASON); }
 function invInErrText(code, status){
   var c = String(code||'');
   var m = /^blocked:(\w+)/.exec(c);
@@ -59690,7 +59697,7 @@ function invInOrig(id, label){
 function invInProcChip(r){
   if (r.status==='posted') return invInChip(r.posted_mode==='auto' ? t('反映済み・自動','Posted · auto') : t('反映済み・確認後','Posted · reviewed'), INVIN_COL.green)
     + (r.needs_adjustment ? '<div class="ivx-sub">'+t('締め後の調整あり','Adjustment after close')+'</div>' : '');
-  if (r.status==='review') { var rs = invInToCheck(r.reasons); return invInChip(t('要確認','Review'), INVIN_COL.yel) + '<div class="ivx-sub">'+(rs.length ? escapeHtml(invInHint(rs[0]))+(rs.length>1?' '+t('ほか','+')+(rs.length-1):'') : t('4 項目とも問題なし','Four items OK'))+'</div>'; }
+  if (r.status==='review') { var rs = invInToCheck(r.reasons); return invInChip(t('要確認','Review'), INVIN_COL.yel) + '<div class="ivx-sub">'+(rs.length ? escapeHtml(invInHint(rs[0]))+(rs.length>1?' '+t('ほか','+')+(rs.length-1):'') : invInOkLabel(invInNoNA(r)))+'</div>'; }
   if (r.status==='rejected') return invInChip(t('対象外','Excluded'), INVIN_COL.gray);
   if (r.status==='duplicate') return invInChip(t('重複','Duplicate'), INVIN_COL.gray);
   if (r.status==='superseded') return invInChip(t('訂正版に置き換え','Replaced'), INVIN_COL.gray);
@@ -60232,12 +60239,12 @@ function invInReviewTable(Q){
         /* v1089（UI案52 ③）：業者がマスターに無い行は、開かずに「業者を決める」（統合か新規登録） */
         + (vendorNew ? ' <button class="btn btn-primary btn-sm" style="padding:1px 10px;font-size:11px"'+dis+' onclick="event.stopPropagation();ivdOpenRow(\''+id+'\')">'+t('業者を決める','Decide vendor')+'</button>' : '')
         + (!grouped && edit && invInIdsIn(r.reasons, INVIN_SAME_CODES).length ? ' <button class="btn btn-secondary btn-sm" style="padding:1px 10px;font-size:11px"'+dis+' onclick="event.stopPropagation();invInSameFromRow(\''+id+'\')">'+t('同じ番号','Same number')+'</button>' : '')
-      : invInChip(t('4 項目とも問題なし','Four items OK'), INVIN_COL.green))
+      : invInChip(invInOkLabel(invInNoNA(r)), INVIN_COL.green))
       + md.map(function(c){ return ' '+invInChip(e(invInReason(c)), INVIN_COL.gray); }).join('');
     h += '<tr class="ivx-row"'+(ok ? '' : ' style="background:rgba(240,102,31,.05)"')+'>'
       + '<td onclick="event.stopPropagation()">'+(edit ? '<input type="checkbox" aria-label="'+t('反映する','Post')+'"'+(invInSelected(r) ? ' checked' : '')+(ok && !B ? '' : ' disabled')+' onchange="invInSel(\''+id+'\',this.checked)">' : '')+'</td>'
       + '<td '+open+'><b>'+e(r.vendor_name || r.vendor_raw || t('（業者不明）','(vendor unknown)'))+'</b>'+invInFtmChip(r)+m('vendor')+(Number(r.parts) ? ' '+invInPartsChip(Number(r.parts)+1) : '')+'</td>'
-      + '<td '+open+' style="font-family:ui-monospace,monospace;font-size:11.5px;white-space:nowrap">'+e(r.invoice_no || '—')+m('no')+'</td>'
+      + '<td '+open+' style="font-family:ui-monospace,monospace;font-size:11.5px;white-space:nowrap">'+(invInNoNA(r) ? '<span style="color:var(--muted);font-family:inherit">'+t('対象外','N/A')+'</span>' : e(r.invoice_no || '—')+m('no'))+'</td>'
       + '<td '+open+' style="text-align:right;font-weight:700;white-space:nowrap">'+invInMoney(r.total_cents)+m('amount')+'</td>'
       + '<td '+open+' style="white-space:nowrap">'+invInStoreHtml(r.store_id)+m('store')+'</td>'
       + '<td '+open+' style="white-space:nowrap;color:var(--muted)">'+invInDate(r.invoice_date)+(invInMark4(r, 'date')!=='ok' ? m('date') : '')+'</td>'
@@ -60291,11 +60298,12 @@ function invInReviewLoading(){ return _invIn.loaded && _invIn.loaded.review === 
 function invInBatchAsk(){
   if (_invIn.batching || _invIn.busy || !invInCanEdit() || invInReviewLoading()) return;
   var rows = invInPageRows().rows.filter(invInSelected); if (!rows.length) return;
-  _invIn.batchPlan = rows.map(function(r){ return { id:r.id, version:r.version, total_cents:r.total_cents }; });
+  _invIn.batchPlan = rows.map(function(r){ return { id:r.id, version:r.version, total_cents:r.total_cents, na:invInNoNA(r) }; });
+  var nas = rows.filter(invInNoNA).length, why = (nas < rows.length ? ['「'+escapeHtml(invInBatchReason(false))+'」'] : []).concat(nas ? ['「'+escapeHtml(invInBatchReason(true))+'」'] : []);
   var sum = rows.reduce(function(a, r){ return a + (Number(r.total_cents)||0); }, 0);
   openModal('<div class="modal-title">'+t('まとめて反映','Post together')+' <button class="modal-close" onclick="_invIn.batchPlan=null;closeModalDirect()">×</button></div>'
     + '<div style="font-size:12.5px;line-height:1.8"><b>'+rows.length+t(' 件',' invoices')+'</b>'+t('・合計 ',', total ')+'<b>'+invInMoney(sum)+'</b>'+t(' を反映します。',' will be posted.')+'<br>'
-    + '<span style="color:var(--muted);font-size:11.5px">'+t('履歴には「','The history records “')+escapeHtml(invInBatchReason())+t('」と、反映した人が残ります。','” and who posted.')+'</span></div>'
+    + '<span style="color:var(--muted);font-size:11.5px">'+t('履歴には ','The history records ')+why.join(t('・番号の無い FTM のレシートは ',' and, for FTM receipts without a number, '))+t(' と、反映した人が残ります。',' and who posted.')+'</span></div>'
     + '<div class="btn-row"><button class="btn btn-secondary" onclick="_invIn.batchPlan=null;closeModalDirect()">'+t('キャンセル','Cancel')+'</button><button class="btn btn-primary" onclick="closeModalDirect();invInBatchPost(true)"><i class="ti ti-checks"></i> '+t('反映する','Post')+'</button></div>');
 }
 /* 1 件ずつ順に送る（サーバーが 1 件ごとに版・重複・締め・4 項目の条件を確かめる）。失敗した行は要確認に残る */
@@ -60305,11 +60313,13 @@ async function invInBatchPost(fromAsk){
   var plan = fromAsk ? _invIn.batchPlan : null; _invIn.batchPlan = null;
   if (fromAsk && !plan) return;
   var rows = plan || invInPageRows().rows.filter(invInSelected); if (!rows.length) return;
-  var ok = 0, ng = [], rnNg = 0, reason = invInBatchReason();
+  var ok = 0, ng = [], rnNg = 0;
   _invIn.batching = { done:0, total:rows.length }; _invIn.busy = true; invInRerender();
   try {
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
+      /* 行ごとに確かめた項目だけ（番号の無い FTM のレシートは番号を入れない）。問いを経ない行はその場で決める */
+      var reason = invInBatchReason(r.na !== undefined ? !!r.na : invInNoNA(r));
       try { var pr = await invInAPI({ action:'post', doc_id:r.id, version:r.version, reason:reason, ack:[], adjustment_ack:false, supersedes:null }); ok++; if (pr && pr.rename && !pr.rename.ok) rnNg++; }
       catch(e) { ng.push(String(e && e.message || e)); }
       _invIn.batching.done = i + 1; invInRerender();
@@ -61415,7 +61425,7 @@ function invInDetail(mode){
       + (chk.length ? chk.map(function(r){ if (r.code==='currency' && invInHVal(d, 'currency')==='USD') return invInChip('<i class="ti ti-check"></i> '+t('通貨は USD と確かめた（反映するときに保存）','Currency confirmed as USD (saved when you post)'), INVIN_COL.green);   /* v1070 */
           if (invInSuppressed(d, r.code)) return invInChip('<i class="ti ti-check"></i> '+t('書類の種類：','Document type: ')+e(invInDocTypeLabel(invInIsPl(d) ? 'pl' : invInHVal(d, 'doc_type')))+t('（保存すると確かめ直します）',' (re-checked when saved)'), INVIN_COL.green);   /* v1079 */
           return invInChip('<i class="ti ti-'+(invInHintCol(r.code)===INVIN_COL.red?'alert-triangle':'info-circle')+'"></i> '+e(invInHint(r)), invInHintCol(r.code)); }).join('')
-          : d.status==='review' && (d.doc_type==='invoice' || d.doc_type==='receipt') ? invInChip('<i class="ti ti-circle-check"></i> '+t('4 項目とも問題なし','Four items OK'), INVIN_COL.green) : '')
+          : d.status==='review' && (d.doc_type==='invoice' || d.doc_type==='receipt') ? invInChip('<i class="ti ti-circle-check"></i> '+invInOkLabel(d.doc_type==='receipt' && !!(G && G.ftm) && !(invInHVal(d, 'invoice_no') || d.invoice_no)), INVIN_COL.green) : '')
       + md.map(function(c){ return invInChip(e(invInReason(c)), INVIN_COL.gray); }).join('') + '</div>';
   } else if ((d.reasons||[]).length) h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + d.reasons.map(function(r){
       return invInChip('<i class="ti ti-'+(INVIN_MUST_FIX.indexOf(r.code)>=0?'alert-triangle':'info-circle')+'"></i> '+e(invInReason(r.code)), INVIN_MUST_FIX.indexOf(r.code)>=0 ? INVIN_COL.red : INVIN_COL.yel); }).join('') + '</div>';
@@ -61729,7 +61739,7 @@ async function invInConfirm(){
 async function invInPost(){
   var G = _invIn.doc; if (!G) return; var d = G.doc, E = _invIn.edits || {};
   if (invInHasEdits()) return invInConfirm();
-  var reason = String(E.reason||'').trim() || invInBatchReason();
+  var reason = String(E.reason||'').trim() || invInBatchReason(d.doc_type==='receipt' && !!(G && G.ftm) && !(invInHVal(d, 'invoice_no') || d.invoice_no));
   if (invInIsPl(d)) reason += ' / ' + invInL(INVIN_PL_REASON);   /* v1079 */
   var ack = Object.keys(E.ack||{}).filter(function(k){ return E.ack[k]; });
   var res;

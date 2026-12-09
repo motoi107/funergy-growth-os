@@ -414,6 +414,12 @@ test('B-3-4 照合済みだが未転送: 理由が分かるもの（confirmed）
     const gb = X.drive.items.get(gone).bytes;
     const old = X.G.addSent(`FPQB-ID-${gone} FPQB-SHA256-${sha(gb)} | scan.pdf`, { attachments: [{ filename: 'scan.pdf', size: gb.length }] });
     await X.q(`update invoice_docs set recon_status='reconciled', recon_by=$2, recon_at=now() where file_id=$1`, [await fileOf(gone), 'someone']);
+    // Codex 2026-12-09 (#273): the reconciliations are put in the reverse order of the document IDs, so that a list in ID order (not in
+    // reconciliation order) is always noticed. Before, the times came from now() and the IDs were random: a list in ID order could pass.
+    const ids = (await X.q(`select d.id from invoice_docs d join invoice_files f on f.id=d.file_id where f.drive_file_id = any($1::text[]) and d.recon_status='reconciled' order by d.id`,
+      [[off, early, none, waits, gone]])).map(r => r.id);
+    assert.equal(ids.length, 5);
+    for (const [i, id] of ids.entries()) await X.q(`update invoice_docs set recon_at=$2 where id=$1`, [id, new Date(Date.parse('2026-10-08T00:00:00Z') + (ids.length - i) * 60000).toISOString()]);
     const sentBefore = X.qbSent().length;
     const u = await X.api('tok-crew', { action: 'qb_unsent', from: '2026-01-01' });
     assert.equal(u.status, 200, JSON.stringify(u.body));
@@ -425,6 +431,8 @@ test('B-3-4 照合済みだが未転送: 理由が分かるもの（confirmed）
     const p2 = (await X.api('tok-office', { action: 'qb_unsent', from: '2026-01-01', limit: 2 })).body;
     assert.equal(p2.rows.length, 2); assert.equal(Number(p2.count), 5); assert.equal(p2.more, true); assert.equal(p2.limit, 2);
     assert.deepEqual(p2.rows.map(r => r.drive_file_id), u.body.rows.slice(0, 2).map(r => r.drive_file_id));
+    assert.deepEqual(u.body.rows.map(r => r.doc_id), ids.slice().reverse(), 'the oldest reconciliation first, whatever the IDs');
+    assert.deepEqual(p2.rows.map(r => r.doc_id), ids.slice().reverse().slice(0, 2), 'the first page: the two oldest reconciliations');
     const sorted = u.body.rows.map(r => [r.recon_at, r.doc_id]);
     assert.deepEqual(sorted, sorted.slice().sort((a, b) => (Date.parse(a[0]) - Date.parse(b[0])) || (a[1] < b[1] ? -1 : 1)), 'oldest reconciliation first');
     for (const bad of [0, 9999, 'x']) assert.equal((await X.api('tok-office', { action: 'qb_unsent', from: '2026-01-01', limit: bad })).body.limit, 200, String(bad));
