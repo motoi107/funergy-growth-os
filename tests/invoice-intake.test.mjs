@@ -3102,6 +3102,7 @@ test('#270 (Codex 2026-12-09): the current original only; no 要確認 name afte
       await E.q(`update invoice_files set intake_status='processing', lease_owner='another-run' where drive_file_id=$1`, [id]);
       assert.deepEqual(await E.db.rpc('invoice_auto_due', {}), []);
       await assert.rejects(E.db.rpc('invoice_post', { doc_id: old.id, version: old.version, owner: 'this-run' }), /not_current/);
+      await assert.rejects(E.db.rpc('invoice_post', { doc_id: old.id, version: old.version }), /not_current/, 'no run named: not the one reading it');
       await E.q(`update invoice_files set intake_status='review', lease_owner=null where drive_file_id=$1`, [id]);
       assert.deepEqual((await E.db.rpc('invoice_auto_due', {})).map(c => c.doc_id), [old.id], 'the original as it is now: it may be completed');
       await mode({ complete_known: false });

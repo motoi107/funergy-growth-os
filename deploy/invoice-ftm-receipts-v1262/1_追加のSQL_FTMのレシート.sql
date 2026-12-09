@@ -383,7 +383,7 @@ begin
   -- meanwhile; p.owner: the run that is reading it now (a document it has just read, before the file settles).
   select * into fl from public.invoice_files where id=d.file_id for update;
   if fl.id is null or fl.current_sha256 is distinct from d.sha256
-     or not (fl.intake_status='review' or (fl.intake_status='processing' and fl.lease_owner is not null and fl.lease_owner=p->>'owner')) then
+     or not (fl.intake_status='review' or (fl.intake_status='processing' and coalesce(fl.lease_owner=p->>'owner', false))) then
    raise exception 'not_current';
   end if;
   if exists(select 1 from public.invoice_docs x join public.invoice_files xf on xf.id=x.file_id
