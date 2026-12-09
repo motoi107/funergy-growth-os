@@ -2170,7 +2170,9 @@ test('posting renames the original 日付_業者名_番号, and only then is it 
       const keep = (await E.q(`select value->'since' s from invoice_settings where key='qb'`))[0].s;
       const at = async v => {
         await E.q(`update invoice_settings set value=jsonb_set(value, '{since}', $1::jsonb) where key='qb'`, [JSON.stringify(v)]);
-        const [r] = await E.q(`select invoice_qb_since_at() t`); return r.t && new Date(r.t).toISOString();
+        // a broken value must not stop the worker (every send asks for this moment): it is read as no start moment, never an error
+        let r; try { [r] = await E.q(`select invoice_qb_since_at() t`); } catch (e) { return 'error: ' + e.message; }
+        return r.t && new Date(r.t).toISOString();
       };
       try {
         assert.equal(await at('2026-10-07'), '2026-10-07T10:00:00.000Z');

@@ -396,7 +396,8 @@ test('紐づけ: invoice_link_apply only moves the link and its reasons; a line 
   const off2 = { ...base, line_id: l2.id, unit_price: read2.unit_price, purchase_unit: read2.purchase_unit, map_id: null, ingredient_code: null,
     reasons: [...l2.reasons.filter(c => !MAP_REASONS.includes(c)), 'unmapped'] };
   // another reason than the link's changed meanwhile (a correction): that line is passed over, the others in the call are done (review P2-2)
-  let x = await E.db.rpc('invoice_link_apply', { actor: U.office, updates: [{ ...base, map_id: null, ingredient_code: null, reasons: ['unmapped'] }, off2] });
+  let x = await E.db.rpc('invoice_link_apply', { actor: U.office, updates: [{ ...base, map_id: null, ingredient_code: null, reasons: ['unmapped'] }, off2] })
+    .catch(e => assert.fail('one changed line must not fail the whole call: ' + e.message));
   assert.deepEqual([x.lines, x.skipped], [1, 1]);
   assert.deepEqual([(await linesOf(E, A['E-1'].id))[0].map_id, (await linesOf(E, A['E-2'].id))[0].map_id], [m.id, null]);
   x = await E.db.rpc('invoice_link_apply', { actor: U.office, updates: [{ ...base, reasons: [...l.reasons, 'total_mismatch'] }] });

@@ -270,14 +270,19 @@ test('only months the list names are used; closed from either side; keys like __
   bad.stores.F06.tot.E = JSON.parse('{"n":1,"c":5,"by":{"__proto__":{"n":7},"constructor":{"n":3},"toString":{"n":2}}}');
   bad.stores.F06.vendors.push(JSON.parse('{"k":"__proto__","n":"Proto Vendor","a":{"n":1,"c":1}}'));
   bad.stores.F06.cls = JSON.parse('{"__proto__":{"x":1},"food":110000}');
+  // the part not sent to QuickBooks yet (qbn, v1112) counts only the reason codes the app knows, like the tiles
+  bad.stores.F06.qbn = JSON.parse('{"n":3,"c":30,"u":0,"by":{"__proto__":{"n":7,"c":70},"constructor":{"n":3,"c":30},"qb_pending":{"n":2,"c":20}}}');
   c = app({ state: { ...P.rows, 'invoice_purchase_2026-10': bad, invoices: appInvoices() }, sales: { F06: 10000 } });
-  h = run(c, `renderPurchaseTab()`);
-  assert.equal(run(c, `({}).n === undefined && ({}).x === undefined && ({}).tot === undefined`), true, 'nothing added to every object');
-  assert.equal(run(c, `Object.getPrototypeOf(ipsMonth('2026-10').stores)`), null);
-  assert.equal(run(c, `foodCostOf('F06', '2026-10').invoice`), 1100 + 80);
+  // keys like these never stop the page (a crash is a failure of this check, not of the test)
+  const safe = (x, code) => { try { return run(x, code); } catch (e) { assert.fail('the app stops on keys like __proto__: ' + e.message); } };
+  assert.deepEqual(safe(c, `JSON.stringify(Object.keys(ipsSum([ipsMonth('2026-10').stores.F06]).qbn.by))`), '["qb_pending"]', 'only a known reason is counted for qbn');
+  h = safe(c, `renderPurchaseTab()`);
+  assert.equal(safe(c, `({}).n === undefined && ({}).x === undefined && ({}).tot === undefined`), true, 'nothing added to every object');
+  assert.equal(safe(c, `Object.getPrototypeOf(ipsMonth('2026-10').stores)`), null);
+  assert.equal(safe(c, `foodCostOf('F06', '2026-10').invoice`), 1100 + 80);
   assert.match(h, /Proto Vendor/); assert.doesNotMatch(h, /toString|native code|undefined|NaN/);
-  run(c, `ipsSetScope('F06')`);
-  h = run(c, `renderPurchaseTab()`);
+  safe(c, `ipsSetScope('F06')`);
+  h = safe(c, `renderPurchaseTab()`);
   assert.match(h, /集計保留<\/div><div class="v">\$0\.05/); assert.doesNotMatch(h, /undefined|NaN|native code/);
   // the list is read again every 10 minutes; a month only when the list names a newer version than the one on the device
   c = app({ state: { ...P.rows } });

@@ -4716,7 +4716,10 @@ create table public.invoice_ftm_receipts(
  last_error text,
  file_id uuid unique references public.invoice_files(id),
  created_at timestamptz not null default now(),
- updated_at timestamptz not null default now()
+ updated_at timestamptz not null default now(),
+ -- Codex 2026-12-09 (#272): the original's Drive ID, made before the upload, and the folder it went to (invoice_ftm_receipt_pin).
+ drive_id text unique,
+ drive_folder_id text
 );
 create index invoice_ftm_receipts_emp on public.invoice_ftm_receipts(emp_id, created_at desc);
 
@@ -4783,9 +4786,16 @@ begin
  select * into r from public.invoice_ftm_receipts where evidence_id=p->>'evidence_id' for update;
  if r.evidence_id is not null then
   if r.body_hash <> p->>'body_hash' then raise exception 'evidence_conflict'; end if;
-  if r.state = 'received' then return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id); end if;
+  if r.state = 'received' then
+   return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id, 'store_id', r.store_id,
+    'drive_file_id', (select f.drive_file_id from public.invoice_files f where f.id=r.file_id),
+    'folder_id', (select fo.id from public.invoice_folders fo join public.invoice_stores s2 on s2.store_id=r.store_id
+                  where fo.store_id=r.store_id and fo.role='ftm_receipts' and fo.parent_id=s2.root_folder_id order by fo.created_at limit 1));
+  end if;
   if r.lease_until > now() then raise exception 'busy'; end if;
-  update public.invoice_ftm_receipts set lease_token=tok, lease_until=now() + interval '3 minutes', attempts=attempts + 1, updated_at=now()
+  -- The lease is longer than an Edge Function can run (400 s on paid plans, 150 s free): a try still uploading is never overlapped
+  -- by another (PR #271 review P3-2); after it, the original either is in Drive (found by its evidence ID and used) or never came.
+  update public.invoice_ftm_receipts set lease_token=tok, lease_until=now() + interval '10 minutes', attempts=attempts + 1, updated_at=now()
   where evidence_id=r.evidence_id;
   select * into s from public.invoice_stores where store_id=r.store_id;
  else
@@ -4806,7 +4816,7 @@ begin
   insert into public.invoice_ftm_receipts(evidence_id, emp_id, emp_name, store_id, category_id, purpose, amount_cents, file_name, mime_type,
    size_bytes, sha256, body_hash, lease_token, lease_until, attempts)
   values(p->>'evidence_id', p->>'emp_id', nullif(e->>'name', ''), s.store_id, c.id, nullif(btrim(coalesce(p->>'purpose', '')), ''), v_amount,
-   left(nullif(p->>'file_name', ''), 200), p->>'mime_type', (p->>'size')::bigint, p->>'sha256', p->>'body_hash', tok, now() + interval '3 minutes', 1)
+   left(nullif(p->>'file_name', ''), 200), p->>'mime_type', (p->>'size')::bigint, p->>'sha256', p->>'body_hash', tok, now() + interval '10 minutes', 1)
   on conflict (evidence_id) do nothing;
   -- Another try of the same ID came first: it is saving the receipt now (FTM asks again a little later).
   if not found then raise exception 'busy'; end if;
@@ -4814,7 +4824,7 @@ begin
  select fo.id into v_folder from public.invoice_folders fo where fo.store_id=s.store_id and fo.role='ftm_receipts' and fo.parent_id=s.root_folder_id
  order by fo.created_at limit 1;
  return jsonb_build_object('state', 'uploading', 'lease', tok, 'store_id', s.store_id, 'root_folder_id', s.root_folder_id, 'folder_id', v_folder,
-  'resumed', r.evidence_id is not null);
+  'resumed', r.evidence_id is not null, 'drive_id', r.drive_id);
 end $$;
 
 -- The store's FTM Receipts folder, right in the store folder (found or made by ftm-expense). The intake's own checks then treat it as
@@ -4823,21 +4833,34 @@ create function public.invoice_ftm_folder(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
 declare s public.invoice_stores; v_folder text;
 begin
- -- Codex 2026-12-09 (#271): two receipts of a store sent at the same time may each find no folder and make one. The store's row is
- -- locked and the folder recorded first is the store's: every try uses the one returned (folder_id), never its own.
  select * into s from public.invoice_stores where store_id=p->>'store_id' for update;
  if s.store_id is null or s.root_folder_id is null or s.root_folder_id is distinct from p->>'parent_id' or coalesce(p->>'folder_id', '') = '' then
   raise exception 'bad_value'; end if;
+ -- Codex 2026-12-09 (#271): two receipts of a store sent at the same time may each find no folder and make one. The store's row is
+ -- locked and the folder recorded for the store is the one every try uses (folder_id in the answer), never its own. A folder found or made
+ -- again takes the place of the one remembered only when that is the one the caller found removed or moved (p.replaces, PR #271 review
+ -- P3-3); a try that replaced it first is followed by the others.
  select fo.id into v_folder from public.invoice_folders fo where fo.store_id=s.store_id and fo.role='ftm_receipts' and fo.parent_id=s.root_folder_id
  order by fo.created_at limit 1;
  if v_folder is null then
-  insert into public.invoice_folders(id, parent_id, name, store_id, role, created_by_worker)
-  values(p->>'folder_id', s.root_folder_id, coalesce(nullif(p->>'name', ''), 'FTM Receipts'), s.store_id, 'ftm_receipts', coalesce((p->>'created')::boolean, false))
-  on conflict do nothing;
-  select fo.id into v_folder from public.invoice_folders fo where fo.store_id=s.store_id and fo.role='ftm_receipts' and fo.parent_id=s.root_folder_id
-  order by fo.created_at limit 1;
+  select fo.id into v_folder from public.invoice_folders fo where fo.store_id=s.store_id and fo.role='ftm_receipts' order by fo.created_at limit 1;
+  if v_folder is not null and v_folder is distinct from nullif(p->>'replaces', '') then v_folder := null; end if;
+  if v_folder is not null then
+   update public.invoice_folders set id=p->>'folder_id', parent_id=s.root_folder_id, name=coalesce(nullif(p->>'name', ''), 'FTM Receipts'),
+    created_by_worker=coalesce((p->>'created')::boolean, false), created_at=now()
+   where store_id=s.store_id and role='ftm_receipts' and id=v_folder;
+  else
+   insert into public.invoice_folders(id, parent_id, name, store_id, role, created_by_worker)
+   values(p->>'folder_id', s.root_folder_id, coalesce(nullif(p->>'name', ''), 'FTM Receipts'), s.store_id, 'ftm_receipts', coalesce((p->>'created')::boolean, false))
+   on conflict do nothing;
+  end if;
+  v_folder := p->>'folder_id';
+ elsif v_folder = nullif(p->>'replaces', '') and v_folder <> p->>'folder_id' then
+  update public.invoice_folders set id=p->>'folder_id', parent_id=s.root_folder_id, name=coalesce(nullif(p->>'name', ''), 'FTM Receipts'),
+   created_by_worker=coalesce((p->>'created')::boolean, false), created_at=now()
+  where store_id=s.store_id and role='ftm_receipts' and id=v_folder;
+  v_folder := p->>'folder_id';
  end if;
- if v_folder is null then raise exception 'bad_value'; end if;
  return jsonb_build_object('ok', true, 'folder_id', v_folder);
 end $$;
 
@@ -4848,9 +4871,14 @@ declare r public.invoice_ftm_receipts; f public.invoice_files;
 begin
  select * into r from public.invoice_ftm_receipts where evidence_id=p->>'evidence_id' for update;
  if r.evidence_id is null then raise exception 'not_found'; end if;
- if r.state = 'received' then return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id); end if;
+ if r.state = 'received' then
+  return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id,
+   'drive_file_id', (select x.drive_file_id from public.invoice_files x where x.id=r.file_id));
+ end if;
  if r.lease_token is distinct from nullif(p->>'lease', '')::uuid then raise exception 'busy'; end if;
  if coalesce(p->>'drive_file_id', '') = '' then raise exception 'bad_value'; end if;
+ -- Only the original under the ID recorded for the receipt (Codex 2026-12-09 #272).
+ if r.drive_id is not null and r.drive_id <> p->>'drive_file_id' then raise exception 'drive_file_conflict'; end if;
  select * into f from public.invoice_files where drive_file_id=p->>'drive_file_id' for update;
  if f.id is null then
   insert into public.invoice_files(drive_file_id, store_id, source, original_name, current_name, mime_type, size_bytes,
@@ -4866,7 +4894,7 @@ begin
  update public.invoice_ftm_receipts set state='received', file_id=f.id, lease_token=null, lease_until=null, last_error=null, updated_at=now()
  where evidence_id=r.evidence_id;
  perform public.invoice_event(null, f.id, 'ftm', 'ftm_received', jsonb_build_object('evidence_id', r.evidence_id, 'emp_id', r.emp_id, 'category', r.category_id));
- return jsonb_build_object('state', 'received', 'file_id', f.id);
+ return jsonb_build_object('state', 'received', 'file_id', f.id, 'drive_file_id', f.drive_file_id);
 end $$;
 
 -- A try that could not save the original (Drive): kept for the next try of the same content, which may start at once.
@@ -4876,6 +4904,23 @@ begin
  update public.invoice_ftm_receipts set lease_token=null, lease_until=null, last_error=left(p->>'error', 200), updated_at=now()
  where evidence_id=p->>'evidence_id' and state='uploading' and lease_token is not distinct from nullif(p->>'lease', '')::uuid;
  return jsonb_build_object('ok', found);
+end $$;
+
+-- Codex 2026-12-09 (#272): the Drive ID of the receipt's original, made before it is uploaded and kept with the receipt (and the folder it
+-- went to first). Every later try uploads under that ID or finds the file under it, wherever a person moved it: never a second original.
+create function public.invoice_ftm_receipt_pin(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare r public.invoice_ftm_receipts;
+begin
+ select * into r from public.invoice_ftm_receipts where evidence_id=p->>'evidence_id' for update;
+ if r.evidence_id is null then raise exception 'not_found'; end if;
+ if r.state <> 'uploading' or r.lease_token is distinct from nullif(p->>'lease', '')::uuid then raise exception 'busy'; end if;
+ if coalesce(p->>'drive_id', '') !~ '^[A-Za-z0-9_-]{10,200}$' then raise exception 'bad_value'; end if;
+ if r.drive_id is null then
+  update public.invoice_ftm_receipts set drive_id=p->>'drive_id', drive_folder_id=nullif(p->>'folder_id', ''), updated_at=now() where evidence_id=r.evidence_id
+  returning * into r;
+ end if;
+ return jsonb_build_object('drive_id', r.drive_id, 'folder_id', r.drive_folder_id);
 end $$;
 
 -- What the intake and the review screen know of an original FTM sent (null for any other original). kind: the category's food or not.
@@ -4905,10 +4950,15 @@ begin
   r := null; f := null; st := null; rs := null; qs := null; qn := null; qat := null; pat := null;
   select * into r from public.invoice_ftm_receipts where evidence_id=v_id;
   if r.evidence_id is null then st := 'not_found';
-  elsif r.file_id is null then st := 'received';
+  -- Not recorded yet (a try stopped before or after its upload): nothing is saved for good until FTM sends the same request again.
+  elsif r.file_id is null then st := 'saving';
   else
    select * into f from public.invoice_files where id=r.file_id;
    if f.drive_state <> 'ok' then st := 'failed'; rs := jsonb_build_array('original_' || f.drive_state);
+   -- Codex 2026-12-09 (#272): a person moved the original (or its folder) out of the store's folders. It is never renamed, filed or
+   -- sent from there (the store's folders only); it is held until a person puts it back, and FTM is told so.
+   elsif (f.rename_state = 'error' and f.rename_error like 'outside_store_folders%') or (f.organize_status = 'error' and f.organize_error like 'outside_store_folders%') then
+    st := 'held'; rs := jsonb_build_array('outside_store_folders');
    elsif f.intake_status in ('pending', 'processing') or (f.intake_status = 'error' and f.attempts < 6) then st := 'reading';
    elsif f.intake_status in ('error', 'unsupported') then st := 'failed'; rs := jsonb_build_array(coalesce(nullif(split_part(f.last_error, ':', 1), ''), 'error'));
    elsif f.intake_status = 'duplicate' then st := 'duplicate';
@@ -4926,14 +4976,15 @@ begin
     if st <> 'exception' then rs := null; end if;
    end if;
   end if;
-  v_out := v_out || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('evidence_id', v_id, 'state', st, 'reasons', rs, 'posted_at', pat, 'sent_at', qat)));
+  v_out := v_out || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('evidence_id', v_id, 'state', st, 'reasons', rs, 'posted_at', pat, 'sent_at', qat,
+   'retry', case when st = 'saving' then true end)));
  end loop;
  return v_out;
 end $$;
 
 do $$ declare f text; begin
  foreach f in array array['invoice_ftm_key(jsonb)','invoice_ftm_employee(text)','invoice_ftm_config(jsonb)','invoice_ftm_receipt_begin(jsonb)',
-   'invoice_ftm_folder(jsonb)','invoice_ftm_receipt_done(jsonb)','invoice_ftm_receipt_fail(jsonb)','invoice_ftm_meta(jsonb)','invoice_ftm_status(jsonb)'] loop
+   'invoice_ftm_folder(jsonb)','invoice_ftm_receipt_done(jsonb)','invoice_ftm_receipt_fail(jsonb)','invoice_ftm_receipt_pin(jsonb)','invoice_ftm_meta(jsonb)','invoice_ftm_status(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

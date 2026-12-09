@@ -9,6 +9,7 @@ update public.invoice_settings set value = value || '{"enabled": false}'::jsonb 
 drop function if exists public.invoice_ftm_status(jsonb);
 drop function if exists public.invoice_ftm_meta(jsonb);
 drop function if exists public.invoice_ftm_receipt_fail(jsonb);
+drop function if exists public.invoice_ftm_receipt_pin(jsonb);
 drop function if exists public.invoice_ftm_receipt_done(jsonb);
 drop function if exists public.invoice_ftm_folder(jsonb);
 drop function if exists public.invoice_ftm_receipt_begin(jsonb);
