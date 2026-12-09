@@ -6,7 +6,7 @@
 - 決まったこと：1 同じ業者・日・合計のレシートは今までどおり重複の疑い（`duplicate_candidate`・1 件ずつ開く）。2 品目が紐づかない明細は FTM の費目で分けるまま（推し量らない・違えば直す）。4 答え 5（精算のあとの QuickBooks）は経理の答え待ちのまま。
 - 3 の実装（アプリ 1263）：`invInBatchable` が FTM で届いた通常レシート（`doc_type` receipt・`source` ftm）も、確かめることが無ければ invoice と同じにチェックしてまとめて反映（送るのは今までと同じ 1 件ずつの `post`・版・経理の理由）。人が Drive に置いたレシート（`receipt_route`）・申告額と違う（`ftm_amount_differs`）・重複の疑いは今までどおり 1 件ずつ。サーバーは変えていない（Drive のレシートは `not_a_purchase` で断るのを通しの試験 4 に足した）。
 - 試験（合成データ）：`invoice-ftm-receipts-ui` 4/4（新しい 1 件は前のコードで assertion で落ちる）・`invoice-ftm-transactions` の 4・invoice の試験 32 ファイル 421 成功・失敗 0・書き換え試験に 3 件（672 件・3 件とも意図した試験で気づく）・static pass/1263。本番の画面は未確認。
-- 次：PR（#270 → #271 → #272 のあと）→ Codex のレビュー → Moto さんがマージ。段階 3（立替・ガソリン代）に進む。
+- PR #273（base main・#272 の上・コードは `ba9f713`）。次：#270 → #271 → #272 → #273 の順に Codex のレビュー → Moto さんがマージ。段階 3（立替・ガソリン代）に進む。
 
 ## 2026-12-08 Invoice の書き換え試験 29 件・全件を CI で・FTM レシートの保存と同期の通し（Claude・ブランチ `claude/invoice-mutations-repair`・#271 の `e78e0d5` の上・PR #272・本番未反映）
 
