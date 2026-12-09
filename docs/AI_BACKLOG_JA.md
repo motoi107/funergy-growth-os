@@ -10,7 +10,8 @@
 6. 済（Claude・v1262・ブランチ `claude/receipt-flow-stage2`・PR #271）：段階 2＝FTM の通常レシート（関数 ftm-expense・SQL `20261229090000`・invoice-intake・アプリ 1262・入れる一式・試験 `docs/RECEIPT_FLOW_STAGE2_V1262_JA.md`）。本番未反映。次：Codex（FTM 側の約束 `docs/FTM_EXPENSE_API_JA.md`・#270 と #271 のレビュー）→ マージ（#270 → #271）→ Moto さんの OK で SQL → invoice-intake → ftm-expense → Codex が鍵を作り SHA-256 だけ → `invoice_settings.ftm` → パイロット。
 6b. 決める（Moto さん）：#271 を本番に入れるか・アプリの「レシート管理」（Credit Card Receipts）を FTM に移すか（UI 案から）・費目の一覧。
 6c. 済（Claude・v1264・ブランチ `claude/receipt-flow-stage3`）：段階 3（FTM で承認した立替・ガソリン代を Funergy＋ の決まりで確かめて受け取る・Drive の Reimbursements（QuickBooks 対象外）・経理レビュー・経理出力・食材の立替は経理の確認で店の買い出しに 1 回・`docs/RECEIPT_FLOW_STAGE3_V1264_JA.md`）。本番未反映。PR #274（12/9 にルーティンのレビューの P3 を直した・CI の 1 つは無関係の chat-guard の試験の揺れ→直した）。次：Codex → #273 のあとにマージ → Moto さんの OK で `deploy/ftm-reimburse-v1264/`。
-6h. 決める（Moto さん）：FTM の承認する人と Funergy＋ の承認ルール（立替・ガソリン代は GM・CEO・経理マネージャー・事務Crew の 1 段）を合わせるか・Reimbursements のフォルダ・ワークセンターの立替・ガソリン代の入口を FTM へ案内する時期。
+6h. 済（Moto さん 12/9 07:31 HST）：承認は本部の上長（Funergy＋ の承認ルールのまま・FTM がそれに合わせる）・段階 2／3 を本番に・フォルダは Funergy Operations の中・Codex がレビュー・段階 1 のスイッチは #270 のマージのあと。済（Claude 12/9 07:3x HST）：段階 2 の SQL・invoice-intake v29・段階 3 の SQL・ftm-expense v1（受付は閉じたまま）。待ち（Moto さん）：Funergy Operations の中に `FTM Reimbursements` を作って URL を Claude に → Claude が `ftm_reimburse.folder_id`。残る決めること：ワークセンターの立替・ガソリン代の入口を FTM へ案内する時期。
+6j. 次（Claude）：#270 がマージされたら、段階 1 のスイッチを要確認の名前 → 分かれば完了の順に ON（Moto さんの「はい」12/9）。
 6i. Codex（FTM 側）：段階 3 の操作（`expense_approved`・`expense_withdraw`・`status` の `request_ids`・`config` の `expense`）・承認する人の対応。
 6d. 済（Claude・PR #272・ブランチ `claude/invoice-mutations-repair`）：29 件を今のコードに戻して 30/30 が意図した試験の assertion で落ちる・「気づいた」は assertion だけ・全件を CI の 16 シャードで（2 回目 668/668）・FTM レシートの保存と同期の通しと直し 4 つ（`docs/INVOICE_MUTATIONS_SYNC_CHECK_JA.md`）。次：Codex のレビュー → #270 → #271 → #272 の順にマージ。
 6e. 片づけ（Moto さんか Codex）：一時のブランチ `claude/tmp-mutation-ci-demo`（CI が落ちることの確かめだけ・マージしない）を消す（このセッションからは消せなかった）。

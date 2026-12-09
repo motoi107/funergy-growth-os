@@ -1,5 +1,18 @@
 # Claude / Codex 共通記録
 
+## 2026-12-09 段階 2・段階 3 を本番に入れた・承認は本部の上長（Claude・Moto さんの OK 12/9 07:31 HST・`claude/receipt-flow-stage3` の `623e90c1` の一式）
+
+- Moto さんの答え（12/9 07:31 HST）：1「そのまま　本部の上長にいく」＝立替・ガソリン代は FTM でも本部の上長（Funergy＋ の承認ルールの人＝GM・CEO・経理マネージャー・事務Crew）が承認する・Funergy＋ の承認ルールは変えない。2 Codex がレビューする。3 はい（#270 のマージのあと、要確認の名前 → 分かれば完了の順にスイッチを ON）。4 はい（段階 2・3 を本番に・立替の原本のフォルダは Drive の Funergy Operations の中に）。5 一時ブランチの場所と消し方を知りたい。
+- 入れる前（読むだけ）：段階 1 あり・段階 2／3 なし・v1260 あり・最後の migration `20261208221356`・invoice-intake v28＝`deploy/invoice-receipt-flow-v1261` の 1 ファイル（Supabase の画面で読み戻して sha256 `efe2c63d…` 一致）。
+- 入れたもの（12/9 07:3x HST・Supabase の画面・中身は GitHub の `623e90c1` から取り、画面の中で sha256 を確かめてから）：
+  1. 段階 2 の SQL（`20261229090000`・sha256 `f0ea6ebe…`）を SQL エディタで（begin／commit で 1 つの取引・RLS の確かめの画面は「そのまま」＝SQL の中で RLS を入れている・migration 履歴の行は無い）→ `deploy/invoice-ftm-receipts-v1262/2_確認のSQL_読むだけ.sql` の 1〜6 true・7〜8 false・9〜11 は 0。
+  2. invoice-intake **v29**（`deploy/invoice-ftm-receipts-v1262/3_関数_invoice-intake_index.ts`・読み戻して sha256 `f0b750af…` 一致・Verify JWT OFF のまま）。
+  3. 段階 3 の SQL（`20261230090000`・sha256 `d232f7de…`・取り消す操作の確かめの画面は「実行」＝自分の新しいトリガーの `drop … if exists` だけ）→ `deploy/ftm-reimburse-v1264/2_確認のSQL_読むだけ.sql` の 1〜6・10 true・7〜9 false・11〜14 は 0・申請の表のトリガー 3 つ。
+  4. 新しい関数 **ftm-expense v1**（`deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts`・読み戻して sha256 `f6de6d5e…` 一致・Verify JWT を OFF にした）。pg_net から鍵なし → 401 `{"error":"unauthorized"}`（関数の答え）・Origin つき → 403 `{"error":"origin"}`。
+- 受付は閉じたまま：FTM の鍵（`invoice_settings.ftm`）なし・`ftm_reimburse` は OFF・フォルダなし。アプリ 1261〜1264 は未公開（#270〜#274 は未マージ）。
+- できなかったこと：Drive のフォルダ。内蔵ブラウザの Google がログアウトしていて、Claude からはログインを頼めなかった → Moto さんが Funergy Operations の中に `FTM Reimbursements` を作って URL を渡す → Claude が `ftm_reimburse.folder_id` に入れる（`enabled` は FTM 側ができるまで false）。関数の Drive の接続（invoice と同じ Google の人）がそのフォルダを開けることも確かめる。
+- 戻す：関数は invoice-intake を `deploy/invoice-receipt-flow-v1261/3_関数_invoice-intake_index.ts` に・ftm-expense は鍵が無ければ 401 だけ（そのままでよい）。SQL は `db/ftm-reimburse-rollback.sql` → `db/invoice-ftm-receipts-rollback.sql`（届いたものがあれば止まる）。
+
 ## 2026-12-08 v1264：Invoice・レシートの 2 つの経路 段階 3（FTM で承認した立替・ガソリン代）（Claude・ブランチ `claude/receipt-flow-stage3`・#273 の `260f7803` の上・本番未反映）
 
 - 依頼：UI案114 の答え 3「FTM（承認は FTM だけ）」・4「推奨（経理の確認で店の仕入を 1 回）」＋ Moto さん 12/8 18:48 HST「次進めてください」。仕様・試験：`docs/RECEIPT_FLOW_STAGE3_V1264_JA.md`。FTM との約束：`docs/FTM_EXPENSE_API_JA.md`（段階 3 を案から作った形に）。入れる順：`deploy/ftm-reimburse-v1264/手順.md`。
