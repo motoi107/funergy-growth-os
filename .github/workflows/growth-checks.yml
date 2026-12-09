@@ -99,6 +99,10 @@ jobs:
         run: node --test --test-concurrency=1 tests/invoice-complete-known.test.mjs tests/invoice-complete-known-deploy.test.mjs
       - name: Invoice・レシートの 2 つの経路 段階 2（v1262：FTM の通常レシート＝FTM のサーバーだけが鍵（SHA-256 だけを保存）で呼ぶ・ブラウザは断る・Funergy＋ が店の Drive の FTM Receipts に 1 回だけ保存・同じ証憑 ID の送り直しは同じ答え・中身が違えば断る・invoice と同じに読んで費目で食材／それ以外・申告額と合計の違いは要確認・反映で名前を変えて QuickBooks の台帳へ・状態は送信済みまで。入れる一式と戻す SQL。本物の SQL は PGlite・偽の Drive と AI・合成データ）
         run: node --test --test-concurrency=1 tests/invoice-ftm-receipts.test.mjs tests/invoice-ftm-receipts-ui.test.mjs tests/invoice-ftm-receipts-deploy.test.mjs
+      - name: Invoice・FTM レシートの保存・同期の通し（2026-12-08 の依頼 3：FTM → Drive → 取込 → 店の仕入 → 転送台帳の各工程の件数・金額・状態・再送・二重の受付・応答の消失・遅れた古い答え・転送直後のタイムアウト・申告額の違い・同じ証憑 ID の別の中身・店をまたがない・前からの業務・DB を閉じて開き直す。PGlite（ディスク）・偽の Drive・AI・Gmail・合成データ）
+        run: node --test tests/invoice-ftm-transactions.test.mjs
+      - name: Invoice の書き換え試験の目印（全ケースが今のコードを 1 か所だけ指して書き換えること・必要なファイルを写すこと・シャードに 1 回ずつ。数秒。2026-12-08 まで 29 ケースが動いていないコードを指したままだった）
+        run: node --test tests/invoice-mutation-anchors.test.mjs
       - name: S の等級の権限（v1243：承認のルートの S の役割・画面の表示の S の列・従業員マスターの Career Score 2026 Q4 の欄。本物の SQL は PGlite・合成データ）
         run: node --test tests/ar-s-grade-v1243.test.mjs tests/ar-s-grade-deploy-v1243.test.mjs tests/pv-s-grade-v1243.test.mjs tests/s-grade-app-v1243.test.mjs
       - name: 賞与の表の S Chef・S Office（v1244：S の行の基準額と 4 項目・同じ数字の G の行から始める・グレード履歴の数字を S の等級に・未設定の人は除いて確定・区間ごとの ①）
@@ -307,10 +311,18 @@ jobs:
           node --test tests/employee-resign-sync.test.mjs | tee /tmp/resign.txt
           grep -q '^# skipped 0$' /tmp/resign.txt
 
-  item-link-guards:
-    name: Item linking screen guards (each protection removed must fail a test)
+  # Every protection of the invoice intake is removed one at a time and its test must fail by an assertion (tests/invoice-mutations.test.mjs).
+  # Until 2026-12-08 only the item-linking screen's cases ran here ('紐づけ app'): the whole list (about 700 cases, about 6 hours on one
+  # machine) was never run, and 29 cases had come to point at code that was gone. Now every case runs on every pull request, in 16
+  # shards side by side, and the summary job checks that each case was planned once, ran and was noticed.
+  invoice-mutations:
+    name: Invoice guards ${{ matrix.shard }}/16 (each protection removed must fail a test)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -320,7 +332,38 @@ jobs:
           node-version: '22'
       - name: Install the test runtime (PGlite, locked versions)
         run: npm ci --prefix tests/runtime --ignore-scripts --no-audit --no-fund
-      - name: Remove each guard of the linking screen one at a time
+      - name: Remove each protection of this shard one at a time (three copies at once)
         env:
-          INVOICE_MUTATION_ONLY: '紐づけ app'
+          INVOICE_MUTATION_SHARD: ${{ matrix.shard }}/16
+          INVOICE_MUTATION_JOBS: '3'
+          INVOICE_MUTATION_REPORT: report-${{ matrix.shard }}.json
         run: node --test tests/invoice-mutations.test.mjs
+      - name: Keep this shard's report for the summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: invoice-mutation-report-${{ matrix.shard }}
+          path: report-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 14
+
+  invoice-mutations-summary:
+    name: Invoice guards (every case planned once, run and noticed)
+    needs: invoice-mutations
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: invoice-mutation-report-*
+          path: reports
+          merge-multiple: true
+      - name: Planned, run and noticed, against the list of cases
+        run: node scripts/invoice-mutation-summary.mjs reports 16

@@ -124,6 +124,7 @@ test('今の業者に統合: the shared latest is read, the intake merges after 
   const g = c.mem.vendor_merges['g:' + call[0].group_id];
   assert.deepEqual([g.to, g.names, g.server.id, g.server.unknown, g.card, g.src, g.off, g.by], ['Sakura Produce', ['Sakura Produce', 'SAKURA PRODUCF'], '99999999-9999-4999-8999-999999999999', 3, 'v1', 'invoice_intake', false, 'Akane']);
   const n = c.mem.vendor_merges['n:sakura producf'];
+  assert.ok(n, 'the app records the printed name as this vendor');
   assert.deepEqual([n.to, n.name, n.g, n.off], ['Sakura Produce', 'SAKURA PRODUCF', call[0].group_id, false]);
   assert.equal(c.fn('vendorCanon')('Sakura  PRODUCF'), 'Sakura Produce', 'the app shows and totals it as the vendor');
   assert.equal(c.box(), null, 'closed');
@@ -203,6 +204,7 @@ test('今の業者に統合 is not sent when the intake refuses, cannot be check
       if (b.action === 'vendor_usage') { usageCalls++; return usageCalls === 1 ? USAGE() : { ...USAGE(), merges: [{ id: 'mmmmmmmm-0000-4000-8000-000000000001', to_key: 'v1', names: ['Sakura Produce', 'SAKURA PRODUCF'], group_id: gid, merged_at: '2026-10-16T19:01:00.000Z' }] }; } return {}; } });
     await c.fn('ivdOpenRow')(D1); await flush(); await c.fn('ivdMerge')(); await flush();
     assert.match(c.toasts.at(-1)[0], /答えが途中で返りませんでしたが、Invoice取込では済んでいました/, err.code);
+    assert.ok(c.mem.vendor_merges['g:' + gid] && c.mem.vendor_merges['n:sakura producf'], 'the app records the merge and the printed name: ' + err.code);
     assert.deepEqual([c.mem.vendor_merges['g:' + gid].server.id, c.mem.vendor_merges['n:sakura producf'].to, c.mem.vendor_merges['g:' + gid].at], ['mmmmmmmm-0000-4000-8000-000000000001', 'Sakura Produce', '2026-10-16T19:01:00.000Z'], err.code);
     assert.deepEqual([c.box(), ['review', 'config', 'health', 'list'].filter(k => k in c._invIn.loaded)], [null, []], err.code);
     // Not merged there: told so, nothing recorded.
@@ -243,6 +245,7 @@ test('新しい業者として登録: the kind is required; the intake and the a
   assert.match(r.vendor.vendor_key, /^v\d{10,}$/);
   assert.deepEqual([r.vendor.display_name, r.vendor.food_kind, r.printed, r.doc_id], ['Aloha Fish Market', 'food', 'ALOHA FISH MKT', D1]);
   const card = c.mem.m_vendors.find(v => v.id === r.vendor.vendor_key);
+  assert.ok(card, 'the app vendor master has the new card');
   assert.deepEqual([card.name, card.kind, card.kindBy, card.src, c.mem.m_vendors.length], ['Aloha Fish Market', 'food', 'Akane', 'invoice_intake', 2]);
   assert.match(c.toasts.at(-1)[0], /Aloha Fish Market を登録しました（Invoice取込と業者マスター）。待っている invoice 1 件をこの業者にしました。締めた月の 1 件はそのままです/);
   assert.equal(c.box(), null);

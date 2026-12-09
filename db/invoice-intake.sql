@@ -4749,9 +4749,16 @@ begin
  select * into r from public.invoice_ftm_receipts where evidence_id=p->>'evidence_id' for update;
  if r.evidence_id is not null then
   if r.body_hash <> p->>'body_hash' then raise exception 'evidence_conflict'; end if;
-  if r.state = 'received' then return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id); end if;
+  if r.state = 'received' then
+   return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id, 'store_id', r.store_id,
+    'drive_file_id', (select f.drive_file_id from public.invoice_files f where f.id=r.file_id),
+    'folder_id', (select fo.id from public.invoice_folders fo join public.invoice_stores s2 on s2.store_id=r.store_id
+                  where fo.store_id=r.store_id and fo.role='ftm_receipts' and fo.parent_id=s2.root_folder_id order by fo.created_at limit 1));
+  end if;
   if r.lease_until > now() then raise exception 'busy'; end if;
-  update public.invoice_ftm_receipts set lease_token=tok, lease_until=now() + interval '3 minutes', attempts=attempts + 1, updated_at=now()
+  -- The lease is longer than an Edge Function can run (400 s on paid plans, 150 s free): a try still uploading is never overlapped
+  -- by another (PR #271 review P3-2); after it, the original either is in Drive (found by its evidence ID and used) or never came.
+  update public.invoice_ftm_receipts set lease_token=tok, lease_until=now() + interval '10 minutes', attempts=attempts + 1, updated_at=now()
   where evidence_id=r.evidence_id;
   select * into s from public.invoice_stores where store_id=r.store_id;
  else
@@ -4772,7 +4779,7 @@ begin
   insert into public.invoice_ftm_receipts(evidence_id, emp_id, emp_name, store_id, category_id, purpose, amount_cents, file_name, mime_type,
    size_bytes, sha256, body_hash, lease_token, lease_until, attempts)
   values(p->>'evidence_id', p->>'emp_id', nullif(e->>'name', ''), s.store_id, c.id, nullif(btrim(coalesce(p->>'purpose', '')), ''), v_amount,
-   left(nullif(p->>'file_name', ''), 200), p->>'mime_type', (p->>'size')::bigint, p->>'sha256', p->>'body_hash', tok, now() + interval '3 minutes', 1)
+   left(nullif(p->>'file_name', ''), 200), p->>'mime_type', (p->>'size')::bigint, p->>'sha256', p->>'body_hash', tok, now() + interval '10 minutes', 1)
   on conflict (evidence_id) do nothing;
   -- Another try of the same ID came first: it is saving the receipt now (FTM asks again a little later).
   if not found then raise exception 'busy'; end if;
@@ -4792,9 +4799,15 @@ begin
  select * into s from public.invoice_stores where store_id=p->>'store_id';
  if s.store_id is null or s.root_folder_id is null or s.root_folder_id is distinct from p->>'parent_id' or coalesce(p->>'folder_id', '') = '' then
   raise exception 'bad_value'; end if;
- insert into public.invoice_folders(id, parent_id, name, store_id, role, created_by_worker)
- values(p->>'folder_id', s.root_folder_id, coalesce(nullif(p->>'name', ''), 'FTM Receipts'), s.store_id, 'ftm_receipts', coalesce((p->>'created')::boolean, false))
- on conflict do nothing;
+ -- A folder found or made again takes the place of the one remembered (a person removed or moved it): one is kept for the store.
+ update public.invoice_folders set id=p->>'folder_id', parent_id=s.root_folder_id, name=coalesce(nullif(p->>'name', ''), 'FTM Receipts'),
+  created_by_worker=coalesce((p->>'created')::boolean, false), created_at=now()
+ where store_id=s.store_id and role='ftm_receipts' and id <> p->>'folder_id';
+ if not found then
+  insert into public.invoice_folders(id, parent_id, name, store_id, role, created_by_worker)
+  values(p->>'folder_id', s.root_folder_id, coalesce(nullif(p->>'name', ''), 'FTM Receipts'), s.store_id, 'ftm_receipts', coalesce((p->>'created')::boolean, false))
+  on conflict do nothing;
+ end if;
  return jsonb_build_object('ok', true);
 end $$;
 
@@ -4805,7 +4818,10 @@ declare r public.invoice_ftm_receipts; f public.invoice_files;
 begin
  select * into r from public.invoice_ftm_receipts where evidence_id=p->>'evidence_id' for update;
  if r.evidence_id is null then raise exception 'not_found'; end if;
- if r.state = 'received' then return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id); end if;
+ if r.state = 'received' then
+  return jsonb_build_object('state', 'received', 'existing', true, 'file_id', r.file_id,
+   'drive_file_id', (select x.drive_file_id from public.invoice_files x where x.id=r.file_id));
+ end if;
  if r.lease_token is distinct from nullif(p->>'lease', '')::uuid then raise exception 'busy'; end if;
  if coalesce(p->>'drive_file_id', '') = '' then raise exception 'bad_value'; end if;
  select * into f from public.invoice_files where drive_file_id=p->>'drive_file_id' for update;
@@ -4823,7 +4839,7 @@ begin
  update public.invoice_ftm_receipts set state='received', file_id=f.id, lease_token=null, lease_until=null, last_error=null, updated_at=now()
  where evidence_id=r.evidence_id;
  perform public.invoice_event(null, f.id, 'ftm', 'ftm_received', jsonb_build_object('evidence_id', r.evidence_id, 'emp_id', r.emp_id, 'category', r.category_id));
- return jsonb_build_object('state', 'received', 'file_id', f.id);
+ return jsonb_build_object('state', 'received', 'file_id', f.id, 'drive_file_id', f.drive_file_id);
 end $$;
 
 -- A try that could not save the original (Drive): kept for the next try of the same content, which may start at once.
@@ -4862,7 +4878,8 @@ begin
   r := null; f := null; st := null; rs := null; qs := null; qn := null; qat := null; pat := null;
   select * into r from public.invoice_ftm_receipts where evidence_id=v_id;
   if r.evidence_id is null then st := 'not_found';
-  elsif r.file_id is null then st := 'received';
+  -- Not recorded yet (a try stopped before or after its upload): nothing is saved for good until FTM sends the same request again.
+  elsif r.file_id is null then st := 'saving';
   else
    select * into f from public.invoice_files where id=r.file_id;
    if f.drive_state <> 'ok' then st := 'failed'; rs := jsonb_build_array('original_' || f.drive_state);
@@ -4883,7 +4900,8 @@ begin
     if st <> 'exception' then rs := null; end if;
    end if;
   end if;
-  v_out := v_out || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('evidence_id', v_id, 'state', st, 'reasons', rs, 'posted_at', pat, 'sent_at', qat)));
+  v_out := v_out || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('evidence_id', v_id, 'state', st, 'reasons', rs, 'posted_at', pat, 'sent_at', qat,
+   'retry', case when st = 'saving' then true end)));
  end loop;
  return v_out;
 end $$;

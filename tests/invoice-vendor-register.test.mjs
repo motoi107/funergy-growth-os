@@ -406,6 +406,9 @@ test('新しい業者を決める: merging never merges another vendor and never
   await E.q(`update invoice_vendor_rules set merged_into=null where vendor_key='v8'`);
   assert.deepEqual(await snap(E), b1, 'nothing was changed');
   assert.equal((await into(E, 'tok-other', { vendor_key: 'v2', name: 'SOMETHING ELSE' })).status, 403);
+  // not even the preview, or the answer that a name or vendor is taken: someone without the role learns nothing
+  assert.equal((await into(E, 'tok-other', { vendor_key: 'v2', name: 'SOMETHING ELSE', preview: true })).status, 403);
+  assert.equal((await into(E, 'tok-other', { vendor_key: 'v2', name: 'vendr  a' })).status, 403);
   for (const body of [{ vendor_key: 'v 2', name: 'X' }, { vendor_key: 'v2', name: '  ' }, { vendor_key: 'v2', name: 'N'.repeat(201) }, { vendor_key: 'v2', name: 'X', doc_id: 'nope' },
     { vendor_key: 2, name: 'X' }, { vendor_key: 'v2', name: 'X', group_id: 5 }]) assert.equal((await into(E, 'tok-office', body)).status, 400, JSON.stringify(body));
   await E.pg.close();

@@ -286,7 +286,8 @@ test('FTM receipts: saved by Funergy＋, read like an invoice, renamed and sent 
     let open; E.drive.gate = new Promise(r => { open = r; });
     const first = E.ftm(body);
     await new Promise(r => setTimeout(r, 30));
-    const second = await E.ftm(body);
+    // the second answers at once (it must not wait behind the first upload, or upload a copy of its own)
+    const second = await Promise.race([E.ftm(body), new Promise(r => setTimeout(() => r({ status: 'no answer while the first was saving' }), 500))]);
     assert.equal(second.status, 409); assert.deepEqual(second.body, { error: 'busy', retry: true });
     open(); E.drive.gate = null;
     assert.equal((await first).status, 200);

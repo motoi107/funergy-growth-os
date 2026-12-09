@@ -628,7 +628,8 @@ test('the store and month report (read only) puts the summary next to the app\'s
      ('invoice_purchase_2026-12', '{"v":1,"generated_at":"not a time","stores":{"F06":{"tot":{"A":{"n":"x"}}}}}', now());
     update app_state set value=value||'{"stores":{"F06":{"tot":{"A":{"n":99,"c":1}}}}}' where key='invoice_purchase_2026-10';
     set role service_role;`);
-  const rows = await E.q(fs.readFileSync(new URL('../db/invoice-purchase-report.sql', import.meta.url), 'utf8'));
+  // The report reads only the published summaries: rows written into app_state from outside (a browser can) neither change it nor break it.
+  const rows = await E.q(fs.readFileSync(new URL('../db/invoice-purchase-report.sql', import.meta.url), 'utf8')).catch(e => assert.fail('the report stops on a row written from outside: ' + e.message));
   const r = rows.find(x => x['店舗'] === 'F06' && x['月'] === '2026-10');
   assert.equal(r['確認済み（原本の純額）'], '3 件 / $1,600.00');
   assert.equal(r['原価対象 / 対象外'], '$1,400.00 / $200.00（仮分類 $300.00）');

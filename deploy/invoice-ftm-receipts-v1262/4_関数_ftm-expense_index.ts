@@ -413,7 +413,16 @@ function createHandler(deps) {
     return rows.map((r) => r.reasons ? { ...r, reasons: r.reasons.map(label) } : r);
   }
   async function folderFor(b) {
-    if (b.folder_id) return b.folder_id;
+    if (b.folder_id) {
+      const g = await drive.get(b.folder_id);
+      if (g.status >= 500 || g.limited) {
+        const e = new Error("drive_unavailable");
+        e.retry = true;
+        throw e;
+      }
+      const f = g.file;
+      if (f && !f.trashed && String(f.mimeType || "").includes("folder") && (f.parents || []).includes(b.root_folder_id)) return b.folder_id;
+    }
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
     await db.rpc("invoice_ftm_folder", { store_id: b.store_id, folder_id: id, parent_id: b.root_folder_id, name: FOLDER_NAME, created: !found.length });
@@ -467,13 +476,15 @@ function createHandler(deps) {
       const before = (await drive.findByAppProperty(folder, "ftm_evidence", id)).filter((f) => !f.trashed);
       saved = before.find((f) => f.appProperties && f.appProperties.ftm_sha256 === sha);
       if (!saved && before.length) throw new Error("drive_file_conflict");
-      if (!saved) saved = await drive.upload({
-        parentId: folder,
-        name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`,
-        mime,
-        bytes,
-        appProperties: { ftm_evidence: id, ftm_sha256: sha }
-      });
+      if (!saved) {
+        saved = await drive.upload({
+          parentId: folder,
+          name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`,
+          mime,
+          bytes,
+          appProperties: { ftm_evidence: id, ftm_sha256: sha }
+        });
+      }
     } catch (e) {
       await db.rpc("invoice_ftm_receipt_fail", { evidence_id: id, lease: b.lease, error: safeErr(e) }).catch(() => null);
       if (e && e.message === "drive_file_conflict") throw e;
