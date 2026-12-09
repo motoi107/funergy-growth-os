@@ -96,6 +96,9 @@ export function createHandler(deps) {
       if (g.status >= 500 || g.limited) { const e = new Error('drive_unavailable'); e.retry = true; throw e; }
       const f = g.file;
       if (f && !f.trashed && String(f.mimeType || '').includes('folder') && (f.parents || []).includes(b.root_folder_id)) return b.folder_id;
+      // Moved out of the store folder (not in the bin): a try that stopped may have left this receipt's original there, so it is looked
+      // for there too before anything is uploaded (PR #272 review P3-3). An original in the bin is not used.
+      if (f && !f.trashed && String(f.mimeType || '').includes('folder')) b.moved_from = b.folder_id;
     }
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
@@ -133,7 +136,8 @@ export function createHandler(deps) {
     try {
       const folder = await folderFor(b);
       // A try that stopped after the upload left the file in the folder: it is used, never uploaded twice.
-      const before = (await drive.findByAppProperty(folder, 'ftm_evidence', id)).filter(f => !f.trashed);
+      const before = [...await drive.findByAppProperty(folder, 'ftm_evidence', id),
+        ...(b.moved_from && b.moved_from !== folder ? await drive.findByAppProperty(b.moved_from, 'ftm_evidence', id) : [])].filter(f => !f.trashed);
       saved = before.find(f => f.appProperties && f.appProperties.ftm_sha256 === sha);
       if (!saved && before.length) throw new Error('drive_file_conflict');
       if (!saved) {

@@ -317,6 +317,8 @@ jobs:
   # shards side by side, and the summary job checks that each case was planned once, ran and was noticed.
   invoice-mutations:
     name: Invoice guards ${{ matrix.shard }}/16 (each protection removed must fail a test)
+    # On pull requests (and by hand): a push to main is a pull request that already ran it (PR #272 review P3-4).
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -350,7 +352,7 @@ jobs:
   invoice-mutations-summary:
     name: Invoice guards (every case planned once, run and noticed)
     needs: invoice-mutations
-    if: always()
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

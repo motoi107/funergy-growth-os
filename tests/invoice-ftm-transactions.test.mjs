@@ -504,3 +504,28 @@ test('5. a remembered FTM Receipts folder that a person removed is replaced, so 
     await S.pg.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('5b. a try that uploaded and stopped, then the folder was moved out of the store folder: the next try finds that original (no second one, PR #272 review P3-3)', async () => {
+  const dir = tmpDir(), W = world();
+  try {
+    const S = session(await open(dir), W);
+    W.fixtures.set('TX0501', fx(rt('51.00', '10.00')));
+    W.fixtures.set('TX0502', fx(rt('52.00', '10.00')));
+    assert.equal((await S.ftm(put('EV-TX0501', pdf('TX0501'), { amount_cents: cents('51.00', '10.00') }))).status, 200);   // the folder exists now
+    const [fo] = await S.q(`select id from invoice_folders where role='ftm_receipts' and store_id='F06'`);
+    const ev = 'EV-TX0502', b = pdf('TX0502'), a = { amount_cents: cents('52.00', '10.00') };
+    S.failNext('invoice_ftm_receipt_done');
+    assert.equal((await S.ftm(put(ev, b, a))).status, 500, 'uploaded, not recorded');
+    W.drive.folder('ELSEWHERE', 'Old things', 'INV');
+    W.drive.items.get(fo.id).parents = ['ELSEWHERE'];   // a person moves FTM Receipts out of the store folder
+    const up = W.drive.uploads;
+    const r = await S.ftm(put(ev, b, a));
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(W.drive.uploads, up, 'the original in the moved folder was used');
+    assert.equal(W.drive.copies(ev).length, 1);
+    assert.equal((await fileOf(S, ev)).drive_file_id, W.drive.copies(ev)[0].id);
+    const now = await S.q(`select id from invoice_folders where role='ftm_receipts' and store_id='F06'`);
+    assert.notEqual(now[0].id, fo.id, 'a new FTM Receipts folder is used from now on');
+    await S.pg.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
