@@ -89,7 +89,8 @@ export function createHandler(deps) {
   }
 
   // The store's FTM Receipts folder: remembered (and still there, in the store folder), found right in the store folder, or made there.
-  // A remembered folder a person removed or moved is replaced, so the receipts do not keep failing (PR #271 review P3-3).
+  // A remembered folder a person removed or moved is replaced, so the receipts do not keep failing (PR #271 review P3-3). The database
+  // keeps one folder for the store and returns it (Codex 2026-12-09 #271): two receipts sent at the same time never save into two folders.
   async function folderFor(b) {
     if (b.folder_id) {
       const g = await drive.get(b.folder_id);
@@ -102,8 +103,10 @@ export function createHandler(deps) {
     }
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
-    await db.rpc('invoice_ftm_folder', { store_id: b.store_id, folder_id: id, parent_id: b.root_folder_id, name: FOLDER_NAME, created: !found.length });
-    return id;
+    const r = await db.rpc('invoice_ftm_folder', { store_id: b.store_id, folder_id: id, parent_id: b.root_folder_id, name: FOLDER_NAME, created: !found.length,
+      replaces: b.folder_id || null });
+    if (!r || typeof r.folder_id !== 'string' || !r.folder_id) throw new Error('folder_not_recorded');
+    return r.folder_id;
   }
 
   async function receiptPut(body) {

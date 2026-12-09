@@ -20,7 +20,7 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 - Funergy＋ の Edge Function `ftm-expense`（`POST https://<project>.supabase.co/functions/v1/ftm-expense`・Verify JWT は OFF）。**FTM のサーバーだけ**が呼ぶ。`Origin` のある要求（ブラウザ）は 403。
 - `Authorization: Bearer <鍵>`。鍵は FTM が作る 32〜512 文字のランダムな値（検証と本番で別）。Funergy＋ が持つのは **鍵の SHA-256（16 進 64 文字）だけ**（`invoice_settings` の `ftm` = `{ sha256, enabled }`）。比べるのは SHA-256 どうしを定数時間で。鍵そのものはチャットにもリポジトリにも書かない。`enabled` が false・鍵が違う・無いときは 401（ほかは何も読まない）。
 - 本文は JSON（14.5 MB まで）。`{ "op": "<操作>", ... }`。
-- 本人：FTM が確かめた本人の Funergy＋ の社員 ID（`emp_id`）を送る。Funergy＋ は従業員マスターで在籍を確かめる（退職は断る）。
+- 本人：FTM が確かめた本人の Funergy＋ の社員 ID（`emp_id`）を送る。Funergy＋ は従業員マスターで在籍を確かめる（従業員マスターと同じ決まりで止めた人は断る：退職・OS の利用停止。`data` の状態を先に見る。12/9 の Codex のレビュー）。
 
 ## 操作（通常レシート）
 

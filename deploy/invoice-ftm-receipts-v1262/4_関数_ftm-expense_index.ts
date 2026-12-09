@@ -426,8 +426,16 @@ function createHandler(deps) {
     }
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
-    await db.rpc("invoice_ftm_folder", { store_id: b.store_id, folder_id: id, parent_id: b.root_folder_id, name: FOLDER_NAME, created: !found.length });
-    return id;
+    const r = await db.rpc("invoice_ftm_folder", {
+      store_id: b.store_id,
+      folder_id: id,
+      parent_id: b.root_folder_id,
+      name: FOLDER_NAME,
+      created: !found.length,
+      replaces: b.folder_id || null
+    });
+    if (!r || typeof r.folder_id !== "string" || !r.folder_id) throw new Error("folder_not_recorded");
+    return r.folder_id;
   }
   async function receiptPut(body) {
     const id = body.evidence_id, files = body.files;
