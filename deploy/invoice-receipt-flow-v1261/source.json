@@ -1,9 +1,9 @@
 {
  "note": "3_関数 は下のファイルを esbuild（0.24.0 と同じ出力の 0.28.2）で 1 つにまとめたもの（--bundle --format=esm --platform=neutral --target=es2022 --external:npm:*）。npm:pdf-lib@1.17.1 は Supabase が読み込む（1 つにまとめない）。どれかを直したら作り直す（tests/invoice-complete-known-deploy.test.mjs が見張る）",
- "bundle_sha256": "efe2c63daf2f132cd37ec678b42c11aea38c06499efdebfbfdb23d12660e06fa",
+ "bundle_sha256": "a1d21a26191fc781768676f09e6e0d4e817f20c148338cb7ed213fe8c0081294",
  "sources": {
   "supabase/functions/invoice-intake/index.ts": "3feaca1bdef74a246e4238b8d4a8fd1e83c15ddc557b7c42a564b31c884356b4",
-  "supabase/functions/invoice-intake/handler.mjs": "87989fe169157e564a8ad282254d021c30d96fbf2d9737f058001e11c6154e39",
+  "supabase/functions/invoice-intake/handler.mjs": "9f5081862b6d1a5f603dba7138ebfa230d27480756a941630238294ca65be6e8",
   "invoice/dates.mjs": "f26442d70fceb1d4fc4bdd8492b2f91051cac39a4dd23d4a95ab0bffe0b310c2",
   "invoice/decimal.mjs": "f59149e5514fe952929382ee90eb0535825e8ca12ac2def3b1eadf29114b4ace",
   "invoice/dedupe.mjs": "6bccd5a1080cc322dea8a7052689ac8957551a81869943338002a95abfad31eb",

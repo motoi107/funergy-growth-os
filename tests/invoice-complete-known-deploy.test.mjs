@@ -29,10 +29,11 @@ test('deploy/invoice-receipt-flow-v1261: copies of the repository files; the one
   assert.ok(rd(D + '1_追加のSQL_分かれば完了と要確認の名前.sql').equals(rd('supabase/migrations/' + MIG)));
   assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20261229090000_invoice_ftm_receipts.sql'], 'what came after it');
   // The sources moved on with FTM の通常レシート (deploy/invoice-ftm-receipts-v1262 is built from the current ones): this folder is
-  // what went in on 2026-12-08 (invoice-intake v28, read back the same) and the function to go back to from v1262.
+  // 段階 1 as PR #270 has it after the fixes of 2026-12-09 (Codex's re-review; v28 of 2026-12-08 was efe2c63d…), the function to go back
+  // to from v1262.
   const src = JSON.parse(rd(D + 'source.json'));
   assert.equal(sha(rd(D + '3_関数_invoice-intake_index.ts')), src.bundle_sha256);
-  assert.equal(src.bundle_sha256, 'efe2c63daf2f132cd37ec678b42c11aea38c06499efdebfbfdb23d12660e06fa');
+  assert.equal(src.bundle_sha256, 'a1d21a26191fc781768676f09e6e0d4e817f20c148338cb7ed213fe8c0081294');
   const want = ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
     ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).sort().map(f => 'invoice/' + f)];
   assert.deepEqual(Object.keys(src.sources).sort(), want.sort());

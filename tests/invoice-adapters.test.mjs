@@ -123,3 +123,34 @@ test('HTTP edge: origin allow-list, preflight, method, size, unknown action and 
   const off = createHandler({ env, db: { rpc: async () => ({ key: 'k'.repeat(32), enabled: false }) }, fetch: async () => new Response('{}'), drive: {}, ai: async () => ({}) });
   assert.equal((await off(new Request('https://fn.test', { method: 'POST', headers: { 'x-invoice-worker-key': 'k'.repeat(32) }, body: '{"action":"worker"}' }))).status, 401);
 });
+
+// Codex 2026-12-09 (#272): an FTM original's Drive ID is made before its upload (files.generateIds) and the upload asks for that ID, so a
+// second try can never make a second file; get can also return the appProperties (to check that the file under the ID is the receipt's).
+test('Drive: an ID made before the upload, the upload under that ID, get with its appProperties', async () => {
+  const { calls, fetch } = recorder((url, init) => {
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return Response.json({ access_token: 'tok' });
+    if (url.includes('/files/generateIds')) return Response.json({ ids: ['pinned-id-0123456789'], space: 'drive' });
+    if (url.startsWith('https://www.googleapis.com/upload/')) return Response.json({ id: 'pinned-id-0123456789', name: 'x.pdf' });
+    return Response.json({ id: 'pinned-id-0123456789', appProperties: { ftm_sha256: 'a' } });
+  });
+  const d = createDrive({ fetch, getToken: () => googleAccessToken({ fetch, clientId: 'cid', clientSecret: 'cs', refreshToken: 'rt' }) });
+  assert.equal(await d.generateId(), 'pinned-id-0123456789');
+  const g = new URL(calls.find(c => c.url.includes('/files/generateIds')).url);
+  assert.deepEqual([g.searchParams.get('count'), g.searchParams.get('space'), g.searchParams.get('type')], ['1', 'drive', 'files']);
+  await d.upload({ id: 'pinned-id-0123456789', parentId: 'P1', name: 'x.pdf', mime: 'application/pdf', bytes: new TextEncoder().encode('%PDF-1.4'), appProperties: { ftm_evidence: 'EV-1' } });
+  const up = calls.find(c => c.url.startsWith('https://www.googleapis.com/upload/'));
+  const meta = JSON.parse(new TextDecoder().decode(up.init.body).split('\r\n\r\n')[1].split('\r\n--')[0]);
+  assert.deepEqual(meta, { id: 'pinned-id-0123456789', name: 'x.pdf', mimeType: 'application/pdf', parents: ['P1'], appProperties: { ftm_evidence: 'EV-1' } });
+  await d.upload({ parentId: 'P1', name: 'y.pdf', mime: 'application/pdf', bytes: new TextEncoder().encode('%PDF-1.4') });
+  const up2 = calls.filter(c => c.url.startsWith('https://www.googleapis.com/upload/'))[1];
+  assert.ok(!('id' in JSON.parse(new TextDecoder().decode(up2.init.body).split('\r\n\r\n')[1].split('\r\n--')[0])), 'no ID asked for when none was made');
+  await d.get('pinned-id-0123456789', { appProperties: true });
+  const get = new URL(calls.at(-1).url);
+  assert.match(get.searchParams.get('fields'), /,appProperties$/);
+  await d.get('pinned-id-0123456789');
+  assert.doesNotMatch(new URL(calls.at(-1).url).searchParams.get('fields'), /appProperties/);
+  // Drive answering without IDs is an error (never an upload without the ID the receipt keeps).
+  const bad = createDrive({ fetch: async u => String(u).startsWith('https://oauth2') ? Response.json({ access_token: 't' }) : Response.json({ ids: [] }),
+    getToken: () => ({ ok: true, token: 't' }) });
+  await assert.rejects(bad.generateId(), /drive_generate_ids_200/);
+});

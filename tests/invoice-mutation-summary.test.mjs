@@ -44,6 +44,10 @@ test('anything that does not add up fails', () => {
     ['a case that only crashed', (r, k) => { if (k === 8) r.cases[0].verdict = 'crash_only'; }, /^crash_only: /m],
     ['a case nobody noticed', (r, k) => { if (k === 9) r.cases[0].verdict = 'not_noticed'; }, /^not_noticed: /m],
     ['a name not in the list (a renamed case)', (r, k) => { if (k === 10) { r.planned[0] += ' (old name)'; r.cases[0].name += ' (old name)'; } }, /not in the list/],
+    // Codex 2026-12-09 (#272): the first of two results no longer decides — noticed then not noticed, and not noticed then noticed.
+    ['a case noticed, then not noticed', (r, k) => { if (k === 11) r.cases.push({ ...r.cases[0], verdict: 'not_noticed' }); }, /more than one result/],
+    ['a case not noticed, then noticed', (r, k) => { if (k === 12) r.cases.unshift({ ...r.cases[0], verdict: 'not_noticed' }); }, /more than one result/],
+    ['a case reported by two shards', (r, k) => { if (k === 13) { const other = CASES.find(c => !r.planned.includes(c[0])); r.cases.push({ name: other[0], file: other[1], verdict: 'noticed', ms: 1, failed: ['assertion: x'] }); } }, /more than one result|no shard planned/],
   ];
   for (const [what, change, msg] of cases) {
     const r = run(reports(change));

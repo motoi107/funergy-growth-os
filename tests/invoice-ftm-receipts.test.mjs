@@ -22,8 +22,8 @@ const NOW = Date.parse('2026-10-06T20:00:00Z');
 class FakeDrive {
   constructor() { this.items = new Map(); this.n = 0; this.uploads = 0; this.failUpload = 0; this.gate = null; }
   folder(id, name, parent) { this.items.set(id, { id, name, mimeType: 'application/vnd.google-apps.folder', parents: parent ? [parent] : [], trashed: false }); return id; }
-  file(name, bytes, parent, { mime = 'application/pdf', created = '2026-10-06T19:00:00Z' } = {}) {
-    const id = 'f' + (++this.n), b = Buffer.from(bytes);
+  file(name, bytes, parent, { mime = 'application/pdf', created = '2026-10-06T19:00:00Z', id: want } = {}) {
+    const id = want || 'f' + (++this.n), b = Buffer.from(bytes);
     this.items.set(id, { id, name, mimeType: mime, parents: [parent], trashed: false, bytes: b, size: String(b.length),
       md5Checksum: crypto.createHash('md5').update(b).digest('hex'), createdTime: created, modifiedTime: created, owners: [] });
     return id;
@@ -35,6 +35,8 @@ class FakeDrive {
     return { files: all.map(f => this.meta(f)), next: null };
   }
   async get(id) { const f = this.items.get(id); return f ? { status: 200, file: this.meta(f) } : { status: 404, file: null }; }
+  // An ID made before the upload (Codex 2026-12-09 #272); Drive refuses a second file with an ID that is in use.
+  async generateId() { this.generated = (this.generated || 0) + 1; return 'gen-id-' + String(this.generated).padStart(6, '0') + '-' + this.n; }
   async download(id) { return new Uint8Array(this.items.get(id).bytes); }
   async update(id, { name, addParents, removeParents }) {
     const f = this.items.get(id);
@@ -46,11 +48,12 @@ class FakeDrive {
   async findFolders(parent, name) { return [...this.items.values()].filter(f => f.mimeType.includes('folder') && f.parents.includes(parent) && f.name === name && !f.trashed).map(f => ({ id: f.id, name: f.name })); }
   async createFolder(parent, name) { const id = 'd' + (++this.n); this.folder(id, name, parent); return { id, name }; }
   async listNames(folder) { return [...this.items.values()].filter(f => f.parents.includes(folder) && !f.trashed).map(f => ({ id: f.id, name: f.name })); }
-  async upload({ parentId, name, mime, bytes, appProperties }) {
+  async upload({ parentId, name, mime, bytes, appProperties, id: want }) {
     if (this.gate) await this.gate;
     if (this.failUpload > 0) { this.failUpload--; const e = new Error('drive_upload_500'); e.status = 500; throw e; }
+    if (want && this.items.has(want)) { const e = new Error('drive_upload_409'); e.status = 409; throw e; }
     this.uploads++;
-    const id = this.file(name, bytes, parentId, { mime, created: new Date(NOW).toISOString() });
+    const id = this.file(name, bytes, parentId, { mime, created: new Date(NOW).toISOString(), id: want });
     this.items.get(id).appProperties = { ...appProperties };
     return this.meta(this.items.get(id));
   }
@@ -299,4 +302,65 @@ test('FTM receipts: saved by Funergy＋, read like an invoice, renamed and sent 
     assert.equal((await E.ftm({ op: 'status', evidence_ids: ['bad'] })).status, 400);
     assert.equal((await E.ftm({ op: 'status', evidence_ids: Array.from({ length: 101 }, (_, i) => 'EV-' + String(i).padStart(4, '0')) })).status, 400);
   });
+});
+
+// Codex 2026-12-09（#271 の再レビュー）on synthetic data:
+//  1. An employee is stopped as the employee master stops one (emp_blocked_of: data.status first, 退職, or the OS account turned off),
+//     for what FTM shows (config) and for a new receipt; turned back on, they can send again.
+//  2. The first two receipts of a store sent at the same time, one of them recorded only on its second try: two receipts, two originals,
+//     both in the one folder the database recorded for the store.
+test('Codex 2026-12-09 (#271): the employee master decides who is stopped; two first receipts of a store share one folder', async (t) => {
+  const E = await setup();
+  try {
+    await E.enableKey();
+    await E.pg.exec(`reset role; alter table public.employees add column data jsonb; set role service_role`);
+    const asOffice = async sql => { await E.pg.exec('reset role'); try { await E.pg.exec(sql); } finally { await E.pg.exec('set role service_role'); } };
+    const ok = async () => (await E.ftm({ op: 'config', emp_id: '101' })).body.employee.ok;
+    // The same reading as the employee master's (20261023090000), with that function and without it.
+    const guard = fs.readFileSync(new URL('../supabase/migrations/20261023090000_employee_resign_guard.sql', import.meta.url), 'utf8');
+    const fn = guard.match(/create or replace function public\.emp_blocked_of\(p_status text, d jsonb\)[\s\S]*?\$\$;\n/)[0];
+    const cases = [['{"status":"退職"}', false], ['{"osDisabled":true}', false], ['{"status":"在籍"}', true], ['{}', true], ['null', true]];
+
+    await t.test('stopped by the status in data or the OS account, though the column says 在籍; back again when turned on', async () => {
+      for (const withFn of [false, true]) {
+        if (withFn) await asOffice(fn);
+        for (const [data, active] of cases) {
+          await asOffice(`update public.employees set status='在籍', data=${data === 'null' ? 'null' : `'${data}'::jsonb`} where id=101`);
+          assert.equal(await ok(), active, `${withFn ? 'emp_blocked_of' : 'inline'} ${data}`);
+          const r = await E.ftm(put('EV-E' + (withFn ? 'F' : 'I') + String(cases.findIndex(c => c[0] === data)).padStart(3, '0'), pdf('EMP-' + data), 'application/pdf'));
+          if (active) assert.equal(r.status, 200, JSON.stringify(r.body));
+          else { assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.error, 'employee_not_active'); }
+        }
+      }
+      // The column alone still stops one with no status in data.
+      await asOffice(`update public.employees set status='退職', data='{}'::jsonb where id=101`);
+      assert.equal(await ok(), false);
+      await asOffice(`update public.employees set status='在籍', data=null where id=101`);
+    });
+
+    await t.test('two first receipts of a store at the same time, one recorded on its second try: two originals in one folder', async () => {
+      await asOffice(`delete from invoice_folders where role='ftm_receipts'`);
+      for (const f of E.drive.items.values()) if (f.mimeType.includes('folder') && f.name === 'FTM Receipts') f.trashed = true;
+      // Both look for the folder before either has made it.
+      const find = E.drive.findFolders.bind(E.drive);
+      let arrived = 0, both; const met = new Promise(r => { both = r; });
+      E.drive.findFolders = async (...a) => { const r = await find(...a); if (++arrived === 2) both(); await met; return r; };
+      const a = put('EV-C001', pdf('CONC-1'), 'application/pdf'), b = put('EV-C002', pdf('CONC-2'), 'application/pdf');
+      const before = E.drive.uploads;
+      E.failNext('invoice_ftm_receipt_done');
+      const [ra, rb] = await Promise.all([E.ftm(a), E.ftm(b)]);
+      E.drive.findFolders = find;
+      const failed = [ra, rb].filter(r => r.status !== 200);
+      assert.equal(failed.length, 1, JSON.stringify([ra, rb]));
+      const again = await E.ftm(ra.status === 200 ? b : a);
+      assert.equal(again.status, 200, JSON.stringify(again.body));
+      assert.equal(E.drive.uploads, before + 2, 'one upload per receipt');
+      const rows = await E.q(`select r.evidence_id, f.drive_file_id from invoice_ftm_receipts r join invoice_files f on f.id=r.file_id where r.evidence_id in ('EV-C001','EV-C002')`);
+      assert.equal(rows.length, 2);
+      const [folder] = await E.q(`select id from invoice_folders where store_id='F06' and role='ftm_receipts'`);
+      for (const x of rows) assert.deepEqual(E.drive.items.get(x.drive_file_id).parents, [folder.id]);
+      const originals = [...E.drive.items.values()].filter(f => f.appProperties && ['EV-C001', 'EV-C002'].includes(f.appProperties.ftm_evidence) && !f.trashed);
+      assert.equal(originals.length, 2);
+    });
+  } finally { await E.pg.close(); }
 });

@@ -1017,8 +1017,10 @@ function createDrive({ fetch, getToken }) {
       }
       return { files: r.body.files || [], next: r.body.nextPageToken || null };
     },
-    async get(fileId) {
-      const r = await call(`/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(FILE_FIELDS)}&supportsAllDrives=true`);
+    // opts.appProperties: also the appProperties (an FTM original checks that it is the one it pinned, below).
+    async get(fileId, opts) {
+      const fields = FILE_FIELDS + (opts && opts.appProperties ? ",appProperties" : "");
+      const r = await call(`/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(fields)}&supportsAllDrives=true`);
       const errs = r.body && r.body.error && Array.isArray(r.body.error.errors) ? r.body.error.errors : [];
       const limited2 = r.status === 403 && errs.some((e) => /rateLimitExceeded/i.test(String(e && e.reason || "")));
       return { status: r.status, file: r.status === 200 ? r.body : null, limited: limited2 };
@@ -1067,14 +1069,27 @@ function createDrive({ fetch, getToken }) {
       }
       return r.body;
     },
-    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below).
-    async upload({ parentId, name, mime, bytes, appProperties }) {
+    // One file ID made by Drive before the upload (Codex 2026-12-09 #272): the receipt keeps it, so every try uploads under that one ID
+    // and a second file can never be made for it (Drive refuses a second file with the same ID).
+    async generateId() {
+      const r = await call("/files/generateIds?count=1&space=drive&type=files");
+      const id = r.status === 200 && r.body && Array.isArray(r.body.ids) ? r.body.ids[0] : null;
+      if (!id) {
+        const e = new Error("drive_generate_ids_" + r.status);
+        e.status = r.status;
+        throw e;
+      }
+      return id;
+    },
+    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below);
+    // id: the ID made by generateId (above).
+    async upload({ parentId, name, mime, bytes, appProperties, id }) {
       const boundary = "fgo-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
       const enc2 = new TextEncoder();
       const head = enc2.encode(`--${boundary}\r
 content-type: application/json; charset=UTF-8\r
 \r
-` + JSON.stringify({ name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} }) + `\r
+` + JSON.stringify({ ...id ? { id } : {}, name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} }) + `\r
 --${boundary}\r
 content-type: ${mime}\r
 \r
@@ -2044,7 +2059,7 @@ function createHandler(deps) {
     if (!file || file.source !== "ftm") return null;
     return db.rpc("invoice_ftm_meta", { file_id: file.id });
   }
-  async function stageDocs(f, store, sha, raw, ctx, pageCount, stats) {
+  async function stageDocs(f, store, sha, raw, ctx, pageCount, stats, owner) {
     const docs = raw && raw.readable && raw.documents && raw.documents.length ? raw.documents : [null];
     const ftm = await ftmOf(f);
     let posted = 0;
@@ -2112,7 +2127,7 @@ function createHandler(deps) {
       stats.staged = (stats.staged || 0) + (st.existed ? 0 : 1);
       if (!st.existed && result.autoEligible && ctx.mode.auto_post && ctx.started) {
         try {
-          await db.rpc("invoice_post", { doc_id: st.doc_id, version: st.version });
+          await db.rpc("invoice_post", { doc_id: st.doc_id, version: st.version, owner });
           stats.posted = (stats.posted || 0) + 1;
           posted++;
         } catch (e) {
@@ -2181,10 +2196,10 @@ function createHandler(deps) {
         const value = { readable: res.readable, reason: res.reason || null, documents: res.documents, stop_reason: res.stop_reason || null };
         raw = await db.rpc("invoice_extraction", { sha256: sha, prompt_version: PROMPT_VERSION, model: res.model || null, raw: value });
       } else stats.ai_reused = (stats.ai_reused || 0) + 1;
-      const posted = await stageDocs(f, store, sha, raw, ctx, mime === "application/pdf" ? pdfPages(bytes) : 1, stats);
+      const posted = await stageDocs(f, store, sha, raw, ctx, mime === "application/pdf" ? pdfPages(bytes) : 1, stats, owner);
       await db.rpc("invoice_file_settle", { file_id: f.id, owner });
       if (posted) {
-        if (ctx.mode.rename || ctx.mode.exc_name) await renameNow(null, f.id, ctx);
+        await renameNow(null, f.id, ctx);
         const q2 = await qbAfterPost([f.id], ctx, "auto");
         if (q2 && q2.queued) stats.qb_queued = (stats.qb_queued || 0) + q2.queued;
       } else if (ctx.mode.exc_name) await excNameNow(f.id, ctx);
@@ -2333,7 +2348,7 @@ function createHandler(deps) {
     }
   }
   async function renameStep(ctx, stats, until) {
-    if (ctx.mode.rename || ctx.mode.exc_name) await renamePosted(ctx, stats, until);
+    await renamePosted(ctx, stats, until);
     await excNameStep(ctx, stats, until);
   }
   async function renamePosted(ctx, stats, until) {
@@ -3191,8 +3206,9 @@ function createHandler(deps) {
       // b.learn === false: the vendor of this invoice only (業者を決める: no printed name, or a name two vendors have).
       learn_alias: b.learn !== false && !!(header.vendor_key && !g.doc.vendor_key && aliasKey(g.doc.vendor_raw))
     });
-    if (g.doc.status === "posted" && ctx.mode.rename && saved) {
-      saved.rename = await renameNow(actor, g.doc.file_id, ctx);
+    if (g.doc.status === "posted" && saved) {
+      const nm = await renameNow(actor, g.doc.file_id, ctx);
+      if (nm || ctx.mode.rename) saved.rename = nm;
       for (const x of g.parts || []) await renameNow(actor, x.file_id, ctx);
     }
     if (g.doc.status === "posted" && saved) {
@@ -3348,9 +3364,10 @@ function createHandler(deps) {
     });
     if (saved && saved.posted) {
       if (ctx.mode.organize) for (const f of saved.file_ids || []) await db.rpc("invoice_organize_request", { file_id: f, target: "unreconciled" });
-      if (ctx.mode.rename) {
-        saved.rename = [];
-        for (const f of saved.file_ids || []) saved.rename.push(await renameNow(actor, f, ctx));
+      saved.rename = [];
+      for (const f of saved.file_ids || []) {
+        const x = await renameNow(actor, f, ctx);
+        if (x) saved.rename.push(x);
       }
     }
     return { ...saved, plan };
@@ -3720,8 +3737,9 @@ function createHandler(deps) {
       const ctx = await context();
       const files = Array.isArray(r.file_ids) && r.file_ids.length ? r.file_ids : r.file_id ? [r.file_id] : [];
       if (ctx.mode.organize) for (const f of files) await db.rpc("invoice_organize_request", { file_id: f, target: "unreconciled" });
-      if (ctx.mode.rename && files.length) {
-        r.rename = await renameNow(a, files[0], ctx);
+      if (files.length) {
+        const x = await renameNow(a, files[0], ctx);
+        if (x || ctx.mode.rename) r.rename = x;
         for (const f of files.slice(1)) await renameNow(a, f, ctx);
       }
       try {
@@ -3759,9 +3777,13 @@ function createHandler(deps) {
         } catch (e) {
           ctx = null;
         }
-        if (ctx && ctx.mode.rename) {
-          r.rename = [];
-          for (const f of files) r.rename.push(await renameNow(a, f, ctx));
+        if (ctx) {
+          const rn = [];
+          for (const f of files) {
+            const x = await renameNow(a, f, ctx);
+            if (x || ctx.mode.rename) rn.push(x);
+          }
+          if (rn.length || ctx.mode.rename) r.rename = rn;
         }
         if (b.result === "reconciled" && ctx) {
           try {

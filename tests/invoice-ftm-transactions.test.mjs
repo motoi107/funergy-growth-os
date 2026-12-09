@@ -27,8 +27,8 @@ const holding = d => d.reasons.map(x => x.code).filter(c => !INFO_REASONS.includ
 class FakeDrive {
   constructor() { this.items = new Map(); this.n = 0; this.uploads = 0; this.gate = null; }
   folder(id, name, parent) { this.items.set(id, { id, name, mimeType: 'application/vnd.google-apps.folder', parents: parent ? [parent] : [], trashed: false }); return id; }
-  file(name, bytes, parent, { mime = 'application/pdf', created = '2026-10-06T19:00:00Z' } = {}) {
-    const id = 'f' + (++this.n), b = Buffer.from(bytes);
+  file(name, bytes, parent, { mime = 'application/pdf', created = '2026-10-06T19:00:00Z', id: want } = {}) {
+    const id = want || 'f' + (++this.n), b = Buffer.from(bytes);
     this.items.set(id, { id, name, mimeType: mime, parents: [parent], trashed: false, bytes: b, size: String(b.length),
       md5Checksum: crypto.createHash('md5').update(b).digest('hex'), createdTime: created, modifiedTime: created, owners: [] });
     return id;
@@ -40,6 +40,8 @@ class FakeDrive {
     return { files: all.map(f => this.meta(f)), next: null };
   }
   async get(id) { const f = this.items.get(id); return f ? { status: 200, file: this.meta(f) } : { status: 404, file: null }; }
+  // An ID made before the upload (Codex 2026-12-09 #272); Drive refuses a second file with an ID that is in use.
+  async generateId() { this.generated = (this.generated || 0) + 1; return 'gen-id-' + String(this.generated).padStart(6, '0') + '-' + this.n; }
   async download(id) { return new Uint8Array(this.items.get(id).bytes); }
   async update(id, { name, addParents, removeParents }) {
     const f = this.items.get(id);
@@ -53,12 +55,13 @@ class FakeDrive {
   async findFolders(parent, name) { return [...this.items.values()].filter(f => f.mimeType.includes('folder') && f.parents.includes(parent) && f.name === name && !f.trashed).map(f => ({ id: f.id, name: f.name })); }
   async createFolder(parent, name) { const id = 'd' + (++this.n); this.folder(id, name, parent); return { id, name }; }
   async listNames(folder) { return [...this.items.values()].filter(f => f.parents.includes(folder) && !f.trashed).map(f => ({ id: f.id, name: f.name })); }
-  async upload({ parentId, name, mime, bytes, appProperties }) {
+  async upload({ parentId, name, mime, bytes, appProperties, id: want }) {
     const gate = this.gate;
     if (gate) await gate;
     if (!this.items.has(parentId) || this.items.get(parentId).trashed) { const e = new Error('drive_upload_404'); e.status = 404; throw e; }
+    if (want && this.items.has(want)) { const e = new Error('drive_upload_409'); e.status = 409; throw e; }
     this.uploads++;
-    const id = this.file(name, bytes, parentId, { mime, created: new Date(NOW).toISOString() });
+    const id = this.file(name, bytes, parentId, { mime, created: new Date(NOW).toISOString(), id: want });
     this.items.get(id).appProperties = { ...appProperties };
     return this.meta(this.items.get(id));
   }
@@ -508,27 +511,75 @@ test('5. a remembered FTM Receipts folder that a person removed is replaced, so 
     await S.pg.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
-test('5b. a try that uploaded and stopped, then the folder was moved out of the store folder: the next try finds that original (no second one, PR #272 review P3-3)', async () => {
+test('5b. a try that uploaded and stopped, the folder moved out of the store folder, another receipt, then the same try again: one original each, held until put back, then sent (PR #272 review P3-3, Codex 2026-12-09)', async () => {
+  const dir = tmpDir(), W = world();
+  try {
+    const S = session(await open(dir, { vendorAuto: true }), W);
+    for (const [tag, r, t] of [['TX0501', '51.00', '10.00'], ['TX0502', '52.00', '10.00'], ['TX0503', '53.00', '10.00']]) W.fixtures.set(tag, fx(rt(r, t)));
+    assert.equal((await S.ftm(put('EV-TX0501', pdf('TX0501'), { amount_cents: cents('51.00', '10.00') }))).status, 200);   // the folder exists now
+    const [fo] = await S.q(`select id from invoice_folders where role='ftm_receipts' and store_id='F06'`);
+    // A: uploaded, not recorded (its Drive ID was recorded before the upload).
+    const A = 'EV-TX0502', a = put(A, pdf('TX0502'), { amount_cents: cents('52.00', '10.00') });
+    S.failNext('invoice_ftm_receipt_done');
+    assert.equal((await S.ftm(a)).status, 500, 'uploaded, not recorded');
+    const [{ drive_id: pinned }] = await S.q(`select drive_id from invoice_ftm_receipts where evidence_id=$1`, [A]);
+    assert.ok(pinned); assert.equal(W.drive.copies(A)[0].id, pinned);
+    // A person moves FTM Receipts out of the store folder; then B comes first (a new folder is made for the store).
+    W.drive.folder('ELSEWHERE', 'Old things', 'INV');
+    W.drive.items.get(fo.id).parents = ['ELSEWHERE'];
+    const B = 'EV-TX0503';
+    assert.equal((await S.ftm(put(B, pdf('TX0503'), { amount_cents: cents('53.00', '10.00') }))).status, 200);
+    const now = await S.q(`select id from invoice_folders where role='ftm_receipts' and store_id='F06'`);
+    assert.equal(now.length, 1); assert.notEqual(now[0].id, fo.id, 'a new FTM Receipts folder is used from now on');
+    assert.equal(W.drive.pathOf(W.drive.copies(B)[0].id), 'LaLa/FTM Receipts');
+    // A again: its original is the one under its ID (in the moved folder), never a second one.
+    const up = W.drive.uploads;
+    const r = await S.ftm(a);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(W.drive.uploads, up, 'the original in the moved folder was used');
+    assert.equal(W.drive.copies(A).length, 1);
+    assert.equal((await fileOf(S, A)).drive_file_id, pinned);
+    // Read and posted; it is outside the store's folders, so it is never renamed, filed or sent from there: FTM is told it is held.
+    await S.worker(); await S.worker();
+    assert.equal((await docOf(S, A)).status, 'posted');
+    assert.equal((await counts(S, W, A)).ledger, 0, 'not in the QuickBooks ledger while it is outside');
+    const held = (await S.status([A]))[0];
+    assert.equal(held.state, 'held', JSON.stringify(held));
+    assert.deepEqual(held.reasons.map(x => x.code), ['outside_store_folders']);
+    assert.match(held.reasons[0].ja, /店舗のフォルダの外/);
+    assert.equal(W.drive.pathOf(pinned), 'Old things/FTM Receipts', 'nothing outside the store folders is touched');
+    assert.equal((await S.status([B]))[0].state, 'qb_sent');
+    // A person puts it back in the store's FTM Receipts folder; the next tries rename, file and send it.
+    W.drive.items.get(pinned).parents = [now[0].id];
+    await S.q(`update invoice_files set rename_next_at=now() - interval '1 minute', organize_next_at=now() - interval '1 minute' where drive_file_id=$1`, [pinned]);
+    await S.worker(); await S.worker();
+    assert.equal((await S.status([A]))[0].state, 'qb_sent');
+    assert.equal((await counts(S, W, A)).ledger, 1);
+    assert.match(W.drive.items.get(pinned).name, /^2026-10-06_/);
+    assert.equal(W.drive.copies(A).length, 1);
+    await S.pg.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('5c. a try whose lease ran out while it was still uploading, and a second try at the same time: one original under the one ID (Codex 2026-12-09 #272)', async () => {
   const dir = tmpDir(), W = world();
   try {
     const S = session(await open(dir), W);
-    W.fixtures.set('TX0501', fx(rt('51.00', '10.00')));
-    W.fixtures.set('TX0502', fx(rt('52.00', '10.00')));
-    assert.equal((await S.ftm(put('EV-TX0501', pdf('TX0501'), { amount_cents: cents('51.00', '10.00') }))).status, 200);   // the folder exists now
-    const [fo] = await S.q(`select id from invoice_folders where role='ftm_receipts' and store_id='F06'`);
-    const ev = 'EV-TX0502', b = pdf('TX0502'), a = { amount_cents: cents('52.00', '10.00') };
-    S.failNext('invoice_ftm_receipt_done');
-    assert.equal((await S.ftm(put(ev, b, a))).status, 500, 'uploaded, not recorded');
-    W.drive.folder('ELSEWHERE', 'Old things', 'INV');
-    W.drive.items.get(fo.id).parents = ['ELSEWHERE'];   // a person moves FTM Receipts out of the store folder
-    const up = W.drive.uploads;
-    const r = await S.ftm(put(ev, b, a));
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(W.drive.uploads, up, 'the original in the moved folder was used');
-    assert.equal(W.drive.copies(ev).length, 1);
-    assert.equal((await fileOf(S, ev)).drive_file_id, W.drive.copies(ev)[0].id);
-    const now = await S.q(`select id from invoice_folders where role='ftm_receipts' and store_id='F06'`);
-    assert.notEqual(now[0].id, fo.id, 'a new FTM Receipts folder is used from now on');
+    W.fixtures.set('TX0601', fx(rt('61.00', '10.00')));
+    const ev = 'EV-TX0601', a = put(ev, pdf('TX0601'), { amount_cents: cents('61.00', '10.00') });
+    let release; W.drive.gate = new Promise(r => { release = r; });
+    const slow = S.ftm(a);
+    await new Promise(r => setTimeout(r, 30));
+    // The first try's function is still uploading when its lease runs out (it was stopped by Edge, or Drive was slow).
+    await S.q(`update invoice_ftm_receipts set lease_until=now() - interval '1 second' where evidence_id=$1`, [ev]);
+    const second = S.ftm(a);
+    await new Promise(r => setTimeout(r, 30));
+    W.drive.gate = null; release();
+    const [r1, r2] = await Promise.all([slow, second]);
+    assert.ok([r1, r2].some(r => r.status === 200), JSON.stringify([r1, r2]));
+    for (const r of [r1, r2]) assert.ok(r.status === 200 || (r.status === 409 && r.body.retry), JSON.stringify(r));
+    assert.equal((await S.ftm(a)).status, 200);
+    assert.equal(W.drive.uploads, 1, 'Drive refused a second file under the same ID');
+    assert.deepEqual(await counts(S, W, ev), { drive: 1, rec: 1, files: 1, docs: 0, lines: 0, ledger: 0, mails: 0 });
     await S.pg.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

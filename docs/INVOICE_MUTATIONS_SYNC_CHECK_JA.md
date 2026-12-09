@@ -121,6 +121,18 @@
 | 3 回目 | `c325e42`（記録だけを足した） | 668 | 668 | 668 | **668** | **すべて成功**（Static release 136 ステップ・16 シャード・まとめ）・[run](https://github.com/motoi107/funergy-growth-os/actions/runs/48219279951) |
 | 一時のブランチ（写す一覧から `db/invoice-purchase-report.sql` を外した） | `906bb3d` | 668 | 668 | 0 | 0 | 失敗（狙いどおり）：数秒の確かめが「not in FILES」、16 シャードすべてが変えない試験の確かめで、まとめが「668 件に結果が無い」で落ちた・[run](https://github.com/motoi107/funergy-growth-os/actions/runs/48216916322) |
 
+## 4b. 12/9 の直し（Codex の再レビュー・2026-12-09T17:39Z・対象 `41efb895`）
+
+| 指摘 | 直したこと |
+|---|---|
+| 上げたあと・記録の前に止まり、フォルダが店の外に動かされ、同じ証憑 A を送り直すと、受付・反映は済むが名前・整理ができず、FTM には `posted`・台帳 0 | 店のフォルダの外の原本はそのまま触らない（決まりは同じ）。FTM の状態は `held`（理由 `outside_store_folders`）。Funergy＋ で店のフォルダに戻すと、次の取り込みで名前・整理・台帳・送信まで進む |
+| A の送り直しの前に B が新しいフォルダを決めると、A の原本が見つからず 2 つめを上げる。リースが切れた送信と次の送信が重なっても 2 つ | 原本の Drive の ID を上げる前に Drive に作らせ（`generateIds`）、証憑に記録する（`invoice_ftm_receipt_pin`・列 `drive_id`／`drive_folder_id`）。あとの送信はその ID の原本を使うか、その ID で上げる（Drive は同じ ID の 2 つめを断る）。記録（`invoice_ftm_receipt_done`）もその ID の原本だけ |
+| CI の集計：同じ場合に「気づいた」と「気づかない」の 2 つの結果があると、先の結果だけで通った | 結果が 2 つ以上の場合・どの組にも無い場合の結果はエラー（`scripts/invoice-mutation-summary.mjs`・試験 3 通り） |
+| 累積：#270 の 3 件・#271 の 2 件 | 取り込んで、この段階の同じ関数・フォルダの関数（覚えたフォルダが動かされたときだけ置き換える・同時の初回は記録のある方）にも |
+
+- 試験（合成データ）：`invoice-ftm-transactions` の 5b を Codex の筋書き（A → 動かす → B → A → 取り込み → `held`・台帳 0 → 戻す → 送信まで）に・5c（リースが切れた送信と次の送信が同時でも原本 1 つ）・`invoice-adapters` の Drive の ID の試験・`invoice-mutation-summary` の 3 通り。どれも直す前のコードで落ちる。
+- 本物の Drive の `generateIds` と、その ID での上げ方（共有ドライブを含む）はこの環境では確かめていない（模擬の Drive だけ）。
+
 ## 5. 本番で確かめていないこと
 
 - 本番の Drive・FTM・Gmail・QuickBooks を通した送信（この PR は合成データと偽の Drive／Gmail だけ）。FTM の側（Codex）の実装はまだ。

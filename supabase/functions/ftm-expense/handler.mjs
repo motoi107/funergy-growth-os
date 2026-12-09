@@ -82,14 +82,18 @@ export function createHandler(deps) {
     return sameHex(await sha256Hex(new TextEncoder().encode(given)), stored.sha256);
   }
 
-  const label = code => { const r = REASONS[code]; return { code, ja: r ? r[0] : code, en: r ? r[1] : code }; };
+  // Where a receipt stands for a reason that is not one of a document (Codex 2026-12-09 #272: the original is outside the store's folders).
+  const STATE_REASONS = { outside_store_folders: ['原本が店舗のフォルダの外にあります（Funergy＋ で店舗のフォルダに戻すまで止まります）',
+    'The original is outside the store folders (held until it is put back in them at Funergy＋)'] };
+  const label = code => { const r = REASONS[code] || STATE_REASONS[code]; return { code, ja: r ? r[0] : code, en: r ? r[1] : code }; };
   async function status(ids) {
     const rows = await db.rpc('invoice_ftm_status', { evidence_ids: ids });
     return rows.map(r => (r.reasons ? { ...r, reasons: r.reasons.map(label) } : r));
   }
 
   // The store's FTM Receipts folder: remembered (and still there, in the store folder), found right in the store folder, or made there.
-  // A remembered folder a person removed or moved is replaced, so the receipts do not keep failing (PR #271 review P3-3).
+  // A remembered folder a person removed or moved is replaced, so the receipts do not keep failing (PR #271 review P3-3). The database
+  // keeps one folder for the store and returns it (Codex 2026-12-09 #271): two receipts sent at the same time never save into two folders.
   async function folderFor(b) {
     if (b.folder_id) {
       const g = await drive.get(b.folder_id);
@@ -102,8 +106,23 @@ export function createHandler(deps) {
     }
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
-    await db.rpc('invoice_ftm_folder', { store_id: b.store_id, folder_id: id, parent_id: b.root_folder_id, name: FOLDER_NAME, created: !found.length });
-    return id;
+    const r = await db.rpc('invoice_ftm_folder', { store_id: b.store_id, folder_id: id, parent_id: b.root_folder_id, name: FOLDER_NAME, created: !found.length,
+      replaces: b.folder_id || null });
+    if (!r || typeof r.folder_id !== 'string' || !r.folder_id) throw new Error('folder_not_recorded');
+    return r.folder_id;
+  }
+
+  // The original under the ID recorded for the receipt: null when it was never made; refused when it is not this receipt's content or a
+  // person put it in the bin (a person decides); Drive not answering is a retry.
+  async function pinned(driveId, sha) {
+    const g = await drive.get(driveId, { appProperties: true });
+    if (g.status >= 500 || g.limited) { const e = new Error('drive_unavailable'); e.retry = true; throw e; }
+    if (g.status === 404) return null;
+    // Moved where this connection cannot see it: a person checks (never a second original).
+    if (g.status === 403) throw new Error('drive_file_conflict');
+    if (g.status !== 200 || !g.file) { const e = new Error('drive_unavailable'); e.retry = true; throw e; }
+    if (g.file.trashed || !g.file.appProperties || g.file.appProperties.ftm_sha256 !== sha) throw new Error('drive_file_conflict');
+    return g.file;
   }
 
   async function receiptPut(body) {
@@ -132,17 +151,31 @@ export function createHandler(deps) {
       purpose: body.purpose || null, amount_cents: body.amount_cents ?? null, file_name: typeof file.name === 'string' ? file.name.slice(0, 200) : null,
       mime_type: mime, size: bytes.length, sha256: sha, body_hash: bodyHash });
     if (b.state === 'received') return (await status([id]))[0];
-    let saved;
+    let saved, pin = b.drive_id || null;
     try {
-      const folder = await folderFor(b);
-      // A try that stopped after the upload left the file in the folder: it is used, never uploaded twice.
-      const before = [...await drive.findByAppProperty(folder, 'ftm_evidence', id),
-        ...(b.moved_from && b.moved_from !== folder ? await drive.findByAppProperty(b.moved_from, 'ftm_evidence', id) : [])].filter(f => !f.trashed);
-      saved = before.find(f => f.appProperties && f.appProperties.ftm_sha256 === sha);
-      if (!saved && before.length) throw new Error('drive_file_conflict');
+      // Codex 2026-12-09 (#272): the original's Drive ID is made and recorded before it is uploaded. A try after a stop, after its lease
+      // ran out or after a person moved the folder finds that one original wherever it is now, and never uploads a second.
+      if (pin) saved = await pinned(pin, sha);
       if (!saved) {
-        saved = await drive.upload({ parentId: folder, name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`, mime, bytes,
-          appProperties: { ftm_evidence: id, ftm_sha256: sha } });
+        const folder = await folderFor(b);
+        if (!pin) {
+          // A try of the version before the ID was recorded (none in production) left the file in the folder: it is used, never uploaded twice.
+          const before = [...await drive.findByAppProperty(folder, 'ftm_evidence', id),
+            ...(b.moved_from && b.moved_from !== folder ? await drive.findByAppProperty(b.moved_from, 'ftm_evidence', id) : [])].filter(f => !f.trashed);
+          saved = before.find(f => f.appProperties && f.appProperties.ftm_sha256 === sha);
+          if (!saved && before.length) throw new Error('drive_file_conflict');
+        }
+        if (!saved) {
+          if (!pin) pin = (await db.rpc('invoice_ftm_receipt_pin', { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;
+          try {
+            saved = await drive.upload({ id: pin, parentId: folder, name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`, mime, bytes,
+              appProperties: { ftm_evidence: id, ftm_sha256: sha } });
+          } catch (e) {
+            // Made all the same (the answer was lost, or a try whose lease ran out made it first under the same ID): that one is used.
+            saved = await pinned(pin, sha);
+            if (!saved) throw e;
+          }
+        }
       }
     } catch (e) {
       await db.rpc('invoice_ftm_receipt_fail', { evidence_id: id, lease: b.lease, error: safeErr(e) }).catch(() => null);
