@@ -441,7 +441,6 @@ function createHandler(deps) {
       }
       const f = g.file;
       if (f && !f.trashed && String(f.mimeType || "").includes("folder") && (f.parents || []).includes(b.root_folder_id)) return b.folder_id;
-      if (f && !f.trashed && String(f.mimeType || "").includes("folder")) b.moved_from = b.folder_id;
     }
     const found = await drive.findFolders(b.root_folder_id, FOLDER_NAME);
     const id = found.length ? found[0].id : (await drive.createFolder(b.root_folder_id, FOLDER_NAME)).id;
@@ -520,29 +519,19 @@ function createHandler(deps) {
       if (pin) saved = await pinned(pin, sha);
       if (!saved) {
         const folder = await folderFor(b);
-        if (!pin) {
-          const before = [
-            ...await drive.findByAppProperty(folder, "ftm_evidence", id),
-            ...b.moved_from && b.moved_from !== folder ? await drive.findByAppProperty(b.moved_from, "ftm_evidence", id) : []
-          ].filter((f) => !f.trashed);
-          saved = before.find((f) => f.appProperties && f.appProperties.ftm_sha256 === sha);
-          if (!saved && before.length) throw new Error("drive_file_conflict");
-        }
-        if (!saved) {
-          if (!pin) pin = (await db.rpc("invoice_ftm_receipt_pin", { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;
-          try {
-            saved = await drive.upload({
-              id: pin,
-              parentId: folder,
-              name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`,
-              mime,
-              bytes,
-              appProperties: { ftm_evidence: id, ftm_sha256: sha }
-            });
-          } catch (e) {
-            saved = await pinned(pin, sha);
-            if (!saved) throw e;
-          }
+        if (!pin) pin = (await db.rpc("invoice_ftm_receipt_pin", { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;
+        try {
+          saved = await drive.upload({
+            id: pin,
+            parentId: folder,
+            name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`,
+            mime,
+            bytes,
+            appProperties: { ftm_evidence: id, ftm_sha256: sha }
+          });
+        } catch (e) {
+          saved = await pinned(pin, sha);
+          if (!saved) throw e;
         }
       }
     } catch (e) {
