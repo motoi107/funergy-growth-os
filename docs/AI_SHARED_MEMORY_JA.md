@@ -1,5 +1,11 @@
 # Claude / Codex 共通記録
 
+## 2026-12-09 #272 の直し：原本の Drive の ID を先に決める・店の外の原本は held・集計の重複（Claude・ブランチ `claude/invoice-mutations-repair`・#270／#271 の直しを取り込んだ上・本番未反映）
+
+- Codex の判定（#272・2026-12-09T17:39Z・対象 `41efb895`）の 3 件を直した：店の外に動かされた原本は FTM に `held`（`outside_store_folders`・触らない決まりはそのまま）／原本の Drive の ID を上げる前に作らせて証憑に記録（`invoice_ftm_receipt_pin`・列 `drive_id`・`drive_folder_id`・`invoice/drive.mjs` の `generateId` と ID つきの上げ）／集計は同じ場合の結果が 2 つ以上ならエラー。フォルダの関数は「覚えたフォルダが動かされたときだけ置き換える・同時の初回は記録のある方」（#271 と #272 を合わせた）。詳しく：`docs/INVOICE_MUTATIONS_SYNC_CHECK_JA.md` の 4b・`docs/FTM_EXPENSE_API_JA.md`（`held`・原本の ID）。
+- 試験（合成データ）：新しい・直した試験は直す前のコードで落ちる。FTM の通し・レシート・adapters・rules・migrations・配備・アンカーは通る。壊した写しは `tests/invoice-mutation-cases.mjs` に #270 の 8・#271 の 2・#272 の 3 を足した（アンカーの試験 3/3）。
+- 確かめていない：本物の Drive の `generateIds`（共有ドライブ）。
+
 ## 2026-12-09 #271 の直し：従業員マスターと同じ止め方・同じ店の最初の 2 枚（Claude・ブランチ `claude/receipt-flow-stage2`・#270 の直しを取り込んだ上・本番未反映）
 
 - Codex の判定（#271・2026-12-09T17:39Z・対象 `e78e0d59`）の P1（利用停止の判定）と P2 のフォルダの部分を直した。`invoice_ftm_employee` は `emp_blocked_of`（本番にある・無い DB では同じ式）・`invoice_ftm_folder` は店の行をロックして先に記録したフォルダを返す・ftm-expense はそれを使う。#270 の直しを段階 2 の同じ関数（FTM の原本を含む）にも。詳しく：`docs/RECEIPT_FLOW_STAGE2_V1262_JA.md` の 2b。

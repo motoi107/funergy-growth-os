@@ -64,8 +64,10 @@ export function createDrive({ fetch, getToken }) {
       if (r.status !== 200) { const e = new Error('drive_list_' + r.status); e.status = r.status; throw e; }
       return { files: r.body.files || [], next: r.body.nextPageToken || null };
     },
-    async get(fileId) {
-      const r = await call(`/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(FILE_FIELDS)}&supportsAllDrives=true`);
+    // opts.appProperties: also the appProperties (an FTM original checks that it is the one it pinned, below).
+    async get(fileId, opts) {
+      const fields = FILE_FIELDS + (opts && opts.appProperties ? ',appProperties' : '');
+      const r = await call(`/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(fields)}&supportsAllDrives=true`);
       // Google also answers a rate limit with 403 (rateLimitExceeded / userRateLimitExceeded): marked, so callers retry it
       // instead of taking it for "no access".
       const errs = (r.body && r.body.error && Array.isArray(r.body.error.errors)) ? r.body.error.errors : [];
@@ -97,12 +99,21 @@ export function createDrive({ fetch, getToken }) {
       if (r.status !== 200) { const e = new Error('drive_create_' + r.status); e.status = r.status; throw e; }
       return r.body;
     },
-    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below).
-    async upload({ parentId, name, mime, bytes, appProperties }) {
+    // One file ID made by Drive before the upload (Codex 2026-12-09 #272): the receipt keeps it, so every try uploads under that one ID
+    // and a second file can never be made for it (Drive refuses a second file with the same ID).
+    async generateId() {
+      const r = await call('/files/generateIds?count=1&space=drive&type=files');
+      const id = r.status === 200 && r.body && Array.isArray(r.body.ids) ? r.body.ids[0] : null;
+      if (!id) { const e = new Error('drive_generate_ids_' + r.status); e.status = r.status; throw e; }
+      return id;
+    },
+    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below);
+    // id: the ID made by generateId (above).
+    async upload({ parentId, name, mime, bytes, appProperties, id }) {
       const boundary = 'fgo-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
       const enc = new TextEncoder();
       const head = enc.encode(`--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n`
-        + JSON.stringify({ name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} })
+        + JSON.stringify({ ...(id ? { id } : {}), name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} })
         + `\r\n--${boundary}\r\ncontent-type: ${mime}\r\n\r\n`);
       const tail = enc.encode(`\r\n--${boundary}--`);
       const body = new Uint8Array(head.length + bytes.length + tail.length);

@@ -1017,8 +1017,10 @@ function createDrive({ fetch, getToken }) {
       }
       return { files: r.body.files || [], next: r.body.nextPageToken || null };
     },
-    async get(fileId) {
-      const r = await call(`/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(FILE_FIELDS)}&supportsAllDrives=true`);
+    // opts.appProperties: also the appProperties (an FTM original checks that it is the one it pinned, below).
+    async get(fileId, opts) {
+      const fields = FILE_FIELDS + (opts && opts.appProperties ? ",appProperties" : "");
+      const r = await call(`/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(fields)}&supportsAllDrives=true`);
       const errs = r.body && r.body.error && Array.isArray(r.body.error.errors) ? r.body.error.errors : [];
       const limited2 = r.status === 403 && errs.some((e) => /rateLimitExceeded/i.test(String(e && e.reason || "")));
       return { status: r.status, file: r.status === 200 ? r.body : null, limited: limited2 };
@@ -1067,14 +1069,27 @@ function createDrive({ fetch, getToken }) {
       }
       return r.body;
     },
-    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below).
-    async upload({ parentId, name, mime, bytes, appProperties }) {
+    // One file ID made by Drive before the upload (Codex 2026-12-09 #272): the receipt keeps it, so every try uploads under that one ID
+    // and a second file can never be made for it (Drive refuses a second file with the same ID).
+    async generateId() {
+      const r = await call("/files/generateIds?count=1&space=drive&type=files");
+      const id = r.status === 200 && r.body && Array.isArray(r.body.ids) ? r.body.ids[0] : null;
+      if (!id) {
+        const e = new Error("drive_generate_ids_" + r.status);
+        e.status = r.status;
+        throw e;
+      }
+      return id;
+    },
+    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below);
+    // id: the ID made by generateId (above).
+    async upload({ parentId, name, mime, bytes, appProperties, id }) {
       const boundary = "fgo-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
       const enc2 = new TextEncoder();
       const head = enc2.encode(`--${boundary}\r
 content-type: application/json; charset=UTF-8\r
 \r
-` + JSON.stringify({ name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} }) + `\r
+` + JSON.stringify({ ...id ? { id } : {}, name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} }) + `\r
 --${boundary}\r
 content-type: ${mime}\r
 \r

@@ -22,8 +22,8 @@ const NOW = Date.parse('2026-10-06T20:00:00Z');
 class FakeDrive {
   constructor() { this.items = new Map(); this.n = 0; this.uploads = 0; this.failUpload = 0; this.gate = null; }
   folder(id, name, parent) { this.items.set(id, { id, name, mimeType: 'application/vnd.google-apps.folder', parents: parent ? [parent] : [], trashed: false }); return id; }
-  file(name, bytes, parent, { mime = 'application/pdf', created = '2026-10-06T19:00:00Z' } = {}) {
-    const id = 'f' + (++this.n), b = Buffer.from(bytes);
+  file(name, bytes, parent, { mime = 'application/pdf', created = '2026-10-06T19:00:00Z', id: want } = {}) {
+    const id = want || 'f' + (++this.n), b = Buffer.from(bytes);
     this.items.set(id, { id, name, mimeType: mime, parents: [parent], trashed: false, bytes: b, size: String(b.length),
       md5Checksum: crypto.createHash('md5').update(b).digest('hex'), createdTime: created, modifiedTime: created, owners: [] });
     return id;
@@ -35,6 +35,8 @@ class FakeDrive {
     return { files: all.map(f => this.meta(f)), next: null };
   }
   async get(id) { const f = this.items.get(id); return f ? { status: 200, file: this.meta(f) } : { status: 404, file: null }; }
+  // An ID made before the upload (Codex 2026-12-09 #272); Drive refuses a second file with an ID that is in use.
+  async generateId() { this.generated = (this.generated || 0) + 1; return 'gen-id-' + String(this.generated).padStart(6, '0') + '-' + this.n; }
   async download(id) { return new Uint8Array(this.items.get(id).bytes); }
   async update(id, { name, addParents, removeParents }) {
     const f = this.items.get(id);
@@ -46,11 +48,12 @@ class FakeDrive {
   async findFolders(parent, name) { return [...this.items.values()].filter(f => f.mimeType.includes('folder') && f.parents.includes(parent) && f.name === name && !f.trashed).map(f => ({ id: f.id, name: f.name })); }
   async createFolder(parent, name) { const id = 'd' + (++this.n); this.folder(id, name, parent); return { id, name }; }
   async listNames(folder) { return [...this.items.values()].filter(f => f.parents.includes(folder) && !f.trashed).map(f => ({ id: f.id, name: f.name })); }
-  async upload({ parentId, name, mime, bytes, appProperties }) {
+  async upload({ parentId, name, mime, bytes, appProperties, id: want }) {
     if (this.gate) await this.gate;
     if (this.failUpload > 0) { this.failUpload--; const e = new Error('drive_upload_500'); e.status = 500; throw e; }
+    if (want && this.items.has(want)) { const e = new Error('drive_upload_409'); e.status = 409; throw e; }
     this.uploads++;
-    const id = this.file(name, bytes, parentId, { mime, created: new Date(NOW).toISOString() });
+    const id = this.file(name, bytes, parentId, { mime, created: new Date(NOW).toISOString(), id: want });
     this.items.get(id).appProperties = { ...appProperties };
     return this.meta(this.items.get(id));
   }

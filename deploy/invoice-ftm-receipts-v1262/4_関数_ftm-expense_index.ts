@@ -82,8 +82,10 @@ function createDrive({ fetch, getToken }) {
       }
       return { files: r.body.files || [], next: r.body.nextPageToken || null };
     },
-    async get(fileId) {
-      const r = await call(`/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(FILE_FIELDS)}&supportsAllDrives=true`);
+    // opts.appProperties: also the appProperties (an FTM original checks that it is the one it pinned, below).
+    async get(fileId, opts) {
+      const fields = FILE_FIELDS + (opts && opts.appProperties ? ",appProperties" : "");
+      const r = await call(`/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(fields)}&supportsAllDrives=true`);
       const errs = r.body && r.body.error && Array.isArray(r.body.error.errors) ? r.body.error.errors : [];
       const limited = r.status === 403 && errs.some((e) => /rateLimitExceeded/i.test(String(e && e.reason || "")));
       return { status: r.status, file: r.status === 200 ? r.body : null, limited };
@@ -132,14 +134,27 @@ function createDrive({ fetch, getToken }) {
       }
       return r.body;
     },
-    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below).
-    async upload({ parentId, name, mime, bytes, appProperties }) {
+    // One file ID made by Drive before the upload (Codex 2026-12-09 #272): the receipt keeps it, so every try uploads under that one ID
+    // and a second file can never be made for it (Drive refuses a second file with the same ID).
+    async generateId() {
+      const r = await call("/files/generateIds?count=1&space=drive&type=files");
+      const id = r.status === 200 && r.body && Array.isArray(r.body.ids) ? r.body.ids[0] : null;
+      if (!id) {
+        const e = new Error("drive_generate_ids_" + r.status);
+        e.status = r.status;
+        throw e;
+      }
+      return id;
+    },
+    // A new file in a folder (a receipt FTM sent, UI案114 段階 2). appProperties let a retry find the file it made before (below);
+    // id: the ID made by generateId (above).
+    async upload({ parentId, name, mime, bytes, appProperties, id }) {
       const boundary = "fgo-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
       const enc = new TextEncoder();
       const head = enc.encode(`--${boundary}\r
 content-type: application/json; charset=UTF-8\r
 \r
-` + JSON.stringify({ name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} }) + `\r
+` + JSON.stringify({ ...id ? { id } : {}, name, mimeType: mime, parents: [parentId], appProperties: appProperties || {} }) + `\r
 --${boundary}\r
 content-type: ${mime}\r
 \r
@@ -404,8 +419,12 @@ function createHandler(deps) {
     if (!stored || stored.enabled !== true || !/^[0-9a-f]{64}$/.test(stored.sha256 || "")) return false;
     return sameHex(await sha256Hex(new TextEncoder().encode(given)), stored.sha256);
   }
+  const STATE_REASONS = { outside_store_folders: [
+    "\u539F\u672C\u304C\u5E97\u8217\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308A\u307E\u3059\uFF08Funergy\uFF0B \u3067\u5E97\u8217\u306E\u30D5\u30A9\u30EB\u30C0\u306B\u623B\u3059\u307E\u3067\u6B62\u307E\u308A\u307E\u3059\uFF09",
+    "The original is outside the store folders (held until it is put back in them at Funergy\uFF0B)"
+  ] };
   const label = (code) => {
-    const r = REASONS[code];
+    const r = REASONS[code] || STATE_REASONS[code];
     return { code, ja: r ? r[0] : code, en: r ? r[1] : code };
   };
   async function status(ids) {
@@ -436,6 +455,23 @@ function createHandler(deps) {
     });
     if (!r || typeof r.folder_id !== "string" || !r.folder_id) throw new Error("folder_not_recorded");
     return r.folder_id;
+  }
+  async function pinned(driveId, sha) {
+    const g = await drive.get(driveId, { appProperties: true });
+    if (g.status >= 500 || g.limited) {
+      const e = new Error("drive_unavailable");
+      e.retry = true;
+      throw e;
+    }
+    if (g.status === 404) return null;
+    if (g.status === 403) throw new Error("drive_file_conflict");
+    if (g.status !== 200 || !g.file) {
+      const e = new Error("drive_unavailable");
+      e.retry = true;
+      throw e;
+    }
+    if (g.file.trashed || !g.file.appProperties || g.file.appProperties.ftm_sha256 !== sha) throw new Error("drive_file_conflict");
+    return g.file;
   }
   async function receiptPut(body) {
     const id = body.evidence_id, files = body.files;
@@ -479,23 +515,35 @@ function createHandler(deps) {
       body_hash: bodyHash
     });
     if (b.state === "received") return (await status([id]))[0];
-    let saved;
+    let saved, pin = b.drive_id || null;
     try {
-      const folder = await folderFor(b);
-      const before = [
-        ...await drive.findByAppProperty(folder, "ftm_evidence", id),
-        ...b.moved_from && b.moved_from !== folder ? await drive.findByAppProperty(b.moved_from, "ftm_evidence", id) : []
-      ].filter((f) => !f.trashed);
-      saved = before.find((f) => f.appProperties && f.appProperties.ftm_sha256 === sha);
-      if (!saved && before.length) throw new Error("drive_file_conflict");
+      if (pin) saved = await pinned(pin, sha);
       if (!saved) {
-        saved = await drive.upload({
-          parentId: folder,
-          name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`,
-          mime,
-          bytes,
-          appProperties: { ftm_evidence: id, ftm_sha256: sha }
-        });
+        const folder = await folderFor(b);
+        if (!pin) {
+          const before = [
+            ...await drive.findByAppProperty(folder, "ftm_evidence", id),
+            ...b.moved_from && b.moved_from !== folder ? await drive.findByAppProperty(b.moved_from, "ftm_evidence", id) : []
+          ].filter((f) => !f.trashed);
+          saved = before.find((f) => f.appProperties && f.appProperties.ftm_sha256 === sha);
+          if (!saved && before.length) throw new Error("drive_file_conflict");
+        }
+        if (!saved) {
+          if (!pin) pin = (await db.rpc("invoice_ftm_receipt_pin", { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;
+          try {
+            saved = await drive.upload({
+              id: pin,
+              parentId: folder,
+              name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`,
+              mime,
+              bytes,
+              appProperties: { ftm_evidence: id, ftm_sha256: sha }
+            });
+          } catch (e) {
+            saved = await pinned(pin, sha);
+            if (!saved) throw e;
+          }
+        }
       }
     } catch (e) {
       await db.rpc("invoice_ftm_receipt_fail", { evidence_id: id, lease: b.lease, error: safeErr(e) }).catch(() => null);
