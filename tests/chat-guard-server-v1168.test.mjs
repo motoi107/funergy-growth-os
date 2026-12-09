@@ -125,7 +125,9 @@ test('the chat PIN is off at first; set it and nothing (list, messages, people, 
   assert.equal((await msgs('E6', g.id, set.unlock)).status, 200, 'E6 has no PIN, so the mark does not matter');
   // nothing stored as is: no column anywhere holds 4321 or the mark
   const dump = JSON.stringify(await q(`select to_jsonb(g) || coalesce((select jsonb_agg(to_jsonb(s)) from public.chat_sess s), '[]'::jsonb) v from public.chat_guard g`));
-  assert.ok(!dump.includes('4321') && !dump.includes(set.unlock), 'only hashes are stored');
+  // 4321 that is part of a longer run of hex digits or numbers (a hash, a time's microseconds) is not the PIN stored as is
+  // (12/9：CI で 1 回、時刻か hash の中の 4321 で落ちた)
+  assert.ok(!/(^|[^0-9a-fA-F])4321([^0-9a-fA-F]|$)/.test(dump) && !dump.includes(set.unlock), 'only hashes are stored');
   assert.match((await q(`select pin_hash from public.chat_guard where emp_id = 'E7'`))[0].pin_hash, /^[0-9a-f]{64}$/);
 });
 

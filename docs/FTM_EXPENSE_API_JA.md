@@ -3,7 +3,7 @@
 UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-08 10:39 HST）に合わせた、FTM と Funergy＋ のあいだの約束です。
 
 - **通常レシート（段階 2・v1262）**：Funergy＋ 側は作った（`supabase/functions/ftm-expense/`・`deploy/invoice-ftm-receipts-v1262/`・試験 `tests/invoice-ftm-receipts.test.mjs`）。下の「通常レシート」はその実際の約束です。本番には未反映（Moto さんの OK 待ち）。
-- **立替・ガソリン代（段階 3）**：まだ案です。FTM のソースはこの環境から見られないので、**今の FTM の申請・承認・レシートの画面と添付の保管を Codex に確かめてもらい、合わない所を直してから決めます。**
+- **立替・ガソリン代（段階 3・v1264）**：Funergy＋ 側は作った（同じ `ftm-expense` に操作を足した・`deploy/ftm-reimburse-v1264/`・試験 `tests/ftm-reimburse.test.mjs`）。下の「立替・ガソリン代」がその約束です。本番には未反映（Moto さんの OK 待ち）。FTM のソースはこの環境から見られないので、**今の FTM の申請・承認・添付の保管と、承認する人が Funergy＋ の承認ルールの人と合うかを Codex に確かめてもらい、合わない所は Funergy＋ 側を直します。**
 
 ## 答えから決まっていること
 
@@ -67,22 +67,92 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 | 503 | `drive_unavailable`・`unavailable`（`retry: true`） | 少し待って同じ本文で |
 | 500 | `error`（`retry: true`） | 少し待って同じ本文で。続くなら知らせる |
 
-## 立替・ガソリン代（段階 3・案）
+## 立替・ガソリン代（段階 3・v1264・作った形）
 
-| 操作 | 送るもの（主なもの） | Funergy＋ がすること | 返すもの |
+呼び方・鍵・本文の上限は通常レシートと同じ（同じ `ftm-expense`）。受付は通常レシートと別のスイッチ（`invoice_settings` の `ftm_reimburse` = `{ enabled, folder_id }`・OFF で入る）。
+
+| 操作 | 送るもの | Funergy＋ がすること | 返すもの |
 |---|---|---|---|
-| `expense_approved` | `request_id`（FTM の申請 ID）・`version`（再申請の回数）・`kind`（reimburse／gas）・`emp_id`・`store_id`・`approver_emp_id`・`approved_at`・`used_on`・`amount_cents`・`category_id`（`reimburse` が true のもの）・`purpose`・ガソリン代は距離など・`files` | 経理レビューに「確認待ち」で載せる（`wr_requests`）。証憑を Drive の「Reimbursements」に保存（QuickBooks の対象外の印） | `{ request_id, version, state }` |
-| `expense_withdraw` | `request_id`・`version`・`reason` | 経理が確認する前だけ取り下げ（確認済み・支払済みは断る） | `{ state }` |
-| `status` | `request_ids[]` を足す | 読むだけ | それぞれの状態 |
+| `config` | `emp_id`（任意） | 読むだけ（通常レシートの答えに `expense` を足した） | `expense`：`enabled`（受付が ON でフォルダがあり、申請が使える）・`mileage_rate`（$／マイル）・`mileage_purposes`（`買い出し`・`ミーティング`・`銀行・郵便`・`店舗間移動`・`その他`）・`max_files` 5・`max_bytes` 10485760・`employee`（`emp_id` を送ったとき：`{ ok, kinds: ['gas','reimburse'] の出せるもの, stores: 出せる店 }`・在籍していなければ `{ ok:false }`） |
+| `expense_approved` | 下の「本文」 | 申請者・店・承認した人・金額を **Funergy＋ の今の決まり**（出せる人・承認ルール・ガソリン代の単価）で確かめる。通らなければ**何も残さず**断る。通れば原本を Drive の Reimbursements に保存し、Funergy＋ の申請（今の表）に「承認済み＝経理の確認待ち」で入れる | その申請の状態（`status` の 1 行） |
+| `expense_withdraw` | `request_id`・`version`（最後に受け取った版）・`reason`（400 文字まで） | 経理が確認する前だけ取り下げ | その申請の状態 |
+| `status` | `request_ids[]`（100 まで）。`evidence_ids` と一緒でも別でもよい | 読むだけ | `{ expenses: [ … ] }`（`evidence_ids` も送れば `receipts` も） |
 
-- 同じ `request_id`・`version`・`approver_emp_id`・`approved_at`・金額・添付なら同じ答え。違えば `version_conflict`。前の版より古い `version` は `stale_version`。
-- 状態：`accounting`（経理の確認待ち）→ `returned`（経理が差戻し：`note`）／`checked_unpaid`（確認済み・未払い）→ `paid`（支払済み・支払日）。`withdrawn`。差戻しのあと FTM で直して上長がまた承認したら、`version` を 1 つ上げて `expense_approved` を送る。
+### `expense_approved` の本文
+
+| 項目 | 立替（`kind: "reimburse"`） | ガソリン代（`kind: "gas"`） |
+|---|---|---|
+| `request_id` | FTM の申請 ID（`^[A-Za-z0-9_-]{4,64}$`・差戻し・再申請でも同じ） | 同じ |
+| `version` | 1 から。経理の差戻しのあと FTM で直して上長がまた承認したら 1 つ上げる | 同じ |
+| `emp_id` | 申請した本人の Funergy＋ の社員 ID | 同じ |
+| `store_id` | Funergy＋ の今の店 ID（止めた店・無い店は 409 `store_not_usable`）。本部は `---`（本部を出せる人だけ） | 同じ |
+| `used_on` | 利用日 `YYYY-MM-DD` | 同じ |
+| `approvals` | 承認した人を順に `[{ emp_id, at }]`（`at` はタイムゾーンつきの時刻）。Funergy＋ の承認ルールの段の数だけ（12/8 の本番は 1 段：GM・CEO・経理マネージャー・事務Crew のだれか）。1 人なら `approver_emp_id`・`approved_at` でもよい | 同じ |
+| `amount_cents` | 必須（1〜100000000） | 任意。送るなら Funergy＋ の計算（マイル × 単価）と同じであること |
+| `category_id` | `config` の費目で `reimburse` が true のもの（食材 `food` は経理の確認で店の仕入に 1 回） | 使わない |
+| `vendor` | 支払先（200 文字まで） | 使わない |
+| `purpose` | 用途のメモ（任意・600 文字まで） | 使わない |
+| `one_way_miles`・`round_trip`・`mileage_purpose`・`origin`・`destination` | 使わない | 片道マイル（数）・往復（真偽・任意）・`mileage_purposes` のどれか・出発・目的地（200 文字まで） |
+| `memo` | 任意（600 文字まで） | 同じ |
+| `files` | **1〜5 つ**：`{ name, mime, base64, sha256 }`（PDF・JPEG・PNG・合わせて 10 MB まで） | 0〜5 つ（任意） |
+
+- 承認の時刻 `at` は秒までの同じ時刻なら書き方（`Z`・`+00:00`・ミリ秒）が違っても同じ。ほかの項目は前と同じ文字で送り直す（前後の空白の違いも別の本文になる）。
+- 同じ `request_id`・同じ `version`・同じ本文（上の項目と原本の sha256・mime。ファイル名は含まない）なら同じ版：何度送っても Funergy＋ の申請 1 つ・Drive の原本は 1 回で、今の状態を返す（`replay: true`）。同じ版で本文が違えば 409 `version_conflict`。前に受け取った版より古い版は 409 `stale_version`。
+- 版は **1 から 1 つずつ**：初めて送る申請 ID は `version: 1`。差戻しのあとは前に受け取った版＋1。飛ばすと 409 `version_gap`、受け取った版以下で本文が違えば `stale_version`／`version_conflict`（12/9 の Codex のレビュー）。
+- 新しい版を受け取るのは**経理が差し戻したあとだけ**。経理の確認待ちのあいだは 409 `in_review`、確認済み・支払済みのあとは 409 `already_checked`、取り下げ・却下のあとは 409 `closed`。
+- 原本：Drive の Reimbursements のフォルダ（`ftm_reimburse.folder_id`）の `<申請者>/<YYYY-MM>/` に `<申請者>_<利用日>_<店>_<金額>_<request_id>(_n).<拡張子>`（今の画面の立替と同じ並び＋ FTM の申請 ID）。`appProperties` に `ftm_request`・`ftm_version`・`ftm_sha256`・`qb: excluded`。取込（Invoice）はこのフォルダを読まず、QuickBooks の台帳にも入らない。新しい版の原本は、同じ写真でもその版の名前（金額・`_v<版>`）で足す（前の版の原本は消さない・同じ版の送り直しは同じ原本）。
+- 送り直し・`retry: true`・`busy`・`saving` は通常レシートと同じ（**同じ本文で**少し待って送り直す。1 つの申請 ID は 1 度に 1 つだけ保存・10 分のリース）。
+
+### 状態（`expenses[].state`）
+
+| state | 意味 | ほかの項目 |
+|---|---|---|
+| `unknown` | その申請 ID は届いていない | |
+| `saving` | 保存が済んでいない（`retry: true`）。同じ本文で送り直す | `version` |
+| `refused` | 原本の保存のあいだに Funergy＋ の決まりが変わって断った（`retry: false`・送り直さない）。`reason` は下の失敗の答えの `error` と同じ（`category_not_usable` など）。Funergy＋ で直れば同じ本文で受け取る（保存した原本を使う）。FTM で直すなら次の版で（12/9 に決めた） | `version`・`reason` |
+| `accounting` | 経理の確認待ち | `code`（Funergy＋ の申請番号）・`version`・`amount_cents`・`used_on`・`store_id`・`drive_file_ids`・`dup_wait`（同じ店・日・金額の申請があり、支払の前に経理が確かめる） |
+| `returned` | 経理が差し戻した（FTM で直して上長がまた承認 → `version` を上げて送る） | `note`（理由）・`returned_at` |
+| `checked_unpaid` | 確認済み・未払い（経理出力に載る） | `checked_at` |
+| `paid` | 支払済み | `paid_at`・`pay_date` |
+| `withdrawn` | 取り下げた | `note` |
+| `rejected` | 経理などが却下した | `note` |
+
+`saving_version` があるときは、その版の保存が途中（同じ本文で送り直す）。
+
+### 失敗の答え（立替・ガソリン代）
+
+| HTTP | `error` | FTM がすること |
+|---|---|---|
+| 400 | `bad_value`・`bad_file`・`sha_mismatch` | 送るものを直す |
+| 404 | `not_found` | 取り下げ：その申請 ID は届いていない |
+| 409 | `reimburse_off`・`reimburse_folder_not_ready` | 受付が OFF・Drive のフォルダが無い（`config` の `expense.enabled` が false のときは添付の無いガソリン代も受けない。人が直す。直れば同じ本文で） |
+| 409 | `store_not_usable` | 今の店ではない（止めた店・無い店）。FTM の店の一覧を `config` に合わせる |
+| 409 | `version_gap` | 版が 1 から 1 つずつでない |
+| 409 | `approver_not_allowed`・`approval_incomplete` | 承認した人が Funergy＋ の承認ルールに合わない・段が足りない／多い（何も残っていない）。承認する人を Funergy＋ に合わせて承認し直す |
+| 409 | `not_allowed`・`employee_not_active`・`category_not_usable`・`no_route`・`not_live`・`no_rate` | その人・店・費目では出せない・承認ルールが無い・申請が止まっている・単価が無い（人が確かめる） |
+| 409 | `amount_differs` | ガソリン代の金額が Funergy＋ の計算と違う（`config` の単価で計算し直す） |
+| 409 | `version_conflict`・`stale_version`・`in_review`・`already_checked`・`closed` | 上の版の決まり |
+| 409 | `busy`（`retry: true`） | 同じ申請 ID の前の保存が途中（最大 10 分） |
+| 503・500 | `drive_unavailable`・`unavailable`・`error`（`retry: true`） | 少し待って同じ本文で |
+
+- Funergy＋ の中では、FTM の申請を直す・出し直す・取り下げる・承認する・承認待ちに戻すことはできない（FTM でする）。経理の確認・差戻し・支払・重複の確認・確認と支払の取り消しは Funergy＋ でする。経理が予定（事前経費）の内で結ぶことはできるが、予定を超えるもの（GM の承認待ちに戻る）は結べない。
+- Drive に保存したあと、記録の前に決まりが変わって断られた（費目・店を止めた・承認ルールの変更・退職など）ときは、答えは 409 とその `error`、照会は `refused`（`retry: false`）。保存した原本は Reimbursements に残る（消さない・QuickBooks には行かない・同じ本文の送り直しはそれを使う）。
+
+### 12/9 に決めたこと（#275 の「両側で決める」・Moto さん「任せます」）
+
+- 保存中に決まりが変わったとき：409 の答えが正。照会も `refused`（上）で、`saving` のまま送り直させない。
+- 複数の費目：1 つの申請は 1 つの費目。1 枚の領収書を費目ごとに分けるときは、FTM で申請を分ける（金額を分け、同じ写真を付けてよい）。Funergy＋ は分けない。
+- 同じ写真の再承認：版ごとに原本を 1 つ（`_v<版>`・前の版も残す）。Drive の中の名前で版が分かる。
+- 原本の保存期限：Funergy＋ は Drive の原本を消さない（ごみ箱にも入れない）。いつ消すかは会社の書類の保存の決まりで、人がする。
+- 距離：Funergy＋ は距離（往復なら片道の 2 倍）を**小数 1 桁に四捨五入**してから単価を掛け、セントに四捨五入する（今の画面のガソリン代と同じ・片道 1.05 マイル → 1.1・$0.70 → 77 セント）。FTM も同じ丸めで金額を出す（違えば `amount_differs`）。
+- 立替の原本の重複：今は同じ申請・版・sha256 で Drive を探して使う（10 分のリース）。通常レシートと同じ「Drive の ID を先に決める」は次の改修で入れる（受付を入れる前に）。
+- 精算のあとの QuickBooks（答え 5）は経理の答え待ち。この約束には入っていない。
 
 ## Codex に確かめてほしいこと
 
 1. FTM の今の画面：通常レシートの登録・立替／ガソリン代の申請・上長の承認・差戻し・却下・再申請（同じ申請 ID の版で追えるか）。
 2. 添付の保管：どこに・いつまで・本人と上長だけが見られるか。承認のあとに FTM のサーバーが原本を取り出して送れるか。
-3. 上長は誰か：FTM が Funergy＋ の社員・上長のマスターをどう同期しているか（`approval_rules` と合うか）。
+3. 上長は誰か：FTM が Funergy＋ の社員・上長のマスターをどう同期しているか（`approval_rules` と合うか）。**段階 3 は Funergy＋ が承認した人を自分の承認ルールで確かめる**（12/8 の本番の立替・ガソリン代は 1 段：GM・CEO・経理マネージャー・事務Crew。店長は入っていない）。FTM の上長がこれと違うなら `approver_not_allowed` になる。**決まり（Moto さん 12/9）：立替・ガソリン代は本部の上長が承認する＝FTM の承認する人を Funergy＋ の承認ルールの人に合わせる（承認ルールは変えない）。**
 4. 社員 ID の対応（FTM の本人 ↔ Funergy＋ の社員 ID）が全員そろっているか。
 5. 通常レシートの上の約束で FTM の側が作れるか（証憑 ID の作り方・送り直し・`status` を見に来る間隔・鍵の置き場所）。合わない所は知らせてもらい、Funergy＋ 側を直す。
 6. 鍵：FTM のサーバーの秘密に置き、その SHA-256 だけを Moto さんに渡す（`deploy/invoice-ftm-receipts-v1262/手順.md` の 6）。

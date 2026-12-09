@@ -1,5 +1,18 @@
 # Claude / Codex 共通記録
 
+## 2026-12-09 13:xx HST：CI の壊した写し 1 件・#275 の決めること（Claude・`claude/invoice-mutations-repair` → `claude/receipt-flow-stage3`）
+
+- Moto さん 12/9 13:01 HST「1 本番に反映させてください・2 任せます・マージも進めてください」＋ Supabase が Unhealthy になることが増えた → マージのあと点検（まず原因）。
+- CI（#272〜#274）の壊した写し 687 件中 1 件「動かしたフォルダの原本を探さない」が気づかれなかった：原本の Drive の ID を先に決めたので、前の「フォルダの中を appProperties で探す」道は使われない。本番の FTM のレシートは 0 件（12/9 13:02 HST の読むだけ）→ その道を外し、壊した写しは「ID の原本を先に見る」を外す形に（5b は上げる要求も数える）。`17f90f97`。
+- #275 の決めること（Moto さん「任せます」・Claude が決めた）：保存中に決まりが変わって断ったら照会も `refused`（`retry: false`・`wr_ftm_state`・`94988d4a`・試験は直す前のコードで落ちる）／1 申請 1 費目（分けるのは FTM）／版ごとの原本／原本は消さない（保存期限は会社の決まり・人）／距離は往復を含めて小数 1 桁に四捨五入して単価・セントに四捨五入（今の SQL と同じ）／立替の原本の Drive の ID の先決めは次の改修（受付を入れる前）。`docs/FTM_EXPENSE_API_JA.md`。
+
+## 2026-12-09 #274：#270〜#273 の直しを取り込み・Codex の #274 の判定と #275 の見たこと（Claude・ブランチ `claude/receipt-flow-stage3`・本番未反映）
+
+- Codex の #274 の判定（2026-12-09T17:39Z・対象 `623e90c1`）の 4 件（有効な店だけ・差戻しの版の原本・受付の条件と初版 1・通常の立替の食材の集計の NULL）は `287dc3d6` で直してある。#275（Codex の記録の PR）の「版 7 と 9 を受け取る」「同じ原本の再承認で版が古いまま」も同じ直しで閉じた（初版 1・前の版＋1・版ごとの原本）。
+- この取り込みで：#270〜#273 の直し・deploy の一式の作り直し・段階 2 だけの ftm-expense の見張りの sha256 を #273 の一式に。
+- 残り（決めること・#275 のとおり）：費目が事前の確かめのあと保存中に止められたとき（今は 409 `category_not_usable`・照会は `saving`・Drive に原本が残る）、どちらを正にするか／複数費目の配賦／同じ原本の再承認の Drive の版の見せ方／原本の保存期限／片道の距離は小数 1 桁に丸める（1.05 マイル → 1.1・$0.70 → 77 セント）を約束に書くか。立替の原本の保存にも、レシートと同じ「Drive の ID を先に決める」を入れるか（今は版と sha256 で探す）。
+- 本番：段階 2・3 の SQL と関数（12/9 07:3x HST）は直す前の中身。通常の立替の食材の集計の NULL は本番の今の中身にある（12/9 の読むだけの確かめで `wr_food_purchase` の行は 0）。直したものを入れるのは Moto さんの OK のあと。
+
 ## 2026-12-09 #273 の直し：番号の無い FTM のレシートは「対象外」・未転送の一覧の並びの試験（Claude・ブランチ `claude/ftm-batch-1263`・#270〜#272 の直しを取り込んだ上・本番未反映）
 
 - Codex の判定（#273・2026-12-09T17:39Z・対象 `260f7803`）の 2 件を直した。① 番号の無い FTM の通常レシート：番号は必須にしない。一覧は番号「対象外」（? を出さない）・「3 項目とも問題なし（番号は対象外）」・まとめて反映の履歴は行ごとに「経理の確認（業者・金額・店舗。番号は対象外）」（invoice と番号のあるレシートは前のまま 4 項目）。1 件の画面の反映も同じ。② `tests/invoice-qb-reconcile.test.mjs` の B-3-4：照合の時刻を文書の ID の逆の順に置き、ID の順の一覧が必ず落ちるように（壊した写しで 3/3 落ちる。前は時刻が now()・ID がランダムで通ることがあった＝CI の 672 件中 671）。
@@ -24,6 +37,33 @@
 - 試験（合成データ）：新しい「#270 (Codex 2026-12-09)」3 段は直す前の `625eec4c` で 3 段とも落ち、直したあと通る。invoice の試験 26 ファイル 384 成功（`invoice-mutations` は別）・`invoice-complete-known(-deploy)` 8/8・static pass/1261。壊した写し（`INVOICE_MUTATION_ONLY` で #270 の 8 件・アンカーの変わった 13 件）は 21/21 で試験が気づく（最初の回で気づかなかった「読んだ直後の自動の反映に owner を渡さない」は、owner の無い呼び出しが NULL で条件をすり抜けていたのが原因。`f4315a47` で直して 2/2）。
 - 本番：12/8 の直す前の段階 1 の SQL と、段階 2・3 の一式（invoice-intake v29）が入っている。スイッチは OFF・`要確認_` の名前の原本 0 なので P1・P2 はまだ起きない。直したものを入れるのは Moto さんの OK のあと（SQL を流し直す＋いちばん上の段階の関数を作り直して入れる。v1261 の関数だけは入れない）。
 - 次：#271〜#274 にこの直しを取り込み、Codex の指摘（#271 利用停止の判定・同時の初回送信で原本が 3 つ／#272 フォルダが店の外に移ると台帳 0・原本の重複／#273 番号の無いレシートの履歴・CI の並び順の試験／#274 有効な店だけ・差戻しの版の原本）を直す。#223 は cursor の PR（Claude は触らない）。
+## 2026-12-09 段階 2・段階 3 を本番に入れた・承認は本部の上長（Claude・Moto さんの OK 12/9 07:31 HST・`claude/receipt-flow-stage3` の `623e90c1` の一式）
+
+- Moto さんの答え（12/9 07:31 HST）：1「そのまま　本部の上長にいく」＝立替・ガソリン代は FTM でも本部の上長（Funergy＋ の承認ルールの人＝GM・CEO・経理マネージャー・事務Crew）が承認する・Funergy＋ の承認ルールは変えない。2 Codex がレビューする。3 はい（#270 のマージのあと、要確認の名前 → 分かれば完了の順にスイッチを ON）。4 はい（段階 2・3 を本番に・立替の原本のフォルダは Drive の Funergy Operations の中に）。5 一時ブランチの場所と消し方を知りたい。
+- 入れる前（読むだけ）：段階 1 あり・段階 2／3 なし・v1260 あり・最後の migration `20261208221356`・invoice-intake v28＝`deploy/invoice-receipt-flow-v1261` の 1 ファイル（Supabase の画面で読み戻して sha256 `efe2c63d…` 一致）。
+- 入れたもの（12/9・Supabase の画面・中身は GitHub の `623e90c1` から取り、画面の中で sha256 を確かめてから）：
+  1. 07:34 HST 段階 2 の SQL（`20261229090000`・sha256 `f0ea6ebe…`）を SQL エディタで（begin／commit で 1 つの取引・RLS の確かめの画面は「そのまま」＝SQL の中で RLS を入れている・migration 履歴の行は無い）→ `deploy/invoice-ftm-receipts-v1262/2_確認のSQL_読むだけ.sql` の 1〜6 true・7〜8 false・9〜11 は 0。
+  2. 07:35 HST invoice-intake **v29**（`deploy/invoice-ftm-receipts-v1262/3_関数_invoice-intake_index.ts`・読み戻して sha256 `f0b750af…` 一致・Verify JWT OFF のまま）。07:40 HST の取り込みはすべて ok（1〜2 秒）・postgres のログに段階 2／3 のエラーなし。
+  3. 07:36 HST 段階 3 の SQL（`20261230090000`・sha256 `d232f7de…`・取り消す操作の確かめの画面は「実行」＝自分の新しいトリガーの `drop … if exists` だけ）→ `deploy/ftm-reimburse-v1264/2_確認のSQL_読むだけ.sql` の 1〜6・10 true・7〜9 false・11〜14 は 0・申請の表のトリガー 3 つ。
+  4. 07:37 HST 新しい関数 **ftm-expense v1**（`deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts`・読み戻して sha256 `f6de6d5e…` 一致・Verify JWT を OFF にした）。pg_net から鍵なし → 401 `{"error":"unauthorized"}`（関数の答え）・Origin つき → 403 `{"error":"origin"}`。
+- 受付は閉じたまま：FTM の鍵（`invoice_settings.ftm`）なし・`ftm_reimburse` は OFF・フォルダなし。アプリ 1261〜1264 は未公開（#270〜#274 は未マージ）。
+- できなかったこと：Drive のフォルダ。内蔵ブラウザの Google がログアウトしていて、Claude からはログインを頼めなかった → Moto さんが Funergy Operations の中に `FTM Reimbursements` を作って URL を渡す → Claude が `ftm_reimburse.folder_id` に入れる（`enabled` は FTM 側ができるまで false）。関数の Drive の接続（invoice と同じ Google の人）がそのフォルダを開けることも確かめる。
+- 戻す：関数は invoice-intake を `deploy/invoice-receipt-flow-v1261/3_関数_invoice-intake_index.ts` に・ftm-expense は鍵が無ければ 401 だけ（そのままでよい）。SQL は `db/ftm-reimburse-rollback.sql` → `db/invoice-ftm-receipts-rollback.sql`（届いたものがあれば止まる）。
+
+## 2026-12-08 v1264：Invoice・レシートの 2 つの経路 段階 3（FTM で承認した立替・ガソリン代）（Claude・ブランチ `claude/receipt-flow-stage3`・#273 の `260f7803` の上・本番未反映）
+
+- 依頼：UI案114 の答え 3「FTM（承認は FTM だけ）」・4「推奨（経理の確認で店の仕入を 1 回）」＋ Moto さん 12/8 18:48 HST「次進めてください」。仕様・試験：`docs/RECEIPT_FLOW_STAGE3_V1264_JA.md`。FTM との約束：`docs/FTM_EXPENSE_API_JA.md`（段階 3 を案から作った形に）。入れる順：`deploy/ftm-reimburse-v1264/手順.md`。
+- 本番は読むだけ（12/8）：申請と承認ルールは使っている・立替とガソリン代の承認ルールは 1 段（GM・CEO・経理マネージャー・事務Crew のだれか・店長は入っていない）・FTM の申請はまだ届いていない・段階 2 の SQL はまだ。
+- ftm-expense に `expense_approved`・`expense_withdraw`・`status` の `request_ids`・`config` の `expense`。FTM の申請は、Funergy＋ の中で人と同じ関数（申請者として `wr_submit_exp`／差戻しのあと `resubmit` → 承認した人ごとに `wr_act` の approve）でたどり、通らなければ何も残さず 409（`approver_not_allowed`・`approval_incomplete`・`not_allowed`・`employee_not_active` など）。確かめは Drive に置く前（`wr_ftm_try`＝同じことをして取り消す）。通れば Drive の Reimbursements（`ftm_reimburse.folder_id`／`<人>/<年-月>/<人>_<日付>_<店>_<金額>_<申請 ID>`・`qb: excluded`）と今の申請の表に「承認済み＝経理の確認待ち」。版（新しい版は経理の差戻しのあとだけ）・送り直し・10 分のリース・取り下げ（確認の前だけ）。
+- Funergy＋ の中では FTM の申請を直す・出し直す・取り下げる・承認する・承認待ちに戻すことはできない（`wr_actions` の決まりと表のトリガー `wr_ftm_guard_trg`）。経理の確認・差戻し・支払・重複の確認・取り消しは今までどおり。経理出力（Payroll・v1212）は変えていない。
+- 食材の立替：経理が確認した（確認済み・支払済み）FTM の食材の立替を、SQL が `app_state` の `wr_food_purchase`（`ss_guard_key` に足した）に利用日の店・日ごとに作り直す → アプリ 1264 の `foodCostOf` の買い出しと `mdFcDayMap` に足す（1 回・取り消しで外れる）。原価の内訳に 1 行。今までのワークセンターの立替は変えていない。
+- SQL `20261230090000`（受付は OFF・フォルダなしで入る・段階 2 と v1260 の SQL が無ければ止まる）・戻す `db/ftm-reimburse-rollback.sql`（FTM の申請があれば止まる）。
+- 試験（合成データ）：`ftm-reimburse` 11/11（12/9 に 12/12）・`-app` 3/3・`-deploy` 3/3・書き換え 12 通りのうち 11 通りは意図した試験の assertion で落ちる（1 通りは同じ動き）・段階 2 の試験 2 つを直した（ftm-expense の段階 2 の 1 ファイルは sha256 で固定＝戻す先・`expense_approved` は段階 3 の SQL が無ければ受けない）・static pass/1264。CI に 3 ファイル。本番の Drive・FTM・画面は未確認。
+- 決めること：本番に入れるか・Reimbursements のフォルダ・**FTM の承認する人と Funergy＋ の承認ルールを合わせるか**・ワークセンターの入口を FTM へ案内する時期。答え 5 は経理の答え待ち。
+- PR #274（base main・#273 の上・コードは `6977e296`）。
+- 12/9 01:xx HST：#274 の Claude のルーティンのレビュー 2 つ（対象 `dadeb872`・P1・P2 なし・P3 計 7）を直した：表の守りは `forbidden: ftm_only`（画面はいつもの「この操作はできません」・経理が予定を超える事前経費に結ぶのを画面でも先に止める・予定の内は結べる）・承認の時刻は秒までの同じ時刻なら書き方が違っても同じ版・限界を文書に（Drive に原本だけ残る・締めた月の原価があとから変わる）・末尾の空行。#268 の SQL は `ss_guard_key` を置き換えていない（読むだけで確かめた）。`dadeb872` の CI の失敗 1 つは `chat-guard-server-v1168` の 17（PIN 4321 を文字の一部で見ていて、時刻か hash の中の 4321 に当たる・この PR と関係なし・同じ試験を手元で 3 回流して通る）→ 前後が数字・16 進でない 4321 だけを見るように直した。試験：`ftm-reimburse` 12/12・`-app` 3/3・`-deploy` 3/3・段階 2 の 2 つ・目印・chat-guard の計 59/59・static pass/1264。
+- 次：Codex（FTM 側・#270〜#274 のレビュー）→ Moto さんが順にマージ → Moto さんの OK で SQL → ftm-expense → 受付。
+
 ## 2026-12-08 v1263：確かめることの無い FTM のレシートもまとめて反映（Claude・ブランチ `claude/ftm-batch-1263`・#272 の `41efb89` の上・本番未反映）
 
 - 依頼：Moto さんの答え 12/8 18:48 HST「1 はい・2 任せます　違えば直します・3 はい・4 まだ待ちです・次進めてください」（#272 の記録の「決めること」への答え）。

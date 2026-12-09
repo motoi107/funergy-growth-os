@@ -11,6 +11,7 @@ const rd = f => fs.readFileSync(new URL('../' + f, import.meta.url));
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const D = 'deploy/invoice-ftm-receipts-v1262/';
 const MIG = '20261229090000_invoice_ftm_receipts.sql';
+const FTM_V1262_BUNDLE = '5f1a4f018c69f387d5d465ffb3ae1723c25ab16ba22466b2b45db0f8e4bb38bb';   // deploy/invoice-ftm-receipts-v1262 の ftm-expense（段階 2 だけ）
 const dir = new URL('../supabase/migrations/', import.meta.url);
 const files = fs.readdirSync(dir).filter(f => /^\d{14}_invoice_.*\.sql$/.test(f)).sort();
 const prior = files.slice(0, files.indexOf(MIG));
@@ -37,6 +38,9 @@ test('deploy/invoice-ftm-receipts-v1262: the copy, the two bundles of today\'s s
       'invoice/dates.mjs', 'invoice/decimal.mjs', 'invoice/dedupe.mjs', 'invoice/drive.mjs', 'invoice/rules.mjs', 'invoice/units.mjs']]]) {
     assert.equal(sha(rd(D + file)), src[key].bundle_sha256, file);
     assert.deepEqual(Object.keys(src[key].sources).sort(), want.sort(), key);
+    // ftm-expense moved on with 段階 3 (立替・ガソリン代: deploy/ftm-reimburse-v1264 is built from the current sources). This bundle
+    // is 段階 2 alone, and the function to go back to from v1264.
+    if (key === 'ftm_expense') { assert.equal(src[key].bundle_sha256, FTM_V1262_BUNDLE, 'the 段階 2 bundle'); continue; }
     for (const [f, h] of Object.entries(src[key].sources)) assert.equal(sha(rd(f)), h, `${f} changed after ${file} was built`);
   }
   const intake = rd(D + '3_関数_invoice-intake_index.ts').toString(), ftm = rd(D + '4_関数_ftm-expense_index.ts').toString();
