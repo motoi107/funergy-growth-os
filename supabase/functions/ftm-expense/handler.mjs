@@ -3,7 +3,10 @@
 //  config       the stores, the categories and (with emp_id) whether that employee can send
 //  receipt_put  one receipt: saved in the store's Drive folder (FTM Receipts) and read by the intake like an invoice. The same evidence
 //               ID with the same content is the same receipt (a retry after no answer is safe); with other content it is refused.
-//  status       where receipts stand (up to 送信済み: Moto 2026-12-08 の 6)
+//  status       where receipts stand (up to 送信済み: Moto 2026-12-08 の 6), and (段階 3) where reimbursements and gas claims stand
+//  expense_approved  (段階 3, Moto 2026-12-08 の 3「承認は FTM だけ」) a reimbursement or a gas claim FTM's approver approved: checked by
+//               Funergy＋'s rules, its originals saved in Drive (the Reimbursements folder, QuickBooks 対象外) and put in 経理's review
+//  expense_withdraw  withdraws one before 経理 checks it
 // Only FTM's server calls this (Authorization: Bearer <key>; only the key's SHA-256 is stored, invoice_settings 'ftm'). A browser never
 // does: a request with an Origin is refused. The key is checked before anything else is read.
 import { createDrive, googleAccessToken } from '../../../invoice/drive.mjs';
@@ -14,15 +17,21 @@ const MAX_BODY_CHARS = 14500000;   // a 10 MB file in base64 and the rest
 const EXT = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
 export const FOLDER_NAME = 'FTM Receipts';
 const EV = /^EV-[A-Za-z0-9_-]{4,60}$/;
+const RQ = /^[A-Za-z0-9_-]{4,64}$/;
+export const MAX_FILES = 5;
 const ERR = { bad_json: 400, bad_value: 400, unknown_op: 400, bad_file: 400, sha_mismatch: 400, too_large: 413, unauthorized: 401, origin: 403,
   evidence_conflict: 409, busy: 409, drive_file_conflict: 409, store_not_ready: 409, category_not_usable: 409, employee_not_active: 409,
+  // 段階 3
+  not_found: 404, version_conflict: 409, stale_version: 409, in_review: 409, already_checked: 409, closed: 409, reimburse_off: 409,
+  reimburse_folder_not_ready: 409, not_allowed: 409, approver_not_allowed: 409, approval_incomplete: 409, amount_differs: 409, no_rate: 409,
+  no_route: 409, not_live: 409,
   drive_unavailable: 503 };
 
 export function postgrestDb({ fetch, url, key }) {
   const h = { apikey: key, authorization: 'Bearer ' + key, 'content-type': 'application/json' };
   return {
     async rpc(name, p) {
-      if (!/^invoice_[a-z_]+$/.test(name)) throw new Error('bad_rpc');
+      if (!/^(invoice|wr_ftm)_[a-z_]+$/.test(name)) throw new Error('bad_rpc');
       const r = await fetch(`${url}/rest/v1/rpc/${name}`, { method: 'POST', headers: h, body: JSON.stringify({ p: p ?? {} }) });
       const t = await r.text();
       if (!r.ok) {
@@ -53,6 +62,8 @@ function fromBase64(s) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+// A part of a Drive name (the legacy screen's safeFileName: no path or reserved characters).
+export const safeName = v => String(v == null ? '' : v).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || '_';
 const safeErr = e => String((e && (e.code || e.message)) || e || 'error').replace(/(key|token|secret|bearer)[^\s]*/gi, '$1:***').slice(0, 200);
 const hstDate = ms => new Date(ms - 10 * 3600000).toISOString().slice(0, 10);
 
@@ -161,12 +172,108 @@ export function createHandler(deps) {
     return (await status([id]))[0];
   }
 
+  // ---------------------------------------------------------------- 段階 3：立替・ガソリン代（FTM で承認した版だけ・Moto 2026-12-08 の 3・4）
+  // The originals go under the Reimbursements folder set in invoice_settings 'ftm_reimburse', as the earlier screen kept them
+  // (<person>/<YYYY-MM>/<person>_<date>_<store>_<amount>_<FTM request ID>), marked qb=excluded. The intake never reads that folder.
+  async function saveExpenseFiles(b, id, version, files) {
+    const g = await drive.get(b.folder_id);
+    if (g.status >= 500 || g.limited) { const e = new Error('drive_unavailable'); e.retry = true; throw e; }
+    if (!g.file || g.file.trashed || !String(g.file.mimeType || '').includes('folder')) throw new Error('reimburse_folder_not_ready');
+    const person = safeName(b.person);
+    const pf = (await drive.findFolders(b.folder_id, person))[0] || await drive.createFolder(b.folder_id, person);
+    const mf = (await drive.findFolders(pf.id, b.ym))[0] || await drive.createFolder(pf.id, b.ym);
+    // A try that stopped after an upload left the file there: it is used, never uploaded twice.
+    const before = (await drive.findByAppProperty(mf.id, 'ftm_request', id)).filter(f => !f.trashed);
+    const amount = b.amount_cents != null ? (Number(b.amount_cents) / 100).toFixed(2) : null;
+    const out = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      let d = before.find(x => x.appProperties && x.appProperties.ftm_sha256 === f.sha256);
+      if (!d) {
+        const name = [person, b.used_on, safeName(b.store_label), ...(amount ? [amount] : []), id].join('_') + (files.length > 1 ? '_' + (i + 1) : '') + '.' + EXT[f.mime];
+        d = await drive.upload({ parentId: mf.id, name, mime: f.mime, bytes: f.bytes,
+          appProperties: { ftm_request: id, ftm_version: String(version), ftm_sha256: f.sha256, qb: 'excluded' } });
+      }
+      out.push({ sha256: f.sha256, drive_file_id: d.id, name: d.name, mime: d.mimeType || f.mime, folder_id: mf.id });
+    }
+    return out;
+  }
+
+  async function expenseApproved(body) {
+    const id = body.request_id;
+    if (typeof id !== 'string' || !RQ.test(id)) throw new Error('bad_value');
+    const files = [];
+    if (body.files !== undefined) {
+      if (!Array.isArray(body.files) || body.files.length > MAX_FILES) throw new Error('bad_file');
+      let total = 0;
+      for (const file of body.files) {
+        const mime = String((file && file.mime) || '').toLowerCase();
+        if (!EXT[mime] || typeof file.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(file.sha256)) throw new Error('bad_file');
+        if (typeof file.base64 !== 'string' || file.base64.length > Math.ceil(MAX_FILE_BYTES / 3) * 4) throw new Error('too_large');
+        const bytes = fromBase64(file.base64);
+        if (!bytes || !bytes.length) throw new Error('bad_file');
+        total += bytes.length;
+        if (bytes.length > MAX_FILE_BYTES || total > MAX_FILE_BYTES) throw new Error('too_large');
+        if (!looksLike(mime, bytes)) throw new Error('bad_file');
+        const digest = await sha256Hex(bytes);
+        if (digest !== file.sha256) throw new Error('sha_mismatch');
+        files.push({ sha256: digest, mime, size: bytes.length, bytes });
+      }
+    }
+    // What makes it the same version (the files' names are not part of it). One approver may come as approver_emp_id / approved_at.
+    const ap = body.approvals !== undefined ? body.approvals : [{ emp_id: body.approver_emp_id, at: body.approved_at }];
+    const fields = { request_id: id, version: body.version, kind: body.kind, emp_id: body.emp_id, store_id: body.store_id, used_on: body.used_on,
+      approvals: Array.isArray(ap) ? ap.map(a => ({ emp_id: a && a.emp_id, at: a && a.at })) : ap,
+      files: files.map(f => ({ sha256: f.sha256, mime: f.mime, size: f.size })) };
+    for (const k of ['amount_cents', 'memo', 'category_id', 'vendor', 'purpose', 'one_way_miles', 'round_trip', 'mileage_purpose', 'origin', 'destination']) {
+      if (body[k] !== undefined) fields[k] = body[k];
+    }
+    const bodyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(fields)));
+    // Checked by Funergy＋'s rules first (nothing is kept when they refuse it); the same version again is the same answer.
+    const b = await db.rpc('wr_ftm_begin', { ...fields, body_hash: bodyHash });
+    if (!b || b.state !== 'save') return b;
+    let saved;
+    try {
+      saved = files.length ? await saveExpenseFiles(b, id, body.version, files) : [];
+    } catch (e) {
+      await db.rpc('wr_ftm_fail', { request_id: id, lease: b.lease, error: safeErr(e) }).catch(() => null);
+      if (e && (e.message === 'reimburse_folder_not_ready' || e.message === 'drive_file_conflict')) throw e;
+      const x = new Error('drive_unavailable'); x.retry = true; throw x;
+    }
+    try {
+      return await db.rpc('wr_ftm_done', { request_id: id, lease: b.lease, files: saved });
+    } catch (e) {
+      // Saved in Drive but not taken: the lease is let go, so the next try (same body) finds the files and takes it.
+      await db.rpc('wr_ftm_fail', { request_id: id, lease: b.lease, error: 'record:' + safeErr(e) }).catch(() => null);
+      throw e;
+    }
+  }
+
   const OPS = {
-    config: b => db.rpc('invoice_ftm_config', { emp_id: typeof b.emp_id === 'string' ? b.emp_id : null }),
+    config: async b => {
+      const emp = typeof b.emp_id === 'string' ? b.emp_id : null;
+      const out = await db.rpc('invoice_ftm_config', { emp_id: emp });
+      let expense = null;
+      try { expense = await db.rpc('wr_ftm_config', { emp_id: emp }); } catch (e) { console.error('ftm-expense config', safeErr(e)); }
+      return { ...out, expense };
+    },
     receipt_put: receiptPut,
+    expense_approved: expenseApproved,
+    expense_withdraw: b => {
+      if (typeof b.request_id !== 'string' || !RQ.test(b.request_id)) throw new Error('bad_value');
+      return db.rpc('wr_ftm_withdraw', { request_id: b.request_id, version: b.version, reason: b.reason });
+    },
     status: async b => {
-      if (!Array.isArray(b.evidence_ids) || b.evidence_ids.length > 100 || b.evidence_ids.some(x => typeof x !== 'string' || !EV.test(x))) throw new Error('bad_value');
-      return { receipts: await status(b.evidence_ids) };
+      const out = {};
+      if (b.evidence_ids !== undefined || b.request_ids === undefined) {
+        if (!Array.isArray(b.evidence_ids) || b.evidence_ids.length > 100 || b.evidence_ids.some(x => typeof x !== 'string' || !EV.test(x))) throw new Error('bad_value');
+        out.receipts = await status(b.evidence_ids);
+      }
+      if (b.request_ids !== undefined) {
+        if (!Array.isArray(b.request_ids) || b.request_ids.length > 100 || b.request_ids.some(x => typeof x !== 'string' || !RQ.test(x))) throw new Error('bad_value');
+        out.expenses = await db.rpc('wr_ftm_status', { request_ids: b.request_ids });
+      }
+      return out;
     },
   };
 

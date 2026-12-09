@@ -8293,6 +8293,8 @@ function mdFcDayMap(storeId, ym){
       var iso = _mdFcIso(p.date); if (!iso || iso.slice(0,7) !== ym) return;
       add(o.buy, iso, parseFloat(p.amount) || 0); add(o.recN, iso, 1);
     }); } catch(e) {}
+    /* v1264：FTM の食材の立替（経理が確認したもの・利用日）＝ foodCostOf の買い出しと同じ */
+    try { var _wf = wrFoodBuy(storeId, ym); Object.keys(_wf.days).forEach(function(iso){ add(o.buy, iso, _wf.days[iso]); add(o.recN, iso, 1); }); } catch(e) {}
     /* 食材移動（monthTransferNetYm と同じ：借入＋・貸出−） */
     try { ((typeof getIngTransfers === 'function') ? getIngTransfers() : []).forEach(function(t){
       if (!t) return;
@@ -44945,6 +44947,27 @@ function monthPurchaseCostYm(storeId, ym){
     }).reduce(function(a,p){ return a+(parseFloat(p.amount)||0); },0);
   }catch(e){ return 0; }
 }
+/* v1264（UI案114 段階 3・Moto 12/8 の 4「経理の確認で店の仕入を 1 回」）：FTM の食材の立替（経理が確認したもの・支払済みも）。
+   サーバー（SQL）が申請から毎回作り直して app_state wr_food_purchase に書く（公開の鍵では書けない）。アプリは読むだけ。
+   利用日の店・日ごと（セント）。確認を戻せば消える＝二重にならない。中身は数として読む（店・日の形を確かめる） */
+function wrFoodBuy(storeId, ym){
+  var out = { total:0, days:{}, n:0 };
+  try {
+    var v = ls('wr_food_purchase', null), own = Object.prototype.hasOwnProperty;
+    if (!v || typeof v !== 'object' || v.v !== 1 || !v.months || typeof v.months !== 'object') return out;
+    if (!/^\d{4}-\d{2}$/.test(String(ym || '')) || !own.call(v.months, ym)) return out;
+    var m = v.months[ym]; if (!m || typeof m !== 'object' || !own.call(m, storeId)) return out;
+    var x = m[storeId], d = (x && x.d && typeof x.d === 'object') ? x.d : {};
+    Object.keys(d).forEach(function(iso){
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso.slice(0, 7) !== ym) return;
+      var c = Number(d[iso]); if (!isFinite(c) || c <= 0) return;
+      out.days[iso] = c / 100; out.total += c / 100;
+    });
+    out.total = Math.round(out.total * 100) / 100;
+    out.n = Math.max(0, Math.floor(Number(x.n) || 0));
+  } catch(e) {}
+  return out;
+}
 /* 原価外に振り分けられた金額（用途別内訳。可視化用） */
 function monthNonCostYm(storeId, ym){
   var out={total:0, byPurpose:{}};
@@ -44976,7 +44999,8 @@ function foodCostOf(storeId, ym, salesOverride){
      Drive の写しは確認済みの集計に置き換わる（足さない＝二重にしない）。集計が読めない店・月は今までの数え方（ipsLink が ok でない）。 */
   var _ips=(typeof ipsLink==='function')?ipsLink(storeId, ym):null;
   var invoice=(_ips&&_ips.ok)?(_ips.confirmed+_ips.manual):monthInvoiceCostYm(storeId, ym);
-  var buy=monthPurchaseCostYm(storeId, ym);
+  var reimb=(typeof wrFoodBuy==='function')?wrFoodBuy(storeId, ym).total:0;   /* v1264：FTM の食材の立替（経理の確認で 1 回）は買い出しに入れる */
+  var buy=monthPurchaseCostYm(storeId, ym)+reimb;
   var tnet=(typeof monthTransferNetYm==='function')?(monthTransferNetYm(storeId, ym)||{net:0}):{net:0};
   var begin=parseFloat(fc.beginInv)||0, end=parseFloat(fc.endInv)||0;
   var hasEnd = end>0;                                  /* 期末棚卸の入力＝確定条件 */
@@ -44985,7 +45009,7 @@ function foodCostOf(storeId, ym, salesOverride){
   if(cost<0) cost=purch;                               /* 異常値ガード（従来踏襲） */
   var sales=(salesOverride!=null)?(Number(salesOverride)||0):(parseFloat(fc.sales)||0);
   return {
-    invoice:invoice, buy:buy, transfer:(Number(tnet.net)||0),
+    invoice:invoice, buy:buy, reimb:reimb, transfer:(Number(tnet.net)||0),
     begin:begin, end:end, hasEnd:hasEnd,
     purch:purch,
     cost: hasEnd ? cost : purch,                        /* 暫定時は棚卸を使わず仕入ベース */
@@ -45679,16 +45703,18 @@ function ipsFcBreakdown(scopeStores, ym){
   if (!ym || ym < IPS_START) return '';
   var on = (scopeStores || []).filter(function(s){ return ipsOk(s.id, ym); });
   if (!on.length) return ipsOff() ? '<div class="ips-note">' + t('確認済みの仕入れ集計は止めてあります（今までの数え方）。', 'The confirmed purchase summary is off (previous count).') + '</div>' : '';
-  var conf = 0, man = 0, buy = 0, tn = 0, legacy = 0, sum = ipsSum(on.map(function(s){ return _ipsGet(ipsMonth(ym).stores, s.id, null); }));
+  var conf = 0, man = 0, buy = 0, rb = 0, tn = 0, legacy = 0, sum = ipsSum(on.map(function(s){ return _ipsGet(ipsMonth(ym).stores, s.id, null); }));
   on.forEach(function(s){
     var l = ipsLink(s.id, ym); conf += l.confirmed; man += l.manual;
     try { buy += monthPurchaseCostYm(s.id, ym) || 0; } catch(e) {}
+    try { rb += wrFoodBuy(s.id, ym).total || 0; } catch(e) {}   /* v1264 */
     try { tn += Number((monthTransferNetYm(s.id, ym) || {}).net) || 0; } catch(e) {}
     try { legacy += monthInvoiceCostYm(s.id, ym) || 0; } catch(e) {}
   });
   var m = function(v){ return (v < 0 ? '−$' : '$') + Math.round(Math.abs(v)).toLocaleString('en-US'); };
   var rows = [[t('確認済みの invoice（原価対象）', 'Confirmed invoices (cost)'), m(conf)], [t('アプリで登録した invoice（Drive の外）', 'App invoices (outside Drive)'), m(man)],
-    [t('買い出し（レシート）', 'Receipts'), m(buy)], [t('食材移動（入−出）', 'Transfers (in − out)'), m(tn)]];
+    [t('買い出し（レシート）', 'Receipts'), m(buy)]].concat(rb ? [[t('食材の立替（FTM・経理が確認）', 'Food reimbursements (FTM, checked)'), m(rb)]] : [])
+    .concat([[t('食材移動（入−出）', 'Transfers (in − out)'), m(tn)]]);
   return '<div style="margin-top:8px;border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:12px">'
     + '<div style="font-weight:700;margin-bottom:4px">' + t('原価率の仕入れ（2026 年 10 月から確認済みの invoice）', 'Purchases in food cost (confirmed invoices from Oct 2026)') + '</div>'
     + rows.map(function(r){ return '<div style="display:flex;justify-content:space-between;padding:2px 0"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>'; }).join('')
@@ -47744,7 +47770,7 @@ function invCogsBreakdown(storeId, ym, snap){
   var gap = (grand>0 && r.end>0) ? Math.round((grand-r.end)*100)/100 : 0;
   return {
     ym:ym, prevYm:_fcPrevYm(ym),
-    begin:r.begin, end:r.end, invoice:r.invoice, buy:r.buy,
+    begin:r.begin, end:r.end, invoice:r.invoice, buy:r.buy, reimb:Number(r.reimb)||0,
     transfer:r.transfer, tIn:Number(tnet.inAmt)||0, tOut:Number(tnet.outAmt)||0,
     tInCount:Number(tnet.inCount)||0, tOutCount:Number(tnet.outCount)||0,
     purch:r.purch, cost:r.cost, sales:r.sales, rate:r.rate, hasEnd:r.hasEnd, mode:r.mode,
@@ -47805,7 +47831,7 @@ function renderInvCogsCard(storeId, ym, snap){
   h+=row('＋', cmLabel+'の仕入（Invoice）', d.invoice,
         d.basis==='confirmed_invoices' ? d.ipsNote
         : (d.nonCost>0?('原価対象のみ。原価外 '+_fcMoney(d.nonCost)+' は含めていません'):'原価対象の伝票の合計'), 'var(--accent2)');
-  if(d.buy>0) h+=row('＋', cmLabel+'の買い出し', d.buy, '現金購入など', 'var(--accent2)');
+  if(d.buy>0) h+=row('＋', cmLabel+'の買い出し', d.buy, '現金購入など'+(d.reimb>0?'（FTM の食材の立替 '+_fcMoney(d.reimb)+' を含む・経理が確認したもの）':''), 'var(--accent2)');
   h+=row(d.transfer>=0?'＋':'−', '食材移動', Math.abs(d.transfer),
         (d.tInCount||d.tOutCount)
           ? ('受入 '+_fcMoney(d.tIn)+'（'+d.tInCount+'件） ／ 払出 '+_fcMoney(d.tOut)+'（'+d.tOutCount+'件）')
@@ -52963,7 +52989,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1263';
+const APP_VERSION = '1264';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -119740,7 +119766,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
         if (bk) h2 += '<div style="display:flex;align-items:stretch;gap:0;margin-bottom:8px;border:2px solid ' + (on ? 'var(--accent)' : 'var(--border)') + ';border-radius:12px;background:var(--surface,#fff)">'
           + '<label style="width:52px;display:flex;align-items:center;justify-content:center;border-right:1px solid var(--border);cursor:pointer" onclick="event.stopPropagation()"><input type="checkbox" style="width:24px;height:24px" data-a="' + esc(r.id) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(r.code) + '" onchange="wrSel(this.dataset.a,this.checked)"></label>';
         h2 += '<div class="card" style="cursor:pointer;padding:10px 12px;margin-bottom:' + (bk ? '0;flex:1;min-width:0;border:none;box-shadow:none' : '8px') + '" data-a="' + esc(r.id) + '" onclick="wrOpen(this.dataset.a)">'
-          + '<div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)"><span>' + esc(kindL(r.kind)) + ' · ' + esc(r.code) + (r.version > 1 ? ' · ' + T('版','v') + r.version : '') + '</span>' + (r.legacy ? '<span class="tag" style="font-size:8px">' + T('前から','earlier') + '</span>' : '') + '<span style="margin-left:auto">' + tag(r.status, r.kind) + '</span></div>'
+          + '<div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)"><span>' + esc(kindL(r.kind)) + ' · ' + esc(r.code) + (r.version > 1 ? ' · ' + T('版','v') + r.version : '') + '</span>' + (r.legacy ? '<span class="tag" style="font-size:8px">' + T('前から','earlier') + '</span>' : '') + (isFtm(r) ? '<span class="tag" style="font-size:8px">FTM</span>' : '') + '<span style="margin-left:auto">' + tag(r.status, r.kind) + '</span></div>'
           + '<div style="display:flex;align-items:baseline;gap:8px;margin-top:4px"><div style="flex:1;min-width:0;font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + useL(r) + '</div><div style="font-size:14px;text-align:right">' + amtL(r) + '</div></div>'
           + '<div style="font-size:11px;color:var(--muted);margin-top:2px">' + esc(r.requester_name) + ' · ' + esc(storeName(r.store_id)) + ' · ' + targetL(r) + ' · ' + attL(r) + (dup ? ' · <span class="tag tag-yellow" style="font-size:8px">' + T('重複の候補','possible duplicate') + '</span>' : '') + '</div>'
           + (open ? '<div style="font-size:11px;margin-top:4px">' + T('次：','Next: ') + nextL(r) + ' · ' + daysSince(r.updated_at) + T(' 日',' d') + '</div>' : '') + '</div>';
@@ -119758,7 +119784,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
         h2 += '<tr style="cursor:pointer' + (bk2 && S.sel[r.id] ? ';background:#fff7f1' : '') + '" data-a="' + esc(r.id) + '" onclick="wrOpen(this.dataset.a)">'
           + (bulkOn ? '<td onclick="event.stopPropagation()" style="text-align:center">' + (bk2 ? '<input type="checkbox" style="width:20px;height:20px" data-a="' + esc(r.id) + '"' + (S.sel[r.id] ? ' checked' : '') + ' aria-label="' + esc(r.code) + '" onchange="wrSel(this.dataset.a,this.checked)">' : '') + '</td>' : '')
           + '<td style="white-space:nowrap">' + esc(r.code) + (r.version > 1 ? ' <span style="color:var(--muted)">' + T('版','v') + r.version + '</span>' : '') + (dup ? '<div><span class="tag tag-yellow" style="font-size:8px">' + T('重複の候補','possible duplicate') + ' ' + r.dup_codes.length + '</span></div>' : '') + '</td>'
-          + '<td>' + esc(kindL(r.kind)) + (r.legacy ? ' <span class="tag" style="font-size:8px">' + (isS3(r) ? T('前の承認タブ','old Approvals tab') : T('前から','earlier')) + '</span>' : '') + '</td>'
+          + '<td>' + esc(kindL(r.kind)) + (r.legacy ? ' <span class="tag" style="font-size:8px">' + (isS3(r) ? T('前の承認タブ','old Approvals tab') : T('前から','earlier')) + '</span>' : '') + (isFtm(r) ? ' <span class="tag" style="font-size:8px">FTM</span>' : '') + '</td>'
           + '<td>' + esc(r.requester_name) + '</td><td>' + esc(storeName(r.store_id)) + '</td><td>' + useL(r) + '</td><td style="white-space:nowrap">' + targetL(r) + '</td><td style="text-align:right;white-space:nowrap">' + amtL(r) + '</td><td style="white-space:nowrap">' + attL(r) + '</td>'
           + '<td>' + tag(r.status, r.kind) + '</td><td>' + nextL(r) + '</td><td style="white-space:nowrap">' + (['paid','done','rejected','withdrawn','applied'].indexOf(r.status) >= 0 ? '' : daysSince(r.updated_at) + T(' 日',' d')) + '</td></tr>';
       });
@@ -120175,8 +120201,21 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (r.kind === 'reimburse' && pa !== pb) parts.push(T('支払った人 ','Paid by ') + (pa || '—') + ' → ' + (pb || '—'));
     return ' <span style="font-weight:400;font-size:11px;color:var(--muted)">（' + T('版 ','v') + a.version + ' → ' + b.version + (parts.length ? '：' + esc(parts.join(' · ')) : S2_K[r.kind] ? (r.kind === 'budget' ? T('：予算は同じ',': same budget') : '') : T('：金額・日付は同じ',': same amount and date')) + '）</span>';
   }
+  /* v1264（UI案114 段階 3）：FTM で申請・承認した立替・ガソリン代。Funergy＋ では直さない・取り下げない・承認しない（ボタンはサーバーが出さない） */
+  function isFtm(r){ return !!(r && r.payload && r.payload.src === 'ftm'); }
+  function ftmFields(r, o){
+    var p = r.payload || {}, f = (p.ftm && typeof p.ftm === 'object') ? p.ftm : {}, rc = (p.receipt && typeof p.receipt === 'object') ? p.receipt : {};
+    o.push([T('受付','From'), 'FTM' + (f.request_id ? ' · ' + esc(f.request_id) : '') + (f.version ? ' · ' + T('版 ','v') + esc(f.version) : '')
+      + '<div style="font-size:10.5px;color:var(--muted)">' + T('申請・承認・直し・取り下げは FTM で（ここでは経理の確認・差戻し・支払）','Request, approval, fixes and withdrawal are in FTM (here: accounting check, return, payment)') + '</div>']);
+    var fs = Array.isArray(rc.files) ? rc.files.filter(function(x){ return x && /^[A-Za-z0-9_-]{1,200}$/.test(String(x.drive_file_id || '')); }) : [];
+    if (fs.length > 1 || (r.kind === 'mileage' && fs.length)) o.push([T('原本（Drive）','Originals (Drive)'), fs.map(function(x, i){
+      var u = 'https://drive.google.com/file/d/' + x.drive_file_id + '/view';
+      return '<a href="' + esc(u) + '" target="_blank" rel="noopener" data-a="' + esc(u) + '" onclick="wrAttSeen(\'u:\'+this.dataset.a)">' + T('開く ','Open ') + (i + 1) + '</a>';
+    }).join(' · ')]);
+  }
   function fields(r){
     var p = r.payload || {}, o = [];
+    if (isFtm(r)) ftmFields(r, o);
     var add = function(l, v){ if (v != null && v !== '') o.push([l, esc(v)]); };
     if (rawLegacy(r)) {
       if (r.kind === 'mileage') { add(T('用途','Purpose'), p.purpose ? purposeL(p.purpose) : ''); add(T('出発 → 目的地','From → to'), (p.origin || '') + ' → ' + (p.destination || '')); add(T('マイル','Miles'), p.miles); add(T('単価','Rate'), p.rate); add(T('メモ','Memo'), p.memo); }

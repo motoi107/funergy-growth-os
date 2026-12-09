@@ -1,5 +1,17 @@
 # Claude / Codex 共通記録
 
+## 2026-12-08 v1264：Invoice・レシートの 2 つの経路 段階 3（FTM で承認した立替・ガソリン代）（Claude・ブランチ `claude/receipt-flow-stage3`・#273 の `260f7803` の上・本番未反映）
+
+- 依頼：UI案114 の答え 3「FTM（承認は FTM だけ）」・4「推奨（経理の確認で店の仕入を 1 回）」＋ Moto さん 12/8 18:48 HST「次進めてください」。仕様・試験：`docs/RECEIPT_FLOW_STAGE3_V1264_JA.md`。FTM との約束：`docs/FTM_EXPENSE_API_JA.md`（段階 3 を案から作った形に）。入れる順：`deploy/ftm-reimburse-v1264/手順.md`。
+- 本番は読むだけ（12/8）：申請と承認ルールは使っている・立替とガソリン代の承認ルールは 1 段（GM・CEO・経理マネージャー・事務Crew のだれか・店長は入っていない）・FTM の申請はまだ届いていない・段階 2 の SQL はまだ。
+- ftm-expense に `expense_approved`・`expense_withdraw`・`status` の `request_ids`・`config` の `expense`。FTM の申請は、Funergy＋ の中で人と同じ関数（申請者として `wr_submit_exp`／差戻しのあと `resubmit` → 承認した人ごとに `wr_act` の approve）でたどり、通らなければ何も残さず 409（`approver_not_allowed`・`approval_incomplete`・`not_allowed`・`employee_not_active` など）。確かめは Drive に置く前（`wr_ftm_try`＝同じことをして取り消す）。通れば Drive の Reimbursements（`ftm_reimburse.folder_id`／`<人>/<年-月>/<人>_<日付>_<店>_<金額>_<申請 ID>`・`qb: excluded`）と今の申請の表に「承認済み＝経理の確認待ち」。版（新しい版は経理の差戻しのあとだけ）・送り直し・10 分のリース・取り下げ（確認の前だけ）。
+- Funergy＋ の中では FTM の申請を直す・出し直す・取り下げる・承認する・承認待ちに戻すことはできない（`wr_actions` の決まりと表のトリガー `wr_ftm_guard_trg`）。経理の確認・差戻し・支払・重複の確認・取り消しは今までどおり。経理出力（Payroll・v1212）は変えていない。
+- 食材の立替：経理が確認した（確認済み・支払済み）FTM の食材の立替を、SQL が `app_state` の `wr_food_purchase`（`ss_guard_key` に足した）に利用日の店・日ごとに作り直す → アプリ 1264 の `foodCostOf` の買い出しと `mdFcDayMap` に足す（1 回・取り消しで外れる）。原価の内訳に 1 行。今までのワークセンターの立替は変えていない。
+- SQL `20261230090000`（受付は OFF・フォルダなしで入る・段階 2 と v1260 の SQL が無ければ止まる）・戻す `db/ftm-reimburse-rollback.sql`（FTM の申請があれば止まる）。
+- 試験（合成データ）：`ftm-reimburse` 11/11・`-app` 3/3・`-deploy` 3/3・書き換え 12 通りのうち 11 通りは意図した試験の assertion で落ちる（1 通りは同じ動き）・段階 2 の試験 2 つを直した（ftm-expense の段階 2 の 1 ファイルは sha256 で固定＝戻す先・`expense_approved` は段階 3 の SQL が無ければ受けない）・static pass/1264。CI に 3 ファイル。本番の Drive・FTM・画面は未確認。
+- 決めること：本番に入れるか・Reimbursements のフォルダ・**FTM の承認する人と Funergy＋ の承認ルールを合わせるか**・ワークセンターの入口を FTM へ案内する時期。答え 5 は経理の答え待ち。
+- 次：PR → Codex（FTM 側・#270〜#273 とこの PR のレビュー）→ Moto さんが順にマージ → Moto さんの OK で SQL → ftm-expense → 受付。
+
 ## 2026-12-08 v1263：確かめることの無い FTM のレシートもまとめて反映（Claude・ブランチ `claude/ftm-batch-1263`・#272 の `41efb89` の上・本番未反映）
 
 - 依頼：Moto さんの答え 12/8 18:48 HST「1 はい・2 任せます　違えば直します・3 はい・4 まだ待ちです・次進めてください」（#272 の記録の「決めること」への答え）。

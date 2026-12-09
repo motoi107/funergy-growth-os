@@ -483,8 +483,10 @@ test('4. the work that was there before goes on as before (vendor invoices, a re
       const before = { up: W.drive.uploads, rec: (await S.q(`select count(*) n from invoice_ftm_receipts`))[0].n };
       const g = await S.ftm(put('EV-TX0302', pdf('TX0302'), { category_id: 'gas' }));
       assert.deepEqual([g.status, g.body.error], [409, 'category_not_usable']);
-      const x = await S.ftm({ op: 'expense_approved', request_id: 'R-1' });
-      assert.deepEqual([x.status, x.body.error], [400, 'unknown_op']);
+      // 立替・ガソリン代は段階 3 の別の操作（expense_approved・申請の表へ・tests/ftm-reimburse.test.mjs）。段階 3 の SQL が無ければ受けない
+      const x = await S.ftm({ op: 'expense_approved', request_id: 'RQ-0001', version: 1, kind: 'reimburse', emp_id: '101', store_id: 'F06', used_on: '2026-10-06',
+        amount_cents: 4000, category_id: 'food', vendor: 'Market A', approver_emp_id: '101', approved_at: '2026-10-06T19:00:00Z' });
+      assert.notEqual(x.status, 200, JSON.stringify(x.body));
       assert.equal(W.drive.uploads, before.up);
       assert.equal((await S.q(`select count(*) n from invoice_ftm_receipts`))[0].n, before.rec);
     });
