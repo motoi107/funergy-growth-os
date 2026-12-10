@@ -1,7 +1,9 @@
 // drive-sync（Moto 2026-12-10 08:12 HST「はい」）: push copies only from the invoices bucket; move and delete touch only drive-sync's own
 // files (its mark, or in its place under Invoices / Credit Card Receipts). Synthetic data only: the real handler, a stand-in for Google
 // Drive, Storage and the drive_oauth row, all answered by one fake fetch. DRIVE_SYNC_IMPL=v13 runs the same cases on the code before
-// (supabase/functions/drive-sync at 59ad45f2, through a Deno stand-in) to show which of them it failed.
+// (supabase/functions/drive-sync at 59ad45f2, through a Deno stand-in) to show which of them it failed:
+//   git show 59ad45f2:supabase/functions/drive-sync/index.ts > supabase/functions/drive-sync/v13.ts
+//   DRIVE_SYNC_IMPL=v13 node --experimental-strip-types --test tests/drive-sync.test.mjs   (then remove v13.ts)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler, safeStoragePath, folderName, MARK } from '../supabase/functions/drive-sync/handler.mjs';
@@ -52,7 +54,7 @@ function world() {
     if (u.origin === 'https://www.googleapis.com' && fm) {
       const f = items.get(decodeURIComponent(fm[1]));
       if (!f) return res({ error: { code: 404 } }, 404);
-      if (method === 'GET') return res({ id: f.id, parents: f.parents, ...(f.appProperties ? { appProperties: f.appProperties } : {}) });
+      if (method === 'GET') return res({ id: f.id, parents: f.parents, ...(f.mimeType ? { mimeType: f.mimeType } : {}), ...(f.appProperties ? { appProperties: f.appProperties } : {}) });
       if (method === 'DELETE') { items.delete(f.id); return new Response(null, { status: 204 }); }
       if (method === 'PATCH') {
         const add2 = u.searchParams.get('addParents'), rm = (u.searchParams.get('removeParents') || '').split(',').filter(Boolean);
@@ -114,6 +116,10 @@ test('move: drive-sync\'s files (marked, or in its place) go to <root>/<store or
   const patches = () => W.log.filter(x => x.startsWith('PATCH')).length, p0 = patches();
   assert.deepEqual(await call(h, { action: 'move', fileId: payroll, kind: 'invoice', store: 'LaLa', ym: '2026-12' }), { ok: false, error: 'not_drive_sync_file' });
   assert.deepEqual(W.items.get(payroll).parents, [W.other], 'the other document stays where it was');
+  // drive-sync's own folders are not files: never moved (the review of d0a69f79 P2-1)
+  for (const f of [W.invUn, W.rcptUn, W.items.get(W.items.get(pushed).parents[0]).parents[0]]) {
+    assert.deepEqual(await call(h, { action: 'move', fileId: f, kind: 'invoice', store: 'LaLa', ym: '2026-12' }), { ok: false, error: 'not_drive_sync_file' });
+  }
   assert.equal(patches(), p0);
   for (const [b, why] of [[{ fileId: '../x' }, 'bad_file_id'], [{ fileId: "ID' or 'a'='a" }, 'bad_file_id'], [{ fileId: pushed, kind: 'other' }, 'bad_kind'], [{ fileId: 'IDnotthere99' }, 'drive_file_missing']]) {
     assert.deepEqual(await call(h, { action: 'move', kind: 'invoice', store: 'LaLa', ...b }), { ok: false, error: why }, JSON.stringify(b));
@@ -137,6 +143,12 @@ test('delete: drive-sync\'s files only; one already gone is success, as before',
   assert.deepEqual(await call(h, { action: 'delete', fileId: payroll }), { ok: false, error: 'not_drive_sync_file' });
   assert.deepEqual(await call(h, { action: 'delete', fileId: nested }), { ok: false, error: 'not_drive_sync_file' });
   assert.ok(W.items.has(payroll) && W.items.has(nested), 'the other documents are still there');
+  // drive-sync's own folders (Unregistered, a store or person, a month) are never deleted: a folder's delete takes everything in it for good
+  const month = W.folder('2026-12', W.folder('LaLa', W.inv)), inMonth = W.add('in-month.pdf', month);
+  for (const f of [W.invUn, W.rcptUn, W.items.get(month).parents[0], month]) {
+    assert.deepEqual(await call(h, { action: 'delete', fileId: f }), { ok: false, error: 'not_drive_sync_file' }, W.items.get(f).name);
+  }
+  assert.ok(W.items.has(month) && W.items.has(inMonth));
   assert.equal(W.log.filter(x => x.startsWith('DELETE')).length, 2);
   assert.deepEqual(await call(h, { action: 'delete', fileId: 'IDgone000001' }), { ok: true, deleted: true });
   assert.deepEqual(await call(h, { action: 'delete', fileId: 'x' }), { ok: false, error: 'bad_file_id' });

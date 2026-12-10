@@ -69,7 +69,15 @@ function createHandler(deps) {
     const j = await r.json();
     return j.files && j.files[0] ? j.files[0].id : null;
   }
+  const known = /* @__PURE__ */ new Map();
   async function ensureFolder(token, name, parentId) {
+    const ck = parentId + "/" + name;
+    if (known.has(ck)) return known.get(ck);
+    const id = await ensureFolderUncached(token, name, parentId);
+    known.set(ck, id);
+    return id;
+  }
+  async function ensureFolderUncached(token, name, parentId) {
     const f = await findFolder(token, name, parentId);
     if (f) return f;
     const r = await fetch(`${DRIVE}/files?${dp}`, {
@@ -108,9 +116,10 @@ function createHandler(deps) {
     return { status: r.status, body };
   }
   async function ownFile(token, fileId) {
-    const m = await meta(token, fileId, "id,parents,appProperties");
+    const m = await meta(token, fileId, "id,parents,appProperties,mimeType");
     if (m.status === 404) return { gone: true };
     if (m.status !== 200 || !m.body) return { error: "drive_meta_failed", status: m.status };
+    if (m.body.mimeType === "application/vnd.google-apps.folder") return { own: false };
     if (m.body.appProperties && m.body.appProperties[MARK] === "1") return { own: true, parents: m.body.parents || [] };
     const roots = /* @__PURE__ */ new Set([await rootFor(token, "invoice"), await rootFor(token, "receipt")]);
     let level = m.body.parents || [];
@@ -125,6 +134,7 @@ function createHandler(deps) {
   }
   return async function handle(req) {
     if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+    known.clear();
     try {
       const body = await req.json().catch(() => ({}));
       const action = body.action;

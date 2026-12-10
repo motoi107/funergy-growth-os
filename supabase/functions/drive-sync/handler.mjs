@@ -94,7 +94,16 @@ export function createHandler(deps) {
     const j = await r.json();
     return (j.files && j.files[0]) ? j.files[0].id : null;
   }
+  // The folders found or made during one request (each request looks again: a folder moved or deleted in Drive meanwhile is not reused).
+  const known = new Map();
   async function ensureFolder(token, name, parentId) {
+    const ck = parentId + '/' + name;
+    if (known.has(ck)) return known.get(ck);
+    const id = await ensureFolderUncached(token, name, parentId);
+    known.set(ck, id);
+    return id;
+  }
+  async function ensureFolderUncached(token, name, parentId) {
     const f = await findFolder(token, name, parentId);
     if (f) return f;
     const r = await fetch(`${DRIVE}/files?${dp}`, {
@@ -126,10 +135,12 @@ export function createHandler(deps) {
   }
   // drive-sync's own file: its mark (set by push), or in drive-sync's place — under <root>/Invoices or <root>/Credit Card Receipts,
   // at most three levels down (Unregistered; <store or person>/<year-month>). Anything else is left alone.
+  // A folder is never drive-sync's file here (a folder's delete would take every original in it, for good).
   async function ownFile(token, fileId) {
-    const m = await meta(token, fileId, 'id,parents,appProperties');
+    const m = await meta(token, fileId, 'id,parents,appProperties,mimeType');
     if (m.status === 404) return { gone: true };
     if (m.status !== 200 || !m.body) return { error: 'drive_meta_failed', status: m.status };
+    if (m.body.mimeType === 'application/vnd.google-apps.folder') return { own: false };
     if (m.body.appProperties && m.body.appProperties[MARK] === '1') return { own: true, parents: m.body.parents || [] };
     const roots = new Set([await rootFor(token, 'invoice'), await rootFor(token, 'receipt')]);
     let level = m.body.parents || [];
@@ -145,6 +156,7 @@ export function createHandler(deps) {
 
   return async function handle(req) {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+    known.clear();
     try {
       const body = await req.json().catch(() => ({}));
       const action = body.action;
