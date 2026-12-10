@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+## 2026-12-10 08:2x HST：drive-sync を絞った（v14 の候補）（Claude・ブランチ `claude/drive-sync-guard`・main `3c5898bc` の上・本番未反映）
+
+- 依頼：Moto さん 12/10 08:12 HST「はい」（作って試験し、Codex のレビューのあとに本番へ）。本番の drive-sync はリポジトリに無かったので、まず v13 を読んだまま置いた（`59ad45f2`・sha256 `96002dfe…`）。
+- 直し（`supabase/functions/drive-sync/handler.mjs`＋`index.ts`）：push は bucket `invoices` とアプリが上げる形のパスだけ・種類は invoice／receipt・作ったファイルに印（appProperties `fg_drive_sync=1`）。move・delete は印があるか `<ルート>/Invoices`・`<ルート>/Credit Card Receipts` の下 3 階層まで（Unregistered・<店か人>/<年月>）のファイルだけ（ほかは `not_drive_sync_file`）。ファイル ID・フォルダの名前・年月の形を確かめる。置き場所・名前・返す値は前と同じ。アプリ・SQL・設定は変えない。
+- 試験（合成データ・偽の Drive と Storage）：`tests/drive-sync.test.mjs` 5/5・`-deploy` 1/1。同じ場合を v13 で流すと 4 のうち 3 が落ちる（`DRIVE_SYNC_IMPL=v13`・`--experimental-strip-types`）。CI に足した。
+- 入れる一式：`deploy/drive-sync-guard/`（1 ファイル版・source.json・手順）。戻す：v13 で Deploy し直す。
+- 次：Codex のレビュー → Claude が本番に（Moto さんの OK 済み）→ 実際の登録・確認・削除のあとに drive-sync のログが 200。
+
 ## 2026-12-09 20:2x〜 HST：2027 年の予算の提出がワークセンターに出ない（v1265）・前の転送が送らない invoice を Funergy＋ の Gmail へ（Claude・ブランチ `claude/budget-2027-wc`・main `e2329652` の上）
 
 - 依頼：Moto さん 20:20 HST「G4 から予算提出があったが、ワークセンターに反映されていない。提出と GM に提出できているか確認して」。

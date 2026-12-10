@@ -1,5 +1,10 @@
 # 改修・自動化の作業記録
 
+## 2026-12-10 drive-sync を絞る
+
+1. 済（Claude・`claude/drive-sync-guard`）：push は invoices のバケットだけ・move／delete は drive-sync のファイルだけ・試験・入れる一式（共有記録の 12/10 08:2x）。
+2. 次：Codex のレビュー（最新の head）→ Claude が本番の drive-sync を入れ替え（Moto さん 12/10 08:12 HST の OK）→ 実際の登録・確認・削除で 200 を確かめる。
+
 ## 2026-12-09 2027 年の予算の提出をワークセンターへ（v1265）
 
 1. 済（Claude・`claude/budget-2027-wc`）：原因（2027 年の番号 `ap<時刻>_<年月>` を 4 か所が断っていた）と直し・試験（`docs/WR_AP_ID_2027_V1265_JA.md`）。
