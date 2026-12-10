@@ -186,6 +186,45 @@ test('7b. 断られた版が 2 つ続いたあと、古い版 1 の送り直し�
   assert.equal((await s.ftm(v2)).body.replay, true);
 });
 
+// Codex の再レビュー（2026-12-10T17:16Z・fa877107・P1-1）：版 1 を断る → 直した版 2 の初回が Drive の一時障害（503）→ 照会は saving・版 2・retry:true
+// なのに、同じ本文の版 2 の送り直しが version_gap になっていた（保存中の同じ版の続きより先に、受け取った版・断った版で版飛ばしを見ていた）。
+// 保存中の同じ版・同じ本文は続きから（申請は 1 つ・原本は 1 つ）。本文が違えば version_conflict、ほかの試しが動いていれば busy のまま。
+test('7d. 断られた版の次の版の初回が一時障害 → 同じ版の送り直しで最後まで受け取る（申請 1 つ・原本 1 つ）', async () => {
+  const s = await world();
+  const v1 = reimb(s, { category_id: 'repair' });
+  let open; s.drive.gate = new Promise(res => { open = res; });
+  const first = s.ftm(v1);
+  await new Promise(res => setTimeout(res, 50));
+  await asAdmin(s, `update invoice_expense_categories set active = false where id = 'repair'`);
+  open(); s.drive.gate = null;
+  assert.equal((await first).body.error, 'category_not_usable');
+  const v2 = { ...v1, version: 2, category_id: 'supply', approved_at: new Date().toISOString(), files: [file(jpg('v2-fixed'))] };
+  s.drive.failUpload = 1;
+  const down = keep('next_version_drive_down', await s.ftm(v2));
+  assert.deepEqual([down.status, down.body.error], [503, 'drive_unavailable'], JSON.stringify(down.body));
+  const st = (await s.ftm({ op: 'status', request_ids: [v1.request_id] })).body.expenses[0];
+  assert.deepEqual([st.state, st.version, st.retry], ['saving', 2, true], JSON.stringify(st));
+  assert.equal((await s.ftm({ ...v2, purpose: '別の本文' })).body.error, 'version_conflict', '同じ版で本文が違う');
+  const again = keep('next_version_resumed', await s.ftm(v2));
+  assert.deepEqual([again.status, again.body.state, again.body.version], [200, 'accounting', 2], JSON.stringify(again.body));
+  assert.equal((await s.q(`select count(*)::int n from wr_requests where payload->'ftm'->>'request_id' = $1`, [v1.request_id]))[0].n, 1, '申請は 1 つ');
+  assert.equal(s.drive.files().length, 2, '原本は版 1 の 1 つと版 2 の 1 つ（版 2 は 1 回だけ）');
+  assert.equal((await s.ftm(v1)).body.error, 'stale_version');
+  assert.equal((await s.ftm({ ...v2, version: 3 })).body.error, 'in_review', '受け取ったあとの次の版は今までどおり');
+});
+
+// Moto さん 2026-12-10 07:14 HST の 4「GM 本人の立替・ガソリン代は GM に（本人が承認）」：Funergy＋ のルールは self: gm（今の本番と同じ形）なので、
+// GM 本人の申請を GM 本人が承認した版は受け取る。GM 以外の本人の承認は今までどおり approver_not_allowed。
+test('7c. GM 本人の立替・ガソリン代を GM 本人が承認 → 受け取る（self: gm）。GM 以外の本人の承認は断る', async () => {
+  const s = await world();
+  const own = keep('gm_self_approved', await s.ftm(reimb(s, { emp_id: 'E2', approver_emp_id: 'E2' })));
+  assert.deepEqual([own.status, own.body.state], [200, 'accounting'], JSON.stringify(own.body));
+  const g = await s.ftm(gas(s, { emp_id: 'E2', approver_emp_id: 'E2' }));
+  assert.deepEqual([g.status, g.body.state], [200, 'accounting'], JSON.stringify(g.body));
+  const crew = await s.ftm(reimb(s, { emp_id: 'E8', approver_emp_id: 'E8' }));
+  assert.deepEqual([crew.status, crew.body.error], [409, 'approver_not_allowed']);
+});
+
 test('8. 差戻しのあとの版が保存中に断られた：申請は差し戻されたまま、照会に refused_version・reason・retry:false。直した次の版を受け取る', async () => {
   const s = await world();
   const v1 = reimb(s, { category_id: 'food' });

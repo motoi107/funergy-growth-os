@@ -351,17 +351,23 @@ begin
    if f.taken->>(v_ver::text) = v_h then return public.wr_ftm_state(f) || jsonb_build_object('replay', true); end if;
    raise exception 'version_conflict';
   end if;
-  -- 受け取っていない版は、今の版（保存中か、保存中に断った版）より古ければ受け取らない（#278 のルーティンのレビュー P2・2026-12-10：
-  -- 断った版の次の版を受け取るようにしたので、古い画面からの版 1 の送り直しが版 2 のあとに受け取られて版が戻る道があった）。
-  if v_ver < f.version then raise exception 'stale_version'; end if;
-  select max(k::int) into v_last from jsonb_object_keys(f.taken) k;
-  -- 版は 1 から 1 つずつ（Codex #274 の 3：初めの版が 1000 だと次の版が作れない）。保存中に断った版（refused・受け取っていない）の
-  -- 次の版も受け取る（API の約束「FTM で直すなら次の版で」・2026-12-09 の本番前の確認）。断った版そのものは同じ本文なら送り直せる。
-  if public.wr_ftm_refused(f) is not null then v_ref := f.version; end if;
-  if v_ver <= coalesce(v_last, 0) then raise exception 'stale_version'; end if;
-  if v_ver > greatest(coalesce(v_last, 0), coalesce(v_ref, 0)) + 1 then raise exception 'version_gap'; end if;
-  if f.state = 'saving' and f.version = v_ver and f.body_hash <> v_h then raise exception 'version_conflict'; end if;
-  if f.state = 'saving' and f.lease_until > v_now then raise exception 'busy'; end if;
+  if f.state = 'saving' and f.version = v_ver then
+   -- 保存中の同じ版：同じ本文なら続きから（一時障害のあとの送り直し・保存中に断った版の同じ本文）。この版は始めたときに版の順を
+   -- 確かめてある（Codex の再レビュー 2026-12-10T17:16Z の P1-1：断った版の次の版が一時障害で止まると、送り直しが version_gap になっていた）。
+   if f.body_hash <> v_h then raise exception 'version_conflict'; end if;
+   if f.lease_until > v_now then raise exception 'busy'; end if;
+  else
+   -- 受け取っていない版は、今の版（保存中か、保存中に断った版）より古ければ受け取らない（#278 のルーティンのレビュー P2・2026-12-10：
+   -- 断った版の次の版を受け取るようにしたので、古い画面からの版 1 の送り直しが版 2 のあとに受け取られて版が戻る道があった）。
+   if v_ver < f.version then raise exception 'stale_version'; end if;
+   select max(k::int) into v_last from jsonb_object_keys(f.taken) k;
+   -- 版は 1 から 1 つずつ（Codex #274 の 3：初めの版が 1000 だと次の版が作れない）。保存中に断った版（refused・受け取っていない）の
+   -- 次の版も受け取る（API の約束「FTM で直すなら次の版で」・2026-12-09 の本番前の確認）。
+   if public.wr_ftm_refused(f) is not null then v_ref := f.version; end if;
+   if v_ver <= coalesce(v_last, 0) then raise exception 'stale_version'; end if;
+   if v_ver > greatest(coalesce(v_last, 0), coalesce(v_ref, 0)) + 1 then raise exception 'version_gap'; end if;
+   if f.state = 'saving' and f.lease_until > v_now then raise exception 'busy'; end if;
+  end if;
   if f.wr_id is not null then
    select * into r from public.wr_requests x where x.id = f.wr_id;
    if r.status in ('checked','paid') then raise exception 'already_checked'; end if;
