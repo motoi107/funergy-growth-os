@@ -245,6 +245,8 @@ jobs:
         run: node --test tests/appstore-pages.test.mjs
       - name: Check v1159 work center step 3 (the old Approvals tab closes when the server says step 3; GM/CEO copy its records automatically (pending to work center pending, 2026 decisions to read-only history); the server reads status, store and requester from the shared data; budgets; the real SQL on PGlite, the real handler, the screen in a VM, the deploy files; synthetic data)
         run: node --test --test-concurrency=1 tests/work-requests-stage3-server.test.mjs tests/wc-stage3-v1159.test.mjs tests/work-requests-stage3-deploy.test.mjs
+      - name: Check v1265 the 2027 budget submit reaches the work center (the approval number ap<time>_<YYYYMM> is accepted by the function, wr_s2_norm and wr_s3_import; other shapes refused; the pending ones from 12/4 are taken in by the GM; the SQL stops on an unknown body, runs twice, rolls back; the real SQL on PGlite, the real handler, synthetic data)
+        run: node --test --test-concurrency=1 tests/wr-ap-id-2027.test.mjs
       - name: Check the step 3 move of old budgets and a new budget request for the same store and month never make two pending requests (two real PostgreSQL sessions, temporary server, synthetic data; no skipped test)
         run: |
           set -o pipefail
