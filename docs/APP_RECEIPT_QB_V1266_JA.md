@@ -23,7 +23,8 @@
 | P2 送ったあとの差し替えを経理が見つけられない | Moto さんの決め（12/10 08:12「自動で送り直す」）で訂正として送る。経理には知らせ（「訂正を送りました」：店・番号・業者・金額・社員・送った写真・前に送った写真）と一覧の SQL（`5_要確認の一覧_読むだけ.sql`）。自動で送らないもの・止めているもの・2 時間以上読めていないものも知らせと一覧に出す |
 
 知らせは今の QuickBooks の知らせと同じ道で、**メール（Funergy＋ の Gmail あて）だけ**（Moto さん 12/10 09:20 HST「Gmail だけで良い・LINE は後から追加できるように」）。
-LINE にも送るときは `update public.invoice_settings set value = value || '{"line": true}'::jsonb where key = 'app_receipt_qb';`（それ以降の知らせから。確認の SQL の 10 で見える）。アプリのベルには出ない（アプリは変えていない）。
+LINE にも送るときは `update public.invoice_settings set value = value || '{"line": true}'::jsonb where key = 'app_receipt_qb';`（それ以降の知らせから。確認の SQL の 10 で見える・今は画面のスイッチは無く SQL で切り替える）。アプリのベルには出ない（アプリは変えていない）。
+メールは QuickBooks の知らせ全体のメール（`qb_notify.email`・今は ON）に従う。全体のメールを止めると、この知らせもメールでは届かない。
 
 ## 1. 流れ
 
