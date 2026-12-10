@@ -12,7 +12,8 @@
   external の待ち 71（1 つの原本に invoice 2 件のもの 8・20:23〜20:25 HST にアプリから人が「待ちに戻す」にした結果不明 21 を含む）を Claude が route invoice-intake に移した（20:2x HST・`invoice_events` に `qb_rerouted`・21 件は 12/5 から残っていた前の転送の予約の印を外した）。
   送る前に Gmail の送信済みを調べるので、前の転送で送ったものは送り直さない（20:35 HST までに 25 件・うち 4 件は送信済みで見つかった）。
   送る回（worker）が 20:30・20:35 HST に CPU の上限（546 `CPU Time exceeded`）で止まり、回ごとに 1 件が sending のまま残る（15 分で unknown → Gmail の照合・送り直さない）。20:4x HST に残りの待ち 31 件を 5 分に 5 件ずつ（`next_at`・`qb_paced`）に分けた（最後は 21:11 HST）。
-- 次：Codex のレビュー → Moto さんの OK で ① SQL → ② 関数 → ③ マージ（1265）→ GM がワークセンターを開く → `確認_読むだけ.sql` の 4 が 0。QuickBooks は残りの送信を見る（結果不明・止まったものが出たら知らせる）。
+- **本番に入れた（Moto さんの OK 12/9 20:54 HST「本番に入れてマージしてください」）**：① SQL 20:58 HST（migration 履歴 `20261210065826 wr_ap_id_2027`・2 関数の中身はリポジトリと md5 一致・権限は前と同じ）→ ② work-requests **v22（20:59 HST）**（非公開の index.ts の handler の読み込みを `2be54595` → `63e753c0` に変えただけ・ftm-mark.mjs は同じ・読み戻して確かめた・Verify JWT OFF・`63e753c0` の handler は手元で試したものと sha256 一致）→ ③ CI（Static release validation に v1265 の試験・成功）を見て PR #280 をマージ。Codex のレビューはまだ（マージのあとに頼む）。
+- 次：端末を 1265 に → GM がワークセンターを開く → `確認_読むだけ.sql` の 4 が 0・5 が 3。QuickBooks は残りの送信を見る（結果不明・止まったものが出たら知らせる）。Moto さん 20:54 HST：アプリのレシートは「登録したらすぐ送る」（12/31 まで・アプリと FTM の両方）。
 
 ## 2026-12-09 13:2x〜13:4x HST：#270〜#274 の直しを本番に入れてマージ・Supabase が Unhealthy になる原因（Claude）
 
