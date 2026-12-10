@@ -1,5 +1,17 @@
 # Claude / Codex 共通記録
 
+## 2026-12-09 13:2x〜13:4x HST：#270〜#274 の直しを本番に入れてマージ・Supabase が Unhealthy になる原因（Claude）
+
+- 依頼：Moto さん 12/9 13:01 HST「1 本番に反映させてください・2 任せます・マージも進めてください・Supabase が Unhealthy になることが多くなった。マージが終わったら点検・まず原因が知りたい」。
+- 本番の SQL（13:2x HST・Supabase の SQL Editor）：#274 の head `3ca52917` の `supabase/migrations/20261228090000`・`20261229090000`・`20261230090000` を GitHub から取り、sha256（`fb79a364…`・`23bf878d…`・`0a16bb2a…`）を確かめてからこの順に流した（どれも Success・migration の履歴には残らない）。段階 2 の「RLS が無い表」の注意は、SQL が自分で RLS を入れるのでそのまま流した。段階 3 の「消す操作」は `drop trigger if exists` 2 つ（すぐ作り直す）。
+- 確認の SQL（`deploy/*/2_確認のSQL_読むだけ.sql`・段階 1〜3）：入ったかの項目はすべて true・スイッチ（分かれば完了・要確認の名前・FTM のレシートの受付・立替の受付）は false のまま・FTM の申請・FTM のレシート・食材の立替の行・`exc:` の名前の原本・FTM Receipts のフォルダは 0。`wr_ftm_state` に `refused`・`invoice_ftm_receipt_pin` と `drive_id` の列がある。
+- 関数：invoice-intake **v30**（13:24 HST・`deploy/invoice-ftm-receipts-v1262/3_関数_invoice-intake_index.ts`・読み戻して sha256 `07205da2…` 一致）→ ftm-expense **v2**（13:24 HST・`deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts`・`fbc635c1…` 一致）。Supabase の画面で Deploy（GitHub の pinned の中身を入れ、入れる前と読み戻しで sha256 を確かめた）。13:25・13:30 HST の取り込みは ok・200（v30）・数は前の回と同じ。Verify JWT は 2 つとも OFF のまま。
+- マージ（Moto さん「マージも進めて」・各 head の CI が通ってから・merge commit）：#270 `ea5f6794` → #271 `205dc799` → #272 `988ddbe2` → #273 `e1f524ee` → #274 `b28e9e16`。アプリは 1264（funergy-plus.com の `sw.js` が 1264）。13:43〜13:48 HST に `app_state` などの読み書きが文の時間切れ（500）になった：短い間にアプリの版を 4 回出したので、端末の読み込み直しが重なった可能性が高い（14:00 HST 以降は 0）。小さい DB のあいだは、版を出すのをまとめる。Codex の #270〜#274 の最新の head の再レビューはまだ（Claude のルーティンのレビューも承認ではない）。#275（Codex の記録・base は stage3）と #223（cursor）は触っていない。
+- スイッチ（要確認の名前 → 分かれば完了）は、Moto さんか GM が入れる。DB が落ち着いてから（下の compute のあと）を勧めた。
+- **Unhealthy の原因**（本番は読むだけ）：compute が **Nano（メモリ 0.5 GB まで・CPU 共有）**のまま、DB は 1.1 GB。ダッシュボードの過去 1 週間の最大は CPU 95%・メモリ 95%、帯に「Disk IO Budget を使い切りそう」。正しく止まらずに再起動 6 回（12/3 00:39・12/4 14:46・12/5 12:25・12/7 04:58・12/7 20:20・12/9 12:10 HST）。12/7 は 03:42 から約 75 分固まった。12/7 20:20 と 12/9 12:10 は Invoice の 5 分ごとの `invoice_purchase_publish`（11 か月分を毎回計算し直す・約 2 秒）の最中、12/7 03:42 は iPhone からの財務の保存が数秒おきに続いた最中。大きいもの：`financial_web_private.ledger` 731 MB（保存ごとに丸ごと・1 件 約 120 kB）・`cron.job_run_details` 135 MB（6/11 から消していない）・`bot_events` 27 MB（索引なしで毎回全部を読む）。詳しく：`docs/DB_HEALTH_20261209_JA.md`。
+- compute：Moto さんが Micro（1 GB）に変えた（12/9 14:5x HST・Postgres の起動 14:51:41 HST・shared_buffers 256 MB・effective_cache_size 768 MB）。14:50 HST の取り込みは再起動と重なって無し、14:55 HST は ok。しばらく様子を見る（Moto さん）。
+- 次：Claude は定期実行の記録を 7 日分だけ残す PR（別のブランチ）・仕入れの集計を変わった月だけに・財務の保存の記録の差分化（Codex と相談）・Realtime から `app_state` を外す、を順に。
+
 ## 2026-12-09 13:xx HST：CI の壊した写し 1 件・#275 の決めること（Claude・`claude/invoice-mutations-repair` → `claude/receipt-flow-stage3`）
 
 - Moto さん 12/9 13:01 HST「1 本番に反映させてください・2 任せます・マージも進めてください」＋ Supabase が Unhealthy になることが増えた → マージのあと点検（まず原因）。
