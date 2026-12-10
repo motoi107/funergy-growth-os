@@ -1,7 +1,7 @@
 // ============================================================
 // drive-sync — Supabase Edge Function（OAuth のリフレッシュトークン方式）
 // サービスアカウント鍵が組織ポリシーで禁止されている環境向け。認証情報は drive_oauth（anon 不可・service role だけ）。
-//   action=oauth_exchange : 認可コード→リフレッシュトークンに交換し保存（OS のボタンから）
+//   action=oauth_exchange : 認可コード→リフレッシュトークンに交換し保存（OS のボタンから・メールで認証した CEO・GM だけ）
 //   action=status         : 連携済みかどうか
 //   action=setup          : 初期フォルダ作成
 //   action=push           : Storage（invoices のバケットだけ）の画像を Drive の Unregistered へ。drive-sync が作った印（appProperties）を付ける
@@ -15,6 +15,8 @@
 //    （<ルート>/Invoices・<ルート>/Credit Card Receipts の下、3 階層まで：Unregistered・<店か人>/<年月>）にあるもの。
 //    それ以外（会社のほかの書類など）は動かさない・消さない（not_drive_sync_file）。
 //  * ファイル ID・フォルダの名前・年月の形を確かめる。
+//  * 連携の設定し直し（oauth_exchange）は、メールで認証した人（Supabase Auth）で、manager_auth の役職が CEO か GM のときだけ
+//    （Moto さん 12/10 09:20 HST「直してください」）。公開の鍵だけ・認証なしは email_required、ほかの役職は forbidden。保存は前と同じ。
 // 動きはこれまでと同じ：置き場所・名前・返す値・未設定（not_configured）・すでに無いファイルの削除は成功。v13 との違いは上の確かめだけ。
 // ============================================================
 const ROOT_NAME = 'Funergy 書類';
@@ -53,10 +55,25 @@ export function createHandler(deps) {
   const now = deps.now || (() => Date.now());
   const SUPABASE_URL = env('SUPABASE_URL') || '';
   const SERVICE_KEY = env('SUPABASE_SERVICE_ROLE_KEY') || '';
+  const ANON_KEY = env('SUPABASE_ANON_KEY') || '';
   const ROOT_FOLDER_ID = env('GDRIVE_ROOT_FOLDER_ID') || '';
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
   const svcHeaders = (extra = {}) => ({ apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json', ...extra });
 
+  // The person behind the request: a Supabase Auth sign-in (email), whose role the database keeps (manager_auth). The browser's own idea
+  // of its role is never used. null: no sign-in (or only the public key); otherwise { role } (role null when not registered).
+  async function signedIn(req) {
+    const auth = req.headers.get('authorization') || '';
+    if (!/^Bearer\s+\S+$/.test(auth) || (ANON_KEY && auth === 'Bearer ' + ANON_KEY)) return null;
+    const u = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON_KEY || SERVICE_KEY, authorization: auth } });
+    if (!u.ok) return null;
+    let user = null; try { user = await u.json(); } catch { user = null; }
+    if (!user || typeof user.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(user.id)) return null;
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/manager_auth?user_id=eq.${user.id}&select=role`, { headers: svcHeaders() });
+    if (!r.ok) throw new Error('db_unavailable');
+    const rows = await r.json();
+    return { role: (Array.isArray(rows) && rows[0] && rows[0].role) || null };
+  }
   async function getCreds() {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/drive_oauth?id=eq.1&select=*`, { headers: svcHeaders() });
     if (!r.ok) return null;
@@ -162,6 +179,9 @@ export function createHandler(deps) {
       const action = body.action;
 
       if (action === 'oauth_exchange') {
+        const who = await signedIn(req);
+        if (!who) return json({ ok: false, error: 'email_required' }, 401);
+        if (!['ceo', 'gm'].includes(who.role)) return json({ ok: false, error: 'forbidden' }, 403);
         const { clientId, clientSecret, code, redirectUri } = body;
         if (!clientId || !clientSecret || !code || !redirectUri) return json({ ok: false, error: 'missing_params' });
         const j = await exchangeCode(clientId, clientSecret, code, redirectUri);

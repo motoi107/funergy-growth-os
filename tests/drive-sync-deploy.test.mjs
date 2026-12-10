@@ -17,8 +17,9 @@ test('deploy/drive-sync-guard: the bundle of today\'s sources, the steps in orde
   for (const [f, h] of Object.entries(src.sources)) assert.equal(sha(rd(f)), h, `${f} changed after the bundle was built`);
   const b = rd(D + '1_関数_drive-sync_index.ts').toString();
   assert.deepEqual(b.match(/^\s*import\s.*$/gm), null, 'nothing imported: one file');
-  for (const k of ['bucket_not_allowed', 'not_drive_sync_file', 'fg_drive_sync', 'Deno.serve(createHandler']) assert.ok(b.includes(k), k);
+  for (const k of ['bucket_not_allowed', 'not_drive_sync_file', 'fg_drive_sync', 'email_required', '/rest/v1/manager_auth', 'Deno.serve(createHandler']) assert.ok(b.includes(k), k);
   assert.equal(src.before.sha256, '96002dfe19f9fe1a314aaf0c5917bfc7a0d0e51bb60787cd364fdd8eaeb117cb');
   const steps = rd(D + '手順.md').toString();
-  for (const k of ['Verify JWT は OFF のまま', src.before.source, '戻す：', '試しのファイルは作らない']) assert.ok(steps.includes(k), k);
+  for (const k of ['Verify JWT は OFF のまま', src.before.source, '戻す：', '試しのファイルは作らない', 'アプリ 1266 を先に公開']) assert.ok(steps.includes(k), k);
+  assert.ok(steps.indexOf('0. **アプリ 1266 を先に公開**') < steps.indexOf('1. **Edge Functions → drive-sync**'));
 });

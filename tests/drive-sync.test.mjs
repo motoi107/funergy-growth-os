@@ -9,6 +9,12 @@ import assert from 'node:assert/strict';
 import { createHandler, safeStoragePath, folderName, MARK } from '../supabase/functions/drive-sync/handler.mjs';
 
 const URL0 = 'https://db.test';
+const ANON = 'anon-public-key';
+// Signed-in people (Supabase Auth tokens) and their role in manager_auth (synthetic).
+const USERS = {
+  'tok-ceo': { id: '00000000-0000-4000-8000-0000000000c1', role: 'ceo' }, 'tok-gm': { id: '00000000-0000-4000-8000-0000000000c2', role: 'gm' },
+  'tok-office': { id: '00000000-0000-4000-8000-0000000000c3', role: 'office' }, 'tok-none': { id: '00000000-0000-4000-8000-0000000000c4', role: null },
+};
 // A small Drive: folders and files with parents, mark and bytes; every request it answers is logged.
 function world() {
   let n = 0;
@@ -21,17 +27,31 @@ function world() {
   const invUn = folder('Unregistered', inv), rcptUn = folder('Unregistered', rcpt);
   const other = folder('Payroll', 'root');                         // the company's other documents
   const storage = new Map([['invoices/LaLa/2026-12/inv_1796900000001.pdf', 'PDF-RECEIPT'], ['payroll/2026-12/run.pdf', 'PAYROLL'], ['invoices/a/../b.pdf', 'X']]);
-  const log = [];
+  const log = [], saved = [];
   const fetch = async (url, init = {}) => {
     const u = new URL(url), method = (init.method || 'GET').toUpperCase();
     log.push(method + ' ' + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''));
     const res = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+    if (u.origin === URL0 && u.pathname === '/rest/v1/drive_oauth' && method === 'POST') { saved.push(JSON.parse(init.body)[0]); return new Response(null, { status: 201 }); }
     if (u.origin === URL0 && u.pathname === '/rest/v1/drive_oauth') return res([{ id: 1, client_id: 'cid', client_secret: 'cs', refresh_token: 'rt', updated_at: '2026-12-01T00:00:00Z' }]);
+    // Supabase Auth: a signed-in person's token → their user; the public key or anything else → 401
+    if (u.origin === URL0 && u.pathname === '/auth/v1/user') {
+      const who = USERS[String((init.headers || {}).authorization || '').replace(/^Bearer /, '')];
+      return who ? res({ id: who.id, email: who.id + '@example.test' }) : res({ msg: 'invalid JWT' }, 401);
+    }
+    if (u.origin === URL0 && u.pathname === '/rest/v1/manager_auth') {
+      const id = (u.searchParams.get('user_id') || '').replace(/^eq\./, '');
+      const w = Object.values(USERS).find(x => x.id === id);
+      return res(w && w.role ? [{ role: w.role }] : []);
+    }
     if (u.origin === URL0 && u.pathname.startsWith('/storage/v1/object/')) {
       const k = decodeURIComponent(u.pathname.slice('/storage/v1/object/'.length));
       return storage.has(k) ? new Response(storage.get(k), { status: 200, headers: { 'content-type': 'application/pdf' } }) : res({ error: 'not found' }, 400);
     }
-    if (u.href === 'https://oauth2.googleapis.com/token') return res({ access_token: 'at', expires_in: 3600 });
+    if (u.href === 'https://oauth2.googleapis.com/token') {
+      const g = new URLSearchParams(String(init.body));
+      return g.get('grant_type') === 'authorization_code' ? res({ access_token: 'at2', refresh_token: 'rt-new', expires_in: 3600 }) : res({ access_token: 'at', expires_in: 3600 });
+    }
     if (u.origin === 'https://www.googleapis.com' && u.pathname === '/drive/v3/files' && method === 'GET') {
       const qs = u.searchParams.get('q');
       const m = /^name='((?:[^'\\]|\\.)*)' and mimeType='application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed=false$/.exec(qs);
@@ -64,12 +84,12 @@ function world() {
     }
     throw new Error('unexpected request ' + method + ' ' + url);
   };
-  return { items, add, folder, base, inv, rcpt, invUn, rcptUn, other, storage, log, fetch };
+  return { items, add, folder, base, inv, rcpt, invUn, rcptUn, other, storage, log, saved, fetch };
 }
 
 let v13 = null;
 async function load(W) {
-  const env = k => ({ SUPABASE_URL: URL0, SUPABASE_SERVICE_ROLE_KEY: 'service' })[k];
+  const env = k => ({ SUPABASE_URL: URL0, SUPABASE_SERVICE_ROLE_KEY: 'service', SUPABASE_ANON_KEY: ANON })[k];
   if (process.env.DRIVE_SYNC_IMPL === 'v13') {
     // The code before, run as Supabase runs it: Deno.serve(handler) with the env and this world's fetch.
     // (imported once: it reads the env when loaded and calls the global fetch on every request)
@@ -79,7 +99,10 @@ async function load(W) {
   }
   return createHandler({ env, fetch: W.fetch, now: () => Date.parse('2026-12-10T18:00:00Z') });
 }
-const call = async (h, body) => { const r = await h(new Request('https://fn.test', { method: 'POST', body: JSON.stringify(body) })); return r.json(); };
+const call = async (h, body, token = ANON) => {
+  const r = await h(new Request('https://fn.test', { method: 'POST', headers: { authorization: 'Bearer ' + token, apikey: ANON }, body: JSON.stringify(body) }));
+  return r.json();
+};
 
 test('push: the app\'s upload goes to Unregistered with drive-sync\'s mark; nothing from another bucket or an odd path is read', async () => {
   const W = world(), h = await load(W);
@@ -160,6 +183,22 @@ test('status, setup and an unknown action answer as before', async () => {
   assert.deepEqual(await call(h, { action: 'status' }), { ok: true, configured: true, updated_at: '2026-12-01T00:00:00Z' });
   assert.deepEqual(await call(h, { action: 'setup' }), { ok: true, invoicesRoot: W.inv, receiptsRoot: W.rcpt });
   assert.deepEqual(await call(h, { action: 'nothing' }), { ok: false, error: 'unknown_action' });
+});
+
+test('reconnecting Drive (oauth_exchange) is only for a signed-in CEO or GM; nothing is saved otherwise', async () => {
+  const W = world(), h = await load(W);
+  const ex = { action: 'oauth_exchange', clientId: 'other-client', clientSecret: 'other-secret', code: 'code-1', redirectUri: 'https://app.test/' };
+  assert.deepEqual(await call(h, ex), { ok: false, error: 'email_required' }, 'the public key only');
+  assert.deepEqual(await call(h, ex, 'forged-token'), { ok: false, error: 'email_required' }, 'a token Supabase Auth does not know');
+  assert.deepEqual(await call(h, ex, 'tok-office'), { ok: false, error: 'forbidden' }, 'accounting');
+  assert.deepEqual(await call(h, ex, 'tok-none'), { ok: false, error: 'forbidden' }, 'signed in, not registered');
+  assert.equal(W.saved.length, 0, 'the connection is not replaced');
+  assert.equal(W.log.filter(x => x.includes('oauth2.googleapis.com')).length, 0, 'Google is not asked either');
+  assert.deepEqual(await call(h, ex, 'tok-gm'), { ok: true, saved: true });
+  assert.deepEqual(await call(h, { ...ex, code: 'code-2' }, 'tok-ceo'), { ok: true, saved: true });
+  assert.deepEqual(W.saved.map(x => [x.client_id, x.refresh_token]), [['other-client', 'rt-new'], ['other-client', 'rt-new']]);
+  // status and setup stay as before (the app reads status before anyone signs in)
+  assert.equal((await call(h, { action: 'status' })).configured, true);
 });
 
 test('the checks the handler uses', { skip: process.env.DRIVE_SYNC_IMPL === 'v13' }, () => {

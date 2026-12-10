@@ -3,7 +3,8 @@
 ## 2026-12-10 drive-sync を絞る
 
 1. 済（Claude・`claude/drive-sync-guard`）：push は invoices のバケットだけ・move／delete は drive-sync のファイルだけ・試験・入れる一式（共有記録の 12/10 08:2x）。
-2. 次：Codex のレビュー（最新の head）→ Claude が本番の drive-sync を入れ替え（Moto さん 12/10 08:12 HST の OK）→ 実際の登録・確認・削除で 200 を確かめる。
+2. 済（Claude）：フォルダは移動・削除しない・連携の設定し直しは CEO・GM だけ（Moto さん 09:20 HST）・アプリ 1266。
+3. 次：Codex のレビュー（最新の head）→ アプリ 1266 を先に公開 → Claude が本番の drive-sync を入れ替え（Moto さん 12/10 08:12 HST の OK）→ 実際の登録・確認・削除で 200 を確かめる。
 
 ## 2026-12-09 2027 年の予算の提出をワークセンターへ（v1265）
 

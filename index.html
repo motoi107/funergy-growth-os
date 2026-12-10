@@ -20689,6 +20689,7 @@ function secAuthErrText(j, kind){
     if (kind === 'secret') return t('このメールのアカウントでは機密情報を開けません（経理・GM・CEO として登録されたメールだけ）','This email account cannot open confidential details (registered accounting, GM and CEO accounts only)');
     if (kind === 'restore') return t('このメールのアカウントでは在籍に戻せません（CEO・GM・AM・経理として登録されたメールだけ）','This email account cannot restore employees (registered CEO, GM, AM and accounting accounts only)');   /* v1085 */
     if (kind === 'migrate') return t('このメールのアカウントでは移行できません（GM・CEO として登録されたメールだけ）','This email account cannot run the move (registered GM and CEO accounts only)');
+    if (kind === 'drive') return t('このメールのアカウントでは Drive 連携を設定し直せません（GM・CEO として登録されたメールだけ）','This email account cannot reconnect Google Drive (registered GM and CEO accounts only)');   /* v1266 */
     return t('このメールのアカウントでは PIN の一覧・変更を開けません（GM・CEO として登録されたメールだけ）','This email account cannot open PIN lists or changes (registered GM and CEO accounts only)');
   }
   if (e === 'db_unavailable') return t('サーバーにつながりません。しばらくしてから、もう一度お試しください。','Cannot reach the server. Please try again in a little while.');
@@ -52989,7 +52990,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1265';
+const APP_VERSION = '1266';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -116214,7 +116215,7 @@ function openDriveSetup(){
       +'<li>下のボタンでGoogle認証 → 自動でトークンを取得・保存します。</li>'
     +'</ol>'
     +'<div style="text-align:right;margin-top:10px"><button class="btn btn-primary" onclick="startDriveOAuth()"><i class="ti ti-brand-google"></i> Googleで認証して連携</button></div>'
-    +'<div style="font-size:11px;color:var(--muted);margin-top:8px">※先に新しい <b>drive-sync</b> をデプロイ＆<b>Verify JWT を OFF</b>、<b>migration_drive_oauth.sql</b> を実行しておいてください。</div>');
+    +'<div style="font-size:11px;color:var(--muted);margin-top:8px">※設定し直しは、メールで認証した GM・CEO だけです（Google へ行く前に認証します。「この端末で覚える」にしておくと戻ったあとそのまま続きます）。</div>');
   setTimeout(driveRefreshStatus, 50);
 }
 async function driveRefreshStatus(){
@@ -116226,10 +116227,17 @@ async function driveRefreshStatus(){
   else if(st && st.ok){ box.innerHTML='<span style="color:var(--yellow)">未連携です。</span>'; }
   else { box.innerHTML='<span style="color:var(--red)">drive-sync 関数に接続できません（デプロイ／Verify JWT OFF を確認）。</span>'; }
 }
-function startDriveOAuth(){
+/* v1266：Drive 連携の設定し直しは、メールで認証した CEO・GM だけ（Moto さん 12/10 09:20 HST「直してください」）。
+   drive-sync の oauth_exchange はメールの認証（Supabase Auth）を見て、役職はサーバーが決める。公開の鍵だけでは断られる。
+   Google へ行く前にメールで認証しておく（「この端末で覚える」にしておくと、Google から戻ったあとそのまま続く）。戻ったときに認証が無ければ、ここで認証してから続ける。 */
+function driveOAuthRoleOk(s){ return !s || !s.role || ['ceo','gm'].indexOf(s.role) >= 0; }   /* 役職の最後の判断はサーバー */
+async function startDriveOAuth(){
   var cid=(docVal('drive-cid')||'').trim(), csec=(docVal('drive-csec')||'').trim();
   if(!cid||!csec){ showToast('Client ID と Client Secret を入力してください','warning'); return; }
   lsSet('drive_oauth_tmp', { clientId:cid, clientSecret:csec });
+  var s = await secAuthEnsure();
+  if(!s){ secAuthLoginModal('Google Drive 連携', function(){ openDriveSetup(); showToast('認証しました。もう一度「Googleで認証して連携」を押してください','info'); }); return; }
+  if(!driveOAuthRoleOk(s)){ alert(secAuthErrText({ error:'forbidden' }, 'drive')); return; }
   var ru=driveRedirectUri();
   var url='https://accounts.google.com/o/oauth2/v2/auth'
     +'?client_id='+encodeURIComponent(cid)
@@ -116239,14 +116247,25 @@ function startDriveOAuth(){
     +'&access_type=offline&prompt=consent&state=drive_oauth';
   location.href=url;
 }
+var _driveOAuthPending = null;   /* Google から戻ったときの認可コード（メモリだけ・使ったら消す） */
 async function checkDriveOAuthReturn(){
   var p; try{ p=new URLSearchParams(location.search); }catch(e){ return false; }
   if(p.get('state')!=='drive_oauth' || !p.get('code')) return false;
-  var code=p.get('code'); var cfg=ls('drive_oauth_tmp',{}); var ru=driveRedirectUri();
+  var ru=driveRedirectUri();
+  _driveOAuthPending = { code:p.get('code'), cfg:ls('drive_oauth_tmp',{}), ru:ru };
   try{ history.replaceState({}, '', ru); }catch(e){}
+  await driveOAuthExchange();
+  return true;
+}
+async function driveOAuthExchange(){
+  var pnd = _driveOAuthPending; if(!pnd) return;
+  var s = await secAuthEnsure();
+  if(!s){ secAuthLoginModal('Google Drive 連携', driveOAuthExchange); return; }
   openModal('<div class="modal-title">Google Drive 連携 <button class="modal-close" onclick="closeModalDirect()">×</button></div><div id="drive-oauth-result" style="font-size:13px"><i class="ti ti-loader"></i> トークンを取得・保存中…</div>');
-  var res=await driveSync('oauth_exchange', { clientId:cfg.clientId, clientSecret:cfg.clientSecret, code:code, redirectUri:ru });
-  var box=document.getElementById('drive-oauth-result'); if(!box) return true;
+  var res=await secAuthCall('drive-sync', { action:'oauth_exchange', clientId:pnd.cfg.clientId, clientSecret:pnd.cfg.clientSecret, code:pnd.code, redirectUri:pnd.ru });
+  if(secAuthNeedLogin(res, false, 'Google Drive 連携', driveOAuthExchange, 'drive')) return;   /* 認証が切れた：認証してから同じコードで続ける */
+  _driveOAuthPending = null;
+  var box=document.getElementById('drive-oauth-result'); if(!box) return;
   if(res && res.ok && res.saved){
     lsSet('drive_oauth_tmp', {});
     var setup=await driveSync('setup');
@@ -116256,7 +116275,7 @@ async function checkDriveOAuthReturn(){
       +'<div style="text-align:right;margin-top:10px"><button class="btn btn-primary" onclick="closeModalDirect()">完了</button></div>';
     showToast('Drive連携が完了しました','success');
   } else {
-    var msg = (res&&(res.detail||res.error))||'unknown';
+    var msg = (res && res.error === 'forbidden') ? secAuthErrText(res, 'drive') : ((res&&(res.detail||res.error))||'unknown');
     box.innerHTML='<div style="color:var(--red);font-weight:700"><i class="ti ti-alert-triangle"></i> 連携に失敗しました</div>'
       +'<div style="font-size:12px;color:var(--muted);margin-top:6px">理由: '+escapeHtml(String(msg))+'<br>'
       +(res&&res.error==='not_configured'?'drive-sync のデプロイ／Verify JWT OFF を確認してください。':'')
@@ -116264,7 +116283,6 @@ async function checkDriveOAuthReturn(){
       +'</div>'
       +'<div style="text-align:right;margin-top:10px"><button class="btn btn-secondary" onclick="openDriveSetup()">設定に戻る</button></div>';
   }
-  return true;
 }
 /* v764: IndexedDB の起動。既存の起動処理とは独立に走らせる（描画を待たせない）。
    失敗しても _idbState='unavailable' になるだけで、アプリの動作は変わらない。 */
