@@ -136,6 +136,9 @@ const safeErr = e => String((e && (e.code || e.message)) || e || 'error').replac
 const bad = () => { const e = new Error('bad_value'); e.code = 'bad_value'; return e; };
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+// 前の承認の番号：ap＋時刻。2027 年からの予算の提出（v1245・bq27SubmitMonths）は同じ時刻で 3 か月を出すので「_年月」が付く
+// （ap1796422301549_202701）。前はこの形を断っていて（400）、ワークセンターに出なかった（Moto さん 2026-12-09）。
+export const AP_ID = /^ap\d{6,20}(?:_20\d{2}(?:0[1-9]|1[0-2]))?$/;
 // 文字は黙って切らない（長すぎれば断る・画面も同じ長さで止める）
 const TS = (v, n) => { if (v == null) return ''; if (typeof v !== 'string') throw bad(); const x = v.replace(CTRL, '').trim(); if (x.length > n) throw bad(); return x; };
 const isDate = v => {
@@ -258,7 +261,7 @@ export function normPayload(kind, p) {
   // v1155：段階 2。前の画面の記録の写し（見出し・申請した人・表示用の項目）。正式な値は今までどおりアプリの共通データ。
   // 予算は月の売上予算の合計（セント）と日ごと（セント）も。中身はサーバー（wr_s2_norm）がもう一度確かめる。
   if (S2_KINDS.includes(kind)) {
-    if (typeof p.ap_id !== 'string' || !/^ap\d{6,20}$/.test(p.ap_id)) throw bad();
+    if (typeof p.ap_id !== 'string' || !AP_ID.test(p.ap_id)) throw bad();
     const title = TS(p.title, L.text);
     if (!title) throw bad();
     const out = { ap_id: p.ap_id, title, from_name: TS(p.from_name, L.name), target_name: TS(p.target_name, L.name), store_name: TS(p.store_name, L.name),
@@ -486,7 +489,7 @@ export function createHandler(deps) {
       const seen = new Set();
       const items = b.items.map(x => {
         x = obj(x);
-        if (typeof x.ap_id !== 'string' || !/^ap\d{6,20}$/.test(x.ap_id) || seen.has(x.ap_id)) throw bad();
+        if (typeof x.ap_id !== 'string' || !AP_ID.test(x.ap_id) || seen.has(x.ap_id)) throw bad();
         seen.add(x.ap_id);
         if (!S2_KINDS.includes(x.kind)) throw bad();
         const payload = normPayload(x.kind, x.payload);
