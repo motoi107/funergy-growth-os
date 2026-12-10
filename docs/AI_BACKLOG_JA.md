@@ -3,7 +3,7 @@
 ## 2026-12-09 Supabase が Unhealthy になる（原因と直し）
 
 1. 済（Claude・読むだけ）：原因＝compute が Nano（0.5 GB）で DB 1.1 GB に小さすぎる（OOM の再起動 6 回・Disk IO の枠）。引き金・大きい表：`docs/DB_HEALTH_20261209_JA.md`。
-2. 決める（Moto さん）：compute を Nano → Micro（今と同じ料金）か Small（月 約 $15）に。約 2 分止まるので、お店の少ない時間に。
+2. 済（Moto さん 12/9 14:5x HST）：compute を Micro に。次：しばらく様子を見る（再起動・文の時間切れ・Disk IO の枠）。落ち着かなければ Small。
 3. 次（Claude）：定期実行の記録（`cron.job_run_details`）を 7 日分だけ残す PR → Codex → 本番は Moto さんの OK のあと。
 4. 次（Claude・試験とあわせて・Codex のレビュー）：Invoice の仕入れの集計（`invoice_purchase_publish`）を変わった月だけ計算し直す。集計が読むもの（設定・名前・アプリの写し）の変わり方を見分ける。
 5. 相談（Codex と）：財務の保存の記録（`financial_web_private.ledger`・731 MB）を差分だけにする／古いものを別に移す。Realtime の対象から `app_state` を外す。
