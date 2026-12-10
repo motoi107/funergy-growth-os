@@ -96,6 +96,9 @@ test('2 回流しても同じ・戻す SQL は前の中身に戻す（届いて�
 // 保存の途中の立替があれば止まる（新しい関数が始めた保存を前の関数で続けない）。
 const SWITCH_BACK = rd('db/ftm-reimburse-fixes-1210-rollback.sql').toString();
 test('今回の切替だけを戻す SQL：begin と state が切替の前の中身・受付の設定と記録は残る・受付と照会は動く・保存の途中があれば止まる・2 回流しても同じ', async () => {
+  // 最初に wr_ftm を押さえる（確かめてから置き換え終わるまで新しい保存が始まらない・SQL エディタで 1 回で流すと 1 つの取引）。順番は SQL → 関数 v2（コミットで固定）。
+  assert.match(SWITCH_BACK, /do \$\$ begin\n lock table public\.wr_ftm in share row exclusive mode;\n if exists/);
+  assert.ok(SWITCH_BACK.includes('3c5898bc:deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts'));
   const s = await world();
   const ok = await s.ftm(reimb(s));
   assert.equal(ok.status, 200);

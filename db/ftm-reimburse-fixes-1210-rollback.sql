@@ -1,10 +1,13 @@
 -- 今回の切替（2026-12-10・#278：原本の Drive の ID の先決め・断られた版の次の版・古い版・保存中の同じ版の続き）だけを戻す。
 -- 段階 3 全体を外す db/ftm-reimburse-rollback.sql とは別（あれは受付の設定・申請の記録・関数をすべて消すので、切替の前の v2 の受付も止まる）。
 -- 戻すのは wr_ftm_begin・wr_ftm_state を切替の前（v2 が使っていた中身・main 3c5898bc の 20261230090000）にするだけ。pins の列・wr_ftm_pin・
--- wr_ftm_refused は残す（前の関数 v2 は使わない）。関数 ftm-expense は v2（main の deploy/ftm-reimburse-v1264 の一式 fbc635c1…・または main の
--- handler を読み込む形）に戻す。保存の途中の立替があれば止まる（新しい関数が始めた保存を前の関数で続けると、原本が 2 つになりうる）。
--- 受付の設定・申請の記録は変えない。2 回流しても同じ。
+-- wr_ftm_refused は残す（前の関数 v2 は使わない）。保存の途中の立替があれば止まる（新しい関数が始めた保存を前の関数で続けると、原本が 2 つに
+-- なりうる）。受付の設定・申請の記録は変えない。2 回流しても同じ。
+-- 順番：① この SQL（SQL エディタで全部を 1 回で流す＝1 つの取引。最初に wr_ftm を押さえるので、確かめてから置き換え終わるまで新しい保存は始まらない）
+-- → ② 関数 ftm-expense を v2 に（コミットで固定：3c5898bc:deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts・一式 fbc635c1…）。
+-- ① と ② のあいだは「今の関数 v3 ＋ 前の SQL」（v3 は原本の ID を先に決めるので原本は増えない・試験あり）。② のあとは 12/10 07:17 HST より前と同じ。
 do $$ begin
+ lock table public.wr_ftm in share row exclusive mode;
  if exists (select 1 from public.wr_ftm where state = 'saving' and not (taken ? version::text) and (lease_token is not null or last_error is null or last_error !~ '^record:')) then
   raise exception '保存の途中の立替があります（wr_ftm.state = saving）。終わるか断られるまで待ってから戻してください。何も変えずに止めた';
  end if;
