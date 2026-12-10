@@ -11,6 +11,7 @@
 - QuickBooks（同じ時刻・Moto さん 20:21 HST「全部送ってください」）：qb.route を invoice-intake にしたあと、前の転送（ChatGPT）は route が external の行を送っていなかった（最後は 18:57 HST・まだ試していない待ちが 50 あっても・切り替えを見て止まったと見ている）。
   external の待ち 71（1 つの原本に invoice 2 件のもの 8・20:23〜20:25 HST にアプリから人が「待ちに戻す」にした結果不明 21 を含む）を Claude が route invoice-intake に移した（20:2x HST・`invoice_events` に `qb_rerouted`・21 件は 12/5 から残っていた前の転送の予約の印を外した）。
   送る前に Gmail の送信済みを調べるので、前の転送で送ったものは送り直さない（20:35 HST までに 25 件・うち 4 件は送信済みで見つかった）。
+  送る回（worker）が 20:30・20:35 HST に CPU の上限（546 `CPU Time exceeded`）で止まり、回ごとに 1 件が sending のまま残る（15 分で unknown → Gmail の照合・送り直さない）。20:4x HST に残りの待ち 31 件を 5 分に 5 件ずつ（`next_at`・`qb_paced`）に分けた（最後は 21:11 HST）。
 - 次：Codex のレビュー → Moto さんの OK で ① SQL → ② 関数 → ③ マージ（1265）→ GM がワークセンターを開く → `確認_読むだけ.sql` の 4 が 0。QuickBooks は残りの送信を見る（結果不明・止まったものが出たら知らせる）。
 
 ## 2026-12-09 13:2x〜13:4x HST：#270〜#274 の直しを本番に入れてマージ・Supabase が Unhealthy になる原因（Claude）
