@@ -1,5 +1,12 @@
 # Claude / Codex 共通記録
 
+## 2026-12-09 18:3x HST：FTM の受付を ON・QuickBooks の送る担当を Funergy＋ の Gmail に（Claude・Moto さんの答え 18:30 HST）
+
+- Moto さんの答え：1 承認は GM・2 立替のフォルダ（Funergy Operations の `FTM Reimbursements`）・3 店と社員は誰でも・4 アプリと FTM の両方のレシートを QuickBooks へ（1/1 からは FTM だけ）・送る担当は Funergy＋ の Gmail・アプリのレシートは「これから登録する分だけ」・5 立替・ガソリン代も今から。
+- 本番の設定（`deploy/ftm-expense-setup/` の SQL を値を入れて `execute_sql` で）：1 鍵（本番用・検証用ではないことを照合）→ 2 立替のフォルダ（店のフォルダ・取込のフォルダではない）→ 3 共通受付 ON → 4 立替の受付 ON。確認：4 つとも true・受け取ったもの 0・`wr_live` true。フォルダの中身・書く権限は Drive で見られなかった（ブラウザが Google にログインしていない）→ 最初の立替の保存で Funergy＋ が確かめる（見えなければ 409 `reimburse_folder_not_ready`）。
+- QuickBooks：`qb.route` を `invoice-intake` に（18:37:59 HST・`invoice_settings_save` と同じ条件（Gmail の接続・10/19 の「確かめる」）を SQL で確かめ、`invoice_event` に記録）。前に積んだ行は ChatGPT の担当のまま（UI案56 の 6A・二重に送らない）。ChatGPT の転送は 18:37 HST までに再開していて、前の行を送っている（送信済み 974 → 1026）。切り替えのあと Funergy＋ の Gmail で 12 件送信済み・1 件は 18:40 HST の取込の回が 546（資源の上限）で終わって結果不明 → Gmail の送信済みで自動で探している（最大 6 回）。
+- 次（Claude）：アプリのレシートを QuickBooks へ（これから登録する分・12/31 まで）・立替の 2 つの直し（Drive の ID を先に・refused のあとの次の版）。ChatGPT の転送の残り（ふつうの行と、invoice が 2 枚の原本 8 件）は Moto さんと決める。
+
 ## 2026-12-09 18:xx HST：FTM の経費の受け取り 本番を始める前の確認（Claude・ブランチ `claude/ftm-expense-setup-check`・main `e2329652`・本番は読むだけ）
 
 - 依頼：Moto さん 12/9 18:05 HST（FTM 側の手順書「Funergy＋担当の Claude へ」に沿って、Funergy＋ 側の設定確認と合成データの試験。本番の受付は OFF のまま）。詳しく：`docs/FTM_EXPENSE_SETUP_CHECK_JA.md`。
