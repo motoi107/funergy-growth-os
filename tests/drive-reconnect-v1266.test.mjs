@@ -23,7 +23,7 @@ function app({ session = null, answer = { ok: true, saved: true } } = {}) {
     ls: k => ctx.stored[k], lsSet: (k, v) => { ctx.stored[k] = v; },
     driveRedirectUri: () => 'https://app.test/',
     secAuthEnsure: async () => ctx.session,
-    secAuthLoginModal: (title, after) => { log.push('login'); ctx.after = after; },
+    secAuthLoginModal: (title, after, note) => { log.push('login'); ctx.after = after; ctx.note = note; },
     secAuthCall: async (fn, p) => { log.push(['call', fn, p.action, p.code]); return typeof ctx.answer === 'function' ? ctx.answer() : ctx.answer; },
     secAuthErrText: (j, kind) => 'forbidden:' + kind,
     driveSync: async a => { log.push(['driveSync', a]); return { ok: true }; },
@@ -60,6 +60,22 @@ test('a sign-in that ran out on the way: asked again, the code kept; a refusal (
   await vm.runInContext('checkDriveOAuthReturn()', d);
   assert.match(d.box.innerHTML, /連携に失敗しました[\s\S]*forbidden:drive/);
   assert.ok(!d.log.some(x => Array.isArray(x) && x[0] === 'driveSync'), 'no setup after a refusal');
+});
+
+test('the server not answering (db_unavailable): the code is kept and the same exchange can be tried again; the sign-in screen speaks of Drive', async () => {
+  let n = 0;
+  const c = app({ session: { access_token: 't', role: 'gm' }, answer: () => (++n === 1 ? { ok: false, error: 'db_unavailable' } : { ok: true, saved: true }) });
+  await vm.runInContext('checkDriveOAuthReturn()', c);
+  assert.match(c.box.innerHTML, /もう一度/);
+  assert.equal(vm.runInContext('_driveOAuthPending && _driveOAuthPending.code', c), 'CODE-1', 'not thrown away: no new consent at Google');
+  await vm.runInContext('driveOAuthExchange()', c);
+  assert.match(c.box.innerHTML, /連携が完了しました/);
+  assert.deepEqual(c.log.filter(x => Array.isArray(x) && x[0] === 'call').map(x => x[3]), ['CODE-1', 'CODE-1']);
+  const d = app();
+  await vm.runInContext('checkDriveOAuthReturn()', d);
+  assert.match(d.note, /Google Drive 連携の設定し直しは、メールで認証した GM・CEO だけ/);
+  // the client ID and secret kept for the trip to Google stay on this device (never sent to the cloud copy)
+  assert.match(html, /var LS_LOCAL_ONLY = \[[^\]]*'drive_oauth_tmp'\]/);
 });
 
 test('going to Google: only after an email sign-in, and not for a role that is not GM or CEO', async () => {

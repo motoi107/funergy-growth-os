@@ -5,9 +5,9 @@
   "sha256": "96002dfe19f9fe1a314aaf0c5917bfc7a0d0e51bb60787cd364fdd8eaeb117cb",
   "source": "59ad45f2:supabase/functions/drive-sync/index.ts"
  },
- "bundle_sha256": "d7eaa76211533433b7be282f82c9d1ecda3a8798b1778f948f65abd77d0fe51d",
+ "bundle_sha256": "1917ef57c11c3544d77a27eb74627ab7fcb5c7b55a237ea0ed6ea71a33f75701",
  "sources": {
   "supabase/functions/drive-sync/index.ts": "b042ec4d79430b25ffd16631cde22bff1eec0829d79716ae71b0bfab6e5fcb72",
-  "supabase/functions/drive-sync/handler.mjs": "f6bc0cc664b38335871a0bdbb6c25f4f7afeb1fe637f7a3d80fac04f9d0fb1b4"
+  "supabase/functions/drive-sync/handler.mjs": "c1678e63e1f36337ccb9b6f3fd593e8d7e28794b12ed19f4c19c535f00262714"
  }
 }

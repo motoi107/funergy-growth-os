@@ -8,6 +8,7 @@
 - 入れる一式：`deploy/drive-sync-guard/`（1 ファイル版・source.json・手順）。戻す：v13 で Deploy し直す。
 - 12/10 09:2x〜：ルーティンのレビュー（`d0a69f79`）の P2-1（フォルダそのものを消せる）を直した（move・delete でフォルダは断る）。Moto さん 09:20 HST「直してください」で、連携の設定し直し（`oauth_exchange`）はメールで認証した CEO・GM だけ（Supabase Auth の利用者 → manager_auth の役職）。アプリ 1266：Drive 連携の画面は Google へ行く前にメールで認証し、戻ったら認証つきで交換（認証が切れていたら認証してから同じコードで続ける）。
   試験：drive-sync 6/6（v13 では 4 つ落ちる）・-deploy 1/1・`drive-reconnect-v1266` 4/4（アプリのコードを本物で動かす）・static pass。版の数を見る 60 ファイルは main と同じ失敗だけ（環境による）。
+- ルーティンのレビュー（`ace7c2bf`）の P3 を直した：Auth・manager_auth が答えないときは 503 `db_unavailable`（「認証が要る」にしない）・画面は認可コードを残して「もう一度」（Google の同意からやり直さない）・メール認証の画面の説明を Drive 用に・戻ったあとの注意書きを実際の動きに・続きがあれば設定の画面に「続ける」・`drive_oauth_tmp`（Client ID・Secret）を LS_LOCAL_ONLY に（本番の app_state には無いことを読んで確かめた）。試験 drive-sync 6/6・-deploy 1/1・drive-reconnect 5/5。perf-v1098 の 2 つは main と同じ。
 - 次：Codex のレビュー → アプリ 1266 を先に公開（マージ）→ Claude が本番の drive-sync を入れ替え（Moto さんの OK 済み）→ 実際の登録・確認・削除のあとに drive-sync のログが 200。
 
 ## 2026-12-09 20:2x〜 HST：2027 年の予算の提出がワークセンターに出ない（v1265）・前の転送が送らない invoice を Funergy＋ の Gmail へ（Claude・ブランチ `claude/budget-2027-wc`・main `e2329652` の上）

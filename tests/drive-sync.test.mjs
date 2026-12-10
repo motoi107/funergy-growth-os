@@ -28,6 +28,7 @@ function world() {
   const other = folder('Payroll', 'root');                         // the company's other documents
   const storage = new Map([['invoices/LaLa/2026-12/inv_1796900000001.pdf', 'PDF-RECEIPT'], ['payroll/2026-12/run.pdf', 'PAYROLL'], ['invoices/a/../b.pdf', 'X']]);
   const log = [], saved = [];
+  let authDown = false, dbDown = false;
   const fetch = async (url, init = {}) => {
     const u = new URL(url), method = (init.method || 'GET').toUpperCase();
     log.push(method + ' ' + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''));
@@ -36,10 +37,12 @@ function world() {
     if (u.origin === URL0 && u.pathname === '/rest/v1/drive_oauth') return res([{ id: 1, client_id: 'cid', client_secret: 'cs', refresh_token: 'rt', updated_at: '2026-12-01T00:00:00Z' }]);
     // Supabase Auth: a signed-in person's token → their user; the public key or anything else → 401
     if (u.origin === URL0 && u.pathname === '/auth/v1/user') {
+      if (authDown) return res({ msg: 'unavailable' }, 503);
       const who = USERS[String((init.headers || {}).authorization || '').replace(/^Bearer /, '')];
       return who ? res({ id: who.id, email: who.id + '@example.test' }) : res({ msg: 'invalid JWT' }, 401);
     }
     if (u.origin === URL0 && u.pathname === '/rest/v1/manager_auth') {
+      if (dbDown) return res({ message: 'unavailable' }, 503);
       const id = (u.searchParams.get('user_id') || '').replace(/^eq\./, '');
       const w = Object.values(USERS).find(x => x.id === id);
       return res(w && w.role ? [{ role: w.role }] : []);
@@ -84,7 +87,7 @@ function world() {
     }
     throw new Error('unexpected request ' + method + ' ' + url);
   };
-  return { items, add, folder, base, inv, rcpt, invUn, rcptUn, other, storage, log, saved, fetch };
+  return { items, add, folder, base, inv, rcpt, invUn, rcptUn, other, storage, log, saved, fetch, down: (a, d) => { authDown = a; dbDown = d; } };
 }
 
 let v13 = null;
@@ -197,6 +200,15 @@ test('reconnecting Drive (oauth_exchange) is only for a signed-in CEO or GM; not
   assert.deepEqual(await call(h, ex, 'tok-gm'), { ok: true, saved: true });
   assert.deepEqual(await call(h, { ...ex, code: 'code-2' }, 'tok-ceo'), { ok: true, saved: true });
   assert.deepEqual(W.saved.map(x => [x.client_id, x.refresh_token]), [['other-client', 'rt-new'], ['other-client', 'rt-new']]);
+  // Auth or the database not answering: unavailable (503, try again), not "sign in" — and nothing saved
+  for (const [a, d] of [[true, false], [false, true]]) {
+    W.down(a, d);
+    const r = await h(new Request('https://fn.test', { method: 'POST', headers: { authorization: 'Bearer tok-gm' }, body: JSON.stringify({ ...ex, code: 'code-3' }) }));
+    assert.equal(r.status, 503);
+    assert.deepEqual(await r.json(), { ok: false, error: 'db_unavailable' });
+  }
+  W.down(false, false);
+  assert.equal(W.saved.length, 2);
   // status and setup stay as before (the app reads status before anyone signs in)
   assert.equal((await call(h, { action: 'status' })).configured, true);
 });

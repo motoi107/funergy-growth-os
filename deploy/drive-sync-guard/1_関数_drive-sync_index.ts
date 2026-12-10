@@ -37,6 +37,7 @@ function createHandler(deps) {
     const auth = req.headers.get("authorization") || "";
     if (!/^Bearer\s+\S+$/.test(auth) || ANON_KEY && auth === "Bearer " + ANON_KEY) return null;
     const u = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON_KEY || SERVICE_KEY, authorization: auth } });
+    if (u.status >= 500) throw new Error("db_unavailable");
     if (!u.ok) return null;
     let user = null;
     try {
@@ -246,6 +247,7 @@ Content-Type: ${blob.type || "application/octet-stream"}\r
     } catch (e) {
       const msg = String(e && e.message || e);
       if (msg === "not_configured") return json({ ok: false, error: "not_configured", message: "Drive\u9023\u643A\u304C\u672A\u8A2D\u5B9A\u3067\u3059\uFF08OS\u306EDrive\u9023\u643A\u8A2D\u5B9A\u304B\u3089\u8A8D\u8A3C\u3057\u3066\u304F\u3060\u3055\u3044\uFF09" });
+      if (msg === "db_unavailable") return json({ ok: false, error: "db_unavailable" }, 503);
       return json({ ok: false, error: msg });
     }
   };

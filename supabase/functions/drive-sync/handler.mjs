@@ -66,6 +66,8 @@ export function createHandler(deps) {
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer\s+\S+$/.test(auth) || (ANON_KEY && auth === 'Bearer ' + ANON_KEY)) return null;
     const u = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON_KEY || SERVICE_KEY, authorization: auth } });
+    // Auth not answering is not "not signed in" (the screen would ask for the sign-in again and again): told apart as unavailable
+    if (u.status >= 500) throw new Error('db_unavailable');
     if (!u.ok) return null;
     let user = null; try { user = await u.json(); } catch { user = null; }
     if (!user || typeof user.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(user.id)) return null;
@@ -259,6 +261,8 @@ export function createHandler(deps) {
     } catch (e) {
       const msg = String((e && e.message) || e);
       if (msg === 'not_configured') return json({ ok: false, error: 'not_configured', message: 'Drive連携が未設定です（OSのDrive連携設定から認証してください）' });
+      // the sign-in or the database could not be read: nothing was done, the same request can be sent again
+      if (msg === 'db_unavailable') return json({ ok: false, error: 'db_unavailable' }, 503);
       return json({ ok: false, error: msg });
     }
   };
