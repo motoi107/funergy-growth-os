@@ -23,7 +23,8 @@ export const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-pre
   'supabase/migrations/20261228090000_invoice_complete_known.sql', 'tests/invoice-complete-known.test.mjs',
   'supabase/migrations/20261229090000_invoice_ftm_receipts.sql', 'db/invoice-ftm-receipts-rollback.sql', 'supabase/functions/ftm-expense', 'tests/invoice-ftm-receipts.test.mjs',
   'supabase/migrations/20261023090000_employee_resign_guard.sql',
-  'tests/invoice-ftm-transactions.test.mjs', 'tests/invoice-ftm-receipts-ui.test.mjs'];
+  'tests/invoice-ftm-transactions.test.mjs', 'tests/invoice-ftm-receipts-ui.test.mjs',
+  'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'db/invoice-app-receipt-qb-rollback.sql', 'tests/invoice-app-receipt-qb.test.mjs'];
 
 export const E2E = 'tests/invoice-intake.test.mjs', UNIT = 'tests/invoice-rules.test.mjs';
 export const AD = 'tests/invoice-adapters.test.mjs';   // the Google Drive / AI / database adapters
@@ -37,7 +38,8 @@ export const PC = 'tests/invoice-price-compare.test.mjs', PP = 'tests/purchase-p
 export const RC = 'tests/invoice-qb-reconcile.test.mjs';   // 照合済み → QuickBooks（Moto 2026-11-23・B-3）
 export const RU = 'tests/invoice-qb-reconcile-ui.test.mjs';   // その画面（照合待ちの表・6 つの言葉・未転送の一覧）
 export const FT = 'tests/invoice-ftm-receipts.test.mjs';   // FTM のレシート（UI案114 段階 2）
-export const TX = 'tests/invoice-ftm-transactions.test.mjs';   // 保存・同期の通し（2026-12-08 の依頼 3）
+export const TX = 'tests/invoice-ftm-transactions.test.mjs';
+export const AR = 'tests/invoice-app-receipt-qb.test.mjs';   // アプリのレシート → QuickBooks（Moto 2026-12-09「登録したらすぐ送る」）   // 保存・同期の通し（2026-12-08 の依頼 3）
 export const FU = 'tests/invoice-ftm-receipts-ui.test.mjs';   // FTM のレシートの画面（v1262）・まとめて反映（v1263）
 export const CASES = [
   // v1263（Moto 2026-12-08 18:48 HST「3 はい」）：確かめることの無い FTM のレシートも、要確認の一覧でまとめて反映できる
@@ -793,7 +795,7 @@ export const CASES = [
   ["即時: the Drive bytes are not compared", QG, [["supabase/functions/invoice-intake/handler.mjs", "      if ((await sha256Hex(bytes)) !== o.sha256) { await db.rpc('invoice_qb_content_changed', { id: o.id, owner }); return 'content_changed'; }\n    }\n    // 3)", "    }\n    // 3)"]]],
   ["即時: no last check before sending", QG, [["supabase/functions/invoice-intake/handler.mjs", "    try { chk = await db.rpc('invoice_qb_send_check', { id: o.id, owner, sha256: o.sha256, attempt_key: o.attempt_key, drive_file_id: f.drive_file_id }); }", "    try { chk = { ok: true }; }"]]],
   ["即時: an old reservation is used", QG, [["db/invoice-intake.sql", " if o.reserved_at < now() - interval '13 minutes' then return jsonb_build_object('ok', false, 'why', 'reservation_expired'); end if;\n", ""]]],
-  ["即時: the start is not read again", QG, [["db/invoice-intake.sql", "  when not coalesce(f.drive_created_at >= public.invoice_qb_since_at(), false) then 'before_since'\n", ""]]],
+  ["即時: the start is not read again", QG, [["db/invoice-intake.sql", "  when f.source <> 'app' and not coalesce(f.drive_created_at >= public.invoice_qb_since_at(), false) then 'before_since'\n", ""]]],
   ["即時: the address is not read again", QG, [["db/invoice-intake.sql", "  when o.to_address is distinct from q->>'to' then 'to_changed'\n", ""]]],
   ["即時: the sender's account is not read again", QG, [["db/invoice-intake.sql", "  when g.account is null or lower(g.account) <> lower(coalesce(q->>'from','')) then 'sender_mismatch'\n", ""]]],
   ["即時: an unknown send is treated as failed (and sent again)", QG, [["supabase/functions/invoice-intake/handler.mjs", "    if (!res || res.unknown) { await fail('unknown', (res && res.error) || 'send_unknown'); return 'unknown'; }", "    if (!res) { await fail('unknown', 'send_unknown'); return 'unknown'; }"]]],
@@ -915,4 +917,16 @@ export const CASES = [
   ["B-3: the send state misses a page sent inside another PDF", RC, [["db/invoice-intake.sql", "       where not exists(select 1 from public.invoice_qb_outbox ob where ob.state='sent' and ob.to_address=q->>'to' and ob.sha256=z)\n        and not exists(select 1 from public.invoice_qb_outbox ob where ob.parts is not null and ob.state='sent' and ob.to_address=q->>'to'\n         and ob.parts @> jsonb_build_array(jsonb_build_object('sha256', z)))) then", "       where not exists(select 1 from public.invoice_qb_outbox ob where ob.state='sent' and ob.to_address=q->>'to' and ob.sha256=z)) then"]]],
   ["B-3: the combination for one invoice looks at every invoice", RC, [["db/invoice-intake.sql", "  where p_heads is not null and f.id = any(p_heads) and exists(select 1 from public.invoice_docs x where x.merged_into=d0.id)", "  where p_heads is not null and exists(select 1 from public.invoice_docs x where x.merged_into=d0.id)"]]],
   ["app B-3: the unsent list hides that only the oldest are shown", RU, [["index.html", "  if (U.more || Number(U.count) > rows.length) h +=", "  if (false) h +="]]],
+  // アプリのレシート → QuickBooks（20261231110000・Moto 2026-12-09「登録したらすぐ送る」・1/1 から FTM だけ）
+  ["app receipts: any original that is not posted goes", AR, [["db/invoice-intake.sql", "  when f.intake_status <> case when f.source = 'app' then 'archived' else 'posted' end then 'not_posted'\n", "  when f.intake_status not in ('posted','archived') then 'not_posted'\n"]]],
+  ["app receipts: the window is not kept when listing", AR, [["db/invoice-intake.sql", "  where e.registered_at >= w.since and (w.until is null or e.registered_at < w.until)", "  where true"]]],
+  ["app receipts: the window is not read again when recording", AR, [["db/invoice-intake.sql", "if v_reg < (s->>'since')::timestamptz or (nullif(s->>'until', '') is not null and v_reg >= (s->>'until')::timestamptz) then v_skip := 'outside_window';", "if false then v_skip := 'outside_window';"]]],
+  ["app receipts: the switch is not read when listing", AR, [["db/invoice-intake.sql", "       where coalesce((s->>'enabled')::boolean, false) and coalesce((q->>'enabled')::boolean, false) and coalesce(q->>'route', '') = 'invoice-intake'", "       where true"]]],
+  ["app receipts: a deleted receipt goes", AR, [["db/invoice-intake.sql", "and coalesce(x->>'_deleted', '') not in ('true', '1')", "and true"]]],
+  ["app receipts: the same picture goes twice", AR, [["db/invoice-intake.sql", "  if exists(select 1 from public.invoice_qb_outbox where attempt_key = k) then v_skip := 'same_content'; end if;", "  null;"]]],
+  ["app receipts: an original the intake already has goes again", AR, [["db/invoice-intake.sql", " elsif exists(select 1 from public.invoice_files where drive_file_id = v_drive) then v_skip := 'known_file';", " elsif false then null;"]]],
+  ["app receipts: a receipt in the bin goes", AR, [["supabase/functions/invoice-intake/handler.mjs", ": m.trashed ? 'drive_trashed'", ": false ? 'drive_trashed'"]]],
+  ["app receipts: any file type goes", AR, [["supabase/functions/invoice-intake/handler.mjs", ": !APP_RECEIPT_TYPES.includes(String(m.mimeType || '').toLowerCase()) ? 'unsupported_type'", ": false ? 'unsupported_type'"]]],
+  ["app receipts: Drive not answering is recorded for good", AR, [["supabase/functions/invoice-intake/handler.mjs", "if (g.limited || (g.status !== 200 && g.status !== 404 && g.status !== 403)) {", "if (false) {"]]],
+  ["app receipts: they are not looked for", AR, [["supabase/functions/invoice-intake/handler.mjs", "      try { await appReceiptStep(stats, t0 + budget * 1.4); }", "      try { }"]]],
 ];

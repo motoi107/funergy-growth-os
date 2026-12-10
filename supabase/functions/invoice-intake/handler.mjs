@@ -20,6 +20,10 @@ const QB_ROUTES = ['invoice-intake', 'external'];
 // A reserved row is let go (it waits, not a try) when this system is no longer the sender, the ledger was turned off or the Gmail
 // connection is not good.
 const QB_RELEASE = ['route_changed', 'gmail_not_ok', 'qb_off'];
+// アプリのレシート → QuickBooks（Moto 2026-12-09）: what QuickBooks takes as a receipt, at most what Gmail sends, a few per run.
+export const APP_RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/heic', 'image/heif', 'image/webp', 'application/pdf'];
+export const APP_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
+const APP_RECEIPT_PER_RUN = 3;
 
 // Constant-time comparison of a presented key with the stored one.
 function keyMatches(given, stored) {
@@ -842,6 +846,35 @@ export function createHandler(deps) {
     };
   }
 
+  // アプリのレシート → QuickBooks（20261231110000・Moto 2026-12-09）. A few each run (each one is read whole for its SHA-256 and sent
+  // in the same run: the run's CPU time is limited). What Drive cannot give (gone, no access, in the bin, another type, too big) is
+  // recorded once and never sent; Drive not answering (a limit, a server error) is tried again next run. Nothing is read or posted.
+  async function appReceiptStep(stats, deadline) {
+    const due = await db.rpc('invoice_app_receipt_due', { limit: APP_RECEIPT_PER_RUN });
+    for (const r of Array.isArray(due) ? due : []) {
+      if (deadline && deadline - now() < 30000) { stats.app_receipt_deferred = (stats.app_receipt_deferred || 0) + 1; continue; }
+      try {
+        const g = await drive.get(r.drive_file_id);
+        if (g.limited || (g.status !== 200 && g.status !== 404 && g.status !== 403)) { stats.app_receipt_errors = (stats.app_receipt_errors || 0) + 1; continue; }
+        const m = g.file || {};
+        const skip = g.status === 404 ? 'drive_missing' : g.status === 403 ? 'drive_no_access' : m.trashed ? 'drive_trashed'
+          : !APP_RECEIPT_TYPES.includes(String(m.mimeType || '').toLowerCase()) ? 'unsupported_type'
+          : !(Number(m.size) > 0) || Number(m.size) > APP_RECEIPT_MAX_BYTES ? 'too_large' : null;
+        let sha = null;
+        if (!skip) {
+          const bytes = await drive.download(r.drive_file_id);
+          if (bytes.length > APP_RECEIPT_MAX_BYTES) { stats.app_receipt_errors = (stats.app_receipt_errors || 0) + 1; continue; }
+          sha = await sha256Hex(bytes);
+        }
+        const res = await db.rpc('invoice_app_receipt_put', { entry_id: r.entry_id, store_id: r.store_id, drive_file_id: r.drive_file_id,
+          emp_name: r.emp_name || null, skip, sha256: sha, name: m.name || null, mime_type: m.mimeType || null, size: m.size || null,
+          created_time: m.createdTime || null, modified_time: m.modifiedTime || null, md5: m.md5Checksum || null, parents: Array.isArray(m.parents) ? m.parents : [] });
+        const k = 'app_receipt_' + ((res && res.state) || 'unknown');
+        stats[k] = (stats[k] || 0) + 1;
+      } catch (e) { stats.app_receipt_errors = (stats.app_receipt_errors || 0) + 1; console.error('invoice-intake app receipt', safeErr(e)); }
+    }
+  }
+
   async function integrityStep(ctx, stats) {
     for (const f of await db.rpc('invoice_integrity_due', { limit: 10 })) {
       try {
@@ -922,6 +955,8 @@ export function createHandler(deps) {
       await autoStep(ctx, stores, stats, t0 + budget * 1.3);
       // Posted originals are renamed before the QuickBooks step queues them (Moto 2026-10-12).
       await renameStep(ctx, stats, t0 + budget * 1.3);
+      // The app's receipts (レシート管理) are queued as soon as they are in Drive (Moto 2026-12-09「登録したらすぐ送る」), then sent below.
+      try { await appReceiptStep(stats, t0 + budget * 1.4); } catch (e) { stats.app_receipt_errors = (stats.app_receipt_errors || 0) + 1; console.error('invoice-intake app receipts', safeErr(e)); }
       try { await qbStep(ctx, owner, stats, t0 + budget * 1.5); } catch (e) { stats.qb_errors = (stats.qb_errors || 0) + 1; console.error('invoice-intake qb', safeErr(e)); }
       await mirrorStep(ctx, stats);
       await integrityStep(ctx, stats);

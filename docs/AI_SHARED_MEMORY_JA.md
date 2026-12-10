@@ -1,5 +1,12 @@
 # Claude / Codex 共通記録
 
+## 2026-12-09 21:xx HST：アプリのレシート → QuickBooks（v1266・関数と SQL だけ）（Claude・ブランチ `claude/app-receipt-qb`・main `3c5898bc` の上・本番未反映）
+
+- 依頼：Moto さん 12/9 18:30 HST の 4「両方転送できるように・1/1 以降は FTM に絞る」・5「今からできるように」＋確かめの答え（アプリと FTM の両方・Funergy＋ の Gmail から・これから登録する分だけ）・20:54 HST「登録したらすぐ送る」。仕様・試験：`docs/APP_RECEIPT_QB_V1266_JA.md`。入れる順：`deploy/invoice-app-receipt-qb-v1266/手順.md`。
+- 作り：invoice-intake の取り込み（5 分ごと）が `spl_invoices_<店>` のレシート（`inv<時刻>` がスイッチを入れたあと・2027-01-01 00:00 HST より前・Drive の原本あり・消していない）を 1 回 3 件まで探し、原本を読んで SHA-256 → `invoice_files`（source `app`・`archived`＝読まない・反映しない・名前を変えない・仕入に数えない）→ QuickBooks の台帳 → 同じ回に Gmail で 1 通。`invoice_qb_send_context` はアプリのレシートを archived のときだけ通す（開始日では止めない）。ほかは変えない。送らないもの（Drive に無い・ゴミ箱・種類・大きさ・同じ写真・取り込み済みの原本・知らない店・期間外）は `invoice_app_receipts` に記録。アプリ（index.html）は変えていない。
+- 試験（合成データ）：`invoice-app-receipt-qb` 9/9・`-deploy` 2/2・書き換え 12/12（新しい 11 ケース＋目印を直した「即時: the start is not read again」）・invoice の試験 33 ファイル＋ftm-reimburse はすべて成功（移行の一覧・関数 143・表 28 に合わせた）。入れる一式の 1 ファイル版は本番 v30（`07205da2…`）との差がこの段だけ（同じ esbuild で main を束ねると `07205da2…` に一致）。本番の Drive・Gmail・QuickBooks・実機は未確認。
+- 次：Codex → Moto さんの OK で ① SQL → ② invoice-intake → ③ `4_ONにする_いまから.sql` → 次の回の `2_確認のSQL_読むだけ.sql` の 7・8（`drive_no_access` が出たら Drive の接続を見る）。
+
 ## 2026-12-09 20:2x〜 HST：2027 年の予算の提出がワークセンターに出ない（v1265）・前の転送が送らない invoice を Funergy＋ の Gmail へ（Claude・ブランチ `claude/budget-2027-wc`・main `e2329652` の上）
 
 - 依頼：Moto さん 20:20 HST「G4 から予算提出があったが、ワークセンターに反映されていない。提出と GM に提出できているか確認して」。

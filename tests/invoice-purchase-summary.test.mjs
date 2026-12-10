@@ -750,8 +750,8 @@ test('2026-10-29 deploy: the old summary is kept, the compare SQL shows before, 
   const cmp = async () => { await E.pg.exec('reset role'); const r = (await E.pg.exec(CMP).catch(e => assert.fail('the compare SQL stops: ' + e.message))).at(-1).rows; await E.pg.exec('set role service_role'); return r; };
   const POST = rd('db/invoice-intake-postcheck.sql');
   const posted = async () => { await E.pg.exec('reset role'); const r = (await E.pg.query(POST)).rows[0]; await E.pg.exec('set role service_role'); return [r.purchase_posted, Number(r.tables)]; };
-  // (the two tables of FTM の通常レシート, 20261229090000, are there too: 26 and 27)
-  assert.deepEqual(await posted(), [false, 26], 'the check SQL: not in yet');
+  // (the two tables of FTM の通常レシート, 20261229090000, and the one of アプリのレシート, 20261231110000, are there too: 27 and 28)
+  assert.deepEqual(await posted(), [false, 27], 'the check SQL: not in yet');
   const row = (rows, sid) => { const r = rows.find(x => x['店舗'] === sid); return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v == null ? v : String(v)])); };
   // before the change: before and expected; "after" is still the earlier rule
   let rows = await cmp();
@@ -762,7 +762,7 @@ test('2026-10-29 deploy: the old summary is kept, the compare SQL shows before, 
     ['1', '1', '1', '前の決まり', 'いまの集計（まだ入れていない）']);
   // the change: the earlier summary kept once (twice run, still once), then the new rule
   await E.pg.exec('reset role'); await E.pg.exec(MIG); await E.pg.exec(MIG); await E.pg.exec('set role service_role');
-  assert.deepEqual(await posted(), [true, 27], 'the check SQL: in');
+  assert.deepEqual(await posted(), [true, 28], 'the check SQL: in');
   const snaps = await E.q(`select ym, summary from invoice_purchase_snapshots order by id`);
   assert.deepEqual(snaps.map(s => s.ym), ['2026-10']);
   assert.deepEqual(snaps[0].summary, (await E.q(`select summary from invoice_purchase_published where ym='2026-10'`))[0].summary);

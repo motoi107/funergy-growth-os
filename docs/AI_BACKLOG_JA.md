@@ -1,5 +1,11 @@
 # 改修・自動化の作業記録
 
+## 2026-12-09 アプリのレシート → QuickBooks（v1266）
+
+1. 済（Claude・`claude/app-receipt-qb`）：SQL `20261231110000`・invoice-intake の段・試験・入れる一式（`docs/APP_RECEIPT_QB_V1266_JA.md`）。
+2. 次：Codex のレビュー → Moto さんの OK で本番（SQL → 関数 → ON）→ 最初の回で `drive_no_access` が無いか・台帳の画面・QuickBooks に届いたか（Moto さんか経理）。
+3. 1/1：アプリのレシートは期間の外になる（スイッチはそのままでも送らない）。そのあと `9_OFFにする.sql`。
+
 ## 2026-12-09 2027 年の予算の提出をワークセンターへ（v1265）
 
 1. 済（Claude・`claude/budget-2027-wc`）：原因（2027 年の番号 `ap<時刻>_<年月>` を 4 か所が断っていた）と直し・試験（`docs/WR_AP_ID_2027_V1265_JA.md`）。

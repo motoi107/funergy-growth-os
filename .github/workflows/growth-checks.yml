@@ -99,6 +99,8 @@ jobs:
         run: node --test --test-concurrency=1 tests/invoice-complete-known.test.mjs tests/invoice-complete-known-deploy.test.mjs
       - name: Invoice・レシートの 2 つの経路 段階 2（v1262：FTM の通常レシート＝FTM のサーバーだけが鍵（SHA-256 だけを保存）で呼ぶ・ブラウザは断る・Funergy＋ が店の Drive の FTM Receipts に 1 回だけ保存・同じ証憑 ID の送り直しは同じ答え・中身が違えば断る・invoice と同じに読んで費目で食材／それ以外・申告額と合計の違いは要確認・反映で名前を変えて QuickBooks の台帳へ・状態は送信済みまで。入れる一式と戻す SQL。本物の SQL は PGlite・偽の Drive と AI・合成データ）
         run: node --test --test-concurrency=1 tests/invoice-ftm-receipts.test.mjs tests/invoice-ftm-receipts-ui.test.mjs tests/invoice-ftm-receipts-deploy.test.mjs
+      - name: アプリのレシート → QuickBooks（v1266：レシート管理で登録して Drive に入ったものを、読まず・反映せずに 5 分以内に Funergy＋ の Gmail から 1 回だけ送る・スイッチと送る担当と期間（いつから〜2026-12-31）を 2 か所で確かめる・同じ写真は 1 回・Drive に無い／ゴミ箱／ほかの種類は記録して送らない・Drive が答えないときは次の回・送信済みにあれば送り直さない・入れる一式。本物の SQL は PGlite・合成データ）
+        run: node --test --test-concurrency=1 tests/invoice-app-receipt-qb.test.mjs tests/invoice-app-receipt-qb-deploy.test.mjs
       - name: Invoice・FTM レシートの保存・同期の通し（2026-12-08 の依頼 3：FTM → Drive → 取込 → 店の仕入 → 転送台帳の各工程の件数・金額・状態・再送・二重の受付・応答の消失・遅れた古い答え・転送直後のタイムアウト・申告額の違い・同じ証憑 ID の別の中身・店をまたがない・前からの業務・DB を閉じて開き直す。PGlite（ディスク）・偽の Drive・AI・Gmail・合成データ）
         run: node --test tests/invoice-ftm-transactions.test.mjs
       - name: Invoice・レシートの 2 つの経路 段階 3（v1264：FTM で承認した立替・ガソリン代だけ受け取る＝申請者・店・承認した人・金額を Funergy＋ の決まりで確かめ、通らなければ何も残さない・Drive の Reimbursements（QuickBooks 対象外）・版と取り下げ・止まった保存の再開・Funergy＋ では直さない／承認しない・食材の立替は経理の確認で店の買い出しに 1 回・経理出力は 1 回・入れる一式。本物の SQL は PGlite・合成データ）
