@@ -24,7 +24,7 @@
 
 知らせは今の QuickBooks の知らせと同じ道で、**メール（Funergy＋ の Gmail あて）だけ**（Moto さん 12/10 09:20 HST「Gmail だけで良い・LINE は後から追加できるように」）。
 LINE にも送るときは `update public.invoice_settings set value = value || '{"line": true}'::jsonb where key = 'app_receipt_qb';`（それ以降の知らせから。確認の SQL の 10 で見える・今は画面のスイッチは無く SQL で切り替える）。アプリのベルには出ない（アプリは変えていない）。
-メールは QuickBooks の知らせ全体のメール（`qb_notify.email`・今は ON）に従う。全体のメールを止めると、この知らせもメールでは届かない。
+メールは QuickBooks の知らせ全体のメール（`qb_notify.email`・今は ON）に従う。全体のメールを止めると、この知らせもメールでは届かない。LINE も同じく、`app_receipt_qb.line` を true にしても全体の LINE（`qb_notify.line`）が ON のときだけ届く。
 
 ## 1. 流れ
 
