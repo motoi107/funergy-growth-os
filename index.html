@@ -116264,7 +116264,9 @@ async function driveOAuthExchange(){
   var s = await secAuthEnsure();
   if(!s){ secAuthLoginModal('Google Drive 連携', driveOAuthExchange, DRIVE_AUTH_NOTE); return; }
   openModal('<div class="modal-title">Google Drive 連携 <button class="modal-close" onclick="closeModalDirect()">×</button></div><div id="drive-oauth-result" style="font-size:13px"><i class="ti ti-loader"></i> トークンを取得・保存中…</div>');
-  var res=await secAuthCall('drive-sync', { action:'oauth_exchange', clientId:pnd.cfg.clientId, clientSecret:pnd.cfg.clientSecret, code:pnd.code, redirectUri:pnd.ru });
+  var res;
+  try { res=await secAuthCall('drive-sync', { action:'oauth_exchange', clientId:pnd.cfg.clientId, clientSecret:pnd.cfg.clientSecret, code:pnd.code, redirectUri:pnd.ru }); }
+  catch(e){ res={ ok:false, error:'db_unavailable' }; }   /* 通信が切れた：同じコードでもう一度 */
   if(res && res.error === 'email_required'){ secAuthLoginModal('Google Drive 連携', driveOAuthExchange, DRIVE_AUTH_NOTE); return; }   /* 認証が切れた：認証してから同じコードで続ける */
   var box=document.getElementById('drive-oauth-result'); if(!box) return;
   if(res && res.error === 'db_unavailable'){   /* サーバーが一時的に読めない：何もしていない。同じコードでもう一度（Google の同意からやり直さない） */
@@ -116287,6 +116289,7 @@ async function driveOAuthExchange(){
       +'<div style="font-size:12px;color:var(--muted);margin-top:6px">理由: '+escapeHtml(String(msg))+'<br>'
       +(res&&res.error==='not_configured'?'drive-sync のデプロイ／Verify JWT OFF を確認してください。':'')
       +(res&&res.error==='no_refresh_token'?'Googleアカウントの「サードパーティのアクセス」から本アプリのアクセスを一度削除し、もう一度お試しください。':'')
+      +(res&&res.error==='save_failed'?'保存できませんでした（前の連携はそのままです）。設定に戻って、もう一度「Googleで認証して連携」を押してください。':'')
       +'</div>'
       +'<div style="text-align:right;margin-top:10px"><button class="btn btn-secondary" onclick="openDriveSetup()">設定に戻る</button></div>';
   }

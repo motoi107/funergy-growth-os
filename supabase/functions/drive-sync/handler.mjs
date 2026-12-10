@@ -67,7 +67,7 @@ export function createHandler(deps) {
     if (!/^Bearer\s+\S+$/.test(auth) || (ANON_KEY && auth === 'Bearer ' + ANON_KEY)) return null;
     const u = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON_KEY || SERVICE_KEY, authorization: auth } });
     // Auth not answering is not "not signed in" (the screen would ask for the sign-in again and again): told apart as unavailable
-    if (u.status >= 500) throw new Error('db_unavailable');
+    if (u.status >= 500 || u.status === 429) throw new Error('db_unavailable');
     if (!u.ok) return null;
     let user = null; try { user = await u.json(); } catch { user = null; }
     if (!user || typeof user.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(user.id)) return null;
@@ -82,12 +82,14 @@ export function createHandler(deps) {
     const a = await r.json();
     return (a && a[0]) || null;
   }
+  // The new connection saved: true only when the database took it (the code from Google is spent either way).
   async function saveCreds(clientId, clientSecret, refreshToken) {
-    await fetch(`${SUPABASE_URL}/rest/v1/drive_oauth`, {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/drive_oauth`, {
       method: 'POST',
       headers: svcHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
       body: JSON.stringify([{ id: 1, client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, updated_at: new Date(now()).toISOString() }]),
     });
+    return r.ok;
   }
   async function exchangeCode(clientId, clientSecret, code, redirectUri) {
     const body = new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri, grant_type: 'authorization_code' });
@@ -189,7 +191,8 @@ export function createHandler(deps) {
         const j = await exchangeCode(clientId, clientSecret, code, redirectUri);
         if (j.error) return json({ ok: false, error: j.error, detail: j.error_description || '' });
         if (!j.refresh_token) return json({ ok: false, error: 'no_refresh_token', detail: '再認可時はGoogleの画面でアクセス権を一度取り消すか、prompt=consentで再試行してください' });
-        await saveCreds(clientId, clientSecret, j.refresh_token);
+        // Not saved: the code is spent, so the person starts again from Google (the connection before is unchanged).
+        if (!(await saveCreds(clientId, clientSecret, j.refresh_token))) return json({ ok: false, error: 'save_failed' }, 503);
         return json({ ok: true, saved: true });
       }
       if (action === 'status') {

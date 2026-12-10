@@ -37,7 +37,7 @@ function createHandler(deps) {
     const auth = req.headers.get("authorization") || "";
     if (!/^Bearer\s+\S+$/.test(auth) || ANON_KEY && auth === "Bearer " + ANON_KEY) return null;
     const u = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON_KEY || SERVICE_KEY, authorization: auth } });
-    if (u.status >= 500) throw new Error("db_unavailable");
+    if (u.status >= 500 || u.status === 429) throw new Error("db_unavailable");
     if (!u.ok) return null;
     let user = null;
     try {
@@ -58,11 +58,12 @@ function createHandler(deps) {
     return a && a[0] || null;
   }
   async function saveCreds(clientId, clientSecret, refreshToken) {
-    await fetch(`${SUPABASE_URL}/rest/v1/drive_oauth`, {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/drive_oauth`, {
       method: "POST",
       headers: svcHeaders({ Prefer: "resolution=merge-duplicates,return=minimal" }),
       body: JSON.stringify([{ id: 1, client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, updated_at: new Date(now()).toISOString() }])
     });
+    return r.ok;
   }
   async function exchangeCode(clientId, clientSecret, code, redirectUri) {
     const body = new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri, grant_type: "authorization_code" });
@@ -166,7 +167,7 @@ function createHandler(deps) {
         const j = await exchangeCode(clientId, clientSecret, code, redirectUri);
         if (j.error) return json({ ok: false, error: j.error, detail: j.error_description || "" });
         if (!j.refresh_token) return json({ ok: false, error: "no_refresh_token", detail: "\u518D\u8A8D\u53EF\u6642\u306FGoogle\u306E\u753B\u9762\u3067\u30A2\u30AF\u30BB\u30B9\u6A29\u3092\u4E00\u5EA6\u53D6\u308A\u6D88\u3059\u304B\u3001prompt=consent\u3067\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044" });
-        await saveCreds(clientId, clientSecret, j.refresh_token);
+        if (!await saveCreds(clientId, clientSecret, j.refresh_token)) return json({ ok: false, error: "save_failed" }, 503);
         return json({ ok: true, saved: true });
       }
       if (action === "status") {

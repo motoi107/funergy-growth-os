@@ -71,6 +71,11 @@ test('the server not answering (db_unavailable): the code is kept and the same e
   await vm.runInContext('driveOAuthExchange()', c);
   assert.match(c.box.innerHTML, /連携が完了しました/);
   assert.deepEqual(c.log.filter(x => Array.isArray(x) && x[0] === 'call').map(x => x[3]), ['CODE-1', 'CODE-1']);
+  // the connection itself cut (the call throws): the same, try again with the same code
+  const x = app({ session: { access_token: 't', role: 'gm' }, answer: () => { throw new TypeError('Failed to fetch'); } });
+  await vm.runInContext('checkDriveOAuthReturn()', x);
+  assert.match(x.box.innerHTML, /もう一度/);
+  assert.equal(vm.runInContext('_driveOAuthPending && _driveOAuthPending.code', x), 'CODE-1');
   const d = app();
   await vm.runInContext('checkDriveOAuthReturn()', d);
   assert.match(d.note, /Google Drive 連携の設定し直しは、メールで認証した GM・CEO だけ/);
