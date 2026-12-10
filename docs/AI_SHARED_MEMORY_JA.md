@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-09 18:xx HST：FTM の経費の受け取り 本番を始める前の確認（Claude・ブランチ `claude/ftm-expense-setup-check`・main `e2329652`・本番は読むだけ）
+
+- 依頼：Moto さん 12/9 18:05 HST（FTM 側の手順書「Funergy＋担当の Claude へ」に沿って、Funergy＋ 側の設定確認と合成データの試験。本番の受付は OFF のまま）。詳しく：`docs/FTM_EXPENSE_SETUP_CHECK_JA.md`。
+- 本番の今の値：invoice-intake v30・ftm-expense v2（ACTIVE・Verify JWT OFF・main の一式と同じ sha256）・SQL 段階 1〜3 は main と同じ（流し直し不要）・`ftm`／`ftm_reimburse` は鍵なし・フォルダなし・受付 OFF・受け取ったもの 0・受け取れる店 7・費目 5・ガソリン代 $0.76・立替とガソリン代の承認ルールは 11/20 からの版 2（1 段・GM・CEO・経理マネージャー・事務Crew のどれか）。今その役の人は 3 人（経理マネージャー 0）。
+- 設定の差分：`deploy/ftm-expense-setup/`（1 鍵の登録・2 立替フォルダの登録はどちらも受付 OFF のまま、3 共通受付 ON（通常レシート）・4 立替の受付 ON は別の操作、5 確認、9 OFF に戻す）。値はリポジトリに書かず、流す直前に declare を置き換える。`tests/ftm-expense-setup-sql.test.mjs` 2/2。
+- 合成試験（最新の main の本物の ftm-expense）：新しい `tests/ftm-expense-acceptance.test.mjs` 6 成功・1 todo、今ある FTM の試験 7 ファイル 63 成功（失敗・スキップ 0）。**見つけたこと**：refused のあと FTM で直して次の版を送ると `version_gap`（版 1 の直した本文は `version_conflict`）。API の約束「FTM で直すなら次の版で」と違う → 立替の受付 ON の前に Funergy＋ 側で直す（todo）。
+- FTM のソースはこの環境から見られない → 期待する応答の例と main の SHA を Codex に（文書の 4・5）。送る側と受ける側の両方の確認を本番を始める条件にした。
+- 次：Moto さんが決める（承認する人・立替のフォルダの URL・最初の店と社員・通常レシートを始める時期（QuickBooks の転送が 12/5 から止まっている）・立替を始める時期）。Claude は OK のあと、立替の原本の Drive の ID を先に決める直しと refused のあとの次の版の直し。Codex は送る側の通し試験を最新の受信版で。
+
 ## 2026-12-09 13:2x〜13:4x HST：#270〜#274 の直しを本番に入れてマージ・Supabase が Unhealthy になる原因（Claude）
 
 - 依頼：Moto さん 12/9 13:01 HST「1 本番に反映させてください・2 任せます・マージも進めてください・Supabase が Unhealthy になることが多くなった。マージが終わったら点検・まず原因が知りたい」。

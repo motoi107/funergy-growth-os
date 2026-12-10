@@ -147,6 +147,7 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 - 距離：Funergy＋ は距離（往復なら片道の 2 倍）を**小数 1 桁に四捨五入**してから単価を掛け、セントに四捨五入する（今の画面のガソリン代と同じ・片道 1.05 マイル → 1.1・$0.70 → 77 セント）。FTM も同じ丸めで金額を出す（違えば `amount_differs`）。
 - 立替の原本の重複：今は同じ申請・版・sha256 で Drive を探して使う（10 分のリース）。通常レシートと同じ「Drive の ID を先に決める」は次の改修で入れる（受付を入れる前に）。
 - 精算のあとの QuickBooks（答え 5）は経理の答え待ち。この約束には入っていない。
+- **2026-12-09 の本番前の確認で分かったこと（直すのは Funergy＋）**：`refused` のあと「FTM で直すなら次の版で」は、今の受信側では受け取れない（受け取った版が無いので版 2 は `version_gap`、版 1 の直した本文は `version_conflict`）。立替の受付を ON にする前に受信側を直す（`tests/ftm-expense-acceptance.test.mjs` の 7 が todo）。直すまで、refused になったものを FTM で直して送らない（Funergy＋ で直ったあとの同じ本文の送り直しは今も受け取る）。詳しく：`docs/FTM_EXPENSE_SETUP_CHECK_JA.md`。
 
 ## Codex に確かめてほしいこと
 
