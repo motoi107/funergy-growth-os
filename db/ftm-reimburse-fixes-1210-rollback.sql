@@ -3,13 +3,16 @@
 -- 戻すのは wr_ftm_begin・wr_ftm_state を切替の前（v2 が使っていた中身・main 3c5898bc の 20261230090000）にするだけ。pins の列・wr_ftm_pin・
 -- wr_ftm_refused は残す（前の関数 v2 は使わない）。保存の途中の立替があれば止まる（新しい関数が始めた保存を前の関数で続けると、原本が 2 つに
 -- なりうる）。受付の設定・申請の記録は変えない。2 回流しても同じ。
--- 順番：① この SQL（SQL エディタで全部を 1 回で流す＝1 つの取引。最初に wr_ftm を押さえるので、確かめてから置き換え終わるまで新しい保存は始まらない）
--- → ② 関数 ftm-expense を v2 に（コミットで固定：3c5898bc:deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts・一式 fbc635c1…）。
--- ① と ② のあいだは「今の関数 v3 ＋ 前の SQL」（v3 は原本の ID を先に決めるので原本は増えない・試験あり）。② のあとは 12/10 07:17 HST より前と同じ。
+-- 順番（Codex 2026-12-10T18:18Z の 3：表を押さえるのはこの取引のあいだだけなので、送る側を止めてから切り替える）：
+-- ⓪ FTM の送る側で新しい送信・再送を止めてもらう → ① この SQL（SQL エディタで全部を 1 回で流す＝1 つの取引。最初に wr_ftm を押さえ、
+-- 保存の途中があれば何も変えずに止まる）→ ② 関数 ftm-expense を v2 に（コミットで固定：3c5898bc:deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts・
+-- 一式 fbc635c1…）→ ③ 読み戻して確かめる（関数の sha256・この SQL の 2 関数の md5）→ ④ 送る側を再開。② のあとは 12/10 07:17 HST より前と同じ。
 do $$ begin
  lock table public.wr_ftm in share row exclusive mode;
- if exists (select 1 from public.wr_ftm where state = 'saving' and not (taken ? version::text) and (lease_token is not null or last_error is null or last_error !~ '^record:')) then
-  raise exception '保存の途中の立替があります（wr_ftm.state = saving）。終わるか断られるまで待ってから戻してください。何も変えずに止めた';
+ -- 止まるのは「保存の途中」すべて：正式に断った版（wr_ftm_refused＝業務の理由で断ったもの）だけは途中ではない。
+ -- 一時的な失敗（DB の接続が切れた・Drive が答えないなど。record: で始まっても業務の理由でないもの）も途中として止まる（Codex 2026-12-10T18:18Z P1）。
+ if exists (select 1 from public.wr_ftm w where w.state = 'saving' and not (w.taken ? w.version::text) and public.wr_ftm_refused(w) is null) then
+  raise exception '保存の途中の立替があります（wr_ftm.state = saving・断ったもの以外）。終わるまで待ってから戻してください。何も変えずに止めた';
  end if;
 end $$;
 
