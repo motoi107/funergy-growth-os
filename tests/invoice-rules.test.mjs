@@ -604,7 +604,11 @@ test('each migration changes only what it says', async () => {
   const arRest = ar.replace(fn, '').replace(/^--.*\n/gm, '');
   assert.deepEqual([...arRest.matchAll(/^create table (?:if not exists )?public\.(\w+)/gm)].map(m => m[1]), ['invoice_app_receipts']);
   assert.deepEqual([...arRest.matchAll(/^(alter table [^\n]+|insert into [^\n(]+|update [^\n]+|delete [^\n]+|drop [^\n]+)/gm)].map(m => m[1]), [
-    'alter table public.invoice_app_receipts enable row level security;', 'insert into public.invoice_settings'], 'only the new table and the switch');
+    'alter table public.invoice_app_receipts enable row level security;', 'alter table public.invoice_qb_alerts drop constraint if exists invoice_qb_alerts_kind_check;',
+    'alter table public.invoice_qb_alerts add constraint invoice_qb_alerts_kind_check', 'insert into public.invoice_settings'], 'only the new table, the two notice kinds and the switch');
+  // The notice kinds: the ones before, and the two new ones (the same list in db/invoice-intake.sql).
+  const kinds = "('first_sent','unknown','error_final','content_changed','backlog','auth','intake_error','rename_error','app_receipt_correction','app_receipt_not_sent')";
+  assert.ok(ar.includes('check (kind in ' + kinds + ')') && read('db/invoice-intake.sql').includes('check (kind in ' + kinds + ')'));
   assert.ok(/'app_receipt_qb', jsonb_build_object\('enabled', false, 'since', null, 'until', '2027-01-01T10:00:00Z'\)\)\non conflict \(key\) do nothing;/.test(arRest), 'off, and an existing one is kept');
   // the revert puts back the 段階 3 version of the function, and nothing else
   const rv = read('db/invoice-purchase-posted-revert.sql'), mf3 = read('supabase/migrations/20261021090000_invoice_multi_file.sql');

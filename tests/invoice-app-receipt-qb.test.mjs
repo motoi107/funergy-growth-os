@@ -65,6 +65,8 @@ async function setup({ enabled = true, route = 'invoice-intake' } = {}) {
     create table public.vendors(id text primary key, name text, data jsonb); grant select on public.vendors to service_role;
     create table public.ingredients(code text primary key, name text, unit text, vendor text, qty numeric, data jsonb); grant select on public.ingredients to service_role;
     create table public.employees(id bigint primary key, name text, store text, status text, role text); grant select on public.employees to service_role;
+    create table public.stores(id text primary key, name text); grant select on public.stores to service_role;
+    insert into public.stores values ('F06', 'LaLa'), ('F04-K', 'Kaimuki');
     create schema storage; create table storage.objects(bucket_id text, name text, created_at timestamptz, metadata jsonb, primary key (bucket_id, name));
     grant usage on schema storage to service_role; grant select on storage.objects to service_role;`);
   await pg.query('insert into manager_auth(user_id, role) values($1, $2)', [OFFICE, 'office']);
@@ -281,7 +283,7 @@ test('Codex P1: only the app\'s own upload of that receipt in that store goes �
   assert.equal(E.sent.length, 0, 'nothing is sent');
   assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.state, r.why]), [
     ['DRV-0000000101', 'skipped', 'original_mismatch'], ['DRV-0000000102', 'skipped', 'no_upload_record'], ['DRV-0000000103', 'skipped', 'no_upload_record'],
-    ['DRV-0000000104', 'skipped', 'other_store_upload'], ['DRV-0000000105', 'skipped', 'upload_before_window'], ['DRV-0000000106', 'skipped', 'shared_original']]);
+    ['DRV-0000000104', 'retry', 'other_store_upload'], ['DRV-0000000105', 'skipped', 'upload_before_window'], ['DRV-0000000106', 'skipped', 'shared_original']]);
   assert.equal(E.drive.downloads, 1, 'only the one the database could tie was read from Drive');
   assert.equal((await E.q(`select count(*)::int n from invoice_qb_outbox`))[0].n, 0);
   // Asked directly with bytes, the database still refuses what it cannot tie (the worker is not trusted for it).
@@ -358,7 +360,7 @@ test('Codex P1: queued but not sent yet when the picture is sent again (or the r
   assert.deepEqual(await row('DRV-0000000304'), [{ state: 'cancelled', last_error: 'app_superseded' }]);
 });
 
-test('Codex P1: a receipt whose earlier picture already went is held for a person (not sent twice); the same picture sent again in place of one set aside goes once', async () => {
+test('Codex P1 / Moto 2026-12-10「自動で送り直す」: a picture sent again after one went goes as a correction (訂正_); the same picture never twice; the same picture in place of one set aside goes once', async () => {
   const E = await setup();
   const a = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000401', 'FIRST');
   await E.app('F06', [a]);
@@ -367,16 +369,38 @@ test('Codex P1: a receipt whose earlier picture already went is held for a perso
   const b = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000402', 'CORRECTED');
   await E.app('F06', [b], { updated: '2026-12-10T07:59:10Z' });
   await E.worker(); await E.worker();
-  assert.deepEqual(sentIds(E), ['DRV-0000000401'], 'the correction is not sent by itself');
-  assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.state, r.why]), [['DRV-0000000401', 'queued', null], ['DRV-0000000402', 'skipped', 'resubmitted_after_sent']]);
-  // The same bytes sent again (a new upload and Drive copy) after the first was set aside before it went: it goes, once.
+  assert.deepEqual(sentIds(E), ['DRV-0000000401', 'DRV-0000000402'], 'the correction goes by itself, once');
+  assert.match(E.sent[1].subject, /^訂正_Crew_DRV-0000000402\.jpg FPQB-ID-DRV-0000000402 /, 'its name says it is a correction');
+  const corr = await E.q(`select kind, data from invoice_qb_alerts where kind = 'app_receipt_correction'`);
+  assert.equal(corr.length, 1, 'accounting is told once');
+  const [al] = corr;
+  assert.equal(al.data.name, '訂正_Crew_DRV-0000000402.jpg', 'accounting is told: the new picture');
+  assert.deepEqual(al.data.previous.map(x => [x.name, x.state]), [['Crew_DRV-0000000401.jpg', 'sent']], 'and the earlier one already in QuickBooks');
+  assert.deepEqual([al.data.store, al.data.entry, al.data.vendor, al.data.emp], ['F06', a.id, 'Synthetic Mart', 'Test Crew A']);
+  // The list accounting reads (deploy/…/5_要確認の一覧_読むだけ.sql) shows it with the earlier picture.
+  const list = (await E.pg.query(fs.readFileSync(new URL('../deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql', import.meta.url), 'utf8'))).rows;
+  assert.deepEqual(list.map(x => [x['区分'], x['番号'], x['写真（Drive）'], x['業者']]), [['① 訂正を送った', a.id, '訂正_Crew_DRV-0000000402.jpg', 'Synthetic Mart']]);
+  assert.match(list[0]['前に送った写真'], /^Crew_DRV-0000000401\.jpg（sent /);
+  assert.equal(E.sent[1].attachment.name, '訂正_Crew_DRV-0000000402.jpg');
+  assert.equal(Buffer.from(E.sent[1].attachment.bytes).toString('latin1'), jpg('CORRECTED').toString('latin1'));
+  assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.state, r.why]), [['DRV-0000000401', 'queued', null], ['DRV-0000000402', 'queued', 'correction']],
+    'the first stays as sent (not superseded)');
+  assert.deepEqual((await E.q(`select o.state from invoice_qb_outbox o order by o.created_at`)).map(r => r.state), ['sent', 'sent']);
+  // The same picture as the one that went, registered again in its place: never sent twice.
+  const b2 = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000405', 'CORRECTED');
+  await E.app('F06', [b2], { updated: '2026-12-10T07:59:15Z' });
+  await E.worker();
+  assert.equal(E.sent.length, 2);
+  assert.deepEqual((await E.q(`select state, why from invoice_app_receipts where drive_file_id = 'DRV-0000000405'`)), [{ state: 'skipped', why: 'same_content' }]);
+  // The same bytes sent again (a new upload and Drive copy) after the first was set aside before it went: it goes, once, not as a correction.
   const c = await E.receipt('F06', '2026-12-10T07:40:00Z', 'DRV-0000000403', 'SAMEPIC');
-  await E.app('F06', [b, c], { updated: '2026-12-10T07:59:20Z' });
+  await E.app('F06', [b2, c], { updated: '2026-12-10T07:59:20Z' });
   E.mailer.fail = true; await E.worker(); E.mailer.fail = false;
   const c2 = await E.receipt('F06', '2026-12-10T07:40:00Z', 'DRV-0000000404', 'SAMEPIC');
-  await E.app('F06', [b, c2], { updated: '2026-12-10T07:59:30Z' });
+  await E.app('F06', [b2, c2], { updated: '2026-12-10T07:59:30Z' });
   await E.worker();
-  assert.deepEqual(sentIds(E), ['DRV-0000000401', 'DRV-0000000404']);
+  assert.deepEqual(sentIds(E), ['DRV-0000000401', 'DRV-0000000402', 'DRV-0000000404']);
+  assert.match(E.sent[2].subject, /^Crew_DRV-0000000404\.jpg /, 'nothing of it went before: not a correction');
   assert.equal((await E.q(`select count(*)::int n from invoice_qb_outbox where sha256 = $1`, [sha(jpg('SAMEPIC'))]))[0].n, 1, 'one row for that picture, taken back');
 });
 
@@ -403,6 +427,75 @@ test('Codex P2: two stores registering in the same millisecond — both go (a re
   await E.worker(); await E.worker();
   assert.deepEqual(sentIds(E).sort(), ['DRV-0000000601', 'DRV-0000000602']);
   assert.deepEqual((await E.ledger()).map(r => [r.store_id, r.entry_id, r.state]), [['F04-K', at(iso), 'queued'], ['F06', at(iso), 'queued']]);
+});
+
+test('Codex 18:18Z P2: Drive failing for 35 tries and more does not stop the next receipt; each one goes once when Drive is back', async () => {
+  const E = await setup();
+  const r = [];
+  for (let i = 0; i < 3; i++) r.push(await E.receipt('F06', '2026-12-10T07:1' + i + ':00Z', 'DRV-000000070' + i, 'L' + i));
+  for (let i = 0; i < 3; i++) E.drive.failing.add('DRV-000000070' + i);
+  await E.app('F06', r);
+  await E.worker();
+  // a long outage: 40 tries already, due again
+  await E.asOwner(() => E.pg.query(`update invoice_app_receipts set tries = 40, next_at = now() - interval '1 second'`));
+  r.push(await E.receipt('F06', '2026-12-10T07:20:00Z', 'DRV-0000000703', 'L3'));
+  await E.app('F06', r, { updated: '2026-12-10T07:59:10Z' });
+  for (let i = 0; i < 3; i++) { const w = await E.worker(); assert.equal(w.status, 200); assert.ok(!w.body.stats.app_receipt_errors, JSON.stringify(w.body.stats)); await due(E); }
+  assert.deepEqual(sentIds(E), ['DRV-0000000703'], 'the new one goes while the old ones keep failing');
+  const t = await E.q(`select tries, next_at - now() < interval '61 minutes' capped from invoice_app_receipts where state = 'retry' order by drive_file_id`);
+  assert.ok(t.every(x => x.tries > 40 && x.capped), JSON.stringify(t));
+  E.drive.failing.clear();
+  await due(E);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000703', 'DRV-0000000700', 'DRV-0000000701', 'DRV-0000000702'], 'each one once');
+  // a person was told once about the ones that waited long (six tries and more)
+  assert.equal((await E.q(`select count(*)::int n from invoice_qb_alerts where kind = 'app_receipt_not_sent'`))[0].n, 0, 'the tries jumped past six in this test');
+});
+
+test('Codex 18:18Z P2: the store folder is the app\'s (the store master\'s name, like the app writes it) besides the label; a folder that is neither is held and goes once put right', async () => {
+  const E = await setup();
+  // A store whose name has spaces: the app writes Waikiki_Garlic_Shack, the intake's label cannot hold "_".
+  await E.asOwner(async () => {
+    await E.pg.query(`insert into invoice_stores(store_id,label,root_folder_id,upload_folder_id,active,auto_post,aliases) values ('F03-G','Garlic-Shack','R3','U3',true,true,'{}')`);
+    await E.pg.query(`insert into stores values ('F03-G', 'Waikiki Garlic Shack')`);
+  });
+  LABEL['F03-G'] = 'Waikiki_Garlic_Shack';
+  await E.app('F03-G', [await E.receipt('F03-G', '2026-12-10T07:30:00Z', 'DRV-0000000801', 'GS')]);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000801']);
+  // A store renamed in the app after the label was set (Kaimuki → Totoya Kaimuki): held, told once, and goes when the store master says so.
+  LABEL['F04-K'] = 'Totoya_Kaimuki';
+  const k = await E.receipt('F04-K', '2026-12-10T07:31:00Z', 'DRV-0000000802', 'TK');
+  await E.app('F04-K', [k]);
+  await E.worker(); await due(E); await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000801']);
+  assert.deepEqual((await E.q(`select state, why, tries from invoice_app_receipts where drive_file_id = 'DRV-0000000802'`)), [{ state: 'retry', why: 'other_store_upload', tries: 2 }]);
+  assert.equal(E.drive.downloads, 2, 'a held one is not read from Drive');
+  const al = await E.q(`select data from invoice_qb_alerts where kind = 'app_receipt_not_sent'`);
+  assert.deepEqual(al.map(x => [x.data.why, x.data.held, x.data.entry]), [['other_store_upload', true, k.id]], 'told once');
+  await E.asOwner(() => E.pg.query(`update stores set name = 'Totoya Kaimuki' where id = 'F04-K'`));
+  await due(E);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000801', 'DRV-0000000802']);
+  LABEL['F04-K'] = 'Kaimuki';
+  delete LABEL['F03-G'];
+});
+
+test('accounting is told about a receipt that does not go by itself (once), not about what is by design', async () => {
+  const E = await setup();
+  const bad = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000901', 'UP');
+  E.drive.file('DRV-0000000901', 'x.pdf', Buffer.from('%PDF other'), { mime: 'application/pdf' });   // not the upload
+  const office = await E.receipt('OFFICE', '2026-12-10T07:31:00Z', 'DRV-0000000902', 'OF');         // a store the intake does not have: by design
+  const slow = await E.receipt('F06', '2026-12-10T07:32:00Z', 'DRV-0000000903', 'SL');
+  E.drive.failing.add('DRV-0000000903');
+  await E.app('F06', [bad, slow]);
+  await E.app('OFFICE', [office]);
+  for (let i = 0; i < 7; i++) { await E.worker(); await due(E); }
+  const al = await E.q(`select kind, data from invoice_qb_alerts order by created_at`);
+  assert.deepEqual(al.map(x => [x.kind, x.data.why, !!x.data.late, x.data.entry]),
+    [['app_receipt_not_sent', 'original_mismatch', false, bad.id], ['app_receipt_not_sent', 'drive_unavailable', true, slow.id]]);
+  assert.equal(al[0].data.vendor, 'Synthetic Mart');
+  assert.equal(E.sent.length, 0);
 });
 
 test('a receipt already in the sent mail (sent before by hand or another sender with the same marks) is recorded, not sent again', async () => {

@@ -3649,7 +3649,7 @@ create table if not exists public.invoice_gmail_oauth(
 create table if not exists public.invoice_qb_alerts(
  id uuid primary key default gen_random_uuid(),
  key text not null unique,
- kind text not null check (kind in ('first_sent','unknown','error_final','content_changed','backlog','auth','intake_error','rename_error')),
+ kind text not null check (kind in ('first_sent','unknown','error_final','content_changed','backlog','auth','intake_error','rename_error','app_receipt_correction','app_receipt_not_sent')),
  data jsonb not null default '{}',
  app boolean not null default true,
  email_state text not null default 'pending' check (email_state in ('pending','sending','sent','failed','skipped','off')),
@@ -5011,7 +5011,8 @@ end $$;
 -- receipt (storage.objects, bucket invoices, at the entry's imagePath, in that store's folder, from the window on), referenced by no other
 -- record, whose bytes are the Drive original's bytes (the worker reads both). Anything it cannot tie is recorded and not sent.
 -- One row per original (store, receipt number, Drive file): a picture sent again in place of one that never went is a new original and
--- goes; a receipt whose earlier original already went is held for a person (resubmitted_after_sent, not sent twice by itself).
+-- goes; a receipt whose earlier original already went sends its new picture as a correction (Moto 2026-12-10 08:12「自動で送り直す」:
+-- its name starts 訂正_, the ledger row says why 'correction'; the same picture is never sent twice: same_content).
 -- A Drive or Storage that does not answer is tried again later for that original only (retry, next_at), so the next ones still go.
 create table public.invoice_app_receipts(
  store_id text not null,
@@ -5069,11 +5070,12 @@ language sql stable security invoker set search_path=public,pg_temp as $$
    and coalesce(x->>'id', '') ~ '^inv[0-9]{13}' and coalesce(x->>'driveFileId', '') ~ '^[A-Za-z0-9_-]{10,200}$'
   order by substring(a.key from 14), x->>'id', x->>'driveFileId')
  select coalesce(jsonb_agg(to_jsonb(z) order by z.registered_at, z.store_id, z.entry_id), '[]'::jsonb) from (
-  select e.* from e, w
+  select e.* from e cross join w
+   left join public.invoice_app_receipts r on r.store_id = e.store_id and r.entry_id = e.entry_id and r.drive_file_id = e.drive_file_id
   where e.registered_at >= w.since and (w.until is null or e.registered_at < w.until)
-   and not exists(select 1 from public.invoice_app_receipts r where r.store_id = e.store_id and r.entry_id = e.entry_id and r.drive_file_id = e.drive_file_id
-     and (r.state <> 'retry' or r.next_at > now()))
-  order by e.registered_at, e.store_id, e.entry_id limit least(greatest(coalesce((p->>'limit')::int, 3), 1), 20)) z;
+   and (r.store_id is null or (r.state = 'retry' and r.next_at <= now()))
+  -- new ones first, then the ones due to be tried again (the longest waiting first): ones that keep failing never hold new ones back
+  order by (r.store_id is not null), coalesce(r.next_at, e.registered_at), e.store_id, e.entry_id limit least(greatest(coalesce((p->>'limit')::int, 3), 1), 20)) z;
 $$;
 
 -- One original of one receipt (store, number, Drive file), from the worker:
@@ -5086,13 +5088,14 @@ $$;
 --  * sha256 (the bytes the worker read, the same in Drive and in the upload): queued once per content and address.
 -- Every time, under one lock: the switch and the window, the receipt as the app keeps it now (gone or moved to another original:
 -- nothing recorded, {state:'changed'}), the store, the upload record, no other record using the same upload or Drive file, the Drive
--- file not known already, and the receipt's earlier originals (one sent or maybe sent: this one is held; one being sent: wait).
+-- file not known already, and the receipt's earlier originals (one being sent: wait; one sent or maybe sent: this one is a correction).
 create function public.invoice_app_receipt_put(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
 declare s jsonb := public.invoice_setting('app_receipt_qb'); q jsonb := public.invoice_setting('qb'); r public.invoice_app_receipts;
  f public.invoice_files; o public.invoice_qb_outbox; x jsonb; v_entry text := p->>'entry_id'; v_drive text := p->>'drive_file_id'; v_store text := p->>'store_id';
  v_path text := nullif(p->>'image_path', ''); v_sha text := nullif(p->>'sha256', ''); v_skip text := nullif(p->>'skip', ''); v_retry text := nullif(p->>'retry', '');
- v_reg timestamptz; v_why text; v_label text; v_obj_at timestamptz; v_found boolean := false; v_refs bigint; v_prev text; k text;
+ v_reg timestamptz; v_why text; v_label text; v_sname text; v_sfolder text; v_obj_at timestamptz; v_found boolean := false; v_refs bigint; v_prev text;
+ v_fix boolean := false; k text; v_note jsonb;
 begin
  if coalesce(v_entry, '') !~ '^inv[0-9]{13}' or coalesce(v_drive, '') !~ '^[A-Za-z0-9_-]{10,200}$' or coalesce(v_store, '') = '' then raise exception 'bad_value'; end if;
  if v_skip is not null and v_skip not in ('drive_missing','drive_trashed','unsupported_type','too_large','size_unknown','upload_missing','original_mismatch') then raise exception 'bad_value'; end if;
@@ -5115,8 +5118,18 @@ begin
   where store_id = v_store and entry_id = v_entry and drive_file_id = v_drive and state = 'retry';
   return jsonb_build_object('state', 'changed');
  end if;
+ select label into v_label from public.invoice_stores where store_id = v_store;
+ -- The store's folder as the app names it (uploadInvoiceImage: saniStore(the store's name in the store master public.stores)), besides
+ -- the intake's label (Codex 2026-12-10T18:18Z P2: a name with a space is "Waikiki_Garlic_Shack" in Storage; a label cannot hold "_").
+ if to_regclass('public.stores') is not null then
+  select st.name into v_sname from public.stores st where st.id = v_store;
+  v_sfolder := coalesce(nullif(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(coalesce(v_sname, ''), '[/\\]', ' ', 'g'),
+   '^\s+|\s+$', '', 'g'), '\s+', '_', 'g'), '[^A-Za-z0-9_-]', '', 'g'), '_+', '_', 'g'), ''), case when v_sname is not null then 'store' end);
+ end if;
+ -- What a person sees about this receipt in a notice (the app's own record: names, amounts and times only).
+ v_note := jsonb_build_object('store', v_store, 'store_label', coalesce(v_label, v_store), 'entry', v_entry, 'registered_at', v_reg,
+  'vendor', left(x->>'vendor', 60), 'total', left(x->>'total', 20), 'emp', left(x->>'empName', 40), 'name', nullif(left(coalesce(p->>'name', ''), 120), ''));
  if v_path is not null then
-  select label into v_label from public.invoice_stores where store_id = v_store;
   if to_regclass('storage.objects') is not null then
    select true, o2.created_at into v_found, v_obj_at from storage.objects o2 where o2.bucket_id = 'invoices' and o2.name = v_path;
   end if;
@@ -5133,17 +5146,29 @@ begin
   when x->>'docType' is distinct from 'Receipt' then 'not_receipt'
   when not exists(select 1 from public.invoice_stores where store_id = v_store) then 'store_unknown'
   when v_path is null or not coalesce(v_found, false) then 'no_upload_record'
-  when split_part(v_path, '/', 1) is distinct from v_label then 'other_store_upload'
+  when split_part(v_path, '/', 1) is distinct from v_label and split_part(v_path, '/', 1) is distinct from v_sfolder then 'other_store_upload'
   when v_obj_at < (s->>'since')::timestamptz - interval '1 day' then 'upload_before_window'
   when v_refs > 1 then 'shared_original'
   when exists(select 1 from public.invoice_files where drive_file_id = v_drive) then 'known_file'
  end;
  if v_why is null then
-  -- An earlier original of the same receipt: sent (or maybe sent) → this one is held for a person; being sent now → wait.
+  -- An earlier original of the same receipt: being sent now → wait; sent (or maybe sent) → this one goes as a correction (Moto 2026-12-10).
   select string_agg(distinct ob.state, ',') into v_prev from public.invoice_app_receipts e join public.invoice_qb_outbox ob on ob.id = e.outbox_id
   where e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive and e.state = 'queued' and ob.state in ('sent', 'unknown', 'sending');
   if v_prev like '%sending%' then return jsonb_build_object('state', 'wait', 'why', 'earlier_original_sending'); end if;
-  if v_prev is not null then v_why := 'resubmitted_after_sent'; end if;
+  v_fix := v_prev is not null;
+ end if;
+ -- An upload in a folder that is not this store's name: held, not recorded for good (looked at again every hour, so a store master or
+ -- label put right lets it go; Codex 2026-12-10T18:18Z P2). A person is told once.
+ if v_why = 'other_store_upload' then
+  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, tries, next_at)
+  values (v_store, v_entry, v_drive, v_path, v_reg, 'retry', v_why, 1, now() + interval '60 minutes')
+  on conflict (store_id, entry_id, drive_file_id) do update set why = excluded.why, tries = invoice_app_receipts.tries + 1,
+   next_at = now() + interval '60 minutes', image_path = excluded.image_path, updated_at = now()
+  returning * into r;
+  perform public.invoice_qb_alert_put(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
+   'data', v_note || jsonb_build_object('why', v_why, 'held', true)));
+  return jsonb_build_object('state', 'retry', 'why', v_why, 'tries', r.tries, 'next_at', r.next_at);
  end if;
  v_why := coalesce(v_why, v_skip);
  if v_why is not null then
@@ -5151,14 +5176,25 @@ begin
   values (v_store, v_entry, v_drive, v_path, v_reg, 'skipped', v_why)
   on conflict (store_id, entry_id, drive_file_id) do update set state = 'skipped', why = excluded.why, image_path = excluded.image_path, next_at = null, updated_at = now();
   perform public.invoice_event(null, null, 'worker', 'app_receipt_skipped', jsonb_build_object('entry', v_entry, 'store', v_store, 'why', v_why));
+  -- A receipt that will not go by itself and that a person can do something about: told once (accounting sends it by hand if needed).
+  if v_why not in ('outside_window', 'store_unknown', 'known_file', 'same_content', 'not_receipt') then
+   perform public.invoice_qb_alert_put(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
+    'data', v_note || jsonb_build_object('why', v_why)));
+  end if;
   return jsonb_build_object('state', 'skipped', 'why', v_why);
  end if;
  if v_retry is not null then
   insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, tries, next_at)
   values (v_store, v_entry, v_drive, v_path, v_reg, 'retry', v_retry, 1, now() + interval '5 minutes')
+  -- 10, 20, 40, then 60 minutes: the power is capped before it is taken (Codex 2026-12-10T18:18Z P2: 5 min × 2^35 is out of range)
   on conflict (store_id, entry_id, drive_file_id) do update set why = excluded.why, tries = invoice_app_receipts.tries + 1,
-   next_at = now() + least(interval '60 minutes', interval '5 minutes' * power(2, invoice_app_receipts.tries)), updated_at = now()
+   next_at = now() + interval '1 minute' * least(60, 5 * power(2, least(invoice_app_receipts.tries, 4))), updated_at = now()
   returning * into r;
+  -- Still not read after six tries (about two and a half hours): a person is told once.
+  if r.tries = 6 then
+   perform public.invoice_qb_alert_put(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive || ':late',
+    'data', v_note || jsonb_build_object('why', v_retry, 'late', true)));
+  end if;
   return jsonb_build_object('state', 'retry', 'why', v_retry, 'tries', r.tries, 'next_at', r.next_at);
  end if;
  if v_sha is null then return jsonb_build_object('state', 'read'); end if;
@@ -5166,8 +5202,9 @@ begin
  update public.invoice_qb_outbox ob set state = 'cancelled', last_error = 'app_superseded', next_at = null, reserved_by = null, reserved_at = null, updated_at = now()
  from public.invoice_app_receipts e
  where e.outbox_id = ob.id and e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive and ob.state in ('pending', 'error');
- update public.invoice_app_receipts set state = 'superseded', why = 'new_original', next_at = null, updated_at = now()
- where store_id = v_store and entry_id = v_entry and drive_file_id <> v_drive and state in ('retry', 'queued');
+ update public.invoice_app_receipts e set state = 'superseded', why = 'new_original', next_at = null, updated_at = now()
+ where e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive
+  and (e.state = 'retry' or (e.state = 'queued' and exists(select 1 from public.invoice_qb_outbox ob where ob.id = e.outbox_id and ob.state = 'cancelled')));
  k := 'qb-' || v_sha || '-' || md5(q->>'to');
  select * into o from public.invoice_qb_outbox where attempt_key = k for update;
  -- The same picture already queued for another receipt (or sent): recorded, not sent again. The same picture of THIS receipt that was set
@@ -5181,7 +5218,7 @@ begin
  end if;
  insert into public.invoice_files(drive_file_id, store_id, source, original_name, current_name, mime_type, size_bytes, drive_created_at,
   drive_modified_at, drive_md5, parent_ids, submitter, current_sha256, intake_status)
- values (v_drive, v_store, 'app', coalesce(nullif(p->>'name', ''), v_drive), coalesce(nullif(p->>'name', ''), v_drive), nullif(p->>'mime_type', ''),
+ values (v_drive, v_store, 'app', coalesce(nullif(p->>'name', ''), v_drive), case when v_fix then '訂正_' else '' end || coalesce(nullif(p->>'name', ''), v_drive), nullif(p->>'mime_type', ''),
   (nullif(p->>'size', ''))::bigint, (nullif(p->>'created_time', ''))::timestamptz, (nullif(p->>'modified_time', ''))::timestamptz, nullif(p->>'md5', ''),
   coalesce(array(select jsonb_array_elements_text(case when jsonb_typeof(p->'parents') = 'array' then p->'parents' else '[]'::jsonb end)), '{}'),
   nullif(left(coalesce(p->>'emp_name', ''), 80), ''), v_sha, 'archived')
@@ -5193,11 +5230,18 @@ begin
  else
   insert into public.invoice_qb_outbox(file_id, sha256, to_address, route, attempt_key) values (f.id, v_sha, q->>'to', 'invoice-intake', k) returning * into o;
  end if;
- insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, file_id, outbox_id)
- values (v_store, v_entry, v_drive, v_path, v_reg, 'queued', f.id, o.id)
- on conflict (store_id, entry_id, drive_file_id) do update set state = 'queued', why = null, file_id = excluded.file_id, outbox_id = excluded.outbox_id,
+ insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, file_id, outbox_id)
+ values (v_store, v_entry, v_drive, v_path, v_reg, 'queued', case when v_fix then 'correction' end, f.id, o.id)
+ on conflict (store_id, entry_id, drive_file_id) do update set state = 'queued', why = excluded.why, file_id = excluded.file_id, outbox_id = excluded.outbox_id,
   image_path = excluded.image_path, next_at = null, updated_at = now();
- perform public.invoice_event(null, f.id, 'worker', 'qb_queued', jsonb_build_object('to', q->>'to', 'app_receipt', v_entry, 'store', v_store));
+ perform public.invoice_event(null, f.id, 'worker', 'qb_queued', jsonb_build_object('to', q->>'to', 'app_receipt', v_entry, 'store', v_store, 'correction', v_fix));
+ -- A correction (Moto 2026-12-10「自動で送り直す」): accounting is told which receipt, the new picture and the earlier one(s) already in QuickBooks.
+ if v_fix then
+  perform public.invoice_qb_alert_put(jsonb_build_object('kind', 'app_receipt_correction', 'key', 'app_receipt_correction:' || o.id,
+   'data', v_note || jsonb_build_object('name', f.current_name, 'previous', (select coalesce(jsonb_agg(jsonb_build_object('name', pf.current_name, 'state', ob.state, 'sent_at', ob.sent_at)
+     order by ob.created_at), '[]'::jsonb) from public.invoice_app_receipts e join public.invoice_qb_outbox ob on ob.id = e.outbox_id join public.invoice_files pf on pf.id = e.file_id
+     where e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive and ob.state in ('sent', 'unknown')))));
+ end if;
  return jsonb_build_object('state', 'queued', 'file_id', f.id, 'outbox_id', o.id);
 end $$;
 

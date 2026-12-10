@@ -17,14 +17,15 @@ const prior = files.slice(0, files.indexOf(MIG));
 const base = `create role anon; create role authenticated; create role service_role bypassrls;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
   alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-  create table public.manager_auth(user_id uuid primary key, role text, emp_id text); create table public.app_state(key text primary key, value json, updated_at timestamptz);`;
+  create table public.manager_auth(user_id uuid primary key, role text, emp_id text); create table public.app_state(key text primary key, value json, updated_at timestamptz);
+  create table public.stores(id text primary key, name text);`;
 const fns = async pg => (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) args, p.prosrc, p.proacl::text acl
   from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_%' order by 1, 2`)).rows;
 
 test('deploy/invoice-app-receipt-qb-v1266: the copy, the bundle of today\'s sources, the steps in order',
   { skip: process.env.INVOICE_MUTATION_RUN ? 'a mutation run checks behaviour only' : false }, () => {
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(),
-    ['1_追加のSQL_アプリのレシート.sql', '2_確認のSQL_読むだけ.sql', '3_関数_invoice-intake_index.ts', '4_ONにする_いまから.sql', '9_OFFにする.sql', 'source.json', '手順.md'].sort());
+    ['1_追加のSQL_アプリのレシート.sql', '2_確認のSQL_読むだけ.sql', '3_関数_invoice-intake_index.ts', '4_ONにする_いまから.sql', '5_要確認の一覧_読むだけ.sql', '9_OFFにする.sql', 'source.json', '手順.md'].sort());
   assert.ok(rd(D + '1_追加のSQL_アプリのレシート.sql').equals(rd('supabase/migrations/' + MIG)));
   assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG], 'the last invoice migration');
   const src = JSON.parse(rd(D + 'source.json'));
@@ -51,6 +52,8 @@ test('the SQL: stops without 段階 2 or on an unknown send check; twice the sam
   const CHECK = rd(D + '2_確認のSQL_読むだけ.sql').toString(), ON = rd(D + '4_ONにする_いまから.sql').toString(), OFF = rd(D + '9_OFFにする.sql').toString();
   const BACK = rd('db/invoice-app-receipt-qb-rollback.sql').toString(), M = rd('supabase/migrations/' + MIG).toString();
   assert.ok(!/^\s*(insert|update|delete|create|drop|alter|grant|revoke|do)\s/im.test(CHECK.replace(/--.*$/gm, '')), 'the check SQL only reads');
+  const LIST = rd(D + '5_要確認の一覧_読むだけ.sql').toString();
+  assert.ok(!/^\s*(insert|update|delete|create|drop|alter|grant|revoke|do)\s/im.test(LIST.replace(/--.*$/gm, '')), 'the list only reads');
   const pg = new PGlite(), early = new PGlite(), odd = new PGlite();
   try {
     await early.exec(base);
@@ -71,6 +74,7 @@ test('the SQL: stops without 段階 2 or on an unknown send check; twice the sam
     const before = await fns(pg);
     const check = async () => Object.fromEntries((await pg.query(CHECK)).rows.map(r => [r.check_name.split(' ')[0], r.result]));
     await pg.exec(M); await pg.exec(M);
+    assert.deepEqual((await pg.query(LIST)).rows, [], 'the list runs and is empty');
     let c = await check();
     assert.deepEqual([c['1'], c['2'], c['3'], c['4'], c['6'], c['7'], c['8'], c['9']], ['true', 'true', 'false', 'まだ', 'false', '0', '0', '0']);
     assert.match(c['5'], /^2027-01-01 00:00$/);
