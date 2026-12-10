@@ -130,9 +130,9 @@ test('6. 保存中のルール変更：答えは 409、照会は refused・reaso
   assert.equal(s.drive.uploads, 1, '同じ原本');
 });
 
-// docs/FTM_EXPENSE_API_JA.md（12/9 に決めた）：refused のあと「FTM で直すなら次の版で」。今の受信側は、受け取った版が無いので
-// 版 2 を version_gap、同じ版 1 の直した本文を version_conflict で断る（2026-12-09 の確認で見つけた。直すのは Funergy＋ 側）。
-test('7. refused のあと、FTM で内容を直して承認し直した次の版（版 2）を受け取る（約束の形）', { todo: '受信側が version_gap で断る（直す前）' }, async () => {
+// docs/FTM_EXPENSE_API_JA.md（12/9 に決めた）：refused のあと「FTM で直すなら次の版で」。2026-12-09 の確認で、受信側が版 2 を
+// version_gap で断ることが分かり、直した（断った版の次の版を受け取る。断った版を直した本文で送り直すのは version_conflict のまま）。
+test('7. refused のあと、FTM で内容を直して承認し直した次の版（版 2）を受け取る（約束の形）', async () => {
   const s = await world();
   const a = reimb(s, { category_id: 'repair' });
   let open; s.drive.gate = new Promise(res => { open = res; });
@@ -142,7 +142,81 @@ test('7. refused のあと、FTM で内容を直して承認し直した次の�
   open(); s.drive.gate = null;
   assert.equal((await first).body.error, 'category_not_usable');
   const v2 = { ...a, version: 2, category_id: 'supply', approved_at: new Date().toISOString(), files: [file(jpg('fixed-photo'))] };
+  // 断った版 1 を直した本文で送るのは version_conflict（版を上げる）。版 3 は version_gap
+  const c1 = keep('refused_then_corrected_version1', await s.ftm({ ...a, category_id: 'supply', approved_at: new Date().toISOString() }));
+  assert.deepEqual([c1.status, c1.body.error], [409, 'version_conflict']);
+  assert.equal((await s.ftm({ ...v2, version: 3 })).body.error, 'version_gap');
   const r = keep('refused_then_version2', await s.ftm(v2));
-  keep('refused_then_corrected_version1', await s.ftm({ ...a, category_id: 'supply', approved_at: new Date().toISOString() }));
   assert.deepEqual([r.status, r.body.state, r.body.version], [200, 'accounting', 2], JSON.stringify(r.body));
+  const row = await s.row(a.request_id);
+  assert.deepEqual([row.version, row.payload.purpose !== undefined], [1, true], 'Funergy＋ の申請は 1 つ（その申請の初めの版）');
+  // 版 2 の送り直しは同じ答え・版 1（断った版）の同じ本文はもう古い
+  assert.equal((await s.ftm(v2)).body.replay, true);
+  assert.equal((await s.ftm(a)).body.error, 'stale_version');
+  const st = (await s.ftm({ op: 'status', request_ids: [a.request_id] })).body.expenses[0];
+  assert.deepEqual([st.state, st.version], ['accounting', 2]);
+});
+
+test('8. 差戻しのあとの版が保存中に断られた：申請は差し戻されたまま、照会に refused_version・reason・retry:false。直した次の版を受け取る', async () => {
+  const s = await world();
+  const v1 = reimb(s, { category_id: 'food' });
+  assert.equal((await s.ftm(v1)).status, 200);
+  const r = await s.row(v1.request_id);
+  assert.equal((await s.act('E3', await s.fresh(r), 'return', { note: '費目の誤り' })).status, 200);
+  const v2 = { ...v1, version: 2, category_id: 'repair', approved_at: new Date().toISOString(), files: [file(jpg('v2-photo'))] };
+  let open; s.drive.gate = new Promise(res => { open = res; });
+  const first = s.ftm(v2);
+  await new Promise(res => setTimeout(res, 50));
+  await asAdmin(s, `update invoice_expense_categories set active = false where id = 'repair'`);
+  open(); s.drive.gate = null;
+  assert.equal((await first).body.error, 'category_not_usable');
+  const st = keep('returned_then_refused_status', await s.ftm({ op: 'status', request_ids: [v1.request_id] }));
+  const e = st.body.expenses[0];
+  assert.deepEqual([e.state, e.version, e.refused_version, e.reason, e.retry, e.saving_version], ['returned', 1, 2, 'category_not_usable', false, undefined], JSON.stringify(e));
+  const v3 = { ...v2, version: 3, category_id: 'supply', approved_at: new Date().toISOString() };
+  const a3 = await s.ftm(v3);
+  assert.deepEqual([a3.status, a3.body.state, a3.body.version], [200, 'accounting', 3], JSON.stringify(a3.body));
+  assert.equal((await s.row(v1.request_id)).id, r.id, '同じ Funergy＋ の申請');
+});
+
+test('9. 立替の原本は上げる前に Drive の ID を決める：答えが届かなかった・リースが切れて重なった・フォルダを動かした、どれも原本は 1 つ', async (t) => {
+  await t.test('上げたが答えが届かない → 次の試しは ID で見つけて使う（2 つ目を上げない）', async () => {
+    const s = await world();
+    const a = reimb(s);
+    s.drive.loseAnswer = 1;
+    const x = await s.ftm(a);
+    assert.equal(x.status, 200, JSON.stringify(x.body));
+    assert.deepEqual([s.drive.files().length, s.drive.uploads], [1, 1]);
+    assert.equal((await s.row(a.request_id)).payload.receipt.drive_file_id, s.drive.files()[0].id);
+  });
+  await t.test('Drive に置いたあと記録の前に止まり、人がフォルダを動かした → 送り直しは ID で見つける', async () => {
+    const s = await world();
+    const a = reimb(s);
+    s.failOnce('wr_ftm_done');
+    const x = await s.ftm(a);
+    assert.notEqual(x.status, 200);
+    const f = s.drive.files()[0];
+    s.drive.folder('ELSEWHERE', 'Moved by a person', 'ROOT');
+    s.drive.items.get(f.id).parents = ['ELSEWHERE'];
+    const y = await s.ftm(a);
+    assert.equal(y.status, 200, JSON.stringify(y.body));
+    assert.deepEqual([s.drive.files().length, s.drive.uploads], [1, 1]);
+  });
+  await t.test('リースが切れても上げている途中の試しと、次の試しが重なる → 同じ ID なので原本は 1 つ', async () => {
+    const s = await world();
+    const a = reimb(s);
+    let open; s.drive.gate = new Promise(res => { open = res; });
+    const first = s.ftm(a);
+    await new Promise(res => setTimeout(res, 50));
+    await asAdmin(s, `update wr_ftm set lease_until = now() - interval '1 minute'`);
+    const second = s.ftm(a);
+    await new Promise(res => setTimeout(res, 50));
+    open(); s.drive.gate = null;
+    const [x, y] = await Promise.all([first, second]);
+    assert.ok([x.status, y.status].includes(200), JSON.stringify([x.body, y.body]));
+    assert.equal(s.drive.files().length, 1, 'one original');
+    const z = await s.ftm(a);
+    assert.equal(z.status, 200, JSON.stringify(z.body));
+    assert.equal(s.drive.files().length, 1);
+  });
 });

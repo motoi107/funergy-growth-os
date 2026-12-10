@@ -5,7 +5,8 @@
 - Moto さんの答え：1 承認は GM・2 立替のフォルダ（Funergy Operations の `FTM Reimbursements`）・3 店と社員は誰でも・4 アプリと FTM の両方のレシートを QuickBooks へ（1/1 からは FTM だけ）・送る担当は Funergy＋ の Gmail・アプリのレシートは「これから登録する分だけ」・5 立替・ガソリン代も今から。
 - 本番の設定（`deploy/ftm-expense-setup/` の SQL を値を入れて `execute_sql` で）：1 鍵（本番用・検証用ではないことを照合）→ 2 立替のフォルダ（店のフォルダ・取込のフォルダではない）→ 3 共通受付 ON → 4 立替の受付 ON。確認：4 つとも true・受け取ったもの 0・`wr_live` true。フォルダの中身・書く権限は Drive で見られなかった（ブラウザが Google にログインしていない）→ 最初の立替の保存で Funergy＋ が確かめる（見えなければ 409 `reimburse_folder_not_ready`）。
 - QuickBooks：`qb.route` を `invoice-intake` に（18:37:59 HST・`invoice_settings_save` と同じ条件（Gmail の接続・10/19 の「確かめる」）を SQL で確かめ、`invoice_event` に記録）。前に積んだ行は ChatGPT の担当のまま（UI案56 の 6A・二重に送らない）。ChatGPT の転送は 18:37 HST までに再開していて、前の行を送っている（送信済み 974 → 1026）。切り替えのあと Funergy＋ の Gmail で 12 件送信済み・1 件は 18:40 HST の取込の回が 546（資源の上限）で終わって結果不明 → Gmail の送信済みで自動で探している（最大 6 回）。
-- 次（Claude）：アプリのレシートを QuickBooks へ（これから登録する分・12/31 まで）・立替の 2 つの直し（Drive の ID を先に・refused のあとの次の版）。ChatGPT の転送の残り（ふつうの行と、invoice が 2 枚の原本 8 件）は Moto さんと決める。
+- 立替の 2 つの直し（このブランチ・本番未反映）：① 原本ごとに Drive の ID を上げる前に決める（`wr_ftm.pins`・`wr_ftm_pin`・ftm-expense の `saveExpenseFiles`）② 断られた版の次の版を受け取る（`wr_ftm_refused`・`wr_ftm_begin`・差戻しのあとの版が断られたら照会に `refused_version`・`reason`・`retry:false`）。SQL は `20261230090000_ftm_reimburse.sql` の流し直し（`pins` の列を足す）・関数の一式 sha256 `27dabea0…`（`deploy/ftm-reimburse-v1264/`）。試験：acceptance 12/12（7・8・9 は直す前の main で 6 つとも落ちる）・ftm-reimburse 16・-app 3・-deploy 3・invoice-ftm-receipts 13・-transactions 21・-deploy 2・-ui 5・setup-sql 2・mutation-anchors 3・adapters 7。
+- 次（Claude）：アプリのレシートを QuickBooks へ（これから登録する分・12/31 の登録まで。登録したらすぐか、経理の確認済みのあとかは Moto さんに聞いている）。ChatGPT の転送の残り（ふつうの行と、invoice が 2 枚の原本 8 件）は Moto さんと決める。
 
 ## 2026-12-09 18:xx HST：FTM の経費の受け取り 本番を始める前の確認（Claude・ブランチ `claude/ftm-expense-setup-check`・main `e2329652`・本番は読むだけ）
 

@@ -5,7 +5,7 @@
 1. 済（Claude・読むだけ・合成データ）：本番の今の値・設定の差分（`deploy/ftm-expense-setup/`）・承認ルールの照合・最新 main での受け取りの試験（`docs/FTM_EXPENSE_SETUP_CHECK_JA.md`）。
 2. 済（Moto さん 12/9 18:30 HST）：承認は GM・フォルダ・店と社員は誰でも・アプリと FTM のレシートを QuickBooks へ（1/1 から FTM だけ・アプリは「これから登録する分」）・送る担当は Funergy＋ の Gmail・立替も今から。済（Claude 18:3x HST）：本番の鍵・フォルダ・共通受付 ON・立替の受付 ON・送る担当の切り替え（記録は共通記録）。
 2b. 次（Claude）：アプリのレシートを QuickBooks へ送る仕組み（12/31 の登録まで）。
-3. 次（Claude・Moto さんの OK のあと）：立替の原本の Drive の ID を先に決める・refused のあとの次の版を受け取る（acceptance 7）・（勧め）立替のフォルダを確かめる読むだけの操作。立替の受付 ON の前。
+3. 済（Claude 12/9・ブランチ `claude/ftm-expense-setup-check`）：立替の原本の Drive の ID を先に決める・refused のあとの次の版を受け取る（acceptance 7・8・9）。次：Codex のレビュー → Moto さんの OK で本番（SQL の流し直し → ftm-expense を入れ直す）。FTM から届く前に入れる。（勧め・まだ）立替のフォルダを確かめる読むだけの操作。
 4. 次（Codex）：送る側の通し試験を main `e2329652` の受信版でやり直す・held／refused は自動で送り直さない・承認者の割り当て・最初の店と社員だけにフォームを出す。
 5. 済（12/9 18:3x HST）：1 鍵 → 2 フォルダ → 3 共通受付 ON → 4 立替の受付 ON。次：FTM から届いた実際の経費で確かめる（フォルダの書く権限は最初の立替で分かる）。
 

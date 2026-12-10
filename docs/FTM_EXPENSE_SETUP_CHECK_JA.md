@@ -49,7 +49,7 @@ Moto さんの依頼（12/9 18:05 HST）：FTM 側の手順書（「Funergy＋�
 
 ## 4. 合成データの試験（main `e2329652`・PGlite・作り物の Drive・本物の `ftm-expense`）
 
-新しく足した `tests/ftm-expense-acceptance.test.mjs`（手順書の確認項目を 1 つずつ）は 6 成功・1 todo。今ある試験（同じ main）：
+新しく足した `tests/ftm-expense-acceptance.test.mjs`（手順書の確認項目を 1 つずつ）は、最初の確認で 6 成功・1 todo（下の NG）。直したあと（7 の 1・2）は 9 件（12 の小試験）すべて成功。今ある試験（同じ main）：
 `invoice-ftm-receipts` 13・`invoice-ftm-transactions` 21・`ftm-reimburse` 16・`ftm-reimburse-app` 3・`ftm-reimburse-deploy` 3・`invoice-ftm-receipts-deploy` 2・`invoice-ftm-receipts-ui` 5、どれも失敗・スキップ 0。設定の SQL は `tests/ftm-expense-setup-sql.test.mjs` 2/2。
 
 | 手順書の確認項目 | 結果 | どこで |
@@ -65,7 +65,7 @@ Moto さんの依頼（12/9 18:05 HST）：FTM 側の手順書（「Funergy＋�
 | 取り下げ（確認の前だけ・あとは `closed`） | OK | acceptance 5 |
 | 保存中のルール変更 → 答えは 409・照会は `refused`・`reason`・`retry:false` | OK | acceptance 6 |
 | refused のあと同じ本文の手動の送り直し（Funergy＋ で直ったあと）→ 同じ原本で受け取る | OK | acceptance 6 |
-| refused のあと FTM で直して承認し直した次の版 → 受け取る（API の約束「FTM で直すなら次の版で」） | **NG（todo）**：版 2 は `version_gap`、版 1 の直した本文は `version_conflict`。受け取った版が無いので次の版を作れない | acceptance 7 |
+| refused のあと FTM で直して承認し直した次の版 → 受け取る（API の約束「FTM で直すなら次の版で」） | 最初は **NG**（版 2 は `version_gap`）→ 直して OK（断られた版＋1 を受け取る・断られた版を直した本文は `version_conflict` のまま） | acceptance 7・8 |
 
 期待する応答（合成データ。`FTM_EXAMPLES_OUT=<file>` で書き出せる）：
 
@@ -101,11 +101,11 @@ Moto さんの依頼（12/9 18:05 HST）：FTM 側の手順書（「Funergy＋�
 4. 通常レシートを始める時期：QuickBooks への送る担当（ChatGPT の転送）が 12/5 から止まっているので、先にそれを直すか、Funergy＋ の Gmail の送信に切り替えるか。今のまま始めると、レシートは台帳で待つ。
 5. 立替・ガソリン代を始める時期（通常レシートと別に）。その前に Funergy＋ 側で直すもの（下の 7）。
 
-## 7. 受付 ON の前に Funergy＋（Claude）が直すもの（未着手・Moto さんの OK のあと）
+## 7. Funergy＋（Claude）が直したもの（2026-12-09・本番は Moto さんの OK のあと）
 
-1. 立替の原本も「Drive の ID を先に決める」（通常レシートと同じ。今は申請・版・sha256 で探す 10 分のリース。API の文書の 12/9 の決めごとで「受付を入れる前に」）。立替の受付 ON の前。
-2. refused のあとの次の版を受け取る（acceptance 7 を todo から外す）。立替の受付 ON の前。
-3. （勧め）立替のフォルダを確かめる読むだけの操作（Drive で見えるか・書けるか・店のフォルダの中でないか）。2 の登録のあと、受付 ON の前に確かめられる。
+1. 立替の原本も「Drive の ID を先に決める」（通常レシートと同じ・`wr_ftm.pins`・`wr_ftm_pin`）。acceptance 9（答えが届かない・フォルダを動かした・リースが切れて重なった：どれも原本 1 つ）。
+2. refused のあとの次の版を受け取る（`wr_ftm_refused`・`wr_ftm_begin`）。差戻しのあとの版が断られたときは照会に `refused_version`・`reason`・`retry:false`。acceptance 7・8。
+3. （まだ・勧め）立替のフォルダを確かめる読むだけの操作。
 
 ## 8. 本番で確かめること（Moto さんの OK のあと）
 
