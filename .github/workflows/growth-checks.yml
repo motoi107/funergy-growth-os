@@ -34,6 +34,8 @@ jobs:
         run: node --test tests/review-demo-v1219.test.mjs
       - name: Check v1220 review-demo switch (IndexedDB clears finish before reload; recovery, drafts and unsent invoice images block the switch; the login card has an English label)
         run: node --test tests/review-demo-v1220.test.mjs
+      - name: Check the pg_cron run history retention (only finished runs older than 7 days, 5,000 rows at a time, not on the */5 minutes)
+        run: node --test tests/cron-history-retention.test.mjs
       - name: Install the test runtime (fake-indexeddb and PGlite, locked versions)
         run: npm ci --prefix tests/runtime --ignore-scripts --no-audit --no-fund
       - name: Check guarded financial saves with synthetic data
