@@ -3,7 +3,9 @@
 ## 2026-12-09 アプリのレシート → QuickBooks（v1266）
 
 1. 済（Claude・`claude/app-receipt-qb`）：SQL `20261231110000`・invoice-intake の段・試験・入れる一式（`docs/APP_RECEIPT_QB_V1266_JA.md`）。
-2. 次：Codex のレビュー → Moto さんの OK で本番（SQL → 関数 → ON）→ 最初の回で `drive_no_access` が無いか・台帳の画面・QuickBooks に届いたか（Moto さんか経理）。
+2. 済（Claude 12/10）：Codex の再レビュー（`9b2beecd`・要修正）の P1 2 つ・P2 2 つと Claude の P2・P3 を直した（共有記録の 12/10 08:xx）。
+2b. 次：Codex の再レビュー（最新の head）→ Moto さんの OK で本番（SQL → 関数 → ON）→ 最初の回で `retry:drive_no_access` が続かないか・台帳の画面・QuickBooks に届いたか（Moto さんか経理）。
+2c. 決める（Moto さん）：送ったあとに写真を差し替えたレシート（`resubmitted_after_sent`）は今は自動で送らず経理が確かめる。訂正として送り直す決まりにするか。
 3. 1/1：アプリのレシートは期間の外になる（スイッチはそのままでも送らない）。そのあと `9_OFFにする.sql`。
 
 ## 2026-12-09 2027 年の予算の提出をワークセンターへ（v1265）

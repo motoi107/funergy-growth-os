@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-10 08:xx HST：#281 アプリのレシート → QuickBooks を Codex の再レビュー（要修正）どおりに直した（Claude・ブランチ `claude/app-receipt-qb`・本番未反映）
+
+- Codex（2026-12-10T17:16Z・`9b2beecd`・blocked）：P1 送る原本がその店のレシートだと確かめていない／P1 正しい画像への再提出が送られない・古い画像が送られる／P2 先頭 3 件の一時障害で 4 件目が止まる／P2 別の店で同じミリ秒。Claude のレビュー（同じ head）の P2・P3 も。
+- 直し（SQL `20261231110000` を書き直し・まだどこにも入れていない／invoice-intake）：① サーバーが確かめられる結び付けだけで送る：アプリの今の記録がその原本・取り込みにある店・写真のアップロードの記録（`storage.objects`・invoices）がその店のフォルダ（＝`invoice_stores.label`）でスイッチの 1 日前より新しい・アップロードも Drive の原本もほかの記録（レシート・Invoice・立替・チェック）が使っていない・worker が Drive の原本とアップロードを読んで中身が同じ。② 台帳は店・番号・Drive の原本ごと。古い原本の失敗は引き継がない・待ちに入れるときと送る直前に今の記録を確かめ、違えば外す（`app_superseded`／`app_entry_deleted`）・前の原本が送られていれば新しい原本は送らず人が確かめる（`resubmitted_after_sent`）・同じ写真の差し替えは外した行を取り戻す。③ 原本ごとに「もう一度読む」（5・10・20・40・60 分）。④ 店と番号で区別。Drive が読めない（no access）も記録せずもう一度・大きさ不明は `size_unknown`。
+- 試験（合成データ）：`invoice-app-receipt-qb` 16/16（直す前の `9b2beecd` では 12 が落ちる）・`-deploy` 2/2・書き換え 25/25 で気づく（新しい 14・目印を直した 3・消したレシートは 2 か所を消して確かめる）・invoice の試験 34 ファイル＋ftm-reimburse 465/465・static pass。
+- 本番は読むだけ（12/10）：今月のアプリのレシートは写真の置き場所がすべて店の名前と合う・今月の Drive の原本のあるレシートは、取り込みに無い店の分のほかはデータベースの確かめを通る・探す SQL は 46 ms・service_role は `storage.objects` を読める。数はチャットだけ。
+- 本番の drive-sync（v13・リポジトリに無い）を読んだ：気づいたことは Moto さんにチャットで（このリポジトリは公開なので書かない）。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で SQL → invoice-intake → ON（手順は前のまま・確認の SQL に 9 を足した）。
+
 ## 2026-12-09 21:xx HST：アプリのレシート → QuickBooks（v1266・関数と SQL だけ）（Claude・ブランチ `claude/app-receipt-qb`・main `3c5898bc` の上・本番未反映）
 
 - 依頼：Moto さん 12/9 18:30 HST の 4「両方転送できるように・1/1 以降は FTM に絞る」・5「今からできるように」＋確かめの答え（アプリと FTM の両方・Funergy＋ の Gmail から・これから登録する分だけ）・20:54 HST「登録したらすぐ送る」。仕様・試験：`docs/APP_RECEIPT_QB_V1266_JA.md`。入れる順：`deploy/invoice-app-receipt-qb-v1266/手順.md`。

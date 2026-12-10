@@ -36,7 +36,7 @@ test('deploy/invoice-app-receipt-qb-v1266: the copy, the bundle of today\'s sour
   for (const [f, h] of Object.entries(src.intake.sources)) assert.equal(sha(rd(f)), h, `${f} changed after the bundle was built`);
   const b = rd(D + '3_関数_invoice-intake_index.ts').toString();
   assert.deepEqual((b.match(/^\s*import\s.*$/gm) || []).map(s => s.trim()), ['import { PDFDocument } from "npm:pdf-lib@1.17.1";'], 'pdf-lib is the only import');
-  for (const k of ['invoice_app_receipt_due', 'invoice_app_receipt_put', 'APP_RECEIPT_TYPES', 'invoice_ftm_meta', 'complete_known', 'invoice_qb_doc_states'])
+  for (const k of ['invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_set_aside', 'APP_RECEIPT_TYPES', 'APP_SET_ASIDE', '/storage/v1/object/', 'invoice_ftm_meta', 'complete_known', 'invoice_qb_doc_states'])
     assert.ok(b.includes(k), k);
   assert.ok(/Deno\.serve\(createHandler/.test(b));
   const steps = rd(D + '手順.md').toString();
@@ -72,7 +72,7 @@ test('the SQL: stops without 段階 2 or on an unknown send check; twice the sam
     const check = async () => Object.fromEntries((await pg.query(CHECK)).rows.map(r => [r.check_name.split(' ')[0], r.result]));
     await pg.exec(M); await pg.exec(M);
     let c = await check();
-    assert.deepEqual([c['1'], c['2'], c['3'], c['4'], c['6'], c['7'], c['8']], ['true', 'true', 'false', 'まだ', 'false', '0', '0']);
+    assert.deepEqual([c['1'], c['2'], c['3'], c['4'], c['6'], c['7'], c['8'], c['9']], ['true', 'true', 'false', 'まだ', 'false', '0', '0', '0']);
     assert.match(c['5'], /^2027-01-01 00:00$/);
     await assert.rejects(pg.exec(ON), /送る担当が Funergy＋ の Gmail ではありません/, 'ON stops while the old forwarder sends');
     assert.equal((await check())['3'], 'false');

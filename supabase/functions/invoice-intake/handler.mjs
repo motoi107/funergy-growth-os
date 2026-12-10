@@ -24,6 +24,8 @@ const QB_RELEASE = ['route_changed', 'gmail_not_ok', 'qb_off'];
 export const APP_RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/heic', 'image/heif', 'image/webp', 'application/pdf'];
 export const APP_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
 const APP_RECEIPT_PER_RUN = 3;
+// The send check's answers for an app receipt that is gone or on another original now: set aside (invoice_app_receipt_set_aside).
+const APP_SET_ASIDE = ['app_superseded', 'app_entry_deleted'];
 
 // Constant-time comparison of a presented key with the stored one.
 function keyMatches(given, stored) {
@@ -85,6 +87,18 @@ export function createHandler(deps) {
     return googleAccessToken({ fetch, ...c });
   }
   const drive = deps.drive || createDrive({ fetch, getToken: driveToken });
+  // The app's uploads (Supabase Storage, bucket invoices: not public), read with the service role only to compare an app receipt's
+  // Drive original with the upload it was made from (Codex 2026-12-10T17:16Z). 400/404: not there.
+  const storage = deps.storage || {
+    async download(bucket, path) {
+      const ps = String(path || '');
+      if (!/^[A-Za-z0-9_\-./]+$/.test(ps) || ps.split('/').some(x => x === '' || x === '.' || x === '..')) return { status: 400 };
+      const res = await fetch(url + '/storage/v1/object/' + bucket + '/' + ps.split('/').map(encodeURIComponent).join('/'),
+        { headers: { Authorization: 'Bearer ' + service, apikey: service } });
+      if (res.status !== 200) { try { await res.body?.cancel(); } catch { /* nothing to free */ } return { status: res.status }; }
+      return { status: 200, bytes: new Uint8Array(await res.arrayBuffer()) };
+    },
+  };
   const ai = deps.ai || (parts => callModel({ fetch, apiKey: env('ANTHROPIC_API_KEY'), model: env('INVOICE_AI_MODEL') || 'claude-sonnet-4-6', parts }));
   const mailer = deps.mailer || null;
   const now = deps.now || (() => Date.now());
@@ -628,6 +642,8 @@ export function createHandler(deps) {
       if (c.why === 'content_changed') { await db.rpc('invoice_qb_content_changed', { id: o.id, owner }); return 'content_changed'; }
       // An invoice of several originals that is not the one queued any more, or a page of it that went already: set aside (not a try).
       if (c.why === 'merge_changed' || c.why === 'part_already_sent') { await db.rpc('invoice_qb_content_changed', { id: o.id, owner, why: c.why }); return c.why; }
+      // An app receipt that is gone or on another original now (Codex 2026-12-10T17:16Z): set aside, never sent; its new original can go.
+      if (APP_SET_ASIDE.includes(c.why)) { await db.rpc('invoice_app_receipt_set_aside', { id: o.id, owner, why: c.why }); return c.why; }
       if (QB_RELEASE.includes(c.why)) { await release(c.why); return 'released'; }
       await fail('error', c.why); return 'error';
     }
@@ -702,6 +718,7 @@ export function createHandler(deps) {
       if (chk.why === 'not_reserved') return 'skipped';
       if (chk.why === 'content_changed') { await db.rpc('invoice_qb_content_changed', { id: o.id, owner }); return 'content_changed'; }
       if (chk.why === 'merge_changed' || chk.why === 'part_already_sent') { await db.rpc('invoice_qb_content_changed', { id: o.id, owner, why: chk.why }); return chk.why; }
+      if (APP_SET_ASIDE.includes(chk.why)) { await db.rpc('invoice_app_receipt_set_aside', { id: o.id, owner, why: chk.why }); return chk.why; }
       if (QB_RELEASE.includes(chk.why)) { await release(chk.why); return 'released'; }
       await fail('error', chk.why); return 'error';
     }
@@ -846,32 +863,51 @@ export function createHandler(deps) {
     };
   }
 
-  // アプリのレシート → QuickBooks（20261231110000・Moto 2026-12-09）. A few each run (each one is read whole for its SHA-256 and sent
-  // in the same run: the run's CPU time is limited). What Drive cannot give (gone, no access, in the bin, another type, too big) is
-  // recorded once and never sent; Drive not answering (a limit, a server error) is tried again next run. Nothing is read or posted.
+  // アプリのレシート → QuickBooks（20261231110000・Moto 2026-12-09; Codex 2026-12-10T17:16Z）. A few each run (each one is read whole
+  // and sent in the same run: the run's CPU time is limited). For each original (store, receipt number, Drive file): the database's
+  // checks first (the receipt as the app keeps it now, the store, the app's own upload of it, no other record using it), then Drive's
+  // facts, then the upload (Storage, bucket invoices, at the receipt's imagePath) and the Drive original, both read whole: it is queued
+  // only when they are the same bytes. What Drive or the upload says for good is recorded and never sent; Drive or Storage not answering
+  // is tried again later for that original only (the next ones go on). Nothing is read by the model or posted.
   async function appReceiptStep(stats, deadline) {
     const due = await db.rpc('invoice_app_receipt_due', { limit: APP_RECEIPT_PER_RUN });
+    const add = k => { stats[k] = (stats[k] || 0) + 1; };
     for (const r of Array.isArray(due) ? due : []) {
-      if (deadline && deadline - now() < 30000) { stats.app_receipt_deferred = (stats.app_receipt_deferred || 0) + 1; continue; }
+      if (deadline && deadline - now() < 30000) { add('app_receipt_deferred'); continue; }
+      const id = { entry_id: r.entry_id, store_id: r.store_id, drive_file_id: r.drive_file_id, image_path: r.image_path || null };
+      const put = async extra => {
+        const res = await db.rpc('invoice_app_receipt_put', { ...id, ...extra });
+        add('app_receipt_' + ((res && res.state) || 'unknown'));
+        return res;
+      };
       try {
+        const pre = await db.rpc('invoice_app_receipt_put', id);
+        if (!pre || pre.state !== 'read') { add('app_receipt_' + ((pre && pre.state) || 'unknown')); continue; }
         const g = await drive.get(r.drive_file_id);
-        if (g.limited || (g.status !== 200 && g.status !== 404 && g.status !== 403)) { stats.app_receipt_errors = (stats.app_receipt_errors || 0) + 1; continue; }
-        const m = g.file || {};
-        const skip = g.status === 404 ? 'drive_missing' : g.status === 403 ? 'drive_no_access' : m.trashed ? 'drive_trashed'
+        if (g.limited || (g.status !== 200 && g.status !== 404 && g.status !== 403)) { await put({ retry: 'drive_unavailable' }); continue; }
+        // No access may be a connection that is put right later: tried again, not recorded for good.
+        if (g.status === 403) { await put({ retry: 'drive_no_access' }); continue; }
+        const m = g.file || {}, size = Number(m.size);
+        const skip = g.status === 404 ? 'drive_missing' : m.trashed ? 'drive_trashed'
           : !APP_RECEIPT_TYPES.includes(String(m.mimeType || '').toLowerCase()) ? 'unsupported_type'
-          : !(Number(m.size) > 0) || Number(m.size) > APP_RECEIPT_MAX_BYTES ? 'too_large' : null;
-        let sha = null;
-        if (!skip) {
-          const bytes = await drive.download(r.drive_file_id);
-          if (bytes.length > APP_RECEIPT_MAX_BYTES) { stats.app_receipt_errors = (stats.app_receipt_errors || 0) + 1; continue; }
-          sha = await sha256Hex(bytes);
-        }
-        const res = await db.rpc('invoice_app_receipt_put', { entry_id: r.entry_id, store_id: r.store_id, drive_file_id: r.drive_file_id,
-          emp_name: r.emp_name || null, skip, sha256: sha, name: m.name || null, mime_type: m.mimeType || null, size: m.size || null,
+          : !(size > 0) ? 'size_unknown' : size > APP_RECEIPT_MAX_BYTES ? 'too_large' : null;
+        if (skip) { await put({ skip }); continue; }
+        let up;
+        try { up = await storage.download('invoices', r.image_path); } catch { up = { status: 0 }; }
+        if (up.status === 404 || up.status === 400) { await put({ skip: 'upload_missing' }); continue; }
+        if (up.status !== 200) { await put({ retry: 'upload_unavailable' }); continue; }
+        let bytes;
+        try { bytes = await drive.download(r.drive_file_id); }
+        catch (e) { await put(e && e.status === 404 ? { skip: 'drive_missing' } : { retry: 'drive_unavailable' }); continue; }
+        if (bytes.length > APP_RECEIPT_MAX_BYTES) { await put({ skip: 'too_large' }); continue; }
+        const sha = await sha256Hex(bytes);
+        if (up.bytes.length !== bytes.length || (await sha256Hex(up.bytes)) !== sha) { await put({ skip: 'original_mismatch' }); continue; }
+        await put({ sha256: sha, emp_name: r.emp_name || null, name: m.name || null, mime_type: m.mimeType || null, size: m.size || null,
           created_time: m.createdTime || null, modified_time: m.modifiedTime || null, md5: m.md5Checksum || null, parents: Array.isArray(m.parents) ? m.parents : [] });
-        const k = 'app_receipt_' + ((res && res.state) || 'unknown');
-        stats[k] = (stats[k] || 0) + 1;
-      } catch (e) { stats.app_receipt_errors = (stats.app_receipt_errors || 0) + 1; console.error('invoice-intake app receipt', safeErr(e)); }
+      } catch (e) {
+        add('app_receipt_errors'); console.error('invoice-intake app receipt', safeErr(e));
+        try { await db.rpc('invoice_app_receipt_put', { ...id, retry: 'error' }); } catch { /* tried again next run all the same */ }
+      }
     }
   }
 

@@ -599,7 +599,7 @@ test('each migration changes only what it says', async () => {
   // アプリのレシート → QuickBooks (20261231110000, Moto 2026-12-09「登録したらすぐ送る」): one table, the switch (off), two new functions
   // and the send check replaced (an app receipt goes as an archived original); all of them can run twice.
   const ar = read('supabase/migrations/20261231110000_invoice_app_receipt_qb.sql');
-  assert.deepEqual([...ar.matchAll(fn)].map(m => m[1]), ['invoice_qb_send_context', 'invoice_app_receipt_due', 'invoice_app_receipt_put']);
+  assert.deepEqual([...ar.matchAll(fn)].map(m => m[1]), ['invoice_qb_send_context', 'invoice_app_receipt_entry', 'invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_set_aside']);
   assert.ok([...ar.matchAll(fn)].every(m => m[0].startsWith('create or replace function')), 'running it twice changes nothing');
   const arRest = ar.replace(fn, '').replace(/^--.*\n/gm, '');
   assert.deepEqual([...arRest.matchAll(/^create table (?:if not exists )?public\.(\w+)/gm)].map(m => m[1]), ['invoice_app_receipts']);
