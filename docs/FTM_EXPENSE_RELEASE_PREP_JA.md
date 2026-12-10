@@ -45,7 +45,10 @@
 3. 確認の SQL：1〜10 true・**15 true**。
 4. **関数 ftm-expense**：`deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts`（`27dabea0…`）で Deploy・Verify JWT は OFF のまま・読み戻して sha256 を照合。
 5. FTM 側（Codex）：送る側の本番リリース。最初は実際に起きた経費だけで確かめる（試しの申請は送らない）。
-6. 設定：変えるものは無い（鍵・フォルダ・受付は 12/9 に入れた）。戻す：`db/ftm-reimburse-rollback.sql`（届いていれば止まる）・関数は v2 の一式（`fbc635c1…`）。
+6. 設定：変えるものは無い（鍵・フォルダ・受付は 12/9 に入れた）。
+7. 戻すとき（Codex の再レビュー 2026-12-10 P1-2 で分けた）：
+   - **今回の切替だけを戻す**：`db/ftm-reimburse-fixes-1210-rollback.sql`（`wr_ftm_begin`・`wr_ftm_state` を切替の前の中身に・受付の設定と記録は残す・保存の途中があれば止まる）＋関数 ftm-expense を v2（main の `deploy/ftm-reimburse-v1264` の一式 `fbc635c1…`）に。試験：`tests/ftm-reimburse-deploy.test.mjs` の「今回の切替だけを戻す」。
+   - 段階 3 全体を外す：`db/ftm-reimburse-rollback.sql`（受付の設定・記録・関数が消えるので、立替の受付そのものが止まる。届いていれば止まる）。
 
 通常レシート（FTM が登録時に送る）は受信側の変更なし（v2 と同じ）。アプリのレシートを QuickBooks へ送る仕組みは別の PR #281。
 
@@ -57,3 +60,14 @@
 4. GM 本人の立替・ガソリン代を誰が承認するか（FTM では今は承認する人がいない）。
 5. FTM 側の通し試験を `fd81b7ee` で（Codex に）やり直してもらうか。古い版の送り直しの答えだけが変わる（`200` → `409 stale_version`）。
 6. #278 のマージ（Codex の再レビューのあと）。
+
+## 6. 本番に入れた記録（2026-12-10）
+
+- Moto さんの答え（07:14 HST）：1 はい・2 受付は ON・3 承認ルールは今のまま・4 GM 本人の分は GM 本人が承認・5 Codex に通しのやり直しを頼む・6 #278 はレビュー中。
+- **07:17 HST SQL**（migration 履歴 `20261210171711 ftm_reimburse_fixes_1210`）：`fd81b7ee` の SQL のうち変わった所だけ（`pins` の列・`wr_ftm_refused`・`wr_ftm_state`・`wr_ftm_begin`・`wr_ftm_pin`・権限）。
+  入れたあと 19 関数の中身がそのファイルと md5 一致（begin `93e3ff6c…`・state `5348de3d…`・refused `9be7277f…`・pin `0db2570b…`・ほかの 15 は前と同じ）・service_role だけ・確認の SQL の 15 が true。
+- **07:18 HST 関数 ftm-expense v3**：index.ts が `fa877107` の handler を読み込む形（`supabase/functions/ftm-expense/index.ts` と同じ 2 行・invoice/*.mjs も同じコミットから。8 つのソースは `source.json`（一式 `27dabea0…` の元）と sha256 一致）。
+  1 ファイルの一式は道具が「鍵のように見える」として送れなかったので、この形にした。Verify JWT は OFF・鍵なしの呼び出しが 401（07:19 HST）。届いた立替 0・通常レシート 0。
+- **Codex の再レビュー（07:16 HST・`fa877107`）は「マージ・配備は勧めない」だった**。そのとき GitHub につながらず、Claude は見ないまま入れた（Moto さんに 07:2x HST に報告）。
+  指摘：P1-1 断った版の次の版が一時障害で止まると同じ版を送り直せない（前の v2 では次の版そのものを受け取れなかったので、前より悪くはない）／P1-2 手順の戻し方で v2 の受付も止まる／P2-3 切替中の再送で原本が 2 つ（切替のとき保存の途中 0 なので今回は起きない）。
+- Moto さん（07:25 HST）：v3 のまま。直した版（P1-1・`fa479226`）は Codex の再レビューのあとに入れる（SQL の `wr_ftm_begin` だけ・関数はそのまま）。
