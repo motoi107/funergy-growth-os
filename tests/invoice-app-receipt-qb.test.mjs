@@ -496,6 +496,16 @@ test('accounting is told about a receipt that does not go by itself (once), not 
     [['app_receipt_not_sent', 'original_mismatch', false, bad.id], ['app_receipt_not_sent', 'drive_unavailable', true, slow.id]]);
   assert.equal(al[0].data.vendor, 'Synthetic Mart');
   assert.equal(E.sent.length, 0);
+  // By mail only (Moto 2026-12-10 09:20 HST「Gmail だけ・LINE は後から」): LINE is off unless app_receipt_qb.line is turned on.
+  assert.deepEqual((await E.q(`select email_state, line_state from invoice_qb_alerts order by created_at`)).map(x => [x.email_state === 'off', x.line_state]), [[false, 'off'], [false, 'off']]);
+  await E.setting('app_receipt_qb', { line: true });
+  const later = await E.receipt('F06', '2026-12-10T07:33:00Z', 'DRV-0000000904', 'LT');
+  E.drive.file('DRV-0000000904', 'y.pdf', Buffer.from('%PDF other 2'), { mime: 'application/pdf' });
+  await E.app('F06', [bad, slow, later], { updated: '2026-12-10T07:59:40Z' });
+  await E.worker();
+  // (no LINE route in this test: the LINE step marks it skipped — it was meant for LINE, not left off)
+  assert.deepEqual((await E.q(`select line_state <> 'off' meant from invoice_qb_alerts where data->>'entry' = $1`, [later.id])).map(x => x.meant), [true], 'LINE once turned on');
+  await assert.rejects(E.db.rpc('invoice_app_receipt_notice', { kind: 'first_sent', key: 'x', data: {} }), /bad_value/);
 });
 
 test('a receipt already in the sent mail (sent before by hand or another sender with the same marks) is recorded, not sent again', async () => {
@@ -579,7 +589,7 @@ test('the browser keys cannot call the new functions or read the table', async (
   const fn = (await E.pg.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'
     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`)).rows;
   assert.deepEqual(fn, []);
-  assert.equal((await E.pg.query(`select count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'`)).rows[0].n, 4);
+  assert.equal((await E.pg.query(`select count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'`)).rows[0].n, 5);
   const t = (await E.pg.query(`select relrowsecurity, has_table_privilege('anon', 'public.invoice_app_receipts', 'select') anon,
     has_table_privilege('authenticated', 'public.invoice_app_receipts', 'select') auth from pg_class where relname='invoice_app_receipts'`)).rows[0];
   assert.deepEqual(t, { relrowsecurity: true, anon: false, auth: false });

@@ -76,7 +76,7 @@ test('the SQL: stops without 段階 2 or on an unknown send check; twice the sam
     await pg.exec(M); await pg.exec(M);
     assert.deepEqual((await pg.query(LIST)).rows, [], 'the list runs and is empty');
     let c = await check();
-    assert.deepEqual([c['1'], c['2'], c['3'], c['4'], c['6'], c['7'], c['8'], c['9']], ['true', 'true', 'false', 'まだ', 'false', '0', '0', '0']);
+    assert.deepEqual([c['1'], c['2'], c['3'], c['4'], c['6'], c['7'], c['8'], c['9'], c['10']], ['true', 'true', 'false', 'まだ', 'false', '0', '0', '0', 'false']);
     assert.match(c['5'], /^2027-01-01 00:00$/);
     await assert.rejects(pg.exec(ON), /送る担当が Funergy＋ の Gmail ではありません/, 'ON stops while the old forwarder sends');
     assert.equal((await check())['3'], 'false');

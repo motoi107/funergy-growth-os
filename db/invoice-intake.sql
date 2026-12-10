@@ -5034,8 +5034,9 @@ alter table public.invoice_app_receipts enable row level security;
 revoke all on public.invoice_app_receipts from public, anon, authenticated;
 grant select, insert, update on public.invoice_app_receipts to service_role;
 
--- Off until a person turns it on; since: registered from then on (set when it is turned on); until: 2027-01-01 00:00 HST.
-insert into public.invoice_settings(key, value) values ('app_receipt_qb', jsonb_build_object('enabled', false, 'since', null, 'until', '2027-01-01T10:00:00Z'))
+-- Off until a person turns it on; since: registered from then on (set when it is turned on); until: 2027-01-01 00:00 HST; line: its notices
+-- also by LINE (off: mail only, Moto 2026-12-10 09:20 HST).
+insert into public.invoice_settings(key, value) values ('app_receipt_qb', jsonb_build_object('enabled', false, 'since', null, 'until', '2027-01-01T10:00:00Z', 'line', false))
 on conflict (key) do nothing;
 
 -- The receipt as the app keeps it now (spl_invoices_<store>, sometimes in a wrapper {__st:'1', v:[…]}): the one element with this
@@ -5048,6 +5049,17 @@ language sql stable security invoker set search_path=public,pg_temp as $$
   lateral jsonb_array_elements(case when jsonb_typeof(j.v) = 'array' then j.v else '[]'::jsonb end) x
  where a.key = 'spl_invoices_' || p_store and jsonb_typeof(x) = 'object' and x->>'id' = p_entry and x->>'storeId' = p_store;
 $$;
+
+-- A notice about the app's receipts (Moto 2026-12-10 09:20 HST「Gmail だけで良い・LINE は後から追加できるように」): made once like the other
+-- QuickBooks notices, by mail (Funergy＋'s Gmail) only; LINE only when app_receipt_qb.line is true (a person turns it on later).
+create function public.invoice_app_receipt_notice(p jsonb) returns void
+language plpgsql security invoker set search_path=public,pg_temp as $$
+begin
+ if p->>'kind' not in ('app_receipt_correction', 'app_receipt_not_sent') then raise exception 'bad_value'; end if;
+ if public.invoice_qb_alert_put(p) and not coalesce((public.invoice_setting('app_receipt_qb')->>'line')::boolean, false) then
+  update public.invoice_qb_alerts set line_state = 'off' where key = p->>'key' and line_state = 'pending';
+ end if;
+end $$;
 
 -- The app's receipts that wait: in their own store's list, registered inside the window (the time in the entry's own number inv<ms>),
 -- with a Drive original, not deleted, whose original (store, number, Drive file) is not handled yet or is due to be tried again.
@@ -5166,7 +5178,7 @@ begin
   on conflict (store_id, entry_id, drive_file_id) do update set why = excluded.why, tries = invoice_app_receipts.tries + 1,
    next_at = now() + interval '60 minutes', image_path = excluded.image_path, updated_at = now()
   returning * into r;
-  perform public.invoice_qb_alert_put(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
+  perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
    'data', v_note || jsonb_build_object('why', v_why, 'held', true)));
   return jsonb_build_object('state', 'retry', 'why', v_why, 'tries', r.tries, 'next_at', r.next_at);
  end if;
@@ -5178,7 +5190,7 @@ begin
   perform public.invoice_event(null, null, 'worker', 'app_receipt_skipped', jsonb_build_object('entry', v_entry, 'store', v_store, 'why', v_why));
   -- A receipt that will not go by itself and that a person can do something about: told once (accounting sends it by hand if needed).
   if v_why not in ('outside_window', 'store_unknown', 'known_file', 'same_content', 'not_receipt') then
-   perform public.invoice_qb_alert_put(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
+   perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
     'data', v_note || jsonb_build_object('why', v_why)));
   end if;
   return jsonb_build_object('state', 'skipped', 'why', v_why);
@@ -5192,7 +5204,7 @@ begin
   returning * into r;
   -- Still not read after six tries (about two and a half hours): a person is told once.
   if r.tries = 6 then
-   perform public.invoice_qb_alert_put(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive || ':late',
+   perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive || ':late',
     'data', v_note || jsonb_build_object('why', v_retry, 'late', true)));
   end if;
   return jsonb_build_object('state', 'retry', 'why', v_retry, 'tries', r.tries, 'next_at', r.next_at);
@@ -5237,7 +5249,7 @@ begin
  perform public.invoice_event(null, f.id, 'worker', 'qb_queued', jsonb_build_object('to', q->>'to', 'app_receipt', v_entry, 'store', v_store, 'correction', v_fix));
  -- A correction (Moto 2026-12-10「自動で送り直す」): accounting is told which receipt, the new picture and the earlier one(s) already in QuickBooks.
  if v_fix then
-  perform public.invoice_qb_alert_put(jsonb_build_object('kind', 'app_receipt_correction', 'key', 'app_receipt_correction:' || o.id,
+  perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_correction', 'key', 'app_receipt_correction:' || o.id,
    'data', v_note || jsonb_build_object('name', f.current_name, 'previous', (select coalesce(jsonb_agg(jsonb_build_object('name', pf.current_name, 'state', ob.state, 'sent_at', ob.sent_at)
      order by ob.created_at), '[]'::jsonb) from public.invoice_app_receipts e join public.invoice_qb_outbox ob on ob.id = e.outbox_id join public.invoice_files pf on pf.id = e.file_id
      where e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive and ob.state in ('sent', 'unknown')))));
@@ -5264,7 +5276,7 @@ begin
 end $$;
 
 do $$ declare f text; begin
- foreach f in array array['invoice_app_receipt_entry(text,text)','invoice_app_receipt_due(jsonb)','invoice_app_receipt_put(jsonb)','invoice_app_receipt_set_aside(jsonb)'] loop
+ foreach f in array array['invoice_app_receipt_entry(text,text)','invoice_app_receipt_notice(jsonb)','invoice_app_receipt_due(jsonb)','invoice_app_receipt_put(jsonb)','invoice_app_receipt_set_aside(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

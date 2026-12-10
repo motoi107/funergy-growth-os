@@ -599,7 +599,7 @@ test('each migration changes only what it says', async () => {
   // アプリのレシート → QuickBooks (20261231110000, Moto 2026-12-09「登録したらすぐ送る」): one table, the switch (off), two new functions
   // and the send check replaced (an app receipt goes as an archived original); all of them can run twice.
   const ar = read('supabase/migrations/20261231110000_invoice_app_receipt_qb.sql');
-  assert.deepEqual([...ar.matchAll(fn)].map(m => m[1]), ['invoice_qb_send_context', 'invoice_app_receipt_entry', 'invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_set_aside']);
+  assert.deepEqual([...ar.matchAll(fn)].map(m => m[1]), ['invoice_qb_send_context', 'invoice_app_receipt_entry', 'invoice_app_receipt_notice', 'invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_set_aside']);
   assert.ok([...ar.matchAll(fn)].every(m => m[0].startsWith('create or replace function')), 'running it twice changes nothing');
   const arRest = ar.replace(fn, '').replace(/^--.*\n/gm, '');
   assert.deepEqual([...arRest.matchAll(/^create table (?:if not exists )?public\.(\w+)/gm)].map(m => m[1]), ['invoice_app_receipts']);
@@ -609,7 +609,7 @@ test('each migration changes only what it says', async () => {
   // The notice kinds: the ones before, and the two new ones (the same list in db/invoice-intake.sql).
   const kinds = "('first_sent','unknown','error_final','content_changed','backlog','auth','intake_error','rename_error','app_receipt_correction','app_receipt_not_sent')";
   assert.ok(ar.includes('check (kind in ' + kinds + ')') && read('db/invoice-intake.sql').includes('check (kind in ' + kinds + ')'));
-  assert.ok(/'app_receipt_qb', jsonb_build_object\('enabled', false, 'since', null, 'until', '2027-01-01T10:00:00Z'\)\)\non conflict \(key\) do nothing;/.test(arRest), 'off, and an existing one is kept');
+  assert.ok(/'app_receipt_qb', jsonb_build_object\('enabled', false, 'since', null, 'until', '2027-01-01T10:00:00Z', 'line', false\)\)\non conflict \(key\) do nothing;/.test(arRest), 'off (LINE off too), and an existing one is kept');
   // the revert puts back the 段階 3 version of the function, and nothing else
   const rv = read('db/invoice-purchase-posted-revert.sql'), mf3 = read('supabase/migrations/20261021090000_invoice_multi_file.sql');
   const pm3 = [...mf3.matchAll(fn)].find(m => m[1] === 'invoice_purchase_month')[0];

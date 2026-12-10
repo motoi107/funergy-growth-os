@@ -4,11 +4,12 @@
 
 - Codex（2026-12-10T17:16Z・`9b2beecd`・blocked）：P1 送る原本がその店のレシートだと確かめていない／P1 正しい画像への再提出が送られない・古い画像が送られる／P2 先頭 3 件の一時障害で 4 件目が止まる／P2 別の店で同じミリ秒。Claude のレビュー（同じ head）の P2・P3 も。
 - 直し（SQL `20261231110000` を書き直し・まだどこにも入れていない／invoice-intake）：① サーバーが確かめられる結び付けだけで送る：アプリの今の記録がその原本・取り込みにある店・写真のアップロードの記録（`storage.objects`・invoices）がその店のフォルダ（＝`invoice_stores.label`）でスイッチの 1 日前より新しい・アップロードも Drive の原本もほかの記録（レシート・Invoice・立替・チェック）が使っていない・worker が Drive の原本とアップロードを読んで中身が同じ。② 台帳は店・番号・Drive の原本ごと。古い原本の失敗は引き継がない・待ちに入れるときと送る直前に今の記録を確かめ、違えば外す（`app_superseded`／`app_entry_deleted`）・前の原本が送られていれば新しい原本は**訂正として自動で送る**（Moto さん 12/10 08:12「自動で送り直す」・名前の頭に「訂正_」・ledger の why `correction`・同じ写真は 2 回送らない）・同じ写真の差し替えは外した行を取り戻す。③ 原本ごとに「もう一度読む」（5・10・20・40・60 分）。④ 店と番号で区別。Drive が読めない（no access）も記録せずもう一度・大きさ不明は `size_unknown`。
-- 試験（合成データ）：`invoice-app-receipt-qb` 19/19（前の 16 のうち 12 は直す前の `9b2beecd` で落ちる）・`-deploy` 2/2・書き換え 33/33 で気づく・invoice の試験 34 ファイル＋ftm-reimburse 468/468・static pass。
+- 試験（合成データ）：`invoice-app-receipt-qb` 19/19（前の 16 のうち 12 は直す前の `9b2beecd` で落ちる）・`-deploy` 2/2・書き換え 34/34 で気づく・invoice の試験 34 ファイル＋ftm-reimburse 468/468・static pass。
 - 本番は読むだけ（12/10）：今月のアプリのレシートは写真の置き場所がすべて店の名前と合う・今月の Drive の原本のあるレシートは、取り込みに無い店の分のほかはデータベースの確かめを通る・探す SQL は 46 ms・service_role は `storage.objects` を読める。数はチャットだけ。
 - 本番の drive-sync（v13・リポジトリに無い）を読んだ：気づいたことは Moto さんにチャットで（このリポジトリは公開なので書かない）。
 - Codex の再レビュー（18:18Z・`6ba743f3`・blocked）：P2 35 回の障害で待ち時間の計算があふれ後ろも止まる／P2 空白のある店の名前で正しいレシートが「ほかの店」に／P2 送ったあとの差し替えを経理が見つけられない。
   直し：待ち時間はべき乗の前に上限・新しいものが先／店のフォルダに店舗マスター（`public.stores`）の名前をアプリと同じ決まりで変えたものも受け、どちらとも違えば止めて 1 時間ごとに確かめ直す／知らせ 2 種（`app_receipt_correction`・`app_receipt_not_sent`・`invoice_qb_alerts` の kind を足した）と一覧 `5_要確認の一覧_読むだけ.sql`・経理の手順。本番の店舗マスターの名前は稼働中の 7 店とも今の label と同じ（読むだけ・12/10）。
+- Moto さん 12/10 09:20 HST「Gmail だけで良い・LINE は後から追加できるように」：アプリのレシートの知らせはメールだけ（`invoice_app_receipt_notice`・`app_receipt_qb.line` を true にすると LINE も）。確認の SQL の 10。
 - 次：Codex の再レビュー（最新の head）→ Moto さんの OK で SQL → invoice-intake → ON（手順は前のまま・確認の SQL に 9 を足した）。
 
 ## 2026-12-09 21:xx HST：アプリのレシート → QuickBooks（v1266・関数と SQL だけ）（Claude・ブランチ `claude/app-receipt-qb`・main `3c5898bc` の上・本番未反映）
