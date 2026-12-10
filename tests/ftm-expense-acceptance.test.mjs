@@ -157,6 +157,35 @@ test('7. refused のあと、FTM で内容を直して承認し直した次の�
   assert.deepEqual([st.state, st.version], ['accounting', 2]);
 });
 
+// #278 のルーティンのレビュー（2026-12-10T06:08Z・a431782a・P2）：断られた版の次の版を受け取るようにしたので、まだ受け取っていない申請で
+// 古い版が新しい版より後に受け取られる道ができた（版 1 → 断る・版 2 → 断る・版 1 の同じ本文 → 200・版 2 → in_review）。今の版より古い版は
+// 受け取っていなければ stale_version（FTM は今の版を送り直す）。
+test('7b. 断られた版が 2 つ続いたあと、古い版 1 の送り直しは stale_version・今の版 2 を受け取る（版が戻らない）', async () => {
+  const s = await world();
+  const v1 = reimb(s, { category_id: 'repair' });
+  const refuse = async body => {
+    let open; s.drive.gate = new Promise(res => { open = res; });
+    const p = s.ftm(body);
+    await new Promise(res => setTimeout(res, 50));
+    await asAdmin(s, `update invoice_expense_categories set active = false where id = 'repair'`);
+    open(); s.drive.gate = null;
+    return p;
+  };
+  assert.equal((await refuse(v1)).body.error, 'category_not_usable');
+  await asAdmin(s, `update invoice_expense_categories set active = true where id = 'repair'`);
+  const v2 = { ...v1, version: 2, approved_at: new Date().toISOString(), files: [file(jpg('v2-photo'))] };
+  assert.equal((await refuse(v2)).body.error, 'category_not_usable');
+  await asAdmin(s, `update invoice_expense_categories set active = true where id = 'repair'`);
+  const old = keep('refused_twice_old_version1', await s.ftm(v1));
+  assert.deepEqual([old.status, old.body.error], [409, 'stale_version'], JSON.stringify(old.body));
+  assert.equal(await s.row(v1.request_id), undefined, '古い版では何も受け取らない');
+  const now2 = await s.ftm(v2);
+  assert.deepEqual([now2.status, now2.body.state, now2.body.version], [200, 'accounting', 2], JSON.stringify(now2.body));
+  assert.equal((await s.ftm(v1)).body.error, 'stale_version');
+  // 差戻しのあと：受け取った版 2 より古い版 1 は今までどおり stale_version、受け取った版 2 の送り直しは同じ答え
+  assert.equal((await s.ftm(v2)).body.replay, true);
+});
+
 test('8. 差戻しのあとの版が保存中に断られた：申請は差し戻されたまま、照会に refused_version・reason・retry:false。直した次の版を受け取る', async () => {
   const s = await world();
   const v1 = reimb(s, { category_id: 'food' });

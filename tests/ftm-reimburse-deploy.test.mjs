@@ -52,6 +52,7 @@ test('確認の SQL（読むだけ）：入れる前は止まる・入れたあ�
   for (const k of ['1_関数がある', '2_表がある', '3_申請の表の守りと買い出し', '4_ボタンの決まり', '5_ブラウザから読めない', '6_買い出しの行は公開の鍵で書けない']) assert.equal(r[k], true, k);
   assert.deepEqual([r['7_受付_ON'], r['8_フォルダが入っている'], r['9_FTM_の鍵_ON']], [false, false, true]);
   for (const k of ['11_届いた申請', '12_保存の途中', '13_経理の確認待ち', '14_食材の立替の買い出しの行']) assert.equal(Number(r[k]), 0, k);
+  assert.equal(r['15_12月9日と10日の直し'], true, '12/9・12/10 の直しが入っている');
   assert.equal(JSON.stringify(await s.pg.query(`select key, value from invoice_settings order by key`)), before, '読むだけ');
 });
 

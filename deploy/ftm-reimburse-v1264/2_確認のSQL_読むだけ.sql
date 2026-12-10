@@ -20,4 +20,8 @@ select
  (select count(*) from public.wr_ftm) as "11_届いた申請",
  (select count(*) from public.wr_ftm where state = 'saving') as "12_保存の途中",
  (select count(*) from public.wr_requests where payload->>'src' = 'ftm' and status = 'approved') as "13_経理の確認待ち",
- (select count(*) from public.app_state where key = 'wr_food_purchase') as "14_食材の立替の買い出しの行";
+ (select count(*) from public.app_state where key = 'wr_food_purchase') as "14_食材の立替の買い出しの行",
+ -- 12/9・12/10 の直し：原本の Drive の ID を上げる前に決める（pins・wr_ftm_pin）・断られた版の次の版（wr_ftm_refused）・今の版より古い版は受け取らない
+ (exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'wr_ftm' and column_name = 'pins')
+  and to_regprocedure('public.wr_ftm_pin(jsonb)') is not null and to_regprocedure('public.wr_ftm_refused(public.wr_ftm)') is not null
+  and position('v_ver < f.version' in (select prosrc from pg_proc where oid = 'public.wr_ftm_begin(jsonb)'::regprocedure)) > 0) as "15_12月9日と10日の直し";

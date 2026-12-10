@@ -351,6 +351,9 @@ begin
    if f.taken->>(v_ver::text) = v_h then return public.wr_ftm_state(f) || jsonb_build_object('replay', true); end if;
    raise exception 'version_conflict';
   end if;
+  -- 受け取っていない版は、今の版（保存中か、保存中に断った版）より古ければ受け取らない（#278 のルーティンのレビュー P2・2026-12-10：
+  -- 断った版の次の版を受け取るようにしたので、古い画面からの版 1 の送り直しが版 2 のあとに受け取られて版が戻る道があった）。
+  if v_ver < f.version then raise exception 'stale_version'; end if;
   select max(k::int) into v_last from jsonb_object_keys(f.taken) k;
   -- 版は 1 から 1 つずつ（Codex #274 の 3：初めの版が 1000 だと次の版が作れない）。保存中に断った版（refused・受け取っていない）の
   -- 次の版も受け取る（API の約束「FTM で直すなら次の版で」・2026-12-09 の本番前の確認）。断った版そのものは同じ本文なら送り直せる。
@@ -426,7 +429,6 @@ begin
  return jsonb_build_object('ok', true);
 end $$;
 
--- 取り下げ（ftm-expense の expense_withdraw）：経理が確認する前だけ。the version must be the last one taken (FTM shows what it withdraws).
 -- The Drive ID of one original of the version being saved, decided before it is uploaded (2026-12-09・通常レシートと同じ):
 -- the first ID recorded for that version and sha256 stays; a later try gets that one back (and looks for it in Drive by its ID).
 create or replace function public.wr_ftm_pin(p jsonb) returns jsonb
@@ -445,6 +447,7 @@ begin
  return jsonb_build_object('drive_id', d);
 end $$;
 
+-- 取り下げ（ftm-expense の expense_withdraw）：経理が確認する前だけ。the version must be the last one taken (FTM shows what it withdraws).
 create or replace function public.wr_ftm_withdraw(p jsonb) returns jsonb
 language plpgsql volatile security invoker set search_path = public, pg_temp as $$
 declare f public.wr_ftm; r public.wr_requests; v_last integer; v_note text := btrim(coalesce(p->>'reason', '')); v_now timestamptz := now(); v_from text;
