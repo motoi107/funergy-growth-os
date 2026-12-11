@@ -1,5 +1,13 @@
 # 改修・自動化の作業記録
 
+## 2026-12-10 勤怠エラー・Unpaid を FTM へ（UI案115・提案だけ）
+
+1. 済（Claude・ブランチ `claude/ftm-bot-tasks-ui115`）：現行の Bot と FTM の機能の確認・提案（https://claude.ai/artifact/4QcMh4fArdCr3ycXhuM2DU ・`docs/FTM_BOT_TASKS_UI115_JA.md`）。
+2. 待ち（Moto さん）：決めること 1〜9（とくに 9＝Unpaid が 10/8 から LINE に出ていないのは意図どおりか）。
+3. 次（Claude・答えのあと）：本番の ops-bot v37 と関数をリポジトリへ取り込む → 担当の設定・送り箱・FTM からの受け口・スイッチ・照合 → 合成データの試験。
+4. 次（Codex）：FTM 側（サーバー間の口・役目ごとのタスク・業務Bot タブ・見せる範囲・配信設定はまとめの知らせに）。
+5. 本番：送らずに試す → 並行（2 店）は Moto さんの OK のあと。LINE の勤怠レポートの cron を止めるのは照合が合ってから。
+
 ## 2026-12-10 FTM の経費の受け取り：本番に入れる準備（#278）
 
 1. 済（Claude・読むだけ）：本番と #278 の差分・承認ルールの照合・入れる順（`docs/FTM_EXPENSE_RELEASE_PREP_JA.md`）。済（Claude `fd81b7ee`）：ルーティンのレビューの P2（古い版）。
