@@ -5,7 +5,7 @@
 1. 済（Claude・ブランチ `claude/ftm-bot-tasks-ui115`）：現行の Bot と FTM の機能の確認・提案（https://claude.ai/artifact/4QcMh4fArdCr3ycXhuM2DU ・`docs/FTM_BOT_TASKS_UI115_JA.md`）。
 2. 済（Moto さん 12/10 18:50 HST）：決めること 1〜9（9＝意図どおりではない）。文書と Design に反映。
 2b. 待ち（Moto さん）：会計管理レポートを切替まで LINE に戻すか（`deploy/ops-bot-finance-report/`・キャッシュチップも 10/9 から止まっている）・試しの知らせの出し方・開いている勤怠の案件にもタスクを作るか。
-2c. 次（Codex）：FTM の「勤怠・会計の案件連携」の受け渡しの形（どちらが呼ぶか・鍵・中身・完了報告の送り先・`caseReady` の条件）を共有（Moto さん 12/10 19:07 HST「まずつなぐところから」・手順は文書の 12）。
+2c. 済（Codex 12/10 19:46 HST・`410f9e6`）：FTM の案件連携の今の作り。次（Codex）：`integrations/funergy-plus/{README.md,support.sql,clock.sql}` をこのリポジトリへ。次（Claude）：`complete_report()` を直し合成データで試す → Moto さんの OK で本番（スイッチ OFF）→ 空の events で鍵だけ確かめる（文書の 12）。
 3. 次（Claude・答えのあと）：本番の ops-bot v37 と関数をリポジトリへ取り込む → 担当の設定・送り箱・FTM からの受け口・スイッチ・照合 → 合成データの試験。
 4. 次（Codex）：FTM 側（サーバー間の口・役目ごとのタスク・業務Bot タブ・見せる範囲・配信設定はまとめの知らせに）。
 5. 本番：送らずに試す → 並行（2 店）は Moto さんの OK のあと。LINE の勤怠レポートの cron を止めるのは照合が合ってから。

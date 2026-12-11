@@ -44,6 +44,12 @@ FTMの成功応答はHTTP 200 `{"accepted":[イベントキー…],"reports":[�
 
 確認箇所：FTM main の `server/api.mjs`・`server/support.mjs`（bridge／reportCase）・`server/organization.mjs`・`server/case-routing.mjs`・`server/work-cases.mjs`・`server/work-master.mjs`・`integrations/funergy-plus/{README.md,support.sql,clock.sql,employee-master.sql}`。逆向き経費はFTM開発版の `server/expense-wire.mjs` と[Funergy＋のAPI仕様](https://github.com/motoi107/funergy-growth-os/blob/57b64ac5387f385c6220d43cb0c7f5b5feb287bf/docs/FTM_EXPENSE_API_JA.md#L20-L21)。
 
+## 2026-12-10 20:0x HST：UI案115 Codex の答えを受けて（Claude・本番は読むだけ）
+
+- 本番の Funergy＋：Vault `ftm_support_transport_v1` あり・`bot_cases.status_version` あり。**`ftm_support_int` のスキーマ（送る SQL）も、通知時計の cron も無い**（FTM の `clock` 0・「起動待ち」と合う）。FTM のリポジトリは Claude から見えない（GitHub の一覧に無い）。
+- 入れる前に `complete_report()` を直す（報告で `done` にしない・読み直し待ちに・Payment Void は本部の承認待ち）。HMAC は使わず HTTPS＋Bearer。同じ人の 2 役は中で 2 つ・画面でまとめる（Codex の案）。手順は `docs/FTM_BOT_TASKS_UI115_JA.md` の 12 に書き直した。
+- 次：Codex が `integrations/funergy-plus/{README.md,support.sql,clock.sql}` をこのリポジトリに写す → Claude が直して合成データで試す → Moto さんの OK で入れる（スイッチ OFF）→ 空の events で鍵だけ確かめる。通知時計を入れるかは Moto さんが決める。
+
 ## 2026-12-10 17:4x HST：UI案115 勤怠エラー・Unpaid を FTM の本部通知と担当タスクへ（Claude・ブランチ `claude/ftm-bot-tasks-ui115`・main `079cb07e` の上・提案だけ）
 
 - 依頼：Moto さん 12/10 17:42 HST の添付（現行の Bot の確認・本部通知と店舗担当／管轄マネージャーへの自動タスク・担当の決め方・UI・2 つの例・切替と照合。提案のあいだは本番の通知先・スケジュールを変えない）。まとめ：`docs/FTM_BOT_TASKS_UI115_JA.md`。提案（Design・名前と金額は架空）：https://claude.ai/artifact/4QcMh4fArdCr3ycXhuM2DU 。アプリ・関数・SQL・本番の設定は変えていない。
