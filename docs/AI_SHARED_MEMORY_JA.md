@@ -1,5 +1,31 @@
 # Claude / Codex 共通記録
 
+## 2026-12-10 17:xx HST：#281 訂正の知らせは訂正が実際に送られたときだけ（Claude・ブランチ `claude/app-receipt-qb`・本番未反映）
+
+- Codex（12/10 16:50 HST に Moto さん経由・12/10T23:23Z の判定）：訂正版の送信に失敗しても経理に「送った」と出る → マージ・ON は保留。送れたとき（送信の成功か、送ったメールで見つかったとき）だけ 1 回知らせる・一覧で待ち／失敗／結果不明／送った を分ける・「失敗→もう一度で成功」まで試す。
+- 直し（SQL `20261231110000` と `db/invoice-intake.sql`・関数 147）：待ちに入れるときの知らせを外し、QuickBooks の台帳の行が「送った」になったとき（`invoice_qb_outbox` の `state` の更新のトリガー `invoice_app_receipt_on_sent`・security definer・だれも直接は呼べない）に、その行が訂正の行なら 1 回だけ作る（キー `app_receipt_correction:<台帳の id>`・送った時刻つき）。一覧 `5_要確認の一覧_読むだけ.sql` の ① は台帳の状態で 5 つに分ける（送った＝前の写真の取り消しが要る・送る待ち・まだ送れていない・送ったか分からない・送らずに外した）。invoice-intake（worker）は変えていない。
+- 試験（合成データ）：新しい 1 段（最初の写真を送る → 差し替え → 訂正の送信が失敗＝知らせ 0・一覧「まだ送れていない」→ 結果不明 → 送る待ち → もう一度で成功＝知らせ 1 回・前の写真つき・一覧「送った」→ そのあとの回でも 1 回のまま・最初の写真の送信では訂正の知らせを作らない）。書き換え 2 つ（知らせを作らない・「送った」以外でも知らせる）を足した。`invoice-app-receipt-qb` 20/20（新しい段は直す前の `aa3781cc` で落ちる）・`-deploy` 2/2（確認の SQL の 1・2 にトリガーを足した）・書き換え 35/35 で気づく・invoice の試験 34 ファイル＋ftm-reimburse 475/475・static pass。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で本番（SQL → 関数 → ON）。
+
+## 2026-12-10 08:xx HST：#281 アプリのレシート → QuickBooks を Codex の再レビュー（要修正）どおりに直した（Claude・ブランチ `claude/app-receipt-qb`・本番未反映）
+
+- Codex（2026-12-10T17:16Z・`9b2beecd`・blocked）：P1 送る原本がその店のレシートだと確かめていない／P1 正しい画像への再提出が送られない・古い画像が送られる／P2 先頭 3 件の一時障害で 4 件目が止まる／P2 別の店で同じミリ秒。Claude のレビュー（同じ head）の P2・P3 も。
+- 直し（SQL `20261231110000` を書き直し・まだどこにも入れていない／invoice-intake）：① サーバーが確かめられる結び付けだけで送る：アプリの今の記録がその原本・取り込みにある店・写真のアップロードの記録（`storage.objects`・invoices）がその店のフォルダ（＝`invoice_stores.label`）でスイッチの 1 日前より新しい・アップロードも Drive の原本もほかの記録（レシート・Invoice・立替・チェック）が使っていない・worker が Drive の原本とアップロードを読んで中身が同じ。② 台帳は店・番号・Drive の原本ごと。古い原本の失敗は引き継がない・待ちに入れるときと送る直前に今の記録を確かめ、違えば外す（`app_superseded`／`app_entry_deleted`）・前の原本が送られていれば新しい原本は**訂正として自動で送る**（Moto さん 12/10 08:12「自動で送り直す」・名前の頭に「訂正_」・ledger の why `correction`・同じ写真は 2 回送らない）・同じ写真の差し替えは外した行を取り戻す。③ 原本ごとに「もう一度読む」（5・10・20・40・60 分）。④ 店と番号で区別。Drive が読めない（no access）も記録せずもう一度・大きさ不明は `size_unknown`。
+- 試験（合成データ）：`invoice-app-receipt-qb` 19/19（前の 16 のうち 12 は直す前の `9b2beecd` で落ちる）・`-deploy` 2/2・書き換え 34/34 で気づく・invoice の試験 34 ファイル＋ftm-reimburse 468/468・static pass。
+- 本番は読むだけ（12/10）：今月のアプリのレシートは写真の置き場所がすべて店の名前と合う・今月の Drive の原本のあるレシートは、取り込みに無い店の分のほかはデータベースの確かめを通る・探す SQL は 46 ms・service_role は `storage.objects` を読める。数はチャットだけ。
+- 本番の drive-sync（v13・リポジトリに無い）を読んだ：気づいたことは Moto さんにチャットで（このリポジトリは公開なので書かない）。
+- Codex の再レビュー（18:18Z・`6ba743f3`・blocked）：P2 35 回の障害で待ち時間の計算があふれ後ろも止まる／P2 空白のある店の名前で正しいレシートが「ほかの店」に／P2 送ったあとの差し替えを経理が見つけられない。
+  直し：待ち時間はべき乗の前に上限・新しいものが先／店のフォルダに店舗マスター（`public.stores`）の名前をアプリと同じ決まりで変えたものも受け、どちらとも違えば止めて 1 時間ごとに確かめ直す／知らせ 2 種（`app_receipt_correction`・`app_receipt_not_sent`・`invoice_qb_alerts` の kind を足した）と一覧 `5_要確認の一覧_読むだけ.sql`・経理の手順。本番の店舗マスターの名前は稼働中の 7 店とも今の label と同じ（読むだけ・12/10）。
+- Moto さん 12/10 09:20 HST「Gmail だけで良い・LINE は後から追加できるように」：アプリのレシートの知らせはメールだけ（`invoice_app_receipt_notice`・`app_receipt_qb.line` を true にすると LINE も）。確認の SQL の 10。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で SQL → invoice-intake → ON（手順は前のまま・確認の SQL に 9 を足した）。
+
+## 2026-12-09 21:xx HST：アプリのレシート → QuickBooks（v1266・関数と SQL だけ）（Claude・ブランチ `claude/app-receipt-qb`・main `3c5898bc` の上・本番未反映）
+
+- 依頼：Moto さん 12/9 18:30 HST の 4「両方転送できるように・1/1 以降は FTM に絞る」・5「今からできるように」＋確かめの答え（アプリと FTM の両方・Funergy＋ の Gmail から・これから登録する分だけ）・20:54 HST「登録したらすぐ送る」。仕様・試験：`docs/APP_RECEIPT_QB_V1266_JA.md`。入れる順：`deploy/invoice-app-receipt-qb-v1266/手順.md`。
+- 作り：invoice-intake の取り込み（5 分ごと）が `spl_invoices_<店>` のレシート（`inv<時刻>` がスイッチを入れたあと・2027-01-01 00:00 HST より前・Drive の原本あり・消していない）を 1 回 3 件まで探し、原本を読んで SHA-256 → `invoice_files`（source `app`・`archived`＝読まない・反映しない・名前を変えない・仕入に数えない）→ QuickBooks の台帳 → 同じ回に Gmail で 1 通。`invoice_qb_send_context` はアプリのレシートを archived のときだけ通す（開始日では止めない）。ほかは変えない。送らないもの（Drive に無い・ゴミ箱・種類・大きさ・同じ写真・取り込み済みの原本・知らない店・期間外）は `invoice_app_receipts` に記録。アプリ（index.html）は変えていない。
+- 試験（合成データ）：`invoice-app-receipt-qb` 9/9・`-deploy` 2/2・書き換え 12/12（新しい 11 ケース＋目印を直した「即時: the start is not read again」）・invoice の試験 33 ファイル＋ftm-reimburse はすべて成功（移行の一覧・関数 143・表 28 に合わせた）。入れる一式の 1 ファイル版は本番 v30（`07205da2…`）との差がこの段だけ（同じ esbuild で main を束ねると `07205da2…` に一致）。本番の Drive・Gmail・QuickBooks・実機は未確認。
+- 次：Codex → Moto さんの OK で ① SQL → ② invoice-intake → ③ `4_ONにする_いまから.sql` → 次の回の `2_確認のSQL_読むだけ.sql` の 7・8（`drive_no_access` が出たら Drive の接続を見る）。
+
 ## 2026-12-09 20:2x〜 HST：2027 年の予算の提出がワークセンターに出ない（v1265）・前の転送が送らない invoice を Funergy＋ の Gmail へ（Claude・ブランチ `claude/budget-2027-wc`・main `e2329652` の上）
 
 - 依頼：Moto さん 20:20 HST「G4 から予算提出があったが、ワークセンターに反映されていない。提出と GM に提出できているか確認して」。

@@ -1,0 +1,635 @@
+// アプリのレシート → QuickBooks（20261231110000・Moto 2026-12-09 20:54 HST「登録したらすぐ送る」・18:30 HST「1/1 以降は FTM に絞る」）.
+// Synthetic data only: real SQL (PGlite, db/invoice-intake.sql), the real invoice-intake handler, stand-ins for Drive, Storage and mail.
+// The cases named "Codex …" are the ones of Codex's review of #281 (2026-12-10T17:16Z): each failed on 9b2beecd.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { createHandler as intakeHandler, APP_RECEIPT_TYPES } from '../supabase/functions/invoice-intake/handler.mjs';
+
+const { PGlite } = await import(process.env.BOT_PGLITE_MODULE || './runtime/node_modules/@electric-sql/pglite/dist/index.js');
+const SQL = fs.readFileSync(new URL('../db/invoice-intake.sql', import.meta.url), 'utf8');
+const WORKER_KEY = 'synthetic-worker-key-0123456789';
+const OFFICE = '00000000-0000-4000-8000-0000000000a2';
+const NOW = Date.parse('2026-12-10T08:00:00Z');
+const SINCE = '2026-12-10T07:00:00Z';
+const LABEL = { F06: 'LaLa', 'F04-K': 'Kaimuki', OFFICE: 'OFFICE' };
+const at = iso => 'inv' + Date.parse(iso);          // the app's entry number: inv + the registering device's milliseconds
+const jpg = tag => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(tag)]);
+const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+
+class FakeDrive {
+  constructor() { this.items = new Map(); this.downloads = 0; this.down = false; this.noAccess = new Set(); this.failing = new Set(); this.onDownload = null; }
+  file(id, name, bytes, { mime = 'image/jpeg', trashed = false, parent = 'CCR', size } = {}) {
+    const b = Buffer.from(bytes);
+    this.items.set(id, { id, name, mimeType: mime, parents: [parent], trashed, bytes: b, size: size === undefined ? String(b.length) : size,
+      md5Checksum: crypto.createHash('md5').update(b).digest('hex'), createdTime: '2026-12-10T07:30:00Z', modifiedTime: '2026-12-10T07:30:00Z' });
+    return id;
+  }
+  meta(f) { const { bytes, ...m } = f; return m; }
+  async listFolder() { return { files: [], next: null }; }
+  async get(id) {
+    if (this.down || this.failing.has(id)) return { status: 503, file: null };
+    if (this.noAccess.has(id)) return { status: 403, file: null };
+    const f = this.items.get(id); return f ? { status: 200, file: this.meta(f) } : { status: 404, file: null };
+  }
+  async download(id) {
+    this.downloads++;
+    if (this.onDownload) await this.onDownload(id);
+    const f = this.items.get(id);
+    if (!f) { const e = new Error('drive_download_404'); e.status = 404; throw e; }
+    return new Uint8Array(f.bytes);
+  }
+  async update(id) { return this.meta(this.items.get(id)); }
+  async findFolders() { return []; }
+  async createFolder(parent, name) { return { id: 'd-' + name, name }; }
+  async listNames() { return []; }
+}
+
+// The app's uploads (Supabase Storage, bucket invoices): the bytes here, the server's record (storage.objects) in the database.
+class FakeStorage {
+  constructor() { this.objects = new Map(); this.downloads = 0; this.down = false; }
+  async download(bucket, path) {
+    this.downloads++;
+    if (this.down) return { status: 503 };
+    const b = bucket === 'invoices' && this.objects.get(path);
+    return b ? { status: 200, bytes: new Uint8Array(b) } : { status: 400 };
+  }
+}
+
+async function setup({ enabled = true, route = 'invoice-intake' } = {}) {
+  const pg = new PGlite();
+  await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key);
+    create table public.manager_auth(user_id uuid primary key, role text, emp_id text); grant select on public.manager_auth to service_role;
+    create table public.app_state(key text primary key, value jsonb, updated_at timestamptz); grant select, insert, update on public.app_state to service_role;
+    create table public.vendors(id text primary key, name text, data jsonb); grant select on public.vendors to service_role;
+    create table public.ingredients(code text primary key, name text, unit text, vendor text, qty numeric, data jsonb); grant select on public.ingredients to service_role;
+    create table public.employees(id bigint primary key, name text, store text, status text, role text); grant select on public.employees to service_role;
+    create table public.stores(id text primary key, name text); grant select on public.stores to service_role;
+    insert into public.stores values ('F06', 'LaLa'), ('F04-K', 'Kaimuki');
+    create schema storage; create table storage.objects(bucket_id text, name text, created_at timestamptz, metadata jsonb, primary key (bucket_id, name));
+    grant usage on schema storage to service_role; grant select on storage.objects to service_role;`);
+  await pg.query('insert into manager_auth(user_id, role) values($1, $2)', [OFFICE, 'office']);
+  await pg.exec(SQL);
+  await pg.query(`update invoice_settings set value=jsonb_build_object('key',$1::text,'enabled',true) where key='worker'`, [WORKER_KEY]);
+  await pg.exec(`
+    update invoice_settings set value=value||'{"intake":true,"start_at":"2026-10-01T00:00:00Z"}' where key='mode';
+    update invoice_settings set value=value||'{"batch":3}' where key='rules';
+    insert into invoice_gmail_auth(id, account, refresh_token, scopes, status)
+      values (1, 'sender@example.test', 'synthetic-refresh', '{https://www.googleapis.com/auth/gmail.send,https://www.googleapis.com/auth/gmail.readonly}', 'ok');
+    insert into invoice_stores(store_id,label,root_folder_id,upload_folder_id,active,auto_post,aliases) values
+     ('F06','LaLa','R6','U6',true,true,'{}'),('F04-K','Kaimuki','R4','U4',true,true,'{}');`);
+  await pg.query(`update invoice_settings set value=value||jsonb_build_object('route',$1::text,'enabled',true,'from','sender@example.test') where key='qb'`, [route]);
+  if (enabled) await pg.query(`update invoice_settings set value=value||jsonb_build_object('enabled',true,'since',$1::text) where key='app_receipt_qb'`, [SINCE]);
+  await pg.exec('set role service_role');
+  const db = { async rpc(name, p) { const r = await pg.query(`select public.${name}($1::jsonb) as v`, [JSON.stringify(p ?? {})]); return r.rows[0].v; } };
+  const drive = new FakeDrive(), storage = new FakeStorage();
+  const sent = [];
+  const mailer = { fail: false, async send(m) { if (this.fail) return { ok: false, error: 'send_failed' }; sent.push(m); return { ok: true, messageId: '<msg-' + sent.length + '@synthetic>' }; },
+    async lookup(k) { return sent.find(x => x.idempotencyKey === k) ? { found: true, messageId: 'found' } : { found: false }; } };
+  const fetch = async url => { throw new Error('unexpected network call ' + url); };
+  const env = k => ({ SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'service', SUPABASE_ANON_KEY: 'anon-key' })[k];
+  const intake = intakeHandler({ env, fetch, db, drive, storage, ai: async () => { throw new Error('nothing is read'); }, mailer, now: () => NOW });
+  const call = async (body, headers = {}) => { const r = await intake(new Request('https://fn.test', { method: 'POST', headers, body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+  const q = async (sql, p = []) => (await pg.query(sql, p)).rows;
+  const asOwner = async fn => { await pg.query('reset role'); try { return await fn(); } finally { await pg.query('set role service_role'); } };
+  // The app's data as the app keeps it: one list per store (spl_<kind>_<store>), sometimes in a wrapper ({__st:'1', v:[…]}).
+  const app = async (store, entries, { wrap = false, updated = '2026-12-10T07:59:00Z', kind = 'invoices' } = {}) =>
+    asOwner(() => pg.query(`insert into app_state(key, value, updated_at) values ($1, $2::jsonb, $3) on conflict (key) do update set value=excluded.value, updated_at=excluded.updated_at`,
+      ['spl_' + kind + '_' + store, JSON.stringify(wrap ? { __st: '1', v: entries } : entries), updated]));
+  // The app's upload of a picture (uploadInvoiceImage: <store folder>/<YYYY-MM>/inv_<ms>.pdf, then drive-sync copies it to Drive).
+  let up = 0;
+  const upload = async (folder, bytes, { at: created = '2026-12-10T07:30:00Z' } = {}) => {
+    const p = folder + '/2026-12/inv_' + (1796900000000 + (++up)) + '.pdf';
+    storage.objects.set(p, Buffer.from(bytes));
+    await asOwner(() => pg.query(`insert into storage.objects(bucket_id, name, created_at, metadata) values ('invoices', $1, $2, $3)`, [p, created, JSON.stringify({ size: Buffer.from(bytes).length })]));
+    return p;
+  };
+  // One receipt as the app registers it: the upload in the store's folder, its copy in Drive, the record pointing at both.
+  const receipt = async (store, iso, driveId, tag, extra = {}) => {
+    const bytes = jpg(tag);
+    const imagePath = await upload(LABEL[store] || store, bytes);
+    drive.file(driveId, 'Crew_' + driveId + '.jpg', bytes);
+    return rcpt(at(iso), store, driveId, { imagePath, ...extra });
+  };
+  const setting = async (key, v) => asOwner(() => pg.query(`update invoice_settings set value=value||$1::jsonb where key=$2`, [JSON.stringify(v), key]));
+  const ledger = async () => q(`select store_id, entry_id, drive_file_id, state, why, tries from invoice_app_receipts order by registered_at, store_id, drive_file_id`);
+  return { pg, db, drive, storage, sent, mailer, q, asOwner, app, upload, receipt, setting, ledger, worker: () => call({ action: 'worker' }, { 'x-invoice-worker-key': WORKER_KEY }) };
+}
+
+const rcpt = (id, store, drive, extra = {}) => ({ id, storeId: store, docType: 'Receipt', vendor: 'Synthetic Mart', total: 12.34, empName: 'Test Crew A', driveFileId: drive, ...extra });
+const sentIds = E => E.sent.map(m => /FPQB-ID-(\S+)/.exec(m.subject)[1]);
+const due = E => E.asOwner(() => E.pg.query(`update invoice_app_receipts set next_at = now() - interval '1 second' where state = 'retry'`));
+
+test('the receipt types QuickBooks takes', () => {
+  for (const m of ['image/jpeg', 'image/png', 'application/pdf', 'image/heic']) assert.ok(APP_RECEIPT_TYPES.includes(m), m);
+  assert.ok(!APP_RECEIPT_TYPES.includes('application/zip') && !APP_RECEIPT_TYPES.includes('text/plain'));
+});
+
+test('off (the switch, the ledger or the Gmail route): nothing is queued or sent', async () => {
+  for (const [opts, extra] of [[{ enabled: false }, null], [{ route: 'external' }, null], [{}, { qb: { enabled: false } }]]) {
+    const E = await setup(opts);
+    if (extra) await E.setting('qb', extra.qb);
+    await E.app('F06', [await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000001', 'A')]);
+    assert.deepEqual(await E.db.rpc('invoice_app_receipt_due', { limit: 5 }), [], 'nothing waits while it is off');
+    const w = await E.worker();
+    assert.equal(w.status, 200, JSON.stringify(w.body));
+    assert.equal((await E.q(`select count(*)::int n from invoice_app_receipts`))[0].n, 0);
+    assert.equal((await E.q(`select count(*)::int n from invoice_qb_outbox`))[0].n, 0);
+    assert.equal(E.sent.length, 0);
+  }
+});
+
+test('on: a receipt registered after since is sent to QuickBooks once in the same run, without being read or posted', async () => {
+  const E = await setup();
+  const id = at('2026-12-10T07:30:00Z');
+  const r = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000001', 'A');
+  E.drive.items.get('DRV-0000000001').name = 'Crew_2026-12-10_LaLa_Supplies_12.34.jpg';
+  await E.app('F06', [r]);
+  const w = await E.worker();
+  assert.equal(w.status, 200, JSON.stringify(w.body));
+  assert.equal(w.body.stats.app_receipt_queued, 1, JSON.stringify(w.body.stats));
+  assert.equal(E.sent.length, 1);
+  assert.equal(E.sent[0].to, (await E.q(`select value->>'to' t from invoice_settings where key='qb'`))[0].t);
+  assert.match(E.sent[0].subject, /^Crew_2026-12-10_LaLa_Supplies_12\.34\.jpg FPQB-ID-DRV-0000000001 FPQB-SHA256-[0-9a-f]{64} FPQB-ATTEMPT-qb-/);
+  assert.equal(Buffer.from(E.sent[0].attachment.bytes).toString('latin1'), jpg('A').toString('latin1'));
+  const [f] = await E.q(`select source, intake_status, organize_status, rename_state, submitter, store_id from invoice_files`);
+  assert.deepEqual(f, { source: 'app', intake_status: 'archived', organize_status: 'none', rename_state: 'none', submitter: 'Test Crew A', store_id: 'F06' });
+  assert.equal((await E.q(`select count(*)::int n from invoice_docs`))[0].n, 0, 'nothing is read');
+  const [o] = await E.q(`select state, route from invoice_qb_outbox`);
+  assert.deepEqual(o, { state: 'sent', route: 'invoice-intake' });
+  assert.deepEqual(await E.ledger(), [{ store_id: 'F06', entry_id: id, drive_file_id: 'DRV-0000000001', state: 'queued', why: null, tries: 0 }]);
+  // The next runs: nothing again (the original is recorded).
+  await E.worker(); await E.worker();
+  assert.equal(E.sent.length, 1);
+  assert.equal(E.drive.downloads, 2, 'Drive read once to compare and once to send');
+  assert.equal(E.storage.downloads, 1, 'the upload read once to compare');
+  // The ledger screen lists it like any other row.
+  const st = await E.db.rpc('invoice_qb_status', { actor: OFFICE });
+  assert.ok(st.rows.some(r => r.current_name === 'Crew_2026-12-10_LaLa_Supplies_12.34.jpg' && r.state === 'sent'));
+});
+
+test('only what waits inside the window: before since, from 1/1, deleted, without a Drive original, not a receipt, in another store\'s list — none goes', async () => {
+  const E = await setup();
+  const before = await E.receipt('F06', '2026-12-10T06:59:59Z', 'DRV-0000000010', 'B');
+  const after = await E.receipt('F06', '2027-01-01T10:00:00Z', 'DRV-0000000011', 'C');
+  await E.app('F06', [
+    before,                                                                                  // registered before it was turned on
+    after,                                                                                   // 1/1 00:00 HST: FTM only
+    await E.receipt('F06', '2026-12-10T07:31:00Z', 'DRV-0000000012', 'D', { _deleted: true }),
+    rcpt(at('2026-12-10T07:32:00Z'), 'F06', ''),                                             // the photo is not in Drive (yet)
+    { ...(await E.receipt('F06', '2026-12-10T07:33:00Z', 'DRV-0000000013', 'E')), docType: 'Invoice' },
+    await E.receipt('F04-K', '2026-12-10T07:34:00Z', 'DRV-0000000015', 'G'),                 // another store's receipt in this list
+    await E.receipt('F06', '2026-12-31T09:59:59Z', 'DRV-0000000014', 'F'),                   // 12/31 23:59:59 HST: still goes
+  ]);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000014']);
+  assert.equal((await E.q(`select count(*)::int n from invoice_app_receipts`))[0].n, 1);
+  // The window is checked again when it is recorded (a worker that read the list before the switch moved).
+  const out = (r, d) => E.db.rpc('invoice_app_receipt_put', { entry_id: r.id, store_id: 'F06', drive_file_id: d, image_path: r.imagePath, sha256: 'c'.repeat(64) });
+  assert.deepEqual(await out(before, 'DRV-0000000010'), { state: 'skipped', why: 'outside_window' });
+  assert.deepEqual(await out(after, 'DRV-0000000011'), { state: 'skipped', why: 'outside_window' });
+  assert.equal(E.sent.length, 1);
+});
+
+test('the same picture registered twice goes once; a second store and a wrapped list are read; a few per run', async () => {
+  const E = await setup();
+  await E.app('F06', [await E.receipt('F06', '2026-12-10T07:10:00Z', 'DRV-0000000020', 'SAME'), await E.receipt('F06', '2026-12-10T07:11:00Z', 'DRV-0000000021', 'SAME')]);
+  const k = [];
+  for (let i = 0; i < 4; i++) k.push(await E.receipt('F04-K', '2026-12-10T07:2' + i + ':00Z', 'DRV-000000003' + i, 'K' + i));
+  await E.app('F04-K', k, { wrap: true });
+  const w1 = await E.worker();
+  assert.equal(w1.body.stats.app_receipt_queued + (w1.body.stats.app_receipt_skipped || 0), 3, 'three per run');
+  await E.worker(); await E.worker();
+  const rows = await E.q(`select drive_file_id, state, why from invoice_app_receipts order by registered_at`);
+  assert.deepEqual(rows.map(r => [r.drive_file_id, r.state, r.why]), [['DRV-0000000020', 'queued', null], ['DRV-0000000021', 'skipped', 'same_content'],
+    ['DRV-0000000030', 'queued', null], ['DRV-0000000031', 'queued', null], ['DRV-0000000032', 'queued', null], ['DRV-0000000033', 'queued', null]]);
+  assert.equal(E.sent.length, 5);
+});
+
+test('what Drive or the upload cannot give is recorded and never sent; Drive or Storage not answering is tried again for that original', async () => {
+  const E = await setup();
+  const gone = rcpt(at('2026-12-10T07:40:00Z'), 'F06', 'DRV-0000000040', { imagePath: await E.upload('LaLa', jpg('X')) });
+  const trashed = await E.receipt('F06', '2026-12-10T07:41:00Z', 'DRV-0000000041', 'T'); E.drive.items.get('DRV-0000000041').trashed = true;
+  const zip = await E.receipt('F06', '2026-12-10T07:42:00Z', 'DRV-0000000042', 'Z'); E.drive.items.get('DRV-0000000042').mimeType = 'application/zip';
+  await E.app('F06', [gone, trashed, zip]);
+  await E.worker();
+  assert.deepEqual((await E.ledger()).map(r => r.why), ['drive_missing', 'drive_trashed', 'unsupported_type']);
+  const sizeless = await E.receipt('F06', '2026-12-10T07:47:00Z', 'DRV-0000000047', 'S'); E.drive.items.get('DRV-0000000047').size = undefined;
+  const late = await E.receipt('F06', '2026-12-10T07:43:00Z', 'DRV-0000000043', 'L');
+  const locked = await E.receipt('F06', '2026-12-10T07:44:00Z', 'DRV-0000000044', 'N'); E.drive.noAccess.add('DRV-0000000044');
+  await E.app('F06', [gone, trashed, zip, late, locked, sizeless], { updated: '2026-12-10T07:59:30Z' });
+  E.drive.down = true;
+  const w = await E.worker();
+  assert.equal(w.body.stats.app_receipt_retry, 3, JSON.stringify(w.body.stats));
+  assert.deepEqual((await E.ledger()).slice(3).map(r => [r.drive_file_id, r.state, r.why, r.tries]),
+    [['DRV-0000000043', 'retry', 'drive_unavailable', 1], ['DRV-0000000044', 'retry', 'drive_unavailable', 1], ['DRV-0000000047', 'retry', 'drive_unavailable', 1]]);
+  // Not again before its time; then again, each original on its own (no access is tried again too: a connection put right later).
+  await E.worker();
+  assert.equal((await E.q(`select max(tries)::int n from invoice_app_receipts`))[0].n, 1, 'not tried again before next_at');
+  E.drive.down = false;
+  await due(E);
+  await E.worker();
+  assert.deepEqual((await E.ledger()).slice(3).map(r => [r.drive_file_id, r.state, r.why]),
+    [['DRV-0000000043', 'queued', null], ['DRV-0000000044', 'retry', 'drive_no_access'], ['DRV-0000000047', 'skipped', 'size_unknown']]);
+  assert.equal((await E.q(`select next_at > now() + interval '9 minutes' later from invoice_app_receipts where drive_file_id = 'DRV-0000000044'`))[0].later, true, 'waits longer each time');
+  E.drive.noAccess.clear();
+  await due(E);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000043', 'DRV-0000000044'], 'the connection put right: it goes');
+  // The upload: Storage not answering waits; an upload that is not there is recorded.
+  const s1 = await E.receipt('F06', '2026-12-10T07:48:00Z', 'DRV-0000000048', 'U');
+  const s2 = await E.receipt('F06', '2026-12-10T07:49:00Z', 'DRV-0000000049', 'V');
+  E.storage.objects.delete(s2.imagePath);
+  await E.app('F06', [s1, s2], { updated: '2026-12-10T07:59:40Z' });
+  E.storage.down = true;
+  await E.worker();
+  const two = async () => (await E.q(`select drive_file_id, state, why from invoice_app_receipts where drive_file_id in ('DRV-0000000048','DRV-0000000049') order by 1`)).map(r => [r.drive_file_id, r.state, r.why]);
+  assert.deepEqual(await two(), [['DRV-0000000048', 'retry', 'upload_unavailable'], ['DRV-0000000049', 'retry', 'upload_unavailable']]);
+  E.storage.down = false;
+  await due(E);
+  await E.worker();
+  assert.deepEqual(await two(), [['DRV-0000000048', 'queued', null], ['DRV-0000000049', 'skipped', 'upload_missing']]);
+  // A store the intake does not know, and an original it already has (a Drive invoice): recorded, not sent.
+  await E.asOwner(() => E.pg.query(`insert into invoice_files(drive_file_id, store_id, original_name, current_name) values ('DRV-0000000046','F06','inv.pdf','inv.pdf')`));
+  const office = await E.receipt('OFFICE', '2026-12-10T07:45:00Z', 'DRV-0000000045', 'O');
+  const known = await E.receipt('F04-K', '2026-12-10T07:46:00Z', 'DRV-0000000046', 'I');
+  await E.app('OFFICE', [office]);
+  await E.app('F04-K', [known]);
+  await E.worker();
+  assert.deepEqual((await E.q(`select store_id, why from invoice_app_receipts where entry_id in ($1, $2) order by entry_id`, [office.id, known.id]))
+    .map(r => [r.store_id, r.why]), [['OFFICE', 'store_unknown'], ['F04-K', 'known_file']]);
+  assert.equal(E.sent.length, 3);
+});
+
+test('Codex P1: only the app\'s own upload of that receipt in that store goes — any other Drive file is recorded and not sent', async () => {
+  const E = await setup();
+  // A document in Drive that is not this receipt's upload (a contract, a payroll file): the upload is a picture, the Drive file is not it.
+  const notIt = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000101', 'RECEIPT');
+  E.drive.file('DRV-0000000101', 'contract.pdf', Buffer.from('%PDF-1.7 a contract'), { mime: 'application/pdf' });
+  // No upload record: no imagePath, or a path Storage never had.
+  const noPath = rcpt(at('2026-12-10T07:31:00Z'), 'F06', E.drive.file('DRV-0000000102', 'p.pdf', jpg('P')));
+  const noObj = rcpt(at('2026-12-10T07:32:00Z'), 'F06', E.drive.file('DRV-0000000103', 'q.pdf', jpg('Q')), { imagePath: 'LaLa/2026-12/inv_1.pdf' });
+  // Another store's upload pointed at from this store's receipt.
+  const otherStore = { ...(await E.receipt('F04-K', '2026-12-10T07:33:00Z', 'DRV-0000000104', 'K')), storeId: 'F06' };
+  // An upload from before the window (an old picture of someone else's record).
+  const old = rcpt(at('2026-12-10T07:34:00Z'), 'F06', E.drive.file('DRV-0000000105', 'o.pdf', jpg('OLD')), { imagePath: await E.upload('LaLa', jpg('OLD'), { at: '2026-11-20T00:00:00Z' }) });
+  // The upload and Drive file of a reimbursement (立替: QuickBooks 対象外) pointed at from a receipt.
+  const rb = await E.receipt('F06', '2026-12-10T07:20:00Z', 'DRV-0000000106', 'RB');
+  await E.app('F06', [{ id: 'rb1796900000000', storeId: 'F06', imagePath: rb.imagePath, driveFileId: 'DRV-0000000106', amount: 40 }], { kind: 'reimbursements' });
+  const shared = rcpt(at('2026-12-10T07:35:00Z'), 'F06', 'DRV-0000000106', { imagePath: rb.imagePath });
+  await E.app('F06', [notIt, noPath, noObj, otherStore, old, shared]);
+  for (let i = 0; i < 3; i++) await E.worker();
+  assert.equal(E.sent.length, 0, 'nothing is sent');
+  assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.state, r.why]), [
+    ['DRV-0000000101', 'skipped', 'original_mismatch'], ['DRV-0000000102', 'skipped', 'no_upload_record'], ['DRV-0000000103', 'skipped', 'no_upload_record'],
+    ['DRV-0000000104', 'retry', 'other_store_upload'], ['DRV-0000000105', 'skipped', 'upload_before_window'], ['DRV-0000000106', 'skipped', 'shared_original']]);
+  assert.equal(E.drive.downloads, 1, 'only the one the database could tie was read from Drive');
+  assert.equal((await E.q(`select count(*)::int n from invoice_qb_outbox`))[0].n, 0);
+  // Asked directly with bytes, the database still refuses what it cannot tie (the worker is not trusted for it).
+  assert.deepEqual(await E.db.rpc('invoice_app_receipt_put', { entry_id: noObj.id, store_id: 'F06', drive_file_id: 'DRV-0000000103', image_path: noObj.imagePath, sha256: 'd'.repeat(64) }),
+    { state: 'skipped', why: 'no_upload_record', already: true, outbox_id: null });
+  assert.deepEqual(await E.db.rpc('invoice_app_receipt_put', { entry_id: noObj.id, store_id: 'F06', drive_file_id: 'DRV-0000000199', image_path: noObj.imagePath, sha256: 'd'.repeat(64) }),
+    { state: 'changed' }, 'a Drive file the receipt does not point at is never recorded or queued');
+  assert.equal((await E.q(`select count(*)::int n from invoice_qb_outbox`))[0].n, 0);
+});
+
+test('Codex P1: a picture sent again goes — the old original\'s failure is not carried over; one read while it changed is not sent', async () => {
+  const E = await setup();
+  // ① The first picture is gone from Drive: recorded for that original only. Sent again with a good picture: it goes.
+  const first = rcpt(at('2026-12-10T07:30:00Z'), 'F06', 'DRV-0000000201', { imagePath: await E.upload('LaLa', jpg('OLD1')) });
+  await E.app('F06', [first]);
+  await E.worker();
+  assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.why]), [['DRV-0000000201', 'drive_missing']]);
+  const again = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000202', 'NEW1');
+  await E.app('F06', [again], { updated: '2026-12-10T07:59:10Z' });
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000202']);
+  // ② Sent again while the first picture is being read: the first is not queued, the second goes.
+  const id2 = at('2026-12-10T07:31:00Z');
+  const a = await E.receipt('F06', '2026-12-10T07:31:00Z', 'DRV-0000000211', 'OLD2');
+  const b = await E.receipt('F06', '2026-12-10T07:31:00Z', 'DRV-0000000212', 'NEW2');
+  await E.app('F06', [again, a], { updated: '2026-12-10T07:59:20Z' });
+  E.drive.onDownload = async d => { if (d === 'DRV-0000000211') { E.drive.onDownload = null; await E.app('F06', [again, b], { updated: '2026-12-10T07:59:30Z' }); } };
+  await E.worker();
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000202', 'DRV-0000000212'], 'the old picture is never sent');
+  assert.deepEqual((await E.q(`select drive_file_id, state from invoice_app_receipts where entry_id = $1 order by drive_file_id`, [id2])).map(r => [r.drive_file_id, r.state]),
+    [['DRV-0000000212', 'queued']], 'nothing recorded for the picture that changed while it was read');
+});
+
+test('Codex P1: queued but not sent yet when the picture is sent again (or the receipt deleted) — set aside at the send check, never sent', async () => {
+  const E = await setup();
+  const a = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000301', 'OLD');
+  await E.app('F06', [a]);
+  // Queued (the Gmail send fails once: the row waits as an error to be tried again).
+  E.mailer.fail = true;
+  await E.worker();
+  E.mailer.fail = false;
+  assert.equal((await E.q(`select state from invoice_qb_outbox`))[0].state, 'error');
+  // The picture is sent again; the app receipts are off for a moment, so only the QuickBooks step runs and meets the old row.
+  const b = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000302', 'NEW');
+  await E.app('F06', [b], { updated: '2026-12-10T07:59:10Z' });
+  await E.setting('app_receipt_qb', { enabled: false });
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set next_at = now() - interval '1 second'`));
+  await E.worker();
+  assert.equal(E.sent.length, 0, 'the old picture is not sent');
+  assert.deepEqual(await E.q(`select state, last_error from invoice_qb_outbox`), [{ state: 'cancelled', last_error: 'app_superseded' }]);
+  assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.state, r.why]), [['DRV-0000000301', 'superseded', 'entry_changed']]);
+  await E.setting('app_receipt_qb', { enabled: true });
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000302']);
+  // A queued receipt deleted before it goes: set aside too.
+  const c = await E.receipt('F06', '2026-12-10T07:35:00Z', 'DRV-0000000303', 'DEL');
+  await E.app('F06', [b, c], { updated: '2026-12-10T07:59:20Z' });
+  E.mailer.fail = true; await E.worker(); E.mailer.fail = false;
+  await E.app('F06', [b, { ...c, _deleted: true }], { updated: '2026-12-10T07:59:30Z' });
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set next_at = now() - interval '1 second' where state = 'error'`));
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000302']);
+  const row = d => E.q(`select o.state, o.last_error from invoice_qb_outbox o join invoice_files f on f.id = o.file_id where f.drive_file_id = $1`, [d]);
+  assert.deepEqual(await row('DRV-0000000303'), [{ state: 'cancelled', last_error: 'app_entry_deleted' }]);
+  // Queued and still waiting when the new picture is read: the old row is set aside when the new one is queued.
+  const d1 = await E.receipt('F06', '2026-12-10T07:36:00Z', 'DRV-0000000304', 'D1');
+  await E.app('F06', [b, d1], { updated: '2026-12-10T07:59:40Z' });
+  E.mailer.fail = true; await E.worker(); E.mailer.fail = false;
+  const d2 = await E.receipt('F06', '2026-12-10T07:36:00Z', 'DRV-0000000305', 'D2');
+  await E.app('F06', [b, d2], { updated: '2026-12-10T07:59:50Z' });
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000302', 'DRV-0000000305']);
+  assert.deepEqual(await row('DRV-0000000304'), [{ state: 'cancelled', last_error: 'app_superseded' }]);
+});
+
+test('Codex P1 / Moto 2026-12-10「自動で送り直す」: a picture sent again after one went goes as a correction (訂正_); the same picture never twice; the same picture in place of one set aside goes once', async () => {
+  const E = await setup();
+  const a = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000401', 'FIRST');
+  await E.app('F06', [a]);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000401']);
+  const b = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000402', 'CORRECTED');
+  await E.app('F06', [b], { updated: '2026-12-10T07:59:10Z' });
+  await E.worker(); await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000401', 'DRV-0000000402'], 'the correction goes by itself, once');
+  assert.match(E.sent[1].subject, /^訂正_Crew_DRV-0000000402\.jpg FPQB-ID-DRV-0000000402 /, 'its name says it is a correction');
+  const corr = await E.q(`select kind, data from invoice_qb_alerts where kind = 'app_receipt_correction'`);
+  assert.equal(corr.length, 1, 'accounting is told once');
+  const [al] = corr;
+  assert.equal(al.data.name, '訂正_Crew_DRV-0000000402.jpg', 'accounting is told: the new picture');
+  assert.deepEqual(al.data.previous.map(x => [x.name, x.state]), [['Crew_DRV-0000000401.jpg', 'sent']], 'and the earlier one already in QuickBooks');
+  assert.deepEqual([al.data.store, al.data.entry, al.data.vendor, al.data.emp], ['F06', a.id, 'Synthetic Mart', 'Test Crew A']);
+  // The list accounting reads (deploy/…/5_要確認の一覧_読むだけ.sql) shows it with the earlier picture.
+  const list = (await E.pg.query(fs.readFileSync(new URL('../deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql', import.meta.url), 'utf8'))).rows;
+  assert.deepEqual(list.map(x => [x['区分'], x['番号'], x['写真（Drive）'], x['業者'], x['送る状態']]), [['① 訂正を送った（前の写真の取り消しが要る）', a.id, '訂正_Crew_DRV-0000000402.jpg', 'Synthetic Mart', 'sent']]);
+  assert.match(list[0]['前に送った写真'], /^Crew_DRV-0000000401\.jpg（sent /);
+  assert.equal(E.sent[1].attachment.name, '訂正_Crew_DRV-0000000402.jpg');
+  assert.equal(Buffer.from(E.sent[1].attachment.bytes).toString('latin1'), jpg('CORRECTED').toString('latin1'));
+  assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.state, r.why]), [['DRV-0000000401', 'queued', null], ['DRV-0000000402', 'queued', 'correction']],
+    'the first stays as sent (not superseded)');
+  assert.deepEqual((await E.q(`select o.state from invoice_qb_outbox o order by o.created_at`)).map(r => r.state), ['sent', 'sent']);
+  // The same picture as the one that went, registered again in its place: never sent twice.
+  const b2 = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000405', 'CORRECTED');
+  await E.app('F06', [b2], { updated: '2026-12-10T07:59:15Z' });
+  await E.worker();
+  assert.equal(E.sent.length, 2);
+  assert.deepEqual((await E.q(`select state, why from invoice_app_receipts where drive_file_id = 'DRV-0000000405'`)), [{ state: 'skipped', why: 'same_content' }]);
+  // The same bytes sent again (a new upload and Drive copy) after the first was set aside before it went: it goes, once, not as a correction.
+  const c = await E.receipt('F06', '2026-12-10T07:40:00Z', 'DRV-0000000403', 'SAMEPIC');
+  await E.app('F06', [b2, c], { updated: '2026-12-10T07:59:20Z' });
+  E.mailer.fail = true; await E.worker(); E.mailer.fail = false;
+  const c2 = await E.receipt('F06', '2026-12-10T07:40:00Z', 'DRV-0000000404', 'SAMEPIC');
+  await E.app('F06', [b2, c2], { updated: '2026-12-10T07:59:30Z' });
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000401', 'DRV-0000000402', 'DRV-0000000404']);
+  assert.match(E.sent[2].subject, /^Crew_DRV-0000000404\.jpg /, 'nothing of it went before: not a correction');
+  assert.equal((await E.q(`select count(*)::int n from invoice_qb_outbox where sha256 = $1`, [sha(jpg('SAMEPIC'))]))[0].n, 1, 'one row for that picture, taken back');
+});
+
+test('Codex 23:23Z: a correction that has not gone yet is not called sent — no notice, the list says so; the notice comes once when it goes', async () => {
+  const E = await setup();
+  const a = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000001001', 'FIRST');
+  await E.app('F06', [a]);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000001001']);
+  const b = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000001002', 'CORRECTED');
+  await E.app('F06', [b], { updated: '2026-12-10T07:59:10Z' });
+  E.mailer.fail = true;
+  await E.worker();
+  E.mailer.fail = false;
+  assert.deepEqual(sentIds(E), ['DRV-0000001001'], 'only the first picture went');
+  const LIST = fs.readFileSync(new URL('../deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql', import.meta.url), 'utf8');
+  const list = async () => (await E.pg.query(LIST)).rows.map(x => [x['区分'], x['送る状態']]);
+  const told = async () => (await E.q(`select count(*)::int n from invoice_qb_alerts where kind = 'app_receipt_correction'`))[0].n;
+  assert.deepEqual(await list(), [['① 訂正：まだ送れていない（もう一度送る）', 'error']]);
+  assert.equal(await told(), 0, 'accounting is not told to cancel the only picture QuickBooks has');
+  // the result not known yet (unknown), and waiting (pending): not "sent" either
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set state = 'unknown' where state = 'error'`));
+  assert.deepEqual(await list(), [['① 訂正：送ったか分からない（QuickBooks の台帳で確かめる）', 'unknown']]);
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set state = 'pending', next_at = now() - interval '1 second' where state = 'unknown'`));
+  assert.deepEqual(await list(), [['① 訂正：送る待ち', 'pending']]);
+  assert.equal(await told(), 0);
+  // tried again and it goes: told once, with the earlier picture
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000001001', 'DRV-0000001002']);
+  assert.deepEqual(await list(), [['① 訂正を送った（前の写真の取り消しが要る）', 'sent']]);
+  const [al] = await E.q(`select data from invoice_qb_alerts where kind = 'app_receipt_correction'`);
+  assert.equal(al.data.name, '訂正_Crew_DRV-0000001002.jpg');
+  assert.deepEqual(al.data.previous.map(x => [x.name, x.state]), [['Crew_DRV-0000001001.jpg', 'sent']]);
+  assert.ok(al.data.sent_at, 'with the time it went');
+  await E.worker(); await E.worker();
+  assert.equal(await told(), 1, 'once');
+  // a first picture that goes (not a correction) makes no correction notice
+  await E.app('F06', [b, await E.receipt('F06', '2026-12-10T07:40:00Z', 'DRV-0000001003', 'OTHER')], { updated: '2026-12-10T07:59:20Z' });
+  await E.worker();
+  assert.equal(await told(), 1);
+});
+
+test('Codex P2: Drive failing for the first three does not hold the fourth back', async () => {
+  const E = await setup();
+  const r = [];
+  for (let i = 0; i < 4; i++) r.push(await E.receipt('F06', '2026-12-10T07:1' + i + ':00Z', 'DRV-000000050' + i, 'H' + i));
+  for (let i = 0; i < 3; i++) E.drive.failing.add('DRV-000000050' + i);
+  await E.app('F06', r);
+  await E.worker(); await E.worker(); await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000503'], 'the fourth goes while the first three wait');
+  assert.deepEqual((await E.ledger()).map(x => [x.drive_file_id, x.state]), [['DRV-0000000500', 'retry'], ['DRV-0000000501', 'retry'], ['DRV-0000000502', 'retry'], ['DRV-0000000503', 'queued']]);
+  E.drive.failing.clear();
+  await due(E);
+  await E.worker();
+  assert.equal(E.sent.length, 4);
+});
+
+test('Codex P2: two stores registering in the same millisecond — both go (a receipt is its store and its number)', async () => {
+  const E = await setup();
+  const iso = '2026-12-10T07:30:00Z';
+  await E.app('F06', [await E.receipt('F06', iso, 'DRV-0000000601', 'S6')]);
+  await E.app('F04-K', [await E.receipt('F04-K', iso, 'DRV-0000000602', 'S4')]);
+  await E.worker(); await E.worker();
+  assert.deepEqual(sentIds(E).sort(), ['DRV-0000000601', 'DRV-0000000602']);
+  assert.deepEqual((await E.ledger()).map(r => [r.store_id, r.entry_id, r.state]), [['F04-K', at(iso), 'queued'], ['F06', at(iso), 'queued']]);
+});
+
+test('Codex 18:18Z P2: Drive failing for 35 tries and more does not stop the next receipt; each one goes once when Drive is back', async () => {
+  const E = await setup();
+  const r = [];
+  for (let i = 0; i < 3; i++) r.push(await E.receipt('F06', '2026-12-10T07:1' + i + ':00Z', 'DRV-000000070' + i, 'L' + i));
+  for (let i = 0; i < 3; i++) E.drive.failing.add('DRV-000000070' + i);
+  await E.app('F06', r);
+  await E.worker();
+  // a long outage: 40 tries already, due again
+  await E.asOwner(() => E.pg.query(`update invoice_app_receipts set tries = 40, next_at = now() - interval '1 second'`));
+  r.push(await E.receipt('F06', '2026-12-10T07:20:00Z', 'DRV-0000000703', 'L3'));
+  await E.app('F06', r, { updated: '2026-12-10T07:59:10Z' });
+  for (let i = 0; i < 3; i++) { const w = await E.worker(); assert.equal(w.status, 200); assert.ok(!w.body.stats.app_receipt_errors, JSON.stringify(w.body.stats)); await due(E); }
+  assert.deepEqual(sentIds(E), ['DRV-0000000703'], 'the new one goes while the old ones keep failing');
+  const t = await E.q(`select tries, next_at - now() < interval '61 minutes' capped from invoice_app_receipts where state = 'retry' order by drive_file_id`);
+  assert.ok(t.every(x => x.tries > 40 && x.capped), JSON.stringify(t));
+  E.drive.failing.clear();
+  await due(E);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000703', 'DRV-0000000700', 'DRV-0000000701', 'DRV-0000000702'], 'each one once');
+  // a person was told once about the ones that waited long (six tries and more)
+  assert.equal((await E.q(`select count(*)::int n from invoice_qb_alerts where kind = 'app_receipt_not_sent'`))[0].n, 0, 'the tries jumped past six in this test');
+});
+
+test('Codex 18:18Z P2: the store folder is the app\'s (the store master\'s name, like the app writes it) besides the label; a folder that is neither is held and goes once put right', async () => {
+  const E = await setup();
+  // A store whose name has spaces: the app writes Waikiki_Garlic_Shack, the intake's label cannot hold "_".
+  await E.asOwner(async () => {
+    await E.pg.query(`insert into invoice_stores(store_id,label,root_folder_id,upload_folder_id,active,auto_post,aliases) values ('F03-G','Garlic-Shack','R3','U3',true,true,'{}')`);
+    await E.pg.query(`insert into stores values ('F03-G', 'Waikiki Garlic Shack')`);
+  });
+  LABEL['F03-G'] = 'Waikiki_Garlic_Shack';
+  await E.app('F03-G', [await E.receipt('F03-G', '2026-12-10T07:30:00Z', 'DRV-0000000801', 'GS')]);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000801']);
+  // A store renamed in the app after the label was set (Kaimuki → Totoya Kaimuki): held, told once, and goes when the store master says so.
+  LABEL['F04-K'] = 'Totoya_Kaimuki';
+  const k = await E.receipt('F04-K', '2026-12-10T07:31:00Z', 'DRV-0000000802', 'TK');
+  await E.app('F04-K', [k]);
+  await E.worker(); await due(E); await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000801']);
+  assert.deepEqual((await E.q(`select state, why, tries from invoice_app_receipts where drive_file_id = 'DRV-0000000802'`)), [{ state: 'retry', why: 'other_store_upload', tries: 2 }]);
+  assert.equal(E.drive.downloads, 2, 'a held one is not read from Drive');
+  const al = await E.q(`select data from invoice_qb_alerts where kind = 'app_receipt_not_sent'`);
+  assert.deepEqual(al.map(x => [x.data.why, x.data.held, x.data.entry]), [['other_store_upload', true, k.id]], 'told once');
+  await E.asOwner(() => E.pg.query(`update stores set name = 'Totoya Kaimuki' where id = 'F04-K'`));
+  await due(E);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000801', 'DRV-0000000802']);
+  LABEL['F04-K'] = 'Kaimuki';
+  delete LABEL['F03-G'];
+});
+
+test('accounting is told about a receipt that does not go by itself (once), not about what is by design', async () => {
+  const E = await setup();
+  const bad = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000901', 'UP');
+  E.drive.file('DRV-0000000901', 'x.pdf', Buffer.from('%PDF other'), { mime: 'application/pdf' });   // not the upload
+  const office = await E.receipt('OFFICE', '2026-12-10T07:31:00Z', 'DRV-0000000902', 'OF');         // a store the intake does not have: by design
+  const slow = await E.receipt('F06', '2026-12-10T07:32:00Z', 'DRV-0000000903', 'SL');
+  E.drive.failing.add('DRV-0000000903');
+  await E.app('F06', [bad, slow]);
+  await E.app('OFFICE', [office]);
+  for (let i = 0; i < 7; i++) { await E.worker(); await due(E); }
+  const al = await E.q(`select kind, data from invoice_qb_alerts order by created_at`);
+  assert.deepEqual(al.map(x => [x.kind, x.data.why, !!x.data.late, x.data.entry]),
+    [['app_receipt_not_sent', 'original_mismatch', false, bad.id], ['app_receipt_not_sent', 'drive_unavailable', true, slow.id]]);
+  assert.equal(al[0].data.vendor, 'Synthetic Mart');
+  assert.equal(E.sent.length, 0);
+  // By mail only (Moto 2026-12-10 09:20 HST「Gmail だけ・LINE は後から」): LINE is off unless app_receipt_qb.line is turned on.
+  assert.deepEqual((await E.q(`select email_state, line_state from invoice_qb_alerts order by created_at`)).map(x => [x.email_state === 'off', x.line_state]), [[false, 'off'], [false, 'off']]);
+  await E.setting('app_receipt_qb', { line: true });
+  const later = await E.receipt('F06', '2026-12-10T07:33:00Z', 'DRV-0000000904', 'LT');
+  E.drive.file('DRV-0000000904', 'y.pdf', Buffer.from('%PDF other 2'), { mime: 'application/pdf' });
+  await E.app('F06', [bad, slow, later], { updated: '2026-12-10T07:59:40Z' });
+  await E.worker();
+  // (no LINE route in this test: the LINE step marks it skipped — it was meant for LINE, not left off)
+  assert.deepEqual((await E.q(`select line_state <> 'off' meant from invoice_qb_alerts where data->>'entry' = $1`, [later.id])).map(x => x.meant), [true], 'LINE once turned on');
+  await assert.rejects(E.db.rpc('invoice_app_receipt_notice', { kind: 'first_sent', key: 'x', data: {} }), /bad_value/);
+});
+
+test('a receipt already in the sent mail (sent before by hand or another sender with the same marks) is recorded, not sent again', async () => {
+  const E = await setup();
+  const b = jpg('PREV');
+  const to = (await E.q(`select value->>'to' t from invoice_settings where key='qb'`))[0].t;
+  const key = 'qb-' + sha(b) + '-' + crypto.createHash('md5').update(to).digest('hex');
+  E.sent.push({ idempotencyKey: key, to, subject: 'earlier' });
+  await E.app('F06', [await E.receipt('F06', '2026-12-10T07:50:00Z', 'DRV-0000000050', 'PREV')]);
+  await E.worker();
+  assert.equal(E.sent.length, 1, 'not sent again');
+  assert.equal((await E.q(`select state from invoice_qb_outbox`))[0].state, 'sent');
+});
+
+test('the send check: an app receipt goes only as an archived original still on its receipt; an unposted Drive invoice still waits; the switch off stops new ones', async () => {
+  const E = await setup();
+  const rc = await E.receipt('F06', '2026-12-10T07:55:00Z', 'DRV-0000000060', 'R');
+  await E.app('F06', [rc]);
+  const put = extra => E.db.rpc('invoice_app_receipt_put', { entry_id: rc.id, store_id: 'F06', drive_file_id: 'DRV-0000000060', image_path: rc.imagePath, ...extra });
+  // Queue it, then make the original something the intake would read: it is not sent.
+  await E.setting('qb', { enabled: false });
+  assert.equal((await put({ sha256: 'a'.repeat(64) })).state, 'waiting');
+  await E.setting('qb', { enabled: true });
+  assert.deepEqual(await put({}), { state: 'read' }, 'nothing recorded before the bytes are read');
+  const r = await put({ sha256: sha(jpg('R')), name: 'r.jpg' });
+  assert.equal(r.state, 'queued');
+  const ctx = async () => {
+    await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set state='sending', reserved_by='t', reserved_at=now() where id=$1`, [r.outbox_id]));
+    const c = await E.db.rpc('invoice_qb_send_context', { id: r.outbox_id, owner: 't' });
+    await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set state='pending', reserved_by=null, reserved_at=null where id=$1`, [r.outbox_id]));
+    return c;
+  };
+  assert.equal((await ctx()).ok, true);
+  assert.equal((await ctx()).file.drive_file_id, 'DRV-0000000060');
+  for (const st of ['pending', 'posted', 'review']) {
+    await E.asOwner(() => E.pg.query(`update invoice_files set intake_status=$1 where drive_file_id='DRV-0000000060'`, [st]));
+    assert.deepEqual(await ctx(), { ok: false, why: 'not_posted' }, 'an app receipt goes only as an archived original, not ' + st);
+  }
+  await E.asOwner(() => E.pg.query(`update invoice_files set intake_status='archived' where drive_file_id='DRV-0000000060'`));
+  // The receipt as the app keeps it now: on another original, deleted, or its number twice in the list → not this row.
+  await E.app('F06', [{ ...rc, driveFileId: 'DRV-0000000069' }]);
+  assert.deepEqual(await ctx(), { ok: false, why: 'app_superseded' });
+  await E.app('F06', [{ ...rc, _deleted: true }]);
+  assert.deepEqual(await ctx(), { ok: false, why: 'app_entry_deleted' });
+  await E.app('F06', [rc, rc]);
+  assert.deepEqual(await ctx(), { ok: false, why: 'app_superseded' }, 'the number twice in the list');
+  await E.app('F06', [rc]);
+  await E.worker();
+  assert.equal(E.sent.length, 1);
+  // A Drive original that is archived (a past original) is never sent by the same check.
+  const [ob] = await E.asOwner(async () => {
+    const [bf] = (await E.pg.query(`insert into invoice_files(drive_file_id, store_id, source, original_name, current_name, current_sha256, intake_status, drive_created_at)
+      values ('DRV-0000000061','F06','backfill','b.pdf','b.pdf',$1,'archived', now()) returning id`, ['b'.repeat(64)])).rows;
+    await E.pg.query(`insert into invoice_qb_outbox(file_id, sha256, to_address, route, attempt_key) select $1, $2, value->>'to', 'invoice-intake', 'qb-bf' from invoice_settings where key='qb'`, [bf.id, 'b'.repeat(64)]);
+    return (await E.pg.query(`update invoice_qb_outbox set state='sending', reserved_by='t', reserved_at=now() where attempt_key='qb-bf' returning id`)).rows;
+  });
+  assert.deepEqual(await E.db.rpc('invoice_qb_send_context', { id: ob.id, owner: 't' }), { ok: false, why: 'not_posted' });
+  // Off again: nothing new is queued (what is already queued is the ledger's, as for any row).
+  await E.setting('app_receipt_qb', { enabled: false });
+  await E.app('F06', [rc, await E.receipt('F06', '2026-12-10T07:58:00Z', 'DRV-0000000062', 'S')], { updated: '2026-12-10T07:59:50Z' });
+  await E.worker();
+  assert.equal((await E.q(`select count(*)::int n from invoice_app_receipts where drive_file_id='DRV-0000000062'`))[0].n, 0);
+});
+
+test('the set-aside is only for the sender that holds an app receipt\'s row', async () => {
+  const E = await setup();
+  const rc = await E.receipt('F06', '2026-12-10T07:55:00Z', 'DRV-0000000070', 'W');
+  await E.app('F06', [rc]);
+  const r = await E.db.rpc('invoice_app_receipt_put', { entry_id: rc.id, store_id: 'F06', drive_file_id: 'DRV-0000000070', image_path: rc.imagePath, sha256: sha(jpg('W')) });
+  await assert.rejects(E.db.rpc('invoice_app_receipt_set_aside', { id: r.outbox_id, owner: 't', why: 'content_changed' }), /bad_value/);
+  assert.deepEqual(await E.db.rpc('invoice_app_receipt_set_aside', { id: r.outbox_id, owner: 't', why: 'app_superseded' }), { ok: false }, 'not reserved');
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set state='sending', reserved_by='t', reserved_at=now() where id=$1`, [r.outbox_id]));
+  assert.deepEqual(await E.db.rpc('invoice_app_receipt_set_aside', { id: r.outbox_id, owner: 'other', why: 'app_superseded' }), { ok: false }, 'another sender');
+  assert.deepEqual(await E.db.rpc('invoice_app_receipt_set_aside', { id: r.outbox_id, owner: 't', why: 'app_superseded' }), { ok: true });
+  assert.deepEqual(await E.q(`select state, last_error from invoice_qb_outbox`), [{ state: 'cancelled', last_error: 'app_superseded' }]);
+});
+
+test('the browser keys cannot call the new functions or read the table', async () => {
+  const E = await setup();
+  await E.pg.query('reset role');
+  const fn = (await E.pg.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'
+    and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`)).rows;
+  assert.deepEqual(fn, []);
+  assert.equal((await E.pg.query(`select count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'`)).rows[0].n, 6);
+  const t = (await E.pg.query(`select relrowsecurity, has_table_privilege('anon', 'public.invoice_app_receipts', 'select') anon,
+    has_table_privilege('authenticated', 'public.invoice_app_receipts', 'select') auth from pg_class where relname='invoice_app_receipts'`)).rows[0];
+  assert.deepEqual(t, { relrowsecurity: true, anon: false, auth: false });
+});

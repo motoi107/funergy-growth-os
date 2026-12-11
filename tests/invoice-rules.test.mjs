@@ -596,6 +596,21 @@ test('each migration changes only what it says', async () => {
     'alter table public.invoice_ftm_receipts add column if not exists drive_id text unique, add column if not exists drive_folder_id text;',
     'insert into public.invoice_settings'], 'only the two checks widened, the pinned Drive ID (Codex 2026-12-09 #272), the categories and the key setting');
   assert.ok(/'ftm', jsonb_build_object\('sha256', null, 'enabled', false\)\)\non conflict \(key\) do nothing;/.test(frRest), 'the key is off and an existing one is kept');
+  // アプリのレシート → QuickBooks (20261231110000, Moto 2026-12-09「登録したらすぐ送る」): one table, the switch (off), two new functions
+  // and the send check replaced (an app receipt goes as an archived original); all of them can run twice.
+  const ar = read('supabase/migrations/20261231110000_invoice_app_receipt_qb.sql');
+  assert.deepEqual([...ar.matchAll(fn)].map(m => m[1]), ['invoice_qb_send_context', 'invoice_app_receipt_entry', 'invoice_app_receipt_notice', 'invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_on_sent', 'invoice_app_receipt_set_aside']);
+  assert.ok([...ar.matchAll(fn)].every(m => m[0].startsWith('create or replace function')), 'running it twice changes nothing');
+  const arRest = ar.replace(fn, '').replace(/^--.*\n/gm, '');
+  assert.deepEqual([...arRest.matchAll(/^create table (?:if not exists )?public\.(\w+)/gm)].map(m => m[1]), ['invoice_app_receipts']);
+  assert.deepEqual([...arRest.matchAll(/^(alter table [^\n]+|insert into [^\n(]+|update [^\n]+|delete [^\n]+|drop [^\n]+)/gm)].map(m => m[1]), [
+    'alter table public.invoice_app_receipts enable row level security;', 'alter table public.invoice_qb_alerts drop constraint if exists invoice_qb_alerts_kind_check;',
+    'alter table public.invoice_qb_alerts add constraint invoice_qb_alerts_kind_check', 'insert into public.invoice_settings',
+    'drop trigger if exists invoice_app_receipt_on_sent on public.invoice_qb_outbox;'], 'only the new table, the two notice kinds, the switch and the notice when a correction has gone');
+  // The notice kinds: the ones before, and the two new ones (the same list in db/invoice-intake.sql).
+  const kinds = "('first_sent','unknown','error_final','content_changed','backlog','auth','intake_error','rename_error','app_receipt_correction','app_receipt_not_sent')";
+  assert.ok(ar.includes('check (kind in ' + kinds + ')') && read('db/invoice-intake.sql').includes('check (kind in ' + kinds + ')'));
+  assert.ok(/'app_receipt_qb', jsonb_build_object\('enabled', false, 'since', null, 'until', '2027-01-01T10:00:00Z', 'line', false\)\)\non conflict \(key\) do nothing;/.test(arRest), 'off (LINE off too), and an existing one is kept');
   // the revert puts back the 段階 3 version of the function, and nothing else
   const rv = read('db/invoice-purchase-posted-revert.sql'), mf3 = read('supabase/migrations/20261021090000_invoice_multi_file.sql');
   const pm3 = [...mf3.matchAll(fn)].find(m => m[1] === 'invoice_purchase_month')[0];
@@ -614,7 +629,8 @@ test('each migration changes only what it says', async () => {
     'supabase/migrations/20261025090000_invoice_item_link.sql', 'supabase/migrations/20261026090000_invoice_qb_gmail.sql',
     'supabase/migrations/20261029100000_invoice_purchase_posted.sql', 'supabase/migrations/20261101100000_invoice_vendor_seed_skip_deleted.sql',
     'supabase/migrations/20261103090000_invoice_price_compare.sql', 'supabase/migrations/20261203211532_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203212104_invoice_drive_id_projection.sql', 'supabase/migrations/20261216090000_invoice_qb_reconcile.sql',
-    'supabase/migrations/20261228090000_invoice_complete_known.sql', 'supabase/migrations/20261229090000_invoice_ftm_receipts.sql'])
+    'supabase/migrations/20261228090000_invoice_complete_known.sql', 'supabase/migrations/20261229090000_invoice_ftm_receipts.sql',
+    'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql'])
     for (const m of read(f).matchAll(fn)) latest[m[1]] = m[0].replace('create or replace function', 'create function');
   assert.deepEqual(Object.keys(inFull).sort(), Object.keys(latest).sort());
   for (const k of Object.keys(latest)) assert.equal(inFull[k], latest[k], k);
