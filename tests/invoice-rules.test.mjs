@@ -599,13 +599,14 @@ test('each migration changes only what it says', async () => {
   // アプリのレシート → QuickBooks (20261231110000, Moto 2026-12-09「登録したらすぐ送る」): one table, the switch (off), two new functions
   // and the send check replaced (an app receipt goes as an archived original); all of them can run twice.
   const ar = read('supabase/migrations/20261231110000_invoice_app_receipt_qb.sql');
-  assert.deepEqual([...ar.matchAll(fn)].map(m => m[1]), ['invoice_qb_send_context', 'invoice_app_receipt_entry', 'invoice_app_receipt_notice', 'invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_set_aside']);
+  assert.deepEqual([...ar.matchAll(fn)].map(m => m[1]), ['invoice_qb_send_context', 'invoice_app_receipt_entry', 'invoice_app_receipt_notice', 'invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_on_sent', 'invoice_app_receipt_set_aside']);
   assert.ok([...ar.matchAll(fn)].every(m => m[0].startsWith('create or replace function')), 'running it twice changes nothing');
   const arRest = ar.replace(fn, '').replace(/^--.*\n/gm, '');
   assert.deepEqual([...arRest.matchAll(/^create table (?:if not exists )?public\.(\w+)/gm)].map(m => m[1]), ['invoice_app_receipts']);
   assert.deepEqual([...arRest.matchAll(/^(alter table [^\n]+|insert into [^\n(]+|update [^\n]+|delete [^\n]+|drop [^\n]+)/gm)].map(m => m[1]), [
     'alter table public.invoice_app_receipts enable row level security;', 'alter table public.invoice_qb_alerts drop constraint if exists invoice_qb_alerts_kind_check;',
-    'alter table public.invoice_qb_alerts add constraint invoice_qb_alerts_kind_check', 'insert into public.invoice_settings'], 'only the new table, the two notice kinds and the switch');
+    'alter table public.invoice_qb_alerts add constraint invoice_qb_alerts_kind_check', 'insert into public.invoice_settings',
+    'drop trigger if exists invoice_app_receipt_on_sent on public.invoice_qb_outbox;'], 'only the new table, the two notice kinds, the switch and the notice when a correction has gone');
   // The notice kinds: the ones before, and the two new ones (the same list in db/invoice-intake.sql).
   const kinds = "('first_sent','unknown','error_final','content_changed','backlog','auth','intake_error','rename_error','app_receipt_correction','app_receipt_not_sent')";
   assert.ok(ar.includes('check (kind in ' + kinds + ')') && read('db/invoice-intake.sql').includes('check (kind in ' + kinds + ')'));

@@ -317,15 +317,33 @@ begin
  on conflict (store_id, entry_id, drive_file_id) do update set state = 'queued', why = excluded.why, file_id = excluded.file_id, outbox_id = excluded.outbox_id,
   image_path = excluded.image_path, next_at = null, updated_at = now();
  perform public.invoice_event(null, f.id, 'worker', 'qb_queued', jsonb_build_object('to', q->>'to', 'app_receipt', v_entry, 'store', v_store, 'correction', v_fix));
- -- A correction (Moto 2026-12-10「自動で送り直す」): accounting is told which receipt, the new picture and the earlier one(s) already in QuickBooks.
- if v_fix then
-  perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_correction', 'key', 'app_receipt_correction:' || o.id,
-   'data', v_note || jsonb_build_object('name', f.current_name, 'previous', (select coalesce(jsonb_agg(jsonb_build_object('name', pf.current_name, 'state', ob.state, 'sent_at', ob.sent_at)
-     order by ob.created_at), '[]'::jsonb) from public.invoice_app_receipts e join public.invoice_qb_outbox ob on ob.id = e.outbox_id join public.invoice_files pf on pf.id = e.file_id
-     where e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive and ob.state in ('sent', 'unknown')))));
- end if;
+ -- A correction: accounting is told once it has gone (invoice_app_receipt_on_sent, when its row becomes sent), not now (Codex 2026-12-10T23:23Z).
  return jsonb_build_object('state', 'queued', 'file_id', f.id, 'outbox_id', o.id);
 end $$;
+
+-- A correction has gone (its row in the QuickBooks ledger became sent: sent here, found in the sent mail, or settled by a person): accounting
+-- is told once which receipt, the new picture and the earlier one(s) already in QuickBooks (Moto 2026-12-10「自動で送り直す」; Codex
+-- 2026-12-10T23:23Z: not before it has gone — a failed correction would have them cancel the only picture QuickBooks has).
+create or replace function public.invoice_app_receipt_on_sent() returns trigger
+language plpgsql security definer set search_path=public,pg_temp as $$
+declare r public.invoice_app_receipts; f public.invoice_files; x jsonb; v_label text;
+begin
+ select * into r from public.invoice_app_receipts e where e.outbox_id = new.id and e.state = 'queued' and e.why = 'correction' order by e.updated_at desc limit 1;
+ if r.store_id is null then return null; end if;
+ select * into f from public.invoice_files where id = new.file_id;
+ x := public.invoice_app_receipt_entry(r.store_id, r.entry_id);
+ select label into v_label from public.invoice_stores where store_id = r.store_id;
+ perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_correction', 'key', 'app_receipt_correction:' || new.id,
+  'data', jsonb_build_object('store', r.store_id, 'store_label', coalesce(v_label, r.store_id), 'entry', r.entry_id, 'registered_at', r.registered_at,
+   'vendor', left(x->>'vendor', 60), 'total', left(x->>'total', 20), 'emp', left(x->>'empName', 40), 'name', f.current_name, 'sent_at', new.sent_at,
+   'previous', (select coalesce(jsonb_agg(jsonb_build_object('name', pf.current_name, 'state', ob.state, 'sent_at', ob.sent_at) order by ob.created_at), '[]'::jsonb)
+     from public.invoice_app_receipts e join public.invoice_qb_outbox ob on ob.id = e.outbox_id join public.invoice_files pf on pf.id = e.file_id
+     where e.store_id = r.store_id and e.entry_id = r.entry_id and e.drive_file_id <> r.drive_file_id and ob.state in ('sent', 'unknown')))));
+ return null;
+end $$;
+drop trigger if exists invoice_app_receipt_on_sent on public.invoice_qb_outbox;
+create trigger invoice_app_receipt_on_sent after update of state on public.invoice_qb_outbox
+ for each row when (new.state = 'sent' and old.state is distinct from 'sent') execute function public.invoice_app_receipt_on_sent();
 
 -- An app receipt's row that the send check stopped (the receipt is gone or on another original now): set aside, never sent; its
 -- original is marked superseded so the receipt's new original can go. Only the sender that holds the reservation does this.
@@ -346,7 +364,7 @@ begin
 end $$;
 
 do $$ declare f text; begin
- foreach f in array array['invoice_app_receipt_entry(text,text)','invoice_app_receipt_notice(jsonb)','invoice_app_receipt_due(jsonb)','invoice_app_receipt_put(jsonb)','invoice_app_receipt_set_aside(jsonb)'] loop
+ foreach f in array array['invoice_app_receipt_entry(text,text)','invoice_app_receipt_notice(jsonb)','invoice_app_receipt_due(jsonb)','invoice_app_receipt_put(jsonb)','invoice_app_receipt_set_aside(jsonb)','invoice_app_receipt_on_sent()'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

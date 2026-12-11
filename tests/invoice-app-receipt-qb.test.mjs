@@ -379,7 +379,7 @@ test('Codex P1 / Moto 2026-12-10「自動で送り直す」: a picture sent agai
   assert.deepEqual([al.data.store, al.data.entry, al.data.vendor, al.data.emp], ['F06', a.id, 'Synthetic Mart', 'Test Crew A']);
   // The list accounting reads (deploy/…/5_要確認の一覧_読むだけ.sql) shows it with the earlier picture.
   const list = (await E.pg.query(fs.readFileSync(new URL('../deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql', import.meta.url), 'utf8'))).rows;
-  assert.deepEqual(list.map(x => [x['区分'], x['番号'], x['写真（Drive）'], x['業者']]), [['① 訂正を送った', a.id, '訂正_Crew_DRV-0000000402.jpg', 'Synthetic Mart']]);
+  assert.deepEqual(list.map(x => [x['区分'], x['番号'], x['写真（Drive）'], x['業者'], x['送る状態']]), [['① 訂正を送った（前の写真の取り消しが要る）', a.id, '訂正_Crew_DRV-0000000402.jpg', 'Synthetic Mart', 'sent']]);
   assert.match(list[0]['前に送った写真'], /^Crew_DRV-0000000401\.jpg（sent /);
   assert.equal(E.sent[1].attachment.name, '訂正_Crew_DRV-0000000402.jpg');
   assert.equal(Buffer.from(E.sent[1].attachment.bytes).toString('latin1'), jpg('CORRECTED').toString('latin1'));
@@ -402,6 +402,45 @@ test('Codex P1 / Moto 2026-12-10「自動で送り直す」: a picture sent agai
   assert.deepEqual(sentIds(E), ['DRV-0000000401', 'DRV-0000000402', 'DRV-0000000404']);
   assert.match(E.sent[2].subject, /^Crew_DRV-0000000404\.jpg /, 'nothing of it went before: not a correction');
   assert.equal((await E.q(`select count(*)::int n from invoice_qb_outbox where sha256 = $1`, [sha(jpg('SAMEPIC'))]))[0].n, 1, 'one row for that picture, taken back');
+});
+
+test('Codex 23:23Z: a correction that has not gone yet is not called sent — no notice, the list says so; the notice comes once when it goes', async () => {
+  const E = await setup();
+  const a = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000001001', 'FIRST');
+  await E.app('F06', [a]);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000001001']);
+  const b = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000001002', 'CORRECTED');
+  await E.app('F06', [b], { updated: '2026-12-10T07:59:10Z' });
+  E.mailer.fail = true;
+  await E.worker();
+  E.mailer.fail = false;
+  assert.deepEqual(sentIds(E), ['DRV-0000001001'], 'only the first picture went');
+  const LIST = fs.readFileSync(new URL('../deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql', import.meta.url), 'utf8');
+  const list = async () => (await E.pg.query(LIST)).rows.map(x => [x['区分'], x['送る状態']]);
+  const told = async () => (await E.q(`select count(*)::int n from invoice_qb_alerts where kind = 'app_receipt_correction'`))[0].n;
+  assert.deepEqual(await list(), [['① 訂正：まだ送れていない（もう一度送る）', 'error']]);
+  assert.equal(await told(), 0, 'accounting is not told to cancel the only picture QuickBooks has');
+  // the result not known yet (unknown), and waiting (pending): not "sent" either
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set state = 'unknown' where state = 'error'`));
+  assert.deepEqual(await list(), [['① 訂正：送ったか分からない（QuickBooks の台帳で確かめる）', 'unknown']]);
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set state = 'pending', next_at = now() - interval '1 second' where state = 'unknown'`));
+  assert.deepEqual(await list(), [['① 訂正：送る待ち', 'pending']]);
+  assert.equal(await told(), 0);
+  // tried again and it goes: told once, with the earlier picture
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000001001', 'DRV-0000001002']);
+  assert.deepEqual(await list(), [['① 訂正を送った（前の写真の取り消しが要る）', 'sent']]);
+  const [al] = await E.q(`select data from invoice_qb_alerts where kind = 'app_receipt_correction'`);
+  assert.equal(al.data.name, '訂正_Crew_DRV-0000001002.jpg');
+  assert.deepEqual(al.data.previous.map(x => [x.name, x.state]), [['Crew_DRV-0000001001.jpg', 'sent']]);
+  assert.ok(al.data.sent_at, 'with the time it went');
+  await E.worker(); await E.worker();
+  assert.equal(await told(), 1, 'once');
+  // a first picture that goes (not a correction) makes no correction notice
+  await E.app('F06', [b, await E.receipt('F06', '2026-12-10T07:40:00Z', 'DRV-0000001003', 'OTHER')], { updated: '2026-12-10T07:59:20Z' });
+  await E.worker();
+  assert.equal(await told(), 1);
 });
 
 test('Codex P2: Drive failing for the first three does not hold the fourth back', async () => {
@@ -589,7 +628,7 @@ test('the browser keys cannot call the new functions or read the table', async (
   const fn = (await E.pg.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'
     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`)).rows;
   assert.deepEqual(fn, []);
-  assert.equal((await E.pg.query(`select count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'`)).rows[0].n, 5);
+  assert.equal((await E.pg.query(`select count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'`)).rows[0].n, 6);
   const t = (await E.pg.query(`select relrowsecurity, has_table_privilege('anon', 'public.invoice_app_receipts', 'select') anon,
     has_table_privilege('authenticated', 'public.invoice_app_receipts', 'select') auth from pg_class where relname='invoice_app_receipts'`)).rows[0];
   assert.deepEqual(t, { relrowsecurity: true, anon: false, auth: false });

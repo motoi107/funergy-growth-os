@@ -1,14 +1,17 @@
 -- アプリのレシート → QuickBooks（v1266）：入れたあとの確かめ。読むだけ。数は本番で見て、チャットだけで報告する（リポジトリに書かない）。
-select '1 関数 5 つと表がある・送る前の確かめが新しい形（レシートが今もその原本か）' as check_name,
+select '1 関数 6 つと表がある・送る前の確かめが新しい形（レシートが今もその原本か）・訂正の知らせは「送った」になったときだけ（トリガー）' as check_name,
   (to_regprocedure('public.invoice_app_receipt_due(jsonb)') is not null and to_regprocedure('public.invoice_app_receipt_put(jsonb)') is not null
    and to_regprocedure('public.invoice_app_receipt_notice(jsonb)') is not null
    and to_regprocedure('public.invoice_app_receipt_entry(text,text)') is not null and to_regprocedure('public.invoice_app_receipt_set_aside(jsonb)') is not null
    and to_regclass('public.invoice_app_receipts') is not null
+   and exists(select 1 from pg_trigger t where t.tgrelid = 'public.invoice_qb_outbox'::regclass and t.tgname = 'invoice_app_receipt_on_sent' and not t.tgisinternal
+     and t.tgenabled = 'O' and t.tgfoid = to_regprocedure('public.invoice_app_receipt_on_sent()'))
+   and not exists(select 1 from pg_proc p where p.oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)') and p.prosrc like '%''app_receipt_correction''%')
    and exists(select 1 from pg_proc p where p.oid = to_regprocedure('public.invoice_qb_send_context(jsonb)') and p.prosrc like '%then ''archived'' else ''posted''%'
      and p.prosrc like '%when v_app is not null then v_app%'))::text as result
 union all
 select '2 ブラウザの鍵で呼べない・読めない',
-  (not exists(select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('invoice_app_receipt_entry','invoice_app_receipt_notice','invoice_app_receipt_due','invoice_app_receipt_put','invoice_app_receipt_set_aside')
+  (not exists(select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('invoice_app_receipt_entry','invoice_app_receipt_notice','invoice_app_receipt_due','invoice_app_receipt_put','invoice_app_receipt_set_aside','invoice_app_receipt_on_sent')
      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')))
    and (select relrowsecurity from pg_class where oid = 'public.invoice_app_receipts'::regclass)
    and not has_table_privilege('anon', 'public.invoice_app_receipts', 'select') and not has_table_privilege('authenticated', 'public.invoice_app_receipts', 'select'))::text
