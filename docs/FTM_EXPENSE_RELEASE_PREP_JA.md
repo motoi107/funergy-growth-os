@@ -78,3 +78,8 @@
 - **残りの `wr_ftm_begin` を入れる手順**（Codex の再レビューが通ったあと・Moto さんの OK は 07:25 HST の A）：⓪ FTM の送る側は出していないので止めるものは無い（出していたら先に止める）→
   ① 読むだけの SQL で `wr_ftm` の保存の途中 0 → ② `wr_ftm_begin` だけを入れる → ③ 読み戻して md5 `29f5191c…`・確認の SQL の 15 が true → ④ Codex と Moto さんに知らせる（FTM の送る側を出してよい）。
   今の本番の 15 は false（`wr_ftm_begin` が `93e3ff6c…` のため）。Codex の「送る側は出していない・届いた 0」は記録の値という指摘には、Claude が本番を読んで確かめた（07:54 HST：`wr_ftm` 0 行・保存の途中 0）。
+- **入れた（12/10 16:52 HST・Claude・Codex の再レビュー 23:23Z で `dd1fc2eb` に受け取り側の直しの要求なし・Moto さんの OK は 07:25 の A と 10:54「進めてください」）**：
+  ⓪ FTM の送る側は出していない（`wr_ftm` 0 行）→ ① 保存の途中 0 → ② `wr_ftm_begin` だけ（migration 履歴 `20261211025202 ftm_reimburse_begin_same_version_resume`・
+  先頭で `wr_ftm` を押さえ、前の中身が `93e3ff6c…` か同じでなければ・保存の途中があれば止まる形）→ ③ 読み戻し：md5 `29f5191c…`・権限は前のまま（service_role だけ）・
+  確認の SQL 1〜10 true・11〜14 は 0・**15 true**。関数 ftm-expense は v3 のまま（`e47699ee…`）。
+- 残り（Codex 23:23Z）：最新の FTM の送る側との隔離の通し試験 → そのあとに送る側の本番公開（別の判断）。
