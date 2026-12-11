@@ -1,5 +1,29 @@
 # Claude / Codex 共通記録
 
+## 2026-12-10 07:17〜 HST：#278 を本番に入れた（v3）・Codex の再レビューの直し（Claude・PR #278 のブランチ）
+
+- Moto さん 07:14 HST：1 はい・2 受付は ON・3 承認ルールは今のまま・4 GM 本人の分は GM 本人が承認・5 Codex に通しのやり直しを頼む・6 #278 はレビュー中。
+- **本番に入れた**：07:17 HST SQL（履歴 `20261210171711 ftm_reimburse_fixes_1210`・`fd81b7ee` の変わった所だけ・19 関数の md5 がそのファイルと一致・確認の SQL の 15 true）→ 07:18 HST ftm-expense **v3**（index.ts が `fa877107` の handler を読み込む形・8 つのソースは一式 `27dabea0…` の元と sha256 一致・Verify JWT OFF・鍵なしは 401）。届いた立替 0・通常レシート 0。
+- **Codex の再レビュー（07:16 HST・`fa877107`）は「マージ・配備は勧めない」**。GitHub につながらず、Claude は見ないまま入れた（Moto さんに報告済み）。P1-1 断った版の次の版が一時障害で止まると同じ版を送り直せない（v2 では次の版そのものを受け取れなかった）／P1-2 手順の戻し方で v2 の受付も止まる／P2-3 切替中の再送で原本が 2 つ（切替のとき保存の途中 0 なので今回は起きない）。
+- Moto さん 07:25 HST：v3 のまま・直した版は Codex の再レビューのあとに入れる。
+- 直し：`fa479226` P1-1（保存中の同じ版・同じ本文は続きから・試験 7d は直す前に落ちる）・試験 7c（GM 本人の承認を受け取る）。このコミット：P1-2 `db/ftm-reimburse-fixes-1210-rollback.sql`（今回の切替だけ戻す・試験つき）・手順と `docs/FTM_EXPENSE_RELEASE_PREP_JA.md` の 6。FTM と関連の試験 76/76。
+- Codex の FTM との通し（FTM `3a4a9a79` × `b17812bd`・隔離環境・合成データ・59 件）：指定の 7 項目すべて合格（Moto さん 07:53 HST・PR #279 のコメント）。本番への試しの送信 0。
+- 直し（`b17812bd` のあと）：P2-3 はコードで引き継がず「切替まで新しい送信が無く前の処理も残っていない」を配備の条件にし、満たしたことを記録（`wr_ftm` は切替の前後とも 0 行・v2 は一度も受け取っていない）。
+  Claude のルーティンのレビュー（`b17812bd`）の P3：戻す SQL の最初で `wr_ftm` を押さえる・順番は SQL → 関数・v2 はコミット `3c5898bc` で指す。試験 FTM と関連の 13 ファイル 104/104。
+- Codex の再レビュー（18:18Z・`0effb080`・blocked）：P1 戻す SQL が一時的な失敗（`record:` で始まる業務の理由でないもの）を断った版と取り違えて通る／P2 確認の SQL の 15 が前の版でも true／3 切替は送る側を止めてから。
+  直し：戻す SQL は正式に断ったもの（`wr_ftm_refused`）以外の保存の途中があれば止まる（試験：接続断などの 4 通りで止まり、断った版だけなら戻せる）・15 は 4 関数の md5 が一致するときだけ（前の版・`fa877107` の版では false を確かめた）・手順に ⓪ 送る側を止める〜④ 再開。
+- Codex の再レビュー（23:23Z・`dd1fc2eb`・blocked/manual＝SQL の配備は人の判断という区分）：前回の 2 点は解消・受け取り側のコードに直しの要求なし。
+- **本番に入れた（16:52 HST・Claude）**：`wr_ftm_begin` だけ（履歴 `20261211025202`）。読み戻し md5 `29f5191c…`・権限は前のまま・確認の SQL 1〜10 true・11〜14 は 0・15 true。ftm-expense は v3 のまま。
+- 次：最新の FTM の送る側との隔離の通し試験（Codex）→ 送る側の本番公開（Moto さんの判断）→ 実際の経費で確かめる。
+
+## 2026-12-10（12/9 21:5x HST〜）：FTM の経費の受け取りを引き継ぎ・本番に入れる準備（Claude・PR #278 のブランチ・本番は読むだけ・準備だけ）
+
+- 依頼：Moto さん 12/9 21:49 HST（FTM の立替・ガソリン代は GM が 1 段で承認・通常レシートは登録時に送る・#278 `a431782a` と FTM `68dab6c` の通しは完了（#279）・本番との差分と入れる順・承認ルールが GM の承認を受理できるか。適用・スイッチ・承認ルールの変更・本番への試しの申請はしない）。まとめ：`docs/FTM_EXPENSE_RELEASE_PREP_JA.md`。
+- 本番（読むだけ）：段階 3 の SQL は main と同じ（19 関数の md5 一致・`pins` の列なし・`wr_ftm_pin`／`wr_ftm_refused` なし）・ftm-expense v2（`fbc635c1…`＝main）・受付は通常レシートと立替とも ON・届いたもの 0。確認の SQL に 15（12/9・12/10 の直し）を足した → 本番は false。
+- 承認ルール：立替・ガソリン代とも版 2（1 段・GM・CEO・経理マネージャー・事務Crew のどれか・self gm・代理なし）。GM は 1 人（在籍）。FTM の GM の承認（承認者 1 人）は受理される。GM 本人の申請は FTM に承認する人がいない（決めること）。
+- 直し `fd81b7ee`：#278 のルーティンのレビュー（2026-12-10T06:08Z・`a431782a`）の P2（断られた版が続いたあと古い版が受け取られる）→ 今の版より古い版は `stale_version`。試験 7b（直す前は落ちる）。P3（コメントの位置・文書の「本番未反映／受付 OFF」）も直した。main（#280 まで）を取り込み（`a30bbb44`）。FTM と関連の試験 85/85・static pass。
+- 次：Codex の再レビュー（最新の head）・FTM の通しを `fd81b7ee` でやり直すか → Moto さんの OK で SQL → 確認 15 true → ftm-expense `27dabea0…` → FTM の送る側のリリース。決めること 1〜6 は文書の 5。
+
 ## 2026-12-09 20:2x〜 HST：2027 年の予算の提出がワークセンターに出ない（v1265）・前の転送が送らない invoice を Funergy＋ の Gmail へ（Claude・ブランチ `claude/budget-2027-wc`・main `e2329652` の上）
 
 - 依頼：Moto さん 20:20 HST「G4 から予算提出があったが、ワークセンターに反映されていない。提出と GM に提出できているか確認して」。
@@ -14,6 +38,24 @@
   送る回（worker）が 20:30・20:35 HST に CPU の上限（546 `CPU Time exceeded`）で止まり、回ごとに 1 件が sending のまま残る（15 分で unknown → Gmail の照合・送り直さない）。20:4x HST に残りの待ち 31 件を 5 分に 5 件ずつ（`next_at`・`qb_paced`）に分けた（最後は 21:11 HST）。
 - **本番に入れた（Moto さんの OK 12/9 20:54 HST「本番に入れてマージしてください」）**：① SQL 20:58 HST（migration 履歴 `20261210065826 wr_ap_id_2027`・2 関数の中身はリポジトリと md5 一致・権限は前と同じ）→ ② work-requests **v22（20:59 HST）**（非公開の index.ts の handler の読み込みを `2be54595` → `63e753c0` に変えただけ・ftm-mark.mjs は同じ・読み戻して確かめた・Verify JWT OFF・`63e753c0` の handler は手元で試したものと sha256 一致）→ ③ CI（Static release validation に v1265 の試験・成功）を見て PR #280 をマージ。Codex のレビューはまだ（マージのあとに頼む）。
 - 次：端末を 1265 に → GM がワークセンターを開く → `確認_読むだけ.sql` の 4 が 0・5 が 3。QuickBooks は残りの送信を見る（結果不明・止まったものが出たら知らせる）。Moto さん 20:54 HST：アプリのレシートは「登録したらすぐ送る」（12/31 まで・アプリと FTM の両方）。
+
+## 2026-12-09 18:3x HST：FTM の受付を ON・QuickBooks の送る担当を Funergy＋ の Gmail に（Claude・Moto さんの答え 18:30 HST）
+
+- Moto さんの答え：1 承認は GM・2 立替のフォルダ（Funergy Operations の `FTM Reimbursements`）・3 店と社員は誰でも・4 アプリと FTM の両方のレシートを QuickBooks へ（1/1 からは FTM だけ）・送る担当は Funergy＋ の Gmail・アプリのレシートは「これから登録する分だけ」・5 立替・ガソリン代も今から。
+- 本番の設定（`deploy/ftm-expense-setup/` の SQL を値を入れて `execute_sql` で）：1 鍵（本番用・検証用ではないことを照合）→ 2 立替のフォルダ（店のフォルダ・取込のフォルダではない）→ 3 共通受付 ON → 4 立替の受付 ON。確認：4 つとも true・受け取ったもの 0・`wr_live` true。フォルダの中身・書く権限は Drive で見られなかった（ブラウザが Google にログインしていない）→ 最初の立替の保存で Funergy＋ が確かめる（見えなければ 409 `reimburse_folder_not_ready`）。
+- QuickBooks：`qb.route` を `invoice-intake` に（18:37:59 HST・`invoice_settings_save` と同じ条件（Gmail の接続・10/19 の「確かめる」）を SQL で確かめ、`invoice_event` に記録）。前に積んだ行は ChatGPT の担当のまま（UI案56 の 6A・二重に送らない）。ChatGPT の転送は 18:37 HST までに再開していて、前の行を送っている（送信済み 974 → 1026）。切り替えのあと Funergy＋ の Gmail で 12 件送信済み・1 件は 18:40 HST の取込の回が 546（資源の上限）で終わって結果不明 → Gmail の送信済みで自動で探している（最大 6 回）。
+- 立替の 2 つの直し（このブランチ・本番未反映）：① 原本ごとに Drive の ID を上げる前に決める（`wr_ftm.pins`・`wr_ftm_pin`・ftm-expense の `saveExpenseFiles`）② 断られた版の次の版を受け取る（`wr_ftm_refused`・`wr_ftm_begin`・差戻しのあとの版が断られたら照会に `refused_version`・`reason`・`retry:false`）。SQL は `20261230090000_ftm_reimburse.sql` の流し直し（`pins` の列を足す）・関数の一式 sha256 `27dabea0…`（`deploy/ftm-reimburse-v1264/`）。試験：acceptance 12/12（7・8・9 は直す前の main で 6 つとも落ちる）・ftm-reimburse 16・-app 3・-deploy 3・invoice-ftm-receipts 13・-transactions 21・-deploy 2・-ui 5・setup-sql 2・mutation-anchors 3・adapters 7。
+- 次（Claude）：アプリのレシートを QuickBooks へ（これから登録する分・12/31 の登録まで。登録したらすぐか、経理の確認済みのあとかは Moto さんに聞いている）。ChatGPT の転送の残り（ふつうの行と、invoice が 2 枚の原本 8 件）は Moto さんと決める。
+
+## 2026-12-09 18:xx HST：FTM の経費の受け取り 本番を始める前の確認（Claude・ブランチ `claude/ftm-expense-setup-check`・main `e2329652`・本番は読むだけ）
+
+- 依頼：Moto さん 12/9 18:05 HST（FTM 側の手順書「Funergy＋担当の Claude へ」に沿って、Funergy＋ 側の設定確認と合成データの試験。本番の受付は OFF のまま）。詳しく：`docs/FTM_EXPENSE_SETUP_CHECK_JA.md`。
+- 本番の今の値：invoice-intake v30・ftm-expense v2（ACTIVE・Verify JWT OFF・main の一式と同じ sha256）・SQL 段階 1〜3 は main と同じ（流し直し不要）・`ftm`／`ftm_reimburse` は鍵なし・フォルダなし・受付 OFF・受け取ったもの 0・受け取れる店 7・費目 5・ガソリン代 $0.76・立替とガソリン代の承認ルールは 11/20 からの版 2（1 段・GM・CEO・経理マネージャー・事務Crew のどれか）。今その役の人は 3 人（経理マネージャー 0）。
+- 設定の差分：`deploy/ftm-expense-setup/`（1 鍵の登録・2 立替フォルダの登録はどちらも受付 OFF のまま、3 共通受付 ON（通常レシート）・4 立替の受付 ON は別の操作、5 確認、9 OFF に戻す）。値はリポジトリに書かず、流す直前に declare を置き換える。`tests/ftm-expense-setup-sql.test.mjs` 2/2。
+- 合成試験（最新の main の本物の ftm-expense）：新しい `tests/ftm-expense-acceptance.test.mjs` 6 成功・1 todo、今ある FTM の試験 7 ファイル 63 成功（失敗・スキップ 0）。**見つけたこと**：refused のあと FTM で直して次の版を送ると `version_gap`（版 1 の直した本文は `version_conflict`）。API の約束「FTM で直すなら次の版で」と違う → 立替の受付 ON の前に Funergy＋ 側で直す（todo）。
+- FTM のソースはこの環境から見られない → 期待する応答の例と main の SHA を Codex に（文書の 4・5）。送る側と受ける側の両方の確認を本番を始める条件にした。
+- 次：Moto さんが決める（承認する人・立替のフォルダの URL・最初の店と社員・通常レシートを始める時期（QuickBooks の転送が 12/5 から止まっている）・立替を始める時期）。Claude は OK のあと、立替の原本の Drive の ID を先に決める直しと refused のあとの次の版の直し。Codex は送る側の通し試験を最新の受信版で。
+
 
 ## 2026-12-09 13:2x〜13:4x HST：#270〜#274 の直しを本番に入れてマージ・Supabase が Unhealthy になる原因（Claude）
 

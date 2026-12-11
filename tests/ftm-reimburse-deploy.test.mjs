@@ -52,6 +52,16 @@ test('確認の SQL（読むだけ）：入れる前は止まる・入れたあ�
   for (const k of ['1_関数がある', '2_表がある', '3_申請の表の守りと買い出し', '4_ボタンの決まり', '5_ブラウザから読めない', '6_買い出しの行は公開の鍵で書けない']) assert.equal(r[k], true, k);
   assert.deepEqual([r['7_受付_ON'], r['8_フォルダが入っている'], r['9_FTM_の鍵_ON']], [false, false, true]);
   for (const k of ['11_届いた申請', '12_保存の途中', '13_経理の確認待ち', '14_食材の立替の買い出しの行']) assert.equal(Number(r[k]), 0, k);
+  assert.equal(r['15_12月9日と10日の直し'], true, '12/9・12/10 の直しが入っている');
+  // 15 はこの版の 4 関数の md5 と同じときだけ true（Codex 2026-12-10T18:18Z P2）。書いてある md5 は今の migration の中身そのもの。
+  const want = [...CHECK.slice(CHECK.indexOf('15_') - 1200).matchAll(/'([0-9a-f]{32})'/g)].map(m => m[1]).sort();
+  const have = (await s.pg.query(`select md5(prosrc) m from pg_proc where proname in ('wr_ftm_begin','wr_ftm_state','wr_ftm_refused','wr_ftm_pin') order by 1`)).rows.map(x => x.m).sort();
+  assert.deepEqual(want, have);
+  // 古い版（12/10 07:17 HST に本番に入れた wr_ftm_begin ＝ v_ver < f.version を含むが保存中の同じ版の続きが無い）や前の版では false
+  await s.pg.exec(rd('db/ftm-reimburse-fixes-1210-rollback.sql').toString());
+  assert.equal((await s.pg.query(CHECK)).rows[0]['15_12月9日と10日の直し'], false, '前の版では false');
+  await s.pg.exec(rd(MIG).toString());
+  assert.equal((await s.pg.query(CHECK)).rows[0]['15_12月9日と10日の直し'], true);
   assert.equal(JSON.stringify(await s.pg.query(`select key, value from invoice_settings order by key`)), before, '読むだけ');
 });
 
@@ -87,4 +97,53 @@ test('2 回流しても同じ・戻す SQL は前の中身に戻す（届いて�
   await assert.rejects(t.pg.exec(ROLLBACK), /STOP/);
   assert.deepEqual(await fns(t), keep);
   assert.equal((await t.pg.query(`select count(*)::int n from wr_ftm`)).rows[0].n, 1);
+});
+
+// Codex の再レビュー（2026-12-10T17:16Z・P1-2）：db/ftm-reimburse-rollback.sql は段階 3 全体を外す（受付の設定・記録・関数が消え、切替の前の v2 の
+// 受付も 500 になる）。今回の切替だけを戻すのは db/ftm-reimburse-fixes-1210-rollback.sql：wr_ftm_begin・wr_ftm_state を切替の前（v2 が使っていた
+// 中身・本番で 12/10 07:17 HST の前に md5 2278da3f… と bfd69254… だった）に戻すだけ。受付の設定・記録は残り、受付も照会もそのまま動く。
+// 保存の途中の立替があれば止まる（新しい関数が始めた保存を前の関数で続けない）。
+const SWITCH_BACK = rd('db/ftm-reimburse-fixes-1210-rollback.sql').toString();
+test('今回の切替だけを戻す SQL：begin と state が切替の前の中身・受付の設定と記録は残る・受付と照会は動く・保存の途中があれば止まる・2 回流しても同じ', async () => {
+  // 最初に wr_ftm を押さえる（確かめてから置き換え終わるまで新しい保存が始まらない・SQL エディタで 1 回で流すと 1 つの取引）。順番は SQL → 関数 v2（コミットで固定）。
+  assert.match(SWITCH_BACK, /do \$\$ begin\n lock table public\.wr_ftm in share row exclusive mode;\n(?: --[^\n]*\n)* if exists/);
+  assert.ok(SWITCH_BACK.includes('⓪ FTM の送る側で新しい送信・再送を止めてもらう'), '送る側を止めてから切り替える');
+  assert.ok(SWITCH_BACK.includes('3c5898bc:deploy/ftm-reimburse-v1264/3_関数_ftm-expense_index.ts'));
+  const s = await world();
+  const ok = await s.ftm(reimb(s));
+  assert.equal(ok.status, 200);
+  await s.pg.exec('reset role');
+  const settings = JSON.stringify(await s.pg.query(`select key, value from invoice_settings order by key`));
+  await s.pg.exec(SWITCH_BACK); await s.pg.exec(SWITCH_BACK);
+  const md5 = async sig => (await s.pg.query(`select md5(prosrc) m from pg_proc where oid = $1::regprocedure`, [sig])).rows[0].m;
+  assert.equal(await md5('public.wr_ftm_begin(jsonb)'), '2278da3f236c123f963790e574f86382', '切替の前の wr_ftm_begin');
+  assert.equal(await md5('public.wr_ftm_state(public.wr_ftm)'), 'bfd69254b4127e57ec33daf88cef592c', '切替の前の wr_ftm_state');
+  assert.equal(JSON.stringify(await s.pg.query(`select key, value from invoice_settings order by key`)), settings, '受付の設定はそのまま');
+  assert.equal((await s.pg.query(`select count(*)::int n from wr_ftm`)).rows[0].n, 1, '記録はそのまま');
+  const acl = (await s.pg.query(`select bool_or(has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) x
+    from pg_proc p where p.proname in ('wr_ftm_begin','wr_ftm_state')`)).rows[0].x;
+  assert.equal(acl, false, 'ブラウザの鍵で呼べないまま');
+  await s.pg.exec('set role service_role');
+  const b = reimb(s);
+  assert.equal((await s.ftm(b)).status, 200, '戻したあとも受け取る');
+  assert.equal((await s.ftm({ op: 'status', request_ids: [b.request_id] })).body.expenses[0].state, 'accounting', '照会も動く');
+  // 保存の途中（一時障害で止まった版）があれば止まって何も変えない
+  const t = await world();
+  t.drive.failUpload = 1;
+  assert.equal((await t.ftm(reimb(t))).status, 503);
+  await t.pg.exec('reset role');
+  const before = (await t.pg.query(`select md5(prosrc) m from pg_proc where proname = 'wr_ftm_begin'`)).rows[0].m;
+  await assert.rejects(t.pg.exec(SWITCH_BACK), /保存の途中の立替があります/);
+  assert.equal((await t.pg.query(`select md5(prosrc) m from pg_proc where proname = 'wr_ftm_begin'`)).rows[0].m, before);
+  // Codex 2026-12-10T18:18Z P1：記録の段で一時的に失敗した版（リースなし・record: で始まるが業務の理由でない）も途中として止まる。
+  // 正式に断った版（業務の理由）だけは途中ではないので戻せる。
+  const row = async (err) => t.pg.query(`update wr_ftm set lease_token = null, last_error = $1 where state = 'saving'`, [err]);
+  for (const err of ['record:connection terminated unexpectedly', 'record:error', 'record:', 'drive_unavailable']) {
+    await row(err);
+    await assert.rejects(t.pg.exec(SWITCH_BACK), /保存の途中の立替があります/, err);
+    assert.equal((await t.pg.query(`select md5(prosrc) m from pg_proc where proname = 'wr_ftm_begin'`)).rows[0].m, before, err);
+  }
+  await row('record:category_not_usable');
+  await t.pg.exec(SWITCH_BACK);
+  assert.equal((await t.pg.query(`select md5(prosrc) m from pg_proc where proname = 'wr_ftm_begin'`)).rows[0].m, '2278da3f236c123f963790e574f86382', '正式に断った版だけなら戻せる');
 });

@@ -20,4 +20,11 @@ select
  (select count(*) from public.wr_ftm) as "11_届いた申請",
  (select count(*) from public.wr_ftm where state = 'saving') as "12_保存の途中",
  (select count(*) from public.wr_requests where payload->>'src' = 'ftm' and status = 'approved') as "13_経理の確認待ち",
- (select count(*) from public.app_state where key = 'wr_food_purchase') as "14_食材の立替の買い出しの行";
+ (select count(*) from public.app_state where key = 'wr_food_purchase') as "14_食材の立替の買い出しの行",
+ -- 12/9・12/10 の直し：原本の Drive の ID を上げる前に決める（pins・wr_ftm_pin）・断られた版の次の版（wr_ftm_refused）・今の版より古い版は受け取らない・
+ -- 保存中の同じ版の続き。この版の 4 関数と中身（md5）が同じときだけ true（前の版では false。Codex 2026-12-10T18:18Z P2：入れたあと読み戻して一致するまで「入れた」にしない）
+ coalesce(exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'wr_ftm' and column_name = 'pins')
+  and (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.wr_ftm_begin(jsonb)')) = '29f5191c9c123a1baade68fe7bddf010'
+  and (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.wr_ftm_state(public.wr_ftm)')) = '5348de3d267ee2542a5ecd67ce98e970'
+  and (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.wr_ftm_refused(public.wr_ftm)')) = '9be7277f6b919dd60f99103c21b3e849'
+  and (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.wr_ftm_pin(jsonb)')) = '0db2570ba6c8c4999df46e9c11d54633', false) as "15_12月9日と10日の直し";
