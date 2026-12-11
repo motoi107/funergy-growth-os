@@ -1,5 +1,49 @@
 # Claude / Codex 共通記録
 
+## 2026-12-10 HST　UI案115・勤怠／会計案件のFTM側の回答（Codex、仕様確認のみ）
+
+対象はFTMソース main `257f8c0179d5513ed14c193820785cc3bdcce9e0`、経費送信側の開発版 `3a4a9a79880be0e54ae5bfeacd16ae011d12f94f`、本ブランチの[UI案115・第8／10／12節](https://github.com/motoi107/funergy-growth-os/blob/57b64ac5387f385c6220d43cb0c7f5b5feb287bf/docs/FTM_BOT_TASKS_UI115_JA.md#L109)。以下は保存済みのコード・SQLの仕様。12/10の `caseReady=false, caseEnabled=false` はMotoの観測として記録。本番の設定、鍵・照合値、SQL適用、cron稼働、実データにはアクセスしていない。今回の変更はこの文書だけ。
+
+**1．現行の送受信。** 通信を開始するのはFunergy＋。FTM同梱の `integrations/funergy-plus/support.sql` では、Funergy＋の `ftm_support_int.tick()` が `POST https://ftm-crew.m-kubota1984.chatgpt.site/api/support/bridge` に `Content-Type: application/json` とHTTPS Bearerを付けて送る。本文は `{"events":[...]}`。送る案件がなくても空配列で報告を回収する。送信SQLは1回最大30イベント、FTM入口は最大60。主なフィールドは次のとおり。
+
+| フィールド | 現在の意味 |
+| --- | --- |
+| `key, id, code, legacy, time` | イベントキー・Funergy＋案件ID・案件番号・旧番号・元の更新日時。通常の発行キーは `case:<案件ID>:<status_version>`。 |
+| `kind, lane, caseType` | 操作は `case / done / receipt`。系列は `labor / finance`、案件種別は `labor / unpaid / void`。送信SQLのvoidはPayment Voidに限定。 |
+| `storeRoom, storeName, title` | 店舗ルームID・店名・要約。営業日はタイトルに入り、専用の営業日・役目別担当社員ID・期限・明示的な版番号フィールドは現行本文にない。 |
+| `reportKey, result` | `receipt` のときの完了報告キーと処理結果を照合する。 |
+
+FTMの成功応答はHTTP 200 `{"accepted":[イベントキー…],"reports":[未確認の報告…]}`。既処理イベントも受領扱いにできる。`accepted` はタスク作成・本部投稿の確認ではない。現行は役目別タスクID、本部投稿ID、未登録の判定を返さない。認証不一致は403、認証が通って案件連携が停止中なら503。
+
+**2．開始条件。** `caseReady` の条件はFTM Workerの `FTM_CASE_SYNC_ENABLED` が文字列 `"true"`。鍵や接続のテストではない。`caseEnabled` はこれに加え、Motoが本部設定で「案件連携を開始」し、FTMの `case_integration` の `id=1, enabled=1` が保存されていること。実通信には `FTM_BOT_BRIDGE_HASH` の一致と、Funergy＋側の送信処理の有効化・起動も必要。提供SQLは導入だけでは開始せず、初回開始より古い案件は自動送信しない。FTMの通知時計の更新と案件の同期時刻は別の指標。
+
+**3．完了報告。** ログインした本人が個々の案件について `POST /api/rooms/{room}/case-report` に `{id,text}` を出す。FTMはその投稿を閲覧できる本人を確認し、報告をUUIDで保存して `pending` とする。次のbridge応答の `reports[]`（最大40）には `id, room, reportedRoom, storeRoom, report, reporter, actor_name, key`。現行の `reporter` はFTMの人物ID。＋の専用HTTP URLへ直接送る実装はない。Funergy＋の受信箇所は上記SQLの `ftm_support_int.tick() → ftm_support_int.complete_report()`。同じキーと本文なら二重処理せず、送信箱に `receipt` を積み、同じ `reportKey` でFTMへ返す。通信断・応答消失では未確認の報告を同じキーで再掲する。報告者が無効化／対象ルームを退出した場合は未受領報告を取り消す。成功・`already_closed` は完了、`not_found` 等の業務エラーはFTMでもう一度報告できる状態に戻る。
+**切替時に重要**：既存 `complete_report()` は対象の未完了案件を、報告を受けた時点で `public.bot_cases.status='done'` にする。この流れをUI案115にそのまま使うとToastで確認する前に閉じる。提案ではFTMの操作を「受付」として記録し、＋が勤怠・Unpaidの読み直し／必要な承認を行う。Payment Voidは理由を本部経理が承認する。最終状態は＋からFTMへ反映する。
+
+**4．新しい連携鍵を発行しない構成。**
+
+| 向き | 使う既存鍵と必要な対応 |
+| --- | --- |
+| Funergy＋ → FTM | 案件・通知用の `ftm_support_transport_v1` を使うのが現行と一致。原文は＋のVault、FTMは `FTM_BOT_BRIDGE_HASH` にBearer文字列のSHA-256（小文字hex）を持つ。社員同期の `ftm_master_sync_v1` は `/api/work-master-sync` と `FTM_MASTER_KEY_HASH` 用。そこへの登録だけでは案件は認証されない。案件用照合値の置換は通知時計にも影響する。 |
+| FTM → Funergy＋ | 今の応答回収方式には逆向きの鍵は不要。UI案115の直接送信には、FTMサーバーだけが持つ既存の経費用 `FTM_EXPENSE_TOKEN` と、＋に12/9登録との申し送りがある `invoice_settings.ftm.sha256` を再利用できる。FTMに固定の案件報告宛先（＋の `ops-bot` の新ルート、パスは未確定）と再送用の送信箱を追加し、＋が同じ照合値を使ってこの操作を検証する。既存の `ftm-expense` は案件報告を受けない。案件／経費の受付スイッチ・許可操作は個別とし、鍵の交換は両用途に効く。 |
+
+第12節の既存鍵再利用を優先する。社員はFTMにログインし、FTMサーバーが本人の社員ID・役目・案件への権限を確定する。ブラウザーや社員には連携鍵を配布しない。第8節の「署名」が本文HMACを意味する場合、既存のSHA-256照合値だけでは原鍵によるHMACを検証できない。ここでの提案はHTTPS＋Bearer認証と一意のイベントID。直接報告の本文は、イベントID・案件ID・役目・操作・本人の社員ID・理由・日時。FTMは応答不明／一時障害時に同一イベントID・同一本文で再送し、＋は重複受付を同じ結果で返す。FTMの「送信中」「受付済み」「案件の確認・完了」を分ける。
+
+**5．FTMで実装する差分（未実装）。**
+
+| 要求 | 再利用と追加 |
+| --- | --- |
+| 店舗担当・管轄の別タスク | 一般タスクの進捗は担当全員で1つ。案件と役目を組にして独立管理し、店舗の在籍G4以上（既定は店長）と管轄AM（不在ならGM）の社員IDを＋から受ける。第3節末は同一人物を1件表示、第9節の照合は2件。今回の指示どおり照合は同一人物でも役目ごと2件とし、まとめて表示する場合も進捗とIDは分ける案。 |
+| 3つのボタン | 完了報告・直す必要がない・相談は＋へのイベント。一般タスクの完了API経由でもこの案件タスクを閉じられないようにする。閉じる・戻す・担当を変える権限は＋に置き、担当変更の履歴を残す。 |
+| 本部へ1通 | Bot名は既存のFunergy Support Bot。既存の定期ダイジェストは店舗・種別・配信時刻ごと、最大12案件ずつ。新規検知時の通知は `店×営業日×種類` と本部投稿IDを保存し、追加分は同じ投稿を更新。定期配信設定は週次まとめ用。対象者氏名は制限付き詳細／本部ボードだけに出す。 |
+| 期限・前日リマインド | 初回通知日からハワイ暦で5日。前日09:00 HSTに各担当へ1回。既存の前日通知・重複抑止を使い、一般設定で変更可能な時刻と分ける。 |
+| 社員ID | 既存の `master_links` を使い、在籍・FTMアカウント・権限を確認。未紐付けは役目ごとに「未登録」を返し、解決済みのもう片方にはタスクを作れる。＋で担当が未設定の場合と区別する。 |
+| 再送・照合 | 現行イベントキーの重複抑止に加え、`案件ID×役目` の一意制約、処理した版、安定したタスクIDと本部投稿ID、案件番号による照会を用意。再送時は同じID、古い版は状態を戻さない。 |
+
+**6．11/30作成との申し送りがあるVault名。** `ftm_support_transport_v1` は案件配送の `/api/support/bridge` に加え、`integrations/funergy-plus/clock.sql` の独立した通知時計 `ftm-notification-clock` が毎分 `POST /api/support/tick` を呼ぶためのBearer。FTMの同じ照合値を使う。時計は案件連携OFF時にも既存の定期通知・一般タスクの前日通知等を進められる。Vault作成日・鍵の一致・時計や案件配送の本番稼働は今回未検証。
+
+確認箇所：FTM main の `server/api.mjs`・`server/support.mjs`（bridge／reportCase）・`server/organization.mjs`・`server/case-routing.mjs`・`server/work-cases.mjs`・`server/work-master.mjs`・`integrations/funergy-plus/{README.md,support.sql,clock.sql,employee-master.sql}`。逆向き経費はFTM開発版の `server/expense-wire.mjs` と[Funergy＋のAPI仕様](https://github.com/motoi107/funergy-growth-os/blob/57b64ac5387f385c6220d43cb0c7f5b5feb287bf/docs/FTM_EXPENSE_API_JA.md#L20-L21)。
+
 ## 2026-12-10 17:4x HST：UI案115 勤怠エラー・Unpaid を FTM の本部通知と担当タスクへ（Claude・ブランチ `claude/ftm-bot-tasks-ui115`・main `079cb07e` の上・提案だけ）
 
 - 依頼：Moto さん 12/10 17:42 HST の添付（現行の Bot の確認・本部通知と店舗担当／管轄マネージャーへの自動タスク・担当の決め方・UI・2 つの例・切替と照合。提案のあいだは本番の通知先・スケジュールを変えない）。まとめ：`docs/FTM_BOT_TASKS_UI115_JA.md`。提案（Design・名前と金額は架空）：https://claude.ai/artifact/4QcMh4fArdCr3ycXhuM2DU 。アプリ・関数・SQL・本番の設定は変えていない。
