@@ -1,5 +1,23 @@
 # Claude / Codex 共通記録
 
+## 2026-12-10 17:4x HST：#278 をマージ・#282 をマージ（Moto さん 17:42 HST「マージ進めてください」）（Claude）
+
+- #278（FTM の経費の受け取り）：Codex の再レビュー（23:23Z・`dd1fc2eb`）で受け取り側のコードに直しの要求なし（blocked/manual は SQL の配備を人が判断する区分）・そのあとは記録だけの `b9733726`（Claude のルーティンのレビューで P1・P2 なし・CI 18 成功）→ main にマージ（`079cb07e`）。本番の受け取り側は 16:52 HST に入れてある。
+  まだ確かめていないこと（Codex 23:23Z の残る条件・ルーティンのレビューの P3）：最新の FTM の送る側との隔離の通し試験・**実 PostgreSQL の複数接続での切替**（PGlite の試験は 1 接続）。送る側の本番公開はそのあと（Moto さんの判断）。
+- #282（drive-sync の守り・アプリ 1266）：Codex の判定はまだ付いていない（Claude のルーティンのレビューは `7f073c33` で P1・P2 なし）。Moto さんの指示でマージ（アプリ 1266 を公開）。drive-sync の本番の入れ替え（`deploy/drive-sync-guard/`）はまだ。
+- #281（アプリのレシート → QuickBooks）：Codex の再レビュー（23:23Z）の指摘を `a561d664` で直し、再レビュー待ち。マージ・ON は保留のまま。
+
+## 2026-12-10 08:2x HST：drive-sync を絞った（v14 の候補）（Claude・ブランチ `claude/drive-sync-guard`・main `3c5898bc` の上・本番未反映）
+
+- 依頼：Moto さん 12/10 08:12 HST「はい」（作って試験し、Codex のレビューのあとに本番へ）。本番の drive-sync はリポジトリに無かったので、まず v13 を読んだまま置いた（`59ad45f2`・sha256 `96002dfe…`）。
+- 直し（`supabase/functions/drive-sync/handler.mjs`＋`index.ts`）：push は bucket `invoices` とアプリが上げる形のパスだけ・種類は invoice／receipt・作ったファイルに印（appProperties `fg_drive_sync=1`）。move・delete は印があるか `<ルート>/Invoices`・`<ルート>/Credit Card Receipts` の下 3 階層まで（Unregistered・<店か人>/<年月>）のファイルだけ（ほかは `not_drive_sync_file`）。ファイル ID・フォルダの名前・年月の形を確かめる。置き場所・名前・返す値は前と同じ。アプリ・SQL・設定は変えない。
+- 試験（合成データ・偽の Drive と Storage）：`tests/drive-sync.test.mjs` 5/5・`-deploy` 1/1。同じ場合を v13 で流すと 4 のうち 3 が落ちる（`DRIVE_SYNC_IMPL=v13`・`--experimental-strip-types`）。CI に足した。
+- 入れる一式：`deploy/drive-sync-guard/`（1 ファイル版・source.json・手順）。戻す：v13 で Deploy し直す。
+- 12/10 09:2x〜：ルーティンのレビュー（`d0a69f79`）の P2-1（フォルダそのものを消せる）を直した（move・delete でフォルダは断る）。Moto さん 09:20 HST「直してください」で、連携の設定し直し（`oauth_exchange`）はメールで認証した CEO・GM だけ（Supabase Auth の利用者 → manager_auth の役職）。アプリ 1266：Drive 連携の画面は Google へ行く前にメールで認証し、戻ったら認証つきで交換（認証が切れていたら認証してから同じコードで続ける）。
+  試験：drive-sync 6/6（v13 では 4 つ落ちる）・-deploy 1/1・`drive-reconnect-v1266` 4/4（アプリのコードを本物で動かす）・static pass。版の数を見る 60 ファイルは main と同じ失敗だけ（環境による）。
+- ルーティンのレビュー（`ace7c2bf`）の P3 を直した：Auth・manager_auth が答えないときは 503 `db_unavailable`（「認証が要る」にしない）・画面は認可コードを残して「もう一度」（Google の同意からやり直さない）・メール認証の画面の説明を Drive 用に・戻ったあとの注意書きを実際の動きに・続きがあれば設定の画面に「続ける」・`drive_oauth_tmp`（Client ID・Secret）を LS_LOCAL_ONLY に（本番の app_state には無いことを読んで確かめた）。試験 drive-sync 6/6・-deploy 1/1・drive-reconnect 5/5。perf-v1098 の 2 つは main と同じ。
+- 次：Codex のレビュー → アプリ 1266 を先に公開（マージ）→ Claude が本番の drive-sync を入れ替え（Moto さんの OK 済み）→ 実際の登録・確認・削除のあとに drive-sync のログが 200。
+
 ## 2026-12-10 07:17〜 HST：#278 を本番に入れた（v3）・Codex の再レビューの直し（Claude・PR #278 のブランチ）
 
 - Moto さん 07:14 HST：1 はい・2 受付は ON・3 承認ルールは今のまま・4 GM 本人の分は GM 本人が承認・5 Codex に通しのやり直しを頼む・6 #278 はレビュー中。

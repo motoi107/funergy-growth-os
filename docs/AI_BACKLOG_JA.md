@@ -1,5 +1,17 @@
 # 改修・自動化の作業記録
 
+## 2026-12-10 17:4x HST マージ（Moto さん「マージ進めてください」）
+
+1. 済（Claude）：#278 をマージ（受け取り側は 16:52 HST に本番済み）。次：最新の FTM の送る側との隔離の通し試験（Codex）・実 PostgreSQL の複数接続での切替は未検証 → 送る側の本番公開（Moto さん）。
+2. 済（Claude）：#282 をマージ（アプリ 1266）。次：Codex のレビュー（マージのあと）・drive-sync の本番の入れ替え（`deploy/drive-sync-guard/手順.md`・Moto さんの OK）。
+3. 待ち：#281 は Codex の再レビュー（`a561d664`）。マージ・本番・ON は保留。
+
+## 2026-12-10 drive-sync を絞る
+
+1. 済（Claude・`claude/drive-sync-guard`）：push は invoices のバケットだけ・move／delete は drive-sync のファイルだけ・試験・入れる一式（共有記録の 12/10 08:2x）。
+2. 済（Claude）：フォルダは移動・削除しない・連携の設定し直しは CEO・GM だけ（Moto さん 09:20 HST）・アプリ 1266。
+3. 次：Codex のレビュー（最新の head）→ アプリ 1266 を先に公開 → Claude が本番の drive-sync を入れ替え（Moto さん 12/10 08:12 HST の OK）→ 実際の登録・確認・削除で 200 を確かめる。
+
 ## 2026-12-10 FTM の経費の受け取り：本番に入れる準備（#278）
 
 1. 済（Claude・読むだけ）：本番と #278 の差分・承認ルールの照合・入れる順（`docs/FTM_EXPENSE_RELEASE_PREP_JA.md`）。済（Claude `fd81b7ee`）：ルーティンのレビューの P2（古い版）。
