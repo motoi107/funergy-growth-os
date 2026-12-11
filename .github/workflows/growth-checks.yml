@@ -105,6 +105,8 @@ jobs:
         run: node --test tests/invoice-ftm-transactions.test.mjs
       - name: Invoice・レシートの 2 つの経路 段階 3（v1264：FTM で承認した立替・ガソリン代だけ受け取る＝申請者・店・承認した人・金額を Funergy＋ の決まりで確かめ、通らなければ何も残さない・Drive の Reimbursements（QuickBooks 対象外）・版と取り下げ・止まった保存の再開・Funergy＋ では直さない／承認しない・食材の立替は経理の確認で店の買い出しに 1 回・経理出力は 1 回・入れる一式。本物の SQL は PGlite・合成データ）
         run: node --test --test-concurrency=1 tests/ftm-reimburse.test.mjs tests/ftm-reimburse-app.test.mjs tests/ftm-reimburse-deploy.test.mjs
+      - name: FTM の経費の受け取り 本番を始める前の確認（FTM 側の手順書の確認項目を本物の ftm-expense で・refused のあとの次の版は todo・設定の SQL は登録と受付 ON を別に。PGlite・合成データ）
+        run: node --test --test-concurrency=1 tests/ftm-expense-acceptance.test.mjs tests/ftm-expense-setup-sql.test.mjs
       - name: Invoice の書き換え試験の目印（全ケースが今のコードを 1 か所だけ指して書き換えること・必要なファイルを写すこと・シャードに 1 回ずつ。数秒。2026-12-08 まで 29 ケースが動いていないコードを指したままだった）
         run: node --test tests/invoice-mutation-anchors.test.mjs tests/invoice-mutation-summary.test.mjs
       - name: S の等級の権限（v1243：承認のルートの S の役割・画面の表示の S の列・従業員マスターの Career Score 2026 Q4 の欄。本物の SQL は PGlite・合成データ）

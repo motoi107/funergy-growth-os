@@ -1,10 +1,25 @@
 # 改修・自動化の作業記録
 
+## 2026-12-10 17:4x HST マージ（Moto さん「マージ進めてください」）
+
+1. 済（Claude）：#278 をマージ（受け取り側は 16:52 HST に本番済み）。次：最新の FTM の送る側との隔離の通し試験（Codex）・実 PostgreSQL の複数接続での切替は未検証 → 送る側の本番公開（Moto さん）。
+2. 済（Claude）：#282 をマージ（アプリ 1266）。次：Codex のレビュー（マージのあと）・drive-sync の本番の入れ替え（`deploy/drive-sync-guard/手順.md`・Moto さんの OK）。
+3. 待ち：#281 は Codex の再レビュー（`a561d664`）。マージ・本番・ON は保留。
+
 ## 2026-12-10 drive-sync を絞る
 
 1. 済（Claude・`claude/drive-sync-guard`）：push は invoices のバケットだけ・move／delete は drive-sync のファイルだけ・試験・入れる一式（共有記録の 12/10 08:2x）。
 2. 済（Claude）：フォルダは移動・削除しない・連携の設定し直しは CEO・GM だけ（Moto さん 09:20 HST）・アプリ 1266。
 3. 次：Codex のレビュー（最新の head）→ アプリ 1266 を先に公開 → Claude が本番の drive-sync を入れ替え（Moto さん 12/10 08:12 HST の OK）→ 実際の登録・確認・削除で 200 を確かめる。
+
+## 2026-12-10 FTM の経費の受け取り：本番に入れる準備（#278）
+
+1. 済（Claude・読むだけ）：本番と #278 の差分・承認ルールの照合・入れる順（`docs/FTM_EXPENSE_RELEASE_PREP_JA.md`）。済（Claude `fd81b7ee`）：ルーティンのレビューの P2（古い版）。
+2. 次（Codex）：#278 の最新の head の再レビュー・FTM の通しを `fd81b7ee` で（古い版の送り直しだけ 409 `stale_version` になる）。
+3. 待ち（Moto さん）：文書の 5 の 1〜6（本番に入れる OK と時期・その間の立替の受付・承認ルールを GM だけにするか・GM 本人の承認者・通しのやり直し・マージ）。
+4. 済（Claude 12/10 07:17〜07:18 HST・Moto さんの OK 07:14）：SQL（`fd81b7ee` の差分）→ 確認 15 true → ftm-expense v3（`fa877107`）。Codex の再レビュー（07:16）は保留を推奨していた（見ないまま入れた）。
+5. 済（Claude 12/10 16:52 HST）：Codex の再レビュー（`dd1fc2eb`・直しの要求なし）のあと、本番に `wr_ftm_begin` を入れた（md5 `29f5191c…`・確認の 15 true）。
+6. 次：最新の FTM の送る側との隔離の通し試験（Codex）→ 送る側の本番公開（Moto さん）→ 実際の経費で確かめる。
 
 ## 2026-12-09 2027 年の予算の提出をワークセンターへ（v1265）
 
@@ -13,6 +28,16 @@
 3. 確かめる：GM がワークセンターを開いて、12/4 の 2027 年 1〜3 月の予算（承認待ち 3 件）が出ること・`deploy/wr-ap-id-2027-v1265/確認_読むだけ.sql`。
 4. 見る（Claude）：QuickBooks の送信（前の転送の待ち 71 を 12/9 20:2x HST に Funergy＋ の Gmail へ移した）の残り・結果不明・止まったもの。
 5. 次（Claude）：アプリで登録したレシートを登録したらすぐ QuickBooks へ（Moto さん 12/9 20:54 HST「登録したらすぐ送る」・12/31 まではアプリと FTM の両方・これから登録する分だけ・Funergy＋ の Gmail から）。
+
+## 2026-12-09 FTM の経費の受け取り（本番を始める前）
+
+1. 済（Claude・読むだけ・合成データ）：本番の今の値・設定の差分（`deploy/ftm-expense-setup/`）・承認ルールの照合・最新 main での受け取りの試験（`docs/FTM_EXPENSE_SETUP_CHECK_JA.md`）。
+2. 済（Moto さん 12/9 18:30 HST）：承認は GM・フォルダ・店と社員は誰でも・アプリと FTM のレシートを QuickBooks へ（1/1 から FTM だけ・アプリは「これから登録する分」）・送る担当は Funergy＋ の Gmail・立替も今から。済（Claude 18:3x HST）：本番の鍵・フォルダ・共通受付 ON・立替の受付 ON・送る担当の切り替え（記録は共通記録）。
+2b. 次（Claude）：アプリのレシートを QuickBooks へ送る仕組み（12/31 の登録まで）。
+3. 済（Claude 12/9・ブランチ `claude/ftm-expense-setup-check`）：立替の原本の Drive の ID を先に決める・refused のあとの次の版を受け取る（acceptance 7・8・9）。次：Codex のレビュー → Moto さんの OK で本番（SQL の流し直し → ftm-expense を入れ直す）。FTM から届く前に入れる。（勧め・まだ）立替のフォルダを確かめる読むだけの操作。
+4. 次（Codex）：送る側の通し試験を main `e2329652` の受信版でやり直す・held／refused は自動で送り直さない・承認者の割り当て・最初の店と社員だけにフォームを出す。
+5. 済（12/9 18:3x HST）：1 鍵 → 2 フォルダ → 3 共通受付 ON → 4 立替の受付 ON。次：FTM から届いた実際の経費で確かめる（フォルダの書く権限は最初の立替で分かる）。
+
 
 ## 2026-12-09 Supabase が Unhealthy になる（原因と直し）
 
