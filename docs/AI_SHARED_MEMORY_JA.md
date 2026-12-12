@@ -7,7 +7,10 @@
 - 作った：`supabase/migrations/20261212090000_ftm_support_bridge.sql`（もとの写しとの違いは `docs/FTM_SUPPORT_BRIDGE_JA.md` の 2）。完了報告で閉じない（LINE の「直した」と同じ決まりで確認待ち／本部確認待ち）・返事は結果が出るまで待つ（閉じたら `done`・店に戻ったら `invalid`・新しい値は使わない）・`else 'done'` をやめた・形の悪い報告は `invalid` で他を止めない・`set_trial_cases` で選んだ案件だけ（最大 20）。入れる一式 `deploy/ftm-support-bridge/`（止めたまま入れる・確認・空の events で鍵だけ・戻す）。
 - 試験（合成データ・PGlite・FTM は偽物）：`tests/ftm-support-bridge.test.mjs` 12/12（CI に追加）。直しを戻すと落ちる（5 通り）。既存の Bot の試験 33/33。deploy の SQL も PGlite で流した。
 - 気をつけること：FTM は 1 回に未確認の報告を最大 40 件出す → 結果待ちが 40 を超えると新しい報告が届かないおそれ（試しでは起きない）。広げる前に FTM の「受付済み」か出す順を Codex に確かめる。
-- 本番の変更・送信・SQL の適用はしていない。PR #283（base main・コードは `95c59042`）。次：Codex のレビュー → Moto さんの OK で ① SQL（止めたまま）→ ② 鍵だけ 1 回 → FTM 側の準備 → 試しの案件。
+- PR #283（base main・コードは `95c59042`）。
+- **本番に入れた（Moto さんの OK 12/12 08:32・08:40 HST・Codex のレビューの前）**：① 08:41 HST SQL（migration 履歴 `20261212184110 ftm_support_bridge`・リポジトリのファイル sha256 `11994ed3…`・6 関数の本体の md5 がリポジトリのファイルを PGlite に入れたものと一致）→ `2_確認_読むだけ.sql` の 1〜6 true（スイッチ OFF・ON にしたことなし・試しの指定なし・cron なし・外の役割から見えない・表は空）。1 回目は Supabase の接続の確認の画面に答えが届かず入らなかった（本番を読んで入っていないことを確かめてから入れ直した）。
+- ② 08:41 HST 鍵だけ 1 回（`3_鍵だけ確かめる.sql`・pg_net の要求 1 つ・空の events）→ **503「案件連携の開始待ちです。」**＝鍵は FTM の照合値と合っている・FTM 側の案件連携は止まっている。そのあとも settings は OFF・outbox／requests 0・cron 0。案件は送っていない。
+- 次：Codex のレビュー（#283）→ FTM 側の準備（`FTM_CASE_SYNC_ENABLED`・試しのルームと配信設定・Moto さんが「案件連携を開始」）→ Moto さんが試す案件を選ぶ → `set_trial_cases` → `set_enabled(true)` → `tick()`（手で、か予定）。通知時計（`clock.sql`）は入れていない。
 
 ## 2026-12-12 HST　UI案115・FTMの通知時計、報告の受付、鍵の照合（Codex）
 

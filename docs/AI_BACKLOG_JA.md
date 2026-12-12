@@ -5,7 +5,7 @@
 1. 済（Claude・ブランチ `claude/ftm-bot-tasks-ui115`）：現行の Bot と FTM の機能の確認・提案（https://claude.ai/artifact/4QcMh4fArdCr3ycXhuM2DU ・`docs/FTM_BOT_TASKS_UI115_JA.md`）。
 2. 済（Moto さん 12/10 18:50 HST）：決めること 1〜9（9＝意図どおりではない）。文書と Design に反映。
 2b. 待ち（Moto さん）：会計管理レポートを切替まで LINE に戻すか（`deploy/ops-bot-finance-report/`・キャッシュチップも 10/9 から止まっている）・試しの知らせの出し方・開いている勤怠の案件にもタスクを作るか。
-2c. 済（Codex 12/10・`410f9e6`、12/12 HST・`codex/ftm-support-sql`）：[FTMの原本3点](../integrations/ftm-plus/) を転記し、[時計・受付・認証の隔離試験と回答](AI_SHARED_MEMORY_JA.md) を記録。済（Claude 12/12・`claude/ftm-support-sql`）：`complete_report()` と `tick()` の完了決め打ちを直した版と合成試験 12/12・入れる一式（`docs/FTM_SUPPORT_BRIDGE_JA.md`・`deploy/ftm-support-bridge/`）・PR #283。次：Codex のレビュー → Moto さんの OK で SQL（止めたまま）→ 鍵だけ 1 回。次（両側）：受付専用の `received` は提案段階。FTMの対応と重複・順序逆転の試験が必要。時計の追加は既存の起動経路と遅延予定の確認後に別途判断。SQL適用・実接続・送信は保留。
+2c. 済（Codex 12/10・`410f9e6`、12/12 HST・`codex/ftm-support-sql`）：[FTMの原本3点](../integrations/ftm-plus/) を転記し、[時計・受付・認証の隔離試験と回答](AI_SHARED_MEMORY_JA.md) を記録。済（Claude 12/12・`claude/ftm-support-sql`）：`complete_report()` と `tick()` の完了決め打ちを直した版と合成試験 12/12・入れる一式（`docs/FTM_SUPPORT_BRIDGE_JA.md`・`deploy/ftm-support-bridge/`）・PR #283。済（Claude 12/12 08:41 HST・Moto さんの OK）：本番に SQL（止めたまま・履歴 `20261212184110`）→ 鍵だけ 1 回＝503「案件連携の開始待ちです。」（鍵は合っている）。次：Codex のレビュー → FTM 側の準備 → 試しの案件（Moto さんが選ぶ）。次（両側）：受付専用の `received` は提案段階。FTMの対応と重複・順序逆転の試験が必要。時計の追加は既存の起動経路と遅延予定の確認後に別途判断。SQL適用・実接続・送信は保留。
 3. 次（Claude・答えのあと）：本番の ops-bot v37 と関数をリポジトリへ取り込む → 担当の設定・送り箱・FTM からの受け口・スイッチ・照合 → 合成データの試験。
 4. 次（Codex）：FTM 側（サーバー間の口・役目ごとのタスク・業務Bot タブ・見せる範囲・配信設定はまとめの知らせに）。
 5. 本番：送らずに試す → 並行（2 店）は Moto さんの OK のあと。LINE の勤怠レポートの cron を止めるのは照合が合ってから。

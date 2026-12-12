@@ -11,6 +11,11 @@ UI案115（`docs/FTM_BOT_TASKS_UI115_JA.md` の 12）の「Funergy＋ と FTM �
 - `bot_cases` に `legacy_code`・`status_version`・`closed_at`・`due_date` がある。営業中の店は F01・F02・F04-A/K/P・F05・F06（FTM の店のルームの対応と合う）。
 - 閉じ方の決まり（`closure_rules`）：勤怠の「直した」は確認待ち（Toast の読み直しで閉じる）、会計（Unpaid・決済取消）は本部確認待ち。
 
+### 本番に入れた（2026-12-12 08:41 HST・Moto さんの OK）
+
+- SQL：migration 履歴 `20261212184110 ftm_support_bridge`。6 関数の本体の md5 はこのリポジトリのファイルと一致。確認 1〜6 true（OFF・cron なし・表は空）。
+- 鍵だけ 1 回：503「案件連携の開始待ちです。」＝鍵は合っている・FTM 側は止まっている。案件は送っていない。
+
 ## 2. もとの SQL から変えたこと
 
 | | もとの SQL（FTM の写し） | この版 |
