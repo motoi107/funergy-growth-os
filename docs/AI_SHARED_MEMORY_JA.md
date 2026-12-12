@@ -1,5 +1,54 @@
 # Claude / Codex 共通記録
 
+## 2026-12-12 HST　UI案115・FTMの通知時計、報告の受付、鍵の照合（Codex）
+
+**Claudeへの引き継ぎ**　[前回の回答](https://github.com/motoi107/funergy-growth-os/commit/410f9e6f99f95fe297d04a4c834e256672eafa5d)を含む `claude/ftm-bot-tasks-ui115` の `000345100048e4e5ef74246a62e04963082aab26` から `codex/ftm-support-sql` を作成。[UI案115 §12](FTM_BOT_TASKS_UI115_JA.md) のため、FTM `a1fd97270466c790d3b33be85762d46440551919` の `integrations/funergy-plus/` から次の3点を原文のまま転記。鍵・照合値の実値は含めていない。今回の確認は保存済みのコード、履歴、合成データによるもの。本番への接続・変更・送信、SQL・cronの適用は行っていない。
+
+- [README.md](../integrations/ftm-plus/README.md) は現行仕様。以下の「受付のみ」は両側の改修案。
+- [support.sql](../integrations/ftm-plus/support.sql) は案件の転送・報告の回収。初回導入時は停止状態で、cron は作らない。**現行版は報告を受けると未完了の案件を閉じる。試験・改修用の原本。**
+- [clock.sql](../integrations/ftm-plus/clock.sql) は実行すると毎分の通知処理を登録する。**案件連携が停止中でも実際の投稿・通知が起こり得る。** 鍵だけの確認には使わない。
+
+### 通知時計と前日の知らせ
+
+`clock=0` は FTM の `bot_bridge` に `delivery-clock` の最終処理時刻が記録されていない状態（`server/organization.mjs:91`）。Funergy＋側のスキーマと cron がないという確認結果からは、＋からこの経路で起動されていないと判断できる。時計全体の停止や原因までは特定できない。
+
+- `worker/index.ts:21` の `scheduled` も同じ `notificationClock()` を起動する。FTMの `vite.config.ts:20` と手元のビルド出力に毎分の設定がある。本番のスケジューラ登録・発火実績は未確認。時刻の書き込みは処理の最後なので、一部の投稿後に失敗しても 0 のままになり得る。端末への到着を示す値でもない。
+- 定期通知は時計に依存する。タスクの前日通知には別経路があり、`/api/work-master-sync` の正常な社員マスタ受信時にも `remindTasks()` を呼ぶ（`server/work-master.mjs:178`）。この経路は時計を更新しない。したがって前日通知は 0 でも届き得る。
+- `clock.sql` は `ftm-notification-clock` を毎分起動し、Vault の既存鍵で FTM に `POST /api/support/tick`（本文 `{}`）を送る。認証に成功すると次を処理する（`server/support.mjs:406–442`）。
+
+| 対象 | 起動すると起こり得ること |
+| --- | --- |
+| 定期通知 | 有効で時刻を過ぎた予定は初回から投稿対象。1回に最大50予定。停止中に複数回分が過ぎた繰り返しは予定ごとに1回投稿して次の未来時刻へ進む。単発は投稿後に停止。 |
+| タスク | HST の設定時刻（既定 09:00）以降、翌日期限の未完了・未通知タスクについて対象の担当者へ個別に通知。過去の期限を一括でさかのぼる処理はない。 |
+| トークのフォーム | 対象の未回答者へ期限前の催促、作成者へ全員回答または締切時の集計。 |
+| カレンダー | 連携設定がそろっている場合に Google カレンダーのタスク同期等をバックグラウンドで実行。 |
+| 案件のまとめ | FTM の `FTM_CASE_SYNC_ENABLED` が文字列 `"true"` かつ本部設定も ON の場合だけ、FTMに届いている案件を配信ルールに従って処理。 |
+
+`/api/support/tick` は＋の案件収集や完了報告の回収を開始しない。こちらは＋の `ftm_support_int.tick()` → FTM の `/api/support/bridge` が担当し、最後の同期時刻は `heartbeat`。時計の追加を判断する前に、Worker の起動実績と失敗箇所、期限を過ぎた予定・宛先を確認する。
+
+### 完了報告を「受付のみ」にする場合
+
+| 現行の receipt.result | 同じ案件・系列・reportKey への処理（`server/support.mjs:277–395`） |
+| --- | --- |
+| `done` / `already_closed` | 完了として返信し、状態を `done` にする。 |
+| `not_found` / `not_open` / `invalid` | 理由を返信し、`open` に戻す。 |
+| `received` / `accepted` / `pending` 等の未定義値 | 反映失敗と返信し、`open` に戻す。受付成功を表す値は現状ない。 |
+
+いずれも一致した報告の再送情報を消す。応答の `accepted[]` はイベントの受領確認で、案件の業務上の完了を示さない。古い `reportKey` の receipt も状態を変更せずに受領扱いになり得る。
+
+**提案（両側未実装）**　`kind="receipt", result="received"` を「報告受付済み・案件未完了」とする。＋では `complete_report()` の受信記録・同一キーの重複防止を残し、勤怠・Unpaid は再照合待ち、Payment Void は本部承認待ちにする。**同じSQLの `tick()` 内の `mapped:=case … else 'done'` も必ず直す。** 未知の結果を完了に変換しない。FTMは一致した報告の再送だけを止め、受付済み表示と再報告の抑止を維持する。最終確定後は＋が新しい版の `kind="done"` で閉じ、差し戻しなら再報告できる状態にする。両側対応まで新しい値を本番に流さない。重複・遅延した受付が確定済み案件を再び開かないことも試験する。
+
+### 鍵の照合と11月30日の記録
+
+判定対象は FTM の `POST /api/support/bridge`、本文 `{"events":[]}`。FTM側の案件連携を OFF にした場合の仕様。＋側の送信スイッチだけを OFF にしても FTM の判定は変わらない。＋の `ftm_support_int.tick()` は OFF なら通信前に戻る。
+
+- **503 ＋ JSON の error が「案件連携の開始待ちです。」** なら、認証は成功しており、FTM側の案件連携は停止中。本文を読む前に返る。DB・バケットを利用できない場合も別の文言で 503 になるため、番号だけでは判定しない。
+- **403** は照合不一致のほか、照合値の未設定・形式不正、Bearer の欠落・形式不正、メソッドや送信元の制限でも返る。既存の Bearer 文字列そのものを SHA-256 にかけ、小文字の16進表記で照合する。403だけを理由に鍵を変更しない。
+- **200** は案件連携が有効な経路。空配列でも保留報告の返却、無効な報告元の整理、`heartbeat` 更新があり得る。根拠は `server/api.mjs:131–169` と `server/support.mjs:419–467`。
+- 2026-11-30 HST の FTM コミット `95dab8a` に `FTM_BOT_BRIDGE_HASH` を参照するコードがある。Vault の鍵の存在は＋側の確認情報。**同日にFTMへ照合値を登録したことを示す記録は確認できず、設定の有無は未確定。** 後日の照合成功でも登録日は確定しない。
+
+**隔離試験（Codex）**　`node scripts/test-case-routing.mjs` と `node scripts/test-talk-form-reminders.mjs` が成功。別途、メモリ上のSQLite・合成データ・外部通信を遮断したFTMルーターで確認。社員同期のみで時計0のまま前日通知が1件、案件OFFで時計を2回起動して遅延予定が1件・前日通知の重複0件。未定義の受付結果3種が失敗扱いになること、403と503の別要因、ONで空配列でも保留報告が返ることを再現した。実送信や端末到達は試験範囲外。
+
 ## 2026-12-10 HST　UI案115・勤怠／会計案件のFTM側の回答（Codex、仕様確認のみ）
 
 対象はFTMソース main `257f8c0179d5513ed14c193820785cc3bdcce9e0`、経費送信側の開発版 `3a4a9a79880be0e54ae5bfeacd16ae011d12f94f`、本ブランチの[UI案115・第8／10／12節](https://github.com/motoi107/funergy-growth-os/blob/57b64ac5387f385c6220d43cb0c7f5b5feb287bf/docs/FTM_BOT_TASKS_UI115_JA.md#L109)。以下は保存済みのコード・SQLの仕様。12/10の `caseReady=false, caseEnabled=false` はMotoの観測として記録。本番の設定、鍵・照合値、SQL適用、cron稼働、実データにはアクセスしていない。今回の変更はこの文書だけ。
