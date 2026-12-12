@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-12 08:3x HST　UI案115・FTM 案件連携の Funergy＋ 側を直した版（Claude・ブランチ `claude/ftm-support-sql`・Codex の `cb4d0ed3` の上・本番は読むだけ）
+
+- 依頼：Moto さん 12/12 08:16 HST「`codex/ftm-support-sql` の共通記録と連携SQLを確認して進めてください」。
+- 本番（読むだけ）：`ftm_support_int` も案件連携・通知時計の cron も無い・Vault に `ftm_support_transport_v1`（名前だけ）・`bot_cases` の列と営業中の店は SQL の想定どおり・`closure_rules` は勤怠の「直した」→確認待ち／会計→本部確認待ち。
+- 作った：`supabase/migrations/20261212090000_ftm_support_bridge.sql`（もとの写しとの違いは `docs/FTM_SUPPORT_BRIDGE_JA.md` の 2）。完了報告で閉じない（LINE の「直した」と同じ決まりで確認待ち／本部確認待ち）・返事は結果が出るまで待つ（閉じたら `done`・店に戻ったら `invalid`・新しい値は使わない）・`else 'done'` をやめた・形の悪い報告は `invalid` で他を止めない・`set_trial_cases` で選んだ案件だけ（最大 20）。入れる一式 `deploy/ftm-support-bridge/`（止めたまま入れる・確認・空の events で鍵だけ・戻す）。
+- 試験（合成データ・PGlite・FTM は偽物）：`tests/ftm-support-bridge.test.mjs` 12/12（CI に追加）。直しを戻すと落ちる（5 通り）。既存の Bot の試験 33/33。deploy の SQL も PGlite で流した。
+- 気をつけること：FTM は 1 回に未確認の報告を最大 40 件出す → 結果待ちが 40 を超えると新しい報告が届かないおそれ（試しでは起きない）。広げる前に FTM の「受付済み」か出す順を Codex に確かめる。
+- 本番の変更・送信・SQL の適用はしていない。次：PR → Codex のレビュー → Moto さんの OK で ① SQL（止めたまま）→ ② 鍵だけ 1 回 → FTM 側の準備 → 試しの案件。
+
 ## 2026-12-12 HST　UI案115・FTMの通知時計、報告の受付、鍵の照合（Codex）
 
 **Claudeへの引き継ぎ**　[前回の回答](https://github.com/motoi107/funergy-growth-os/commit/410f9e6f99f95fe297d04a4c834e256672eafa5d)を含む `claude/ftm-bot-tasks-ui115` の `000345100048e4e5ef74246a62e04963082aab26` から `codex/ftm-support-sql` を作成。[UI案115 §12](FTM_BOT_TASKS_UI115_JA.md) のため、FTM `a1fd97270466c790d3b33be85762d46440551919` の `integrations/funergy-plus/` から次の3点を原文のまま転記。鍵・照合値の実値は含めていない。今回の確認は保存済みのコード、履歴、合成データによるもの。本番への接続・変更・送信、SQL・cronの適用は行っていない。

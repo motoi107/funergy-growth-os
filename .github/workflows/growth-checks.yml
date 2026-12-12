@@ -105,6 +105,8 @@ jobs:
         run: node --test --test-concurrency=1 tests/ftm-reimburse.test.mjs tests/ftm-reimburse-app.test.mjs tests/ftm-reimburse-deploy.test.mjs
       - name: FTM の経費の受け取り 本番を始める前の確認（FTM 側の手順書の確認項目を本物の ftm-expense で・refused のあとの次の版は todo・設定の SQL は登録と受付 ON を別に。PGlite・合成データ）
         run: node --test --test-concurrency=1 tests/ftm-expense-acceptance.test.mjs tests/ftm-expense-setup-sql.test.mjs
+      - name: FTM 案件連携の Funergy＋ 側（UI案115：完了報告で閉じない・結果が出るまで返事を待つ・試しの案件だけ・止めたまま入れる。もとの FTM の写しは報告で閉じることも確かめる。PGlite・合成データ・FTM は試験の中の偽物）
+        run: node --test --test-concurrency=1 tests/ftm-support-bridge.test.mjs
       - name: Invoice の書き換え試験の目印（全ケースが今のコードを 1 か所だけ指して書き換えること・必要なファイルを写すこと・シャードに 1 回ずつ。数秒。2026-12-08 まで 29 ケースが動いていないコードを指したままだった）
         run: node --test tests/invoice-mutation-anchors.test.mjs tests/invoice-mutation-summary.test.mjs
       - name: S の等級の権限（v1243：承認のルートの S の役割・画面の表示の S の列・従業員マスターの Career Score 2026 Q4 の欄。本物の SQL は PGlite・合成データ）
