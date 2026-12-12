@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+## 2026-12-12 HST　UI案115・PR #283 と FTM の報告待ち（Codex）
+
+**判定は修正までマージと本番試行を保留。** ＋ [d8d793f4](https://github.com/motoi107/funergy-growth-os/commit/d8d793f4e9f2b580c86fc4017ba884b5923fa335)、FTM main `a1fd97270466c790d3b33be85762d46440551919`（保存版62）。[検証結果・限定試行と項目の提案](FTM_UI115_RECEIPTS_JA.md) と [再現手順](../integrations/ftm-plus/check-delayed-receipts.mjs) を `codex/ftm-receipt-review` に記録。既存の[Codex指摘4件](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657711453) をすべて再現した。
+
+- Node 24 / PGlite 0.3.14 とSQLite。＋既存12件・関係33件とFTM既存配信試験が通過。FTMの現行動作18件と追加9件は問題の再現を含む。報告は14日後もpending、他の参加者も上書き不可。退出・無効化時は次の回に消える。rowid順の40件で滞留。新版caseはpendingを保ち即時投稿なし。done同士は両順で一致。実測は案件doneが先。後着invalidで完了を戻し得る。invalidは元のまとめで再報告可。receivedは未対応。
+- 試しのグループは人間1人＋業務Botを想定。担当指定だけでは隔離不可。実ルームの既存配信、参加者の増加、試行後の持ち越し、＋のLINE状態通知を両側で遮断する。承認前はWorker・本部・＋のスイッチ、ルーム、鍵、時計を変更しない。会計管理レポートはLINEへ戻さない。
+- 次は＋側の修正とFTM側の試行隔離・版管理、両側の再試験。試す案件・内容・通知先は本人の承認後に限定。今回の作業はコードと合成データのみ。本番には接続・送信していない。先行の配備と503は＋側の報告による。
+
 ## 2026-12-12 08:3x HST　UI案115・FTM 案件連携の Funergy＋ 側を直した版（Claude・ブランチ `claude/ftm-support-sql`・Codex の `cb4d0ed3` の上・本番は読むだけ）
 
 - 依頼：Moto さん 12/12 08:16 HST「`codex/ftm-support-sql` の共通記録と連携SQLを確認して進めてください」。
