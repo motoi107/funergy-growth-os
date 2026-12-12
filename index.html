@@ -14796,7 +14796,7 @@ function retryObSecretPending(manual){
    pl_actual: 実PLの確定値（opex / netop / 科目明細）。
      v910 のコメントが「セキュアページの端末にしか無い」と宣言している内容を、
      実装として成立させる。匿名キーで読める app_state に利益を置かない。 */
-var LS_LOCAL_ONLY = ['pl_actual', 'live_tip_rate', 'kv_seen_v1', 'financial_save_recovery_v2', 'financial_pre_guard_archive_v1', 'vendor_base_v1', 'vendor_touched_v1', 'fgo_inv_sel_v1'];   /* v1260: fgo_inv_sel_v1＝棚卸しでこの端末が入力していた月（端末だけ）。 v1121: vendor_base_v1＝業者をクラウドから読んだときの姿（この端末だけ） */   /* v1104: 売上・予算の保護の退避（この端末だけ・クラウドへ送らない・受け取らない） */   /* v1098: kv_seen_v1 は差分の取り込みの記録（この端末だけ） */   /* v1091: live_tip_rate は Tip Rate を変えた合図（クラウドだけ。端末には書かない・端末から送らない） */
+var LS_LOCAL_ONLY = ['pl_actual', 'live_tip_rate', 'kv_seen_v1', 'financial_save_recovery_v2', 'financial_pre_guard_archive_v1', 'vendor_base_v1', 'vendor_touched_v1', 'fgo_inv_sel_v1', 'drive_oauth_tmp'];   /* v1266: drive_oauth_tmp＝Drive 連携の Client ID・Secret（Google へ行くあいだだけ・この端末だけ・クラウドへ送らない） */   /* v1260: fgo_inv_sel_v1＝棚卸しでこの端末が入力していた月（端末だけ）。 v1121: vendor_base_v1＝業者をクラウドから読んだときの姿（この端末だけ） */   /* v1104: 売上・予算の保護の退避（この端末だけ・クラウドへ送らない・受け取らない） */   /* v1098: kv_seen_v1 は差分の取り込みの記録（この端末だけ） */   /* v1091: live_tip_rate は Tip Rate を変えた合図（クラウドだけ。端末には書かない・端末から送らない） */
 function isLocalOnlyKey(key){ var k=String(key||''); return LS_LOCAL_ONLY.indexOf(k) >= 0 || k.indexOf('financial_save_recovery_v2/')===0 || k.indexOf('financial_pre_guard_archive_v1/')===0 || k.indexOf('whole_base_v1/')===0; }   /* v1149：whole_base_v1/<キー>＝直す前の値（この端末だけ・送らない・受け取らない） */   /* v1104: 退避の記録は 1 件ずつの名前（この端末だけ） */
 function isOpSyncKey(key){
   if (isLocalOnlyKey(key)) return false;   /* v919 */
@@ -20689,6 +20689,7 @@ function secAuthErrText(j, kind){
     if (kind === 'secret') return t('このメールのアカウントでは機密情報を開けません（経理・GM・CEO として登録されたメールだけ）','This email account cannot open confidential details (registered accounting, GM and CEO accounts only)');
     if (kind === 'restore') return t('このメールのアカウントでは在籍に戻せません（CEO・GM・AM・経理として登録されたメールだけ）','This email account cannot restore employees (registered CEO, GM, AM and accounting accounts only)');   /* v1085 */
     if (kind === 'migrate') return t('このメールのアカウントでは移行できません（GM・CEO として登録されたメールだけ）','This email account cannot run the move (registered GM and CEO accounts only)');
+    if (kind === 'drive') return t('このメールのアカウントでは Drive 連携を設定し直せません（GM・CEO として登録されたメールだけ）','This email account cannot reconnect Google Drive (registered GM and CEO accounts only)');   /* v1266 */
     return t('このメールのアカウントでは PIN の一覧・変更を開けません（GM・CEO として登録されたメールだけ）','This email account cannot open PIN lists or changes (registered GM and CEO accounts only)');
   }
   if (e === 'db_unavailable') return t('サーバーにつながりません。しばらくしてから、もう一度お試しください。','Cannot reach the server. Please try again in a little while.');
@@ -20700,10 +20701,10 @@ function secAuthErrText(j, kind){
   if (j && j.ok === false && !e) return t('確認できませんでした（サーバーが古い版のままかもしれません）','Could not confirm (the server may still be an old version)');
   return t('うまくいきませんでした','Something went wrong');
 }
-function secAuthLoginModal(title, after){
+function secAuthLoginModal(title, after, note){   /* v1266: note＝説明の文（無ければ前のまま） */
   _secAuthAfter = (typeof after === 'function') ? after : null;
   openModal('<div class="modal-title"><span><i class="ti ti-mail"></i> '+escapeHtml(title||'')+'：'+t('メール認証','email sign-in')+'</span><button class="modal-close" onclick="closeModalDirect()">×</button></div>'
-    +'<div style="font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.7">'+t('PIN の一覧・変更と、新しく入った人の機密情報は、メールで認証した人だけが開けます。Invoice取込・業務Bot と同じ、本部用に登録したメール・パスワードです。','PIN lists and changes, and new hires’ confidential details, open only after email sign-in. Use the same email and password as Invoice intake and the Operations Bot.')+'</div>'
+    +'<div style="font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.7">'+(note ? escapeHtml(note) : t('PIN の一覧・変更と、新しく入った人の機密情報は、メールで認証した人だけが開けます。Invoice取込・業務Bot と同じ、本部用に登録したメール・パスワードです。','PIN lists and changes, and new hires’ confidential details, open only after email sign-in. Use the same email and password as Invoice intake and the Operations Bot.'))+'</div>'
     +'<div class="form-group"><label class="form-label" for="invin-email">'+t('メールアドレス','Email')+'</label><input id="invin-email" class="form-input" type="email" autocomplete="username"></div>'
     +'<div class="form-group"><label class="form-label" for="invin-password">'+t('パスワード','Password')+'</label><input id="invin-password" class="form-input" type="password" autocomplete="current-password"></div>'
     +(typeof invInKeepBoxHtml === 'function' ? invInKeepBoxHtml(['PIN の一覧・変更・機密情報・Invoice取込・業務Bot','PIN lists and changes, confidential details, invoice intake and the Operations Bot']) : '')
@@ -52989,7 +52990,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1265';
+const APP_VERSION = '1266';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -116214,7 +116215,8 @@ function openDriveSetup(){
       +'<li>下のボタンでGoogle認証 → 自動でトークンを取得・保存します。</li>'
     +'</ol>'
     +'<div style="text-align:right;margin-top:10px"><button class="btn btn-primary" onclick="startDriveOAuth()"><i class="ti ti-brand-google"></i> Googleで認証して連携</button></div>'
-    +'<div style="font-size:11px;color:var(--muted);margin-top:8px">※先に新しい <b>drive-sync</b> をデプロイ＆<b>Verify JWT を OFF</b>、<b>migration_drive_oauth.sql</b> を実行しておいてください。</div>');
+    +'<div style="font-size:11px;color:var(--muted);margin-top:8px">※設定し直しは、メールで認証した GM・CEO だけです（Google へ行く前に認証します。Google から戻ったあと、もう一度メールで認証することがあります）。</div>'
+    +(_driveOAuthPending ? '<div style="margin-top:10px;padding:8px;border:1px solid var(--yellow);border-radius:8px;font-size:12px">Google から戻った続きがあります（10 分ほどで切れます）。<button class="btn btn-primary btn-sm" style="margin-left:6px" onclick="driveOAuthExchange()">続ける</button></div>' : ''));
   setTimeout(driveRefreshStatus, 50);
 }
 async function driveRefreshStatus(){
@@ -116226,10 +116228,17 @@ async function driveRefreshStatus(){
   else if(st && st.ok){ box.innerHTML='<span style="color:var(--yellow)">未連携です。</span>'; }
   else { box.innerHTML='<span style="color:var(--red)">drive-sync 関数に接続できません（デプロイ／Verify JWT OFF を確認）。</span>'; }
 }
-function startDriveOAuth(){
+/* v1266：Drive 連携の設定し直しは、メールで認証した CEO・GM だけ（Moto さん 12/10 09:20 HST「直してください」）。
+   drive-sync の oauth_exchange はメールの認証（Supabase Auth）を見て、役職はサーバーが決める。公開の鍵だけでは断られる。
+   Google へ行く前にメールで認証しておく（「この端末で覚える」にしておくと、Google から戻ったあとそのまま続く）。戻ったときに認証が無ければ、ここで認証してから続ける。 */
+function driveOAuthRoleOk(s){ return !s || !s.role || ['ceo','gm'].indexOf(s.role) >= 0; }   /* 役職の最後の判断はサーバー */
+async function startDriveOAuth(){
   var cid=(docVal('drive-cid')||'').trim(), csec=(docVal('drive-csec')||'').trim();
   if(!cid||!csec){ showToast('Client ID と Client Secret を入力してください','warning'); return; }
   lsSet('drive_oauth_tmp', { clientId:cid, clientSecret:csec });
+  var s = await secAuthEnsure();
+  if(!s){ secAuthLoginModal('Google Drive 連携', function(){ openDriveSetup(); showToast('認証しました。もう一度「Googleで認証して連携」を押してください','info'); }, DRIVE_AUTH_NOTE); return; }
+  if(!driveOAuthRoleOk(s)){ alert(secAuthErrText({ error:'forbidden' }, 'drive')); return; }
   var ru=driveRedirectUri();
   var url='https://accounts.google.com/o/oauth2/v2/auth'
     +'?client_id='+encodeURIComponent(cid)
@@ -116239,14 +116248,33 @@ function startDriveOAuth(){
     +'&access_type=offline&prompt=consent&state=drive_oauth';
   location.href=url;
 }
+var _driveOAuthPending = null;   /* Google から戻ったときの認可コード（メモリだけ・使ったら・Google に断られたら消す） */
+var DRIVE_AUTH_NOTE = 'Google Drive 連携の設定し直しは、メールで認証した GM・CEO だけができます。Invoice取込・業務Bot と同じ、本部用に登録したメール・パスワードです。';
 async function checkDriveOAuthReturn(){
   var p; try{ p=new URLSearchParams(location.search); }catch(e){ return false; }
   if(p.get('state')!=='drive_oauth' || !p.get('code')) return false;
-  var code=p.get('code'); var cfg=ls('drive_oauth_tmp',{}); var ru=driveRedirectUri();
+  var ru=driveRedirectUri();
+  _driveOAuthPending = { code:p.get('code'), cfg:ls('drive_oauth_tmp',{}), ru:ru };
   try{ history.replaceState({}, '', ru); }catch(e){}
+  await driveOAuthExchange();
+  return true;
+}
+async function driveOAuthExchange(){
+  var pnd = _driveOAuthPending; if(!pnd) return;
+  var s = await secAuthEnsure();
+  if(!s){ secAuthLoginModal('Google Drive 連携', driveOAuthExchange, DRIVE_AUTH_NOTE); return; }
   openModal('<div class="modal-title">Google Drive 連携 <button class="modal-close" onclick="closeModalDirect()">×</button></div><div id="drive-oauth-result" style="font-size:13px"><i class="ti ti-loader"></i> トークンを取得・保存中…</div>');
-  var res=await driveSync('oauth_exchange', { clientId:cfg.clientId, clientSecret:cfg.clientSecret, code:code, redirectUri:ru });
-  var box=document.getElementById('drive-oauth-result'); if(!box) return true;
+  var res;
+  try { res=await secAuthCall('drive-sync', { action:'oauth_exchange', clientId:pnd.cfg.clientId, clientSecret:pnd.cfg.clientSecret, code:pnd.code, redirectUri:pnd.ru }); }
+  catch(e){ res={ ok:false, error:'db_unavailable' }; }   /* 通信が切れた：同じコードでもう一度 */
+  if(res && res.error === 'email_required'){ secAuthLoginModal('Google Drive 連携', driveOAuthExchange, DRIVE_AUTH_NOTE); return; }   /* 認証が切れた：認証してから同じコードで続ける */
+  var box=document.getElementById('drive-oauth-result'); if(!box) return;
+  if(res && res.error === 'db_unavailable'){   /* サーバーが一時的に読めない：何もしていない。同じコードでもう一度（Google の同意からやり直さない） */
+    box.innerHTML='<div style="color:var(--yellow);font-weight:700"><i class="ti ti-alert-triangle"></i> '+escapeHtml(secAuthErrText(res, 'drive'))+'</div>'
+      +'<div style="text-align:right;margin-top:10px"><button class="btn btn-primary" onclick="driveOAuthExchange()">もう一度</button></div>';
+    return;
+  }
+  _driveOAuthPending = null;
   if(res && res.ok && res.saved){
     lsSet('drive_oauth_tmp', {});
     var setup=await driveSync('setup');
@@ -116256,15 +116284,15 @@ async function checkDriveOAuthReturn(){
       +'<div style="text-align:right;margin-top:10px"><button class="btn btn-primary" onclick="closeModalDirect()">完了</button></div>';
     showToast('Drive連携が完了しました','success');
   } else {
-    var msg = (res&&(res.detail||res.error))||'unknown';
+    var msg = (res && res.error === 'forbidden') ? secAuthErrText(res, 'drive') : ((res&&(res.detail||res.error))||'unknown');
     box.innerHTML='<div style="color:var(--red);font-weight:700"><i class="ti ti-alert-triangle"></i> 連携に失敗しました</div>'
       +'<div style="font-size:12px;color:var(--muted);margin-top:6px">理由: '+escapeHtml(String(msg))+'<br>'
       +(res&&res.error==='not_configured'?'drive-sync のデプロイ／Verify JWT OFF を確認してください。':'')
       +(res&&res.error==='no_refresh_token'?'Googleアカウントの「サードパーティのアクセス」から本アプリのアクセスを一度削除し、もう一度お試しください。':'')
+      +(res&&res.error==='save_failed'?'保存できませんでした（前の連携はそのままです）。設定に戻って、もう一度「Googleで認証して連携」を押してください。':'')
       +'</div>'
       +'<div style="text-align:right;margin-top:10px"><button class="btn btn-secondary" onclick="openDriveSetup()">設定に戻る</button></div>';
   }
-  return true;
 }
 /* v764: IndexedDB の起動。既存の起動処理とは独立に走らせる（描画を待たせない）。
    失敗しても _idbState='unavailable' になるだけで、アプリの動作は変わらない。 */

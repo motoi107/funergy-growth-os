@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-12 09:1x〜 HST　UI案115・Codex のレビュー（#283）の直し（Claude・ブランチ `claude/ftm-support-sql`・Codex の `0329540f` の上・本番は読むだけ）
+
+- 依頼：Moto さん 12/12 09:05 HST（Codex の結果を貼って「Claudeには今回のPRコメントを確認して修正を進めてもらってください」）。対象は [7657711453](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657711453)・[7657908004](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657908004)・`docs/FTM_UI115_RECEIPTS_JA.md` の 2。
+- 本番（読むだけ）：`bot_queue_case_notice` の知らせは `lifecycle:<案件>:<version>`・state `pending`（リポジトリと同じ）。
+- 作った（`d4ce7871`）：入れた版を `20261212184110_ftm_support_bridge.sql` に改名（`aff_people` との番号の重なり）。直しは別の migration `20261212230000_ftm_support_bridge_fixes.sql`（入れた版の上に足す・入れても動くものは変えない）：題は店名・営業日・種類・案件番号だけ／試しの指定は足すだけいつでも・外す・入れ替え・解除は送ったものが届き結果待ちが無く送った案件が閉じて届いたあと（`trial_busy`）／送る直前と報告の受付でも範囲を確かめる（外は `rejected` に数える）／解除した時から全部の側（試しの案件・試しの間の案件は送らない）／報告がつくった回答の印が変われば `invalid`／返事は案件の知らせより先（送る順は番号）／報告は JSON の型で確かめる／結果が出たものを先に選んで 100 件／ON の間、試しの案件と FTM の報告で動いた案件の LINE の状態の知らせは作るときに `skipped`（OFF で LINE に戻る）／最初の ON は試しが必要・Payment Void が本部確認にならない設定なら ON にしない・FTM の報告では Payment Void はいつも本部確認待ち。
+- 確認の SQL：関数を型まで 1 つずつ・全部の関数の本体の md5（試験がファイルから計算して照合）・仕掛けと列。直す前の版・1 つ欠けた版は false。
+- 試験（合成データ・PGlite・FTM は偽物）：`tests/ftm-support-bridge.test.mjs` 28/28。直しを 1 つずつ戻して 22 通りのうち 20 が落ちる（残り 2 つはほかの確かめと同じ働き）。`bot-closure`・`bot-report-routes` 33/33。31 件以上の分割・遅れた返事・出し直しも試した。実 PostgreSQL の複数接続・実 FTM との往復は未検証。
+- 気をつけること：ops-bot（本番 v37・リポジトリに無い）の送る直前の除外は v37 を取り込んでから（今は作るときに `skipped` なので ops-bot は拾わない）。試しの勤怠の案件も LINE の勤怠レポートに今どおり出る。全部に広げたあとの LINE の状態の知らせは未決。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で直しを本番に（止めたまま・`deploy/ftm-support-bridge/手順.md` の 1）→ 確認の 1〜8 → FTM 側の隔離と 40 件の対策（Codex）→ 試しの案件（Moto さんが選ぶ）。
+
 ## 2026-12-12 HST　UI案115・PR #283 と FTM の報告待ち（Codex）
 
 **判定は修正までマージと本番試行を保留。** ＋ [d8d793f4](https://github.com/motoi107/funergy-growth-os/commit/d8d793f4e9f2b580c86fc4017ba884b5923fa335)、FTM main `a1fd97270466c790d3b33be85762d46440551919`（保存版62）。[検証結果・限定試行と項目の提案](FTM_UI115_RECEIPTS_JA.md) と [再現手順](../integrations/ftm-plus/check-delayed-receipts.mjs) を `codex/ftm-receipt-review` に記録。既存の[Codex指摘4件](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657711453) をすべて再現した。
@@ -133,6 +143,24 @@ FTMの成功応答はHTTP 200 `{"accepted":[イベントキー…],"reports":[�
 - 試しの知らせ：本当の流れは FTM の案件連携の形が分かってから。いまできるのは Moto さんのアカウントで試しのトーク・定期通知（1 回）・タスクを作る形 → Moto さんに確認中（送っていない）。
 - Moto さん 19:07 HST「まずFunergy＋とFTMを繋ぐところから」→ つなぐ手順と受け渡しの形の案（両方向サーバー間・鍵は方向ごとに別・新しい名前・SHA-256 だけを相手に）を文書の 12 に。Vault に `ftm_support_transport_v1`（11/30）があるが DB の関数からは使われておらず用途の記録なし → Codex に確かめる。
 - Moto さん 19:15 HST「鍵とかいりますか？セキュリティリスクないなら、もっと簡単に」「申請やタスク、提出、レシートのアップロードなど個人がやれるものは FTM から入れさせる流れに」→ 方針として記録。案件連携は新しい鍵を作らず、今ある連携の鍵を使い回す案に変えた（鍵そのものを無くすのは不可：案件に名前・打刻・金額が入り、完了報告で閉じるため）。文書の 12。
+
+## 2026-12-10 17:4x HST：#278 をマージ・#282 をマージ（Moto さん 17:42 HST「マージ進めてください」）（Claude）
+
+- #278（FTM の経費の受け取り）：Codex の再レビュー（23:23Z・`dd1fc2eb`）で受け取り側のコードに直しの要求なし（blocked/manual は SQL の配備を人が判断する区分）・そのあとは記録だけの `b9733726`（Claude のルーティンのレビューで P1・P2 なし・CI 18 成功）→ main にマージ（`079cb07e`）。本番の受け取り側は 16:52 HST に入れてある。
+  まだ確かめていないこと（Codex 23:23Z の残る条件・ルーティンのレビューの P3）：最新の FTM の送る側との隔離の通し試験・**実 PostgreSQL の複数接続での切替**（PGlite の試験は 1 接続）。送る側の本番公開はそのあと（Moto さんの判断）。
+- #282（drive-sync の守り・アプリ 1266）：Codex の判定はまだ付いていない（Claude のルーティンのレビューは `7f073c33` で P1・P2 なし）。Moto さんの指示でマージ（アプリ 1266 を公開）。drive-sync の本番の入れ替え（`deploy/drive-sync-guard/`）はまだ。
+- #281（アプリのレシート → QuickBooks）：Codex の再レビュー（23:23Z）の指摘を `a561d664` で直し、再レビュー待ち。マージ・ON は保留のまま。
+
+## 2026-12-10 08:2x HST：drive-sync を絞った（v14 の候補）（Claude・ブランチ `claude/drive-sync-guard`・main `3c5898bc` の上・本番未反映）
+
+- 依頼：Moto さん 12/10 08:12 HST「はい」（作って試験し、Codex のレビューのあとに本番へ）。本番の drive-sync はリポジトリに無かったので、まず v13 を読んだまま置いた（`59ad45f2`・sha256 `96002dfe…`）。
+- 直し（`supabase/functions/drive-sync/handler.mjs`＋`index.ts`）：push は bucket `invoices` とアプリが上げる形のパスだけ・種類は invoice／receipt・作ったファイルに印（appProperties `fg_drive_sync=1`）。move・delete は印があるか `<ルート>/Invoices`・`<ルート>/Credit Card Receipts` の下 3 階層まで（Unregistered・<店か人>/<年月>）のファイルだけ（ほかは `not_drive_sync_file`）。ファイル ID・フォルダの名前・年月の形を確かめる。置き場所・名前・返す値は前と同じ。アプリ・SQL・設定は変えない。
+- 試験（合成データ・偽の Drive と Storage）：`tests/drive-sync.test.mjs` 5/5・`-deploy` 1/1。同じ場合を v13 で流すと 4 のうち 3 が落ちる（`DRIVE_SYNC_IMPL=v13`・`--experimental-strip-types`）。CI に足した。
+- 入れる一式：`deploy/drive-sync-guard/`（1 ファイル版・source.json・手順）。戻す：v13 で Deploy し直す。
+- 12/10 09:2x〜：ルーティンのレビュー（`d0a69f79`）の P2-1（フォルダそのものを消せる）を直した（move・delete でフォルダは断る）。Moto さん 09:20 HST「直してください」で、連携の設定し直し（`oauth_exchange`）はメールで認証した CEO・GM だけ（Supabase Auth の利用者 → manager_auth の役職）。アプリ 1266：Drive 連携の画面は Google へ行く前にメールで認証し、戻ったら認証つきで交換（認証が切れていたら認証してから同じコードで続ける）。
+  試験：drive-sync 6/6（v13 では 4 つ落ちる）・-deploy 1/1・`drive-reconnect-v1266` 4/4（アプリのコードを本物で動かす）・static pass。版の数を見る 60 ファイルは main と同じ失敗だけ（環境による）。
+- ルーティンのレビュー（`ace7c2bf`）の P3 を直した：Auth・manager_auth が答えないときは 503 `db_unavailable`（「認証が要る」にしない）・画面は認可コードを残して「もう一度」（Google の同意からやり直さない）・メール認証の画面の説明を Drive 用に・戻ったあとの注意書きを実際の動きに・続きがあれば設定の画面に「続ける」・`drive_oauth_tmp`（Client ID・Secret）を LS_LOCAL_ONLY に（本番の app_state には無いことを読んで確かめた）。試験 drive-sync 6/6・-deploy 1/1・drive-reconnect 5/5。perf-v1098 の 2 つは main と同じ。
+- 次：Codex のレビュー → アプリ 1266 を先に公開（マージ）→ Claude が本番の drive-sync を入れ替え（Moto さんの OK 済み）→ 実際の登録・確認・削除のあとに drive-sync のログが 200。
 
 ## 2026-12-10 07:17〜 HST：#278 を本番に入れた（v3）・Codex の再レビューの直し（Claude・PR #278 のブランチ）
 

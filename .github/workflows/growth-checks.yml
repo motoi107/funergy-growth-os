@@ -34,6 +34,8 @@ jobs:
         run: node --test tests/review-demo-v1219.test.mjs
       - name: Check v1220 review-demo switch (IndexedDB clears finish before reload; recovery, drafts and unsent invoice images block the switch; the login card has an English label)
         run: node --test tests/review-demo-v1220.test.mjs
+      - name: Check drive-sync (push copies only the invoices bucket; move and delete touch only drive-sync's own files; the deploy bundle is today's sources)
+        run: node --test tests/drive-sync.test.mjs tests/drive-sync-deploy.test.mjs tests/drive-reconnect-v1266.test.mjs
       - name: Install the test runtime (fake-indexeddb and PGlite, locked versions)
         run: npm ci --prefix tests/runtime --ignore-scripts --no-audit --no-fund
       - name: Check guarded financial saves with synthetic data
