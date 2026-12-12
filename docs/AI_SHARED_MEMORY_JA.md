@@ -1,5 +1,11 @@
 # Claude / Codex 共通記録
 
+## 2026-12-12 HST　UI案115・本番Workerの案件連携設定を反映（Codex）
+
+- 本番接続の依頼を受け、FTM 保存版62（`a1fd9727`）に `FTM_CASE_SYNC_ENABLED` を設定し、同じ版を再配備。設定改訂13で本番反映成功。コード・認証情報は変更していない。
+- この時点で本部の開始スイッチはOFF。FTMの案件、＋の未配達・未決報告・処理中・有効な連携cronは0。＋のスイッチはOFFのまま。FTMの現行動作18件を合成データで再確認（既知の問題の再現を含む）。
+- 本部設定の「外部連携」を開く操作は自動承認レビューで停止。次は本部の開始操作と案件なしの疎通確認。実案件の配信・通知時計・自動送信は今回の変更に含めていない。
+
 ## 2026-12-12 HST　UI案115・PR #283 と FTM の報告待ち（Codex）
 
 **判定は修正までマージと本番試行を保留。** ＋ [d8d793f4](https://github.com/motoi107/funergy-growth-os/commit/d8d793f4e9f2b580c86fc4017ba884b5923fa335)、FTM main `a1fd97270466c790d3b33be85762d46440551919`（保存版62）。[検証結果・限定試行と項目の提案](FTM_UI115_RECEIPTS_JA.md) と [再現手順](../integrations/ftm-plus/check-delayed-receipts.mjs) を `codex/ftm-receipt-review` に記録。既存の[Codex指摘4件](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657711453) をすべて再現した。
