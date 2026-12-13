@@ -6,7 +6,7 @@ import { world, seg, hst, sid, MIG, PGlite } from './usage-world-v1267.mjs';
 
 const AT = '2027-01-06 23:00';                       // 受け取った時刻（ハワイ時間・水曜）
 const at = s => new Date(hst(s)).toISOString();
-const tables = ['settings', 'salts', 'weeks_done', 'segs', 'daily', 'weekly'];
+const tables = ['settings', 'salts', 'weeks_done', 'seen', 'segs', 'daily', 'weekly'];
 async function dumpAll(w) {
   let out = '';
   for (const t of tables) out += JSON.stringify(await w.q(`select * from usage_private.${t}`));
@@ -164,6 +164,43 @@ test('Codex #284 P1：日曜 0 時をまたぐ区間は週ごとに分ける（�
   assert.deepEqual(await daily('2027-01-10'), mon, '前の週を消す前と後で同じ');
   const wk = (await w.q(`select people, secs from usage_private.weekly where week = '2027-01-03' and basis = '-' and grp = '*' and page = '*' and dv = '*' and sh = '*' and store = '*'`))[0];
   assert.deepEqual([wk.people, wk.secs], [2, 240]);
+});
+
+test('Codex #284 の 3 回目の P1：区間は最初に届いた時の扱いで決める（時計の直しが数秒違う送り直し・前の週を消したあとの送り直しでも、日曜の人数が増えない）', async () => {
+  const w = await world();
+  const daily = async d => (await w.q(`select hr, basis, store, page, people, uses, secs, views from usage_private.daily where day = $1 order by hr, basis, store, page`, [d]));
+  const tot = rows => rows.find(r => r.hr === -1 && r.basis === '-' && r.page === '*');
+  // Codex の手順：土曜 23:58〜日曜 00:00 の区間を 00:00 に遅れなしで受け取る（分けない）
+  const a = seg({ s: '2027-01-09 23:58', e: '2027-01-10 00:00', p: 'mypage', vs: 'S1', ns: true });
+  assert.deepEqual(await w.beat('E8', [a], at('2027-01-10 00:00')), { saved: 1, dropped: 0 });
+  // 日曜 00:01〜00:04 に別の 2 人
+  for (const e of ['E12', 'E13']) await w.beat(e, [seg({ s: '2027-01-10 00:01', e: '2027-01-10 00:04', p: 'mypage', vs: 'S1', ns: true })], at('2027-01-10 00:05'));
+  await w.q(`select usage_private.roll_days('2027-01-09', '2027-01-10')`);
+  const before = await daily('2027-01-10');
+  assert.deepEqual([tot(before).people, tot(before).secs], [2, 360]);
+  assert.ok(!before.some(x => x.basis !== '-'), '2 人なので店ごとの行は無い');
+  // 答えが届かず、同じ ID・同じ時刻で 00:05 に送り直し、00:05:03 に届く（ずれの直しが 3 秒＝日曜にまたがって見える）
+  const resend = () => w.beat('E8', [a], new Date(hst('2027-01-10 00:05') + 3000).toISOString(), '1267', hst('2027-01-10 00:05'));
+  assert.deepEqual(await resend(), { saved: 0, dropped: 0 }, '送り直しは何も足さない');
+  assert.equal((await w.q(`select count(*)::int n from usage_private.segs`))[0].n, 3, '後ろの半分も足さない');
+  await w.q(`select usage_private.roll_days('2027-01-09', '2027-01-10')`);
+  assert.deepEqual(await daily('2027-01-10'), before, '日曜は 2 人・360 秒のまま・店ごとの行は無い');
+  // 月曜：前の週を集計して明細を消す。そのあとの送り直し（36 時間の中）も何も足さない
+  await w.q(`select usage_private.nightly('2027-01-11')`);
+  assert.equal((await w.q(`select count(*)::int n from usage_private.segs where week = '2027-01-03'`))[0].n, 0);
+  assert.deepEqual(await w.beat('E8', [a], at('2027-01-11 03:10'), '1267', hst('2027-01-11 03:10') - 3000), { saved: 0, dropped: 0 });
+  assert.equal((await w.q(`select count(*)::int n from usage_private.segs where week = '2027-01-10'`))[0].n, 2);
+  await w.q(`select usage_private.roll_days('2027-01-10', '2027-01-10')`);
+  assert.deepEqual(await daily('2027-01-10'), before);
+  // 捨てた区間の送り直しも、最初の扱いのまま（あとで受け取ることはない）
+  const bad = seg({ s: '2027-01-11 03:00', e: '2027-01-11 03:05', pd: 9 });
+  assert.deepEqual(await w.beat('E8', [bad], at('2027-01-11 03:10')), { saved: 0, dropped: 1 });
+  assert.deepEqual(await w.beat('E8', [{ ...bad, pd: 1 }], at('2027-01-11 03:10')), { saved: 0, dropped: 0 });
+  // 届いた ID は 3 日で消す（送り直しが届きうるのは 36 時間まで）
+  await w.q(`update usage_private.seen set at = now() - interval '4 days' where id = $1`, [a.id]);
+  await w.q(`select usage_private.nightly(current_date)`);
+  assert.equal((await w.q(`select count(*)::int n from usage_private.seen where id = $1`, [a.id]))[0].n, 0);
+  assert.equal((await w.q(`select count(*)::int n from usage_private.seen where id = $1`, [bad.id]))[0].n, 1);
 });
 
 test('Codex #284 P1：記録していた期間の中の区間だけ受け取る（始める前・止めていたあいだ・またぐものは、あとから届いても受け取らない）', async () => {

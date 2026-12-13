@@ -220,7 +220,7 @@ test('送る形：決まった項目だけ（名前・社員 ID・人の印・�
   assert.ok(!kept.includes('Cam Crew') && !kept.includes('E8'), '端末にも名前・社員 ID は残さない');
 });
 
-test('サーバーのスイッチが OFF・関数がまだ無い：ためたものを捨てて 6 時間送らない（数えもしない）。断られた人（401）の分は捨てる', async () => {
+test('サーバーのスイッチが OFF・関数がまだ無い：ためたものを捨てて 6 時間送らない（数えもしない）。断られたログイン（401）では送らない・数えない（ためた区間は残す）', async () => {
   let ans = { status: 200, body: { ok: true, off: true } };
   const t = tab({ answer: () => ans });
   t.login('E8'); t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'budget'; t.fire('click');
@@ -239,11 +239,14 @@ test('サーバーのスイッチが OFF・関数がまだ無い：ためたも�
   const m = tab({ answer: () => ({ status: 404, body: {} }) });
   m.login('E8'); m.fire('pointerdown'); m.run(MIN); m.ctx.curPage = 'budget'; m.fire('click'); await m.flushAll();
   assert.equal(m.segs().length, 0); assert.ok(m.st.offUntil > m.clock.t);
-  const d = tab({ answer: () => ({ status: 401, body: { error: 'unauthorized' } }) });
+  const d = tab({ answer: o => (JSON.parse(o.body).pin_session === 'tok-E8' ? { status: 401, body: { error: 'unauthorized' } } : { status: 200, body: { ok: true, saved: 1, pid: 1 } }) });
   d.login('E8'); d.fire('pointerdown'); d.run(MIN); d.ctx.curPage = 'budget'; d.fire('click'); await d.flushAll();
-  assert.equal(d.segs().length, 0); d.fire('pointerdown'); d.run(2 * MIN); assert.equal(d.st.seg, null, '断られた人は数えない');
+  assert.equal(d.segs().length, 1, 'ためた区間は消さない'); d.fire('pointerdown'); d.run(2 * MIN); assert.equal(d.st.seg, null, '断られた印では数えない');
+  const n401 = d.sent.length; await d.flushAll(); assert.equal(d.sent.length, n401, '断られた印では送り直さない');
   d.ctx._hwSession = 'tok-E8-new'; d.fire('pointerdown'); d.run(MIN);   // ログインし直して印が変わった
   assert.ok(d.st.seg, '新しい印なら また数える');
+  await d.flushAll();
+  assert.equal(d.sent.at(-1).body.pin_session, 'tok-E8-new'); assert.equal(d.segs().length, 0, '新しい印で送れた');
   const s5 = tab({ answer: () => ({ status: 503, body: { error: 'auth_unavailable' } }) });
   s5.login('E8'); s5.fire('pointerdown'); s5.run(MIN); s5.ctx.curPage = 'budget'; s5.fire('click'); await s5.flushAll();
   assert.equal(s5.segs().length, 1, 'つながらない・一時の失敗は残して次に送る');
@@ -372,6 +375,29 @@ test('Codex #284 の 2 回目の P2：端末にためるのは端末全体で 30
   assert.ok(sent.every(id => keptNow.has(id)), 'B は端末に残っている区間だけを送る');
   assert.ok(!sent.some(id => removed.includes(id)));
   assert.ok(b.st.q.length <= 300);
+});
+
+test('Codex #284 の 3 回目の P2：古いログインのタブが 401／403 を受けても、別のタブの新しいログインの分まで消さない（新しいログインで送れる）', async () => {
+  for (const code of [401, 403]) {
+    const BC = bus(), store = new Map(), clock = { t: T0 };
+    let net = true;
+    const ans = o => { if (net) return 'net'; return JSON.parse(o.body).pin_session === 'tok-E8' ? { status: code, body: { error: 'unauthorized' } } : { status: 200, body: { ok: true, saved: 1, pid: 1 } }; };
+    const a = tab({ BC, store, clock, answer: ans }), b = tab({ BC, store, clock, answer: ans });
+    a.login('E8'); b.login('E8', { page: 'budget' }); b.ctx._hwSession = 'tok-E8-new';   // 同じ人・別のログインの印
+    b.st.lastTick = clock.t;
+    for (let i = 0; i < 402; i++) { clock.t += 2000; const x = i % 2 ? b : a; x.st.lastTick = clock.t; x.fire('pointerdown'); }
+    await a.flushAll(); await b.flushAll();                                // 送れない
+    assert.equal(a.stored().length, 300, String(code));
+    net = false;
+    await a.flushAll();                                                    // 古い印のタブ：断られる
+    assert.equal(a.sent.at(-1).body.pin_session, 'tok-E8'); assert.equal(a.sent.at(-1).body.segs.length, 100);
+    assert.equal(a.stored().length, 300, code + '：断られても、ためた区間は消さない');
+    const na = a.sent.length; await a.flushAll(); assert.equal(a.sent.length, na, '古い印のタブはもう送らない');
+    for (let k = 0; k < 3; k++) await b.flushAll();                        // 新しい印のタブが全部送る
+    const fromB = b.sent.filter(x => x.body.segs.length && x.body.pin_session === 'tok-E8-new').flatMap(x => x.body.segs.map(y => y.id));
+    assert.equal(new Set(fromB).size, 300, code + '：新しいログインで 300 区間とも送れた');
+    assert.equal(a.stored().length, 0);
+  }
 });
 
 test('古いログインの印の 401 が、ログインし直したあとに届いても止めない（ためたまま新しい印で送る）', async () => {

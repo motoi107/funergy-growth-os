@@ -1,5 +1,12 @@
 # Claude / Codex 共通記録
 
+## 2026-12-13 11:1x〜 HST　#284 の Codex の 3 回目のレビュー（`23d2c3ac`・マージ保留）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
+
+- 依頼：Moto さん 12/13 11:05 HST（Codex の結果を貼って「このコメントを確認して修正」）。対象：[7680322877](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7680322877)（P1：時計の直しが数秒違う送り直しで日曜が 2 → 3 人・店ごとの行／P2：古いログインのタブの 401 で別のタブの未送信の 300 区間まで消える）。
+- 直し（仕様 `docs/USAGE_RECORD_V1267_JA.md` の 5f）：`usage_private.seen`（届いた区間の ID・3 日）で、区間は最初に届いた時の扱いで決める（送り直しは何もしない・前の週を消したあとも）。401／403 ではためた区間を消さない（断られたタブはその印で送らない・数えない）。確認の SQL の 1（表 8 つ）・5（seen の権限）。
+- 試験（合成データ）：usage の 4 ファイル 45/45（sql 14・server 9・app 19・deploy 3）。Codex の 2 つの手順の再現（401 と 403 の両方）。わざと壊す 6/6（前の回の 17/17 も成功のまま）。static pass／1267。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ①〜⑤（スイッチ OFF のまま）→ マージ → Moto さんの OK でスイッチ ON。
+
 ## 2026-12-13 10:1x〜 HST　#284 の Codex の再レビュー（`2d67d29f`・マージ保留）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
 
 - 依頼：Moto さん 12/13 10:05 HST（Codex の結果を貼って「#284 は修正後の再レビューを推奨」）。対象：[7679408295](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7679408295)（P1：時計が 5 分進んだ端末の止めていたあいだの利用が、また始めたあとに残る／P2：端末の 300 区間がタブごとで 401 残る）。

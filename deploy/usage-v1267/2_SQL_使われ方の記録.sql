@@ -12,6 +12,8 @@
 --   区間には、アプリが区間を開いた時に知っていた期間の番号（pd）が付く。その番号の期間の中の区間だけを受け取る（止めて、また始めたあとに
 --   前の番号の区間が届いても受け取らない）。時刻は、送った時の端末の時計（ct）と受け取った時刻のずれを直してから確かめる（Codex #284 の 2 回目の P1）。
 -- 日曜 0 時（HST）をまたぐ区間は、受け取ったときに週ごとに分けて、それぞれの週の番号を付ける（同じ人を 2 人と数えない・Codex #284 の P1）。
+-- 区間は最初に届いた時の扱いで決める（usage_private.seen に区間の ID を 3 日残す）。送り直しは、時計のずれの直しが数秒違って分け方が変わっても、
+--   前の週の明細を消したあとでも、何も足さない（Codex #284 の 3 回目の P1）。
 -- 前提：employees・manager_auth・stores と、申請の SQL の public.wr_grade(text,text)・public.wr_emp_out(public.employees)。2 回流しても同じ。
 
 do $$
@@ -59,6 +61,12 @@ create table if not exists usage_private.weeks_done (
  week date primary key,
  segs integer not null default 0,
  done_at timestamptz not null default now()
+);
+
+-- 届いた区間の ID（最初に届いた時だけ扱う・送り直しは何もしない）。区間の乱数の ID と届いた時刻だけ。3 日で消す
+create table if not exists usage_private.seen (
+ id text primary key check (id ~ '^[0-9a-f]{32}$'),
+ at timestamptz not null default now()
 );
 
 -- 明細（区間）。名前・社員 ID・端末の印の列は無い
@@ -134,6 +142,7 @@ alter table usage_private.segs enable row level security;
 alter table usage_private.daily enable row level security;
 alter table usage_private.weekly enable row level security;
 alter table usage_private.periods enable row level security;
+alter table usage_private.seen enable row level security;
 revoke all on all tables in schema usage_private from public;
 do $$ begin
  if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on all tables in schema usage_private from anon'; end if;
@@ -143,6 +152,7 @@ end $$;
 grant select on usage_private.settings, usage_private.weeks_done, usage_private.periods to service_role;
 grant select, insert on usage_private.salts to service_role;
 grant select, insert on usage_private.segs to service_role;
+grant select, insert on usage_private.seen to service_role;
 
 -- ---------------------------------------------------------------- 決まり
 -- 週の始まり（日曜・HST）
@@ -229,6 +239,10 @@ begin
  for x in select value from jsonb_array_elements(p->'segs') loop
   if jsonb_typeof(x) is distinct from 'object' or coalesce(x->>'id', '') !~ '^[0-9a-f]{32}$' or coalesce(x->>'p', '') !~ '^[a-z][a-z0-9_]{0,39}$'
      or jsonb_typeof(x->'s') is distinct from 'number' or jsonb_typeof(x->'e') is distinct from 'number' then n_drop := n_drop + 1; continue; end if;
+  -- 最初に届いた時だけ扱う。同じ ID の送り直しは、受け取った・捨てたにかかわらず何もしない（数えない）
+  insert into usage_private.seen(id, at) values (x->>'id', at) on conflict (id) do nothing;
+  get diagnostics n = row_count;
+  continue when n = 0;
   v_ms := (x->>'s')::double precision; v_me := (x->>'e')::double precision;
   if not (v_ms between 1.5e12 and 5e12 and v_me between 1.5e12 and 5e12) then n_drop := n_drop + 1; continue; end if;
   v_s := to_timestamp(v_ms / 1000.0) + v_skew;
@@ -485,6 +499,7 @@ begin
  delete from usage_private.weekly where week < (today - interval '13 months')::date;
  delete from usage_private.weeks_done where week < today - 400;
  delete from usage_private.periods where stopped_at < now() - interval '400 days';
+ delete from usage_private.seen where at < now() - interval '3 days';   -- 送り直しが届きうるのは 36 時間まで
  return jsonb_build_object('days', n_days, 'weeks', n_weeks);
 end $$;
 

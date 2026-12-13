@@ -1,8 +1,8 @@
 -- v1267 使われ方の記録：② のあとに確かめる（読むだけ）。1〜5 と 9 が OK。6 はスイッチ（入れた直後は OFF＝まだ記録しない）。
 -- 名前・社員 ID は出ません（表にその列がありません）。
 select * from (
- select 1 as no, '表 7 つ（settings・periods・salts・weeks_done・segs・daily・weekly）' as item,
-  case when (select count(*) from pg_tables where schemaname = 'usage_private' and tablename in ('settings','periods','salts','weeks_done','segs','daily','weekly')) = 7 then 'OK' else 'NG' end as result,
+ select 1 as no, '表 8 つ（settings・periods・salts・weeks_done・seen・segs・daily・weekly）' as item,
+  case when (select count(*) from pg_tables where schemaname = 'usage_private' and tablename in ('settings','periods','salts','weeks_done','seen','segs','daily','weekly')) = 8 then 'OK' else 'NG' end as result,
   '' as detail
  union all
  select 2, '関数（受け取る・集計・夜中）',
@@ -27,7 +27,8 @@ select * from (
    and not has_table_privilege('service_role', 'usage_private.settings', 'update')
    and not has_function_privilege('service_role', 'usage_private.nightly(date)', 'execute')
    and not has_function_privilege('service_role', 'usage_private.set_enabled(boolean,timestamptz)', 'execute')
-   and not has_table_privilege('service_role', 'usage_private.periods', 'insert') then 'OK' else 'NG' end, ''
+   and not has_table_privilege('service_role', 'usage_private.periods', 'insert')
+   and has_table_privilege('service_role', 'usage_private.seen', 'insert') and not has_table_privilege('service_role', 'usage_private.seen', 'delete') then 'OK' else 'NG' end, ''
  union all
  select 6, 'スイッチ',
   case when coalesce((select s.enabled from usage_private.settings s where s.id = 1), false) then 'ON（記録している）' else 'OFF（記録しない）' end,
