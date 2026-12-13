@@ -1,0 +1,40 @@
+-- v1267 使われ方の記録：② のあとに確かめる（読むだけ）。1〜5 が OK。6 はスイッチ（入れた直後は OFF＝まだ記録しない）。
+-- 名前・社員 ID は出ません（表にその列がありません）。
+select * from (
+ select 1 as no, '表 6 つ（settings・salts・weeks_done・segs・daily・weekly）' as item,
+  case when (select count(*) from pg_tables where schemaname = 'usage_private' and tablename in ('settings','salts','weeks_done','segs','daily','weekly')) = 6 then 'OK' else 'NG' end as result,
+  '' as detail
+ union all
+ select 2, '関数（受け取る・集計・夜中）',
+  case when to_regprocedure('public.usage_beat(jsonb)') is not null and to_regprocedure('public.usage_on()') is not null
+   and to_regprocedure('usage_private.beat_at(jsonb,timestamptz)') is not null and to_regprocedure('usage_private.facts(date,date)') is not null
+   and to_regprocedure('usage_private.roll_days(date,date)') is not null and to_regprocedure('usage_private.roll_week(date)') is not null
+   and to_regprocedure('usage_private.nightly(date)') is not null then 'OK' else 'NG' end, ''
+ union all
+ select 3, 'ブラウザの役割（anon・authenticated）は表を読めない',
+  case when not has_table_privilege('anon', 'usage_private.segs', 'select') and not has_table_privilege('authenticated', 'usage_private.segs', 'select')
+   and not has_table_privilege('anon', 'usage_private.daily', 'select') and not has_table_privilege('authenticated', 'usage_private.daily', 'select')
+   and not has_table_privilege('anon', 'usage_private.salts', 'select') and not has_table_privilege('authenticated', 'usage_private.salts', 'select')
+   and not has_schema_privilege('anon', 'usage_private', 'usage') and not has_schema_privilege('authenticated', 'usage_private', 'usage') then 'OK' else 'NG' end, ''
+ union all
+ select 4, 'ブラウザの役割は受け取る関数を呼べない',
+  case when not has_function_privilege('anon', 'public.usage_beat(jsonb)', 'execute') and not has_function_privilege('authenticated', 'public.usage_beat(jsonb)', 'execute')
+   and not has_function_privilege('anon', 'public.usage_on()', 'execute') and not has_function_privilege('authenticated', 'public.usage_on()', 'execute') then 'OK' else 'NG' end, ''
+ union all
+ select 5, '関数 usage-beat（service_role）は受け取るだけ（集計を読めない・消せない）',
+  case when has_function_privilege('service_role', 'public.usage_beat(jsonb)', 'execute') and has_table_privilege('service_role', 'usage_private.segs', 'insert')
+   and not has_table_privilege('service_role', 'usage_private.segs', 'delete') and not has_table_privilege('service_role', 'usage_private.daily', 'select')
+   and not has_table_privilege('service_role', 'usage_private.settings', 'update')
+   and not has_function_privilege('service_role', 'usage_private.nightly(date)', 'execute') then 'OK' else 'NG' end, ''
+ union all
+ select 6, 'スイッチ',
+  case when coalesce((select s.enabled from usage_private.settings s where s.id = 1), false) then 'ON（記録している）' else 'OFF（記録しない）' end, 'info'
+ union all
+ select 7, '明細・乱数・集計の数',
+  'info', format('明細 %s・乱数 %s・日ごと %s・週ごと %s・集計した週 %s',
+   (select count(*) from usage_private.segs), (select count(*) from usage_private.salts), (select count(*) from usage_private.daily),
+   (select count(*) from usage_private.weekly), (select count(*) from usage_private.weeks_done))
+ union all
+ select 8, 'いちばん古い明細（8 日より前なら夜中の集計が動いていない）',
+  'info', coalesce((select min((g.s at time zone 'Pacific/Honolulu')::date)::text from usage_private.segs g), '—')
+) c order by no;

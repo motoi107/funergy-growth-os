@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-13 07:3x〜 HST　UI案116 の段階①：使われ方の記録（名前を残さない形）（Claude・ブランチ `claude/access-usage-1267`・main `113a8a0f`＋提案 `272b62c9` の上・本番未反映）
+
+- 依頼：Moto さん 12/13 07:36 HST「はい、実装進めてください」（記録の部分から・本番は改めて OK のあと）。仕様：`docs/USAGE_RECORD_V1267_JA.md`。入れる一式：`deploy/usage-v1267/`（① 確認 → ② SQL → ③ 確認 → ④ 新しい関数 usage-beat（Verify JWT OFF）→ ⑤ cron → ⑥ マージ → ⑦ スイッチ ON は別の OK）。
+- アプリ 1267：`FUNERGY_USAGE`（区間・操作なし 5 分（読む画面 10 分）・見えなくなる・スリープ・2 つのタブ・ログアウト・5 分ごとに送る・端末に 1 日 300 まで）。組み込みは `doLogout` の 2 か所（印を消す前）・`go()`・`LS_LOCAL_ONLY` の `_usage_q_v1`。名前・社員 ID・端末の印は送らない。店の共有ログイン・審査用は記録しない。
+- 関数 usage-beat：whoami で社員 ID だけ → SQL。スイッチ OFF なら whoami の前に `{off:true}`。SQL `20270102090000`：`usage_private`（settings（false で入る）・salts・segs・daily・weekly・weeks_done）・週の番号＝sha256(週の乱数＋社員 ID)・重なりはあとから始まった区間に・3 人未満の行は集計に残さない（会社全体の合計だけ残す）・店 × 区分の行は作らない・夜中 3:07 HST に集計して翌週の日曜が終わった週の明細と乱数を消す・13 か月。
+- 試験（合成データ）：usage の 4 ファイル 33/33（skipped 0）・わざと壊す 22/22・ログアウト・go・LS_LOCAL_ONLY を見る既存の試験（30 ファイル）・`drive-reconnect-v1266` の版（1266 以上）と一覧の決め打ちを直した・static pass/1267。実機・本番は未確認。
+- Claude が決めたこと（仕様の 6）：集計に 3 人未満を残さない・店 × 区分を保存しない・人件費と採用もタブまで・`access` を一覧に先に・1 秒未満は捨てる・OFF は 6 時間送らない・集計した週の遅れた区間は受け取らない・区分の決め方。
+- 次：PR → Codex のレビュー → Moto さんの OK で ①〜⑤ → マージ（アプリ 1267）→ Moto さんの OK でスイッチ ON → 1〜2 週の記録 → 数を確かめて段階②（GM の画面）。
+
 ## 2026-12-12 22:4x〜23:5x HST　UI案116 GM のマイページ › アクセス解析（Claude・ブランチ `claude/access-analytics-ui116`・main `113a8a0f` の上・提案だけ）
 
 - 依頼：Moto さん 12/12 22:37 HST の添付（GM のマイページにアクセス解析・計測の方法と UI をセットで・今回は提案まで）。まとめ：`docs/ACCESS_ANALYTICS_UI116_JA.md`。提案（Design・名前と数字はすべてサンプル）：https://claude.ai/artifact/Hz9zZJ5fjtkP2aMiWmyr1E 。アプリ・関数・SQL・本番の設定は変えていない。

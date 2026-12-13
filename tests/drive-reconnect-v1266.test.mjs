@@ -80,7 +80,7 @@ test('the server not answering (db_unavailable): the code is kept and the same e
   await vm.runInContext('checkDriveOAuthReturn()', d);
   assert.match(d.note, /Google Drive 連携の設定し直しは、メールで認証した GM・CEO だけ/);
   // the client ID and secret kept for the trip to Google stay on this device (never sent to the cloud copy)
-  assert.match(html, /var LS_LOCAL_ONLY = \[[^\]]*'drive_oauth_tmp'\]/);
+  assert.match(html, /var LS_LOCAL_ONLY = \[[^\]]*'drive_oauth_tmp'[^\]]*\]/);
 });
 
 test('going to Google: only after an email sign-in, and not for a role that is not GM or CEO', async () => {
@@ -99,8 +99,8 @@ test('going to Google: only after an email sign-in, and not for a role that is n
 
 test('v1266: APP_VERSION and SW_BUILD agree; the setup screen says who can reconnect', () => {
   const v = /const APP_VERSION = '(\d+)'/.exec(html)[1];
-  assert.equal(v, '1266');
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /const SW_BUILD = '1266';/);
+  assert.ok(Number(v) >= 1266, v);   // v1267 からはそれ以上（版が上がっても Drive の決まりは同じ）
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), new RegExp("const SW_BUILD = '" + v + "';"));
   assert.ok(html.includes('設定し直しは、メールで認証した GM・CEO だけです'));
   assert.ok(html.includes("if (kind === 'drive') return t('このメールのアカウントでは Drive 連携を設定し直せません"));
 });

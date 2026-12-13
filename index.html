@@ -14796,7 +14796,7 @@ function retryObSecretPending(manual){
    pl_actual: 実PLの確定値（opex / netop / 科目明細）。
      v910 のコメントが「セキュアページの端末にしか無い」と宣言している内容を、
      実装として成立させる。匿名キーで読める app_state に利益を置かない。 */
-var LS_LOCAL_ONLY = ['pl_actual', 'live_tip_rate', 'kv_seen_v1', 'financial_save_recovery_v2', 'financial_pre_guard_archive_v1', 'vendor_base_v1', 'vendor_touched_v1', 'fgo_inv_sel_v1', 'drive_oauth_tmp'];   /* v1266: drive_oauth_tmp＝Drive 連携の Client ID・Secret（Google へ行くあいだだけ・この端末だけ・クラウドへ送らない） */   /* v1260: fgo_inv_sel_v1＝棚卸しでこの端末が入力していた月（端末だけ）。 v1121: vendor_base_v1＝業者をクラウドから読んだときの姿（この端末だけ） */   /* v1104: 売上・予算の保護の退避（この端末だけ・クラウドへ送らない・受け取らない） */   /* v1098: kv_seen_v1 は差分の取り込みの記録（この端末だけ） */   /* v1091: live_tip_rate は Tip Rate を変えた合図（クラウドだけ。端末には書かない・端末から送らない） */
+var LS_LOCAL_ONLY = ['pl_actual', 'live_tip_rate', 'kv_seen_v1', 'financial_save_recovery_v2', 'financial_pre_guard_archive_v1', 'vendor_base_v1', 'vendor_touched_v1', 'fgo_inv_sel_v1', 'drive_oauth_tmp', '_usage_q_v1'];   /* v1267: _usage_q_v1＝送れていない使われ方の区間（この端末だけ・1 日・300 まで・名前なし） */   /* v1266: drive_oauth_tmp＝Drive 連携の Client ID・Secret（Google へ行くあいだだけ・この端末だけ・クラウドへ送らない） */   /* v1260: fgo_inv_sel_v1＝棚卸しでこの端末が入力していた月（端末だけ）。 v1121: vendor_base_v1＝業者をクラウドから読んだときの姿（この端末だけ） */   /* v1104: 売上・予算の保護の退避（この端末だけ・クラウドへ送らない・受け取らない） */   /* v1098: kv_seen_v1 は差分の取り込みの記録（この端末だけ） */   /* v1091: live_tip_rate は Tip Rate を変えた合図（クラウドだけ。端末には書かない・端末から送らない） */
 function isLocalOnlyKey(key){ var k=String(key||''); return LS_LOCAL_ONLY.indexOf(k) >= 0 || k.indexOf('financial_save_recovery_v2/')===0 || k.indexOf('financial_pre_guard_archive_v1/')===0 || k.indexOf('whole_base_v1/')===0; }   /* v1149：whole_base_v1/<キー>＝直す前の値（この端末だけ・送らない・受け取らない） */   /* v1104: 退避の記録は 1 件ずつの名前（この端末だけ） */
 function isOpSyncKey(key){
   if (isLocalOnlyKey(key)) return false;   /* v919 */
@@ -24450,6 +24450,7 @@ function doLogout() {
 /* FUNERGY_WEB_OFFICE_SOURCE_V1 doLogout */
 if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_WEB_OFFICE_NAVIGATE('doLogout',Array.from(arguments),()=>(function doLogout() {
   if (!window._forceLogout && typeof mrUnsaved === 'function' && mrUnsaved() && !confirm(t('中間レビューに保存されていない入力があります。ログアウトしますか？（入力は消えます）','The mid-month review has unsaved input. Log out anyway? (it will be lost)'))) return;   /* v1066 */
+  try{ if(window.FUNERGY_USAGE) FUNERGY_USAGE.logout(); }catch(e){}   /* v1267（UI案116 の段階①）：使われ方の区間を閉じて、ログインの印を消す前に送る（名前は送らない） */
   try{ if(window.FUNERGY_DL) FUNERGY_DL.onLogout(); }catch(e){}   /* v1183：登録した端末は次に PIN が要る状態に（印を取り替えるタイマーも止める） */
   try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}   /* v1185：メールのログインを閉じる（サーバー側も・タイマーも止める） */
   try{ if(window.FUNERGY_FTM) FUNERGY_FTM.onLogout(); }catch(e){}
@@ -24482,6 +24483,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   bootLogin();
 }).apply(this,arguments));return (function doLogout() {
   if (!window._forceLogout && typeof mrUnsaved === 'function' && mrUnsaved() && !confirm(t('中間レビューに保存されていない入力があります。ログアウトしますか？（入力は消えます）','The mid-month review has unsaved input. Log out anyway? (it will be lost)'))) return;   /* v1066 */
+  try{ if(window.FUNERGY_USAGE) FUNERGY_USAGE.logout(); }catch(e){}   /* v1267（UI案116 の段階①）：使われ方の区間を閉じて、ログインの印を消す前に送る（名前は送らない） */
   try{ if(window.FUNERGY_DL) FUNERGY_DL.onLogout(); }catch(e){}   /* v1183：登録した端末は次に PIN が要る状態に（印を取り替えるタイマーも止める） */
   try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}   /* v1185：メールのログインを閉じる（サーバー側も・タイマーも止める） */
   try{ if(window.FUNERGY_FTM) FUNERGY_FTM.onLogout(); }catch(e){}
@@ -25055,6 +25057,7 @@ function goGroup(groupId) {
 
 function go(page) {
   if (page === 'chat' && typeof window.ftmOpenTalk === 'function') { window.ftmOpenTalk(); return; }
+  try{ if(window.FUNERGY_USAGE) FUNERGY_USAGE.soon(); }catch(e){}   /* v1267：画面が変わったら使われ方の区間を切り替える（描き直しでは切り替えない） */
 /* FUNERGY_WEB_OFFICE_SOURCE_V1 go */
 if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_WEB_OFFICE_NAVIGATE('go',Array.from(arguments),()=>(function go(page) {
   try{ page = navResolvePage(page); }catch(e){}   /* v1084: 廃止・移動した画面の古い行き先 */
@@ -52990,7 +52993,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1266';
+const APP_VERSION = '1267';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -137579,6 +137582,273 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   W.FUNERGY_CAREER = { pageHtml:pageHtml, embedHtml:embedHtml, set:set, state:function(){ return JSON.parse(JSON.stringify(S)); }, minimumLines:minimumLines, ok:ok, wideView:wideView };
 })();
 /* ==== FUNERGY_CAREER end ==== */
+</script>
+<script>
+/* ==== FUNERGY_USAGE begin ==== */
+/* v1267（UI案116 の段階①・Moto さん 2026-12-13 07:36 HST「はい、実装進めてください」）：アプリの使われ方を、名前を残さずに記録する。
+   仕様：docs/USAGE_RECORD_V1267_JA.md（数え方は docs/ACCESS_ANALYTICS_UI116_JA.md の 4）。GM の画面は段階②（まだ無い）。
+   ・区間＝1 人 × 1 端末 × 1 画面（＋中のタブ・見ている店）を続けて見ていた時間。画面かタブか店が変わったら切り替える（描き直し・同期では切り替えない）。
+   ・使っている＝アプリが前に出ている・このタブ（窓）を最後に操作した・最後の操作から 5 分以内（読む画面は 10 分）。見えなくなったら止める。
+     15 秒ごとの見張りの時計が 1 分以上飛んだら（スリープ）、飛ぶ前の時刻で止める。ログアウト・人の切り替えで区切る。
+   ・送るもの：区間の乱数の ID・画面・タブ・見ている店・始まりと終わり（ミリ秒）・終わり方・端末の種類・ブラウザかインストール版・閲覧の印・利用の始まりの印・アプリの版。
+     名前・社員 ID・端末の印・入力した内容・URL・ユーザーエージェントは送らない。だれかはサーバーがログインの印（_hwSession）から決め、名前は残さない。
+   ・店の共有ログイン（店の PIN・curStoreLogin）・審査用（デモ）は記録しない。
+   ・5 分ごとにまとめて 1 回送る（見えなくなったとき・ログアウトのときは keepalive）。送れなくても画面・保存・同期は止めない。
+     端末には最大 1 日・300 区間だけためる（localStorage `_usage_q_v1`・同期しない。人ごとの印は名前の見えない短い印）。
+   ・サーバーのスイッチが OFF・関数がまだ無いときは 6 時間送らない（ためたものも捨てる）。ログインの印が断られた人の分は捨てる。 */
+(function(W){
+  'use strict';
+  var U = {};
+  var QKEY = '_usage_q_v1';
+  var IDLE = 5 * 60e3, IDLE_READ = 10 * 60e3, TICK = 15e3, SLEEP = 60e3, FLUSH = 5 * 60e3, GAP = 30 * 60e3, OFF_WAIT = 6 * 3600e3;
+  var KEEP = 24 * 3600e3, QMAX = 300, BATCH = 100, MIN_LEN = 1000, POST_GAP = 2000;
+  var READ = { crew_handbook: 1, totoya_docs: 1, career: 1, meeting: 1, mid_review: 1 };          // 読む画面（操作なし 10 分）
+  var TAB = { budget: 'budgetTab', tasks: 'workTab', acct_center: '_acCat', labor: 'laborTab', hiring: 'hiringTab' };   // 中のタブまで分ける画面
+  var st = { seg: null, who: '', lastView: '', lastEnd: 0, lastAct: 0, lastTick: 0, ns: true, leader: true, q: [], toks: {}, deny: {},
+    inflight: {}, flushAt: 0, busy: false, offUntil: 0, postAt: 0, started: false, bc: null, tabId: '', timer: null, soonT: null, dv: '', sh: '' };
+  U.now = function(){ return Date.now(); };
+
+  function rid(n){
+    var a = new Uint8Array(n);
+    try { (W.crypto || crypto).getRandomValues(a); } catch (e) { for (var i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 256); }
+    var s = ''; for (var j = 0; j < n; j++) s += ('0' + a[j].toString(16)).slice(-2);
+    return s;
+  }
+  // 人ごとの短い印（端末の中でためたものを、同じ人がログインしたときだけ送るため。名前・ID は残さない）
+  function h64(str){
+    var a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995, s = String(str);
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193) >>> 0; b = Math.imul(b ^ c, 0x5bd1e995) >>> 0; }
+    return ('0000000' + a.toString(16)).slice(-8) + ('0000000' + b.toString(16)).slice(-8);
+  }
+  function visible(){ try { return W.document.visibilityState !== 'hidden'; } catch (e) { return true; } }
+  function lim(p){ return READ[p] ? IDLE_READ : IDLE; }
+  function kind(){
+    var ua = ''; try { ua = W.navigator.userAgent || ''; } catch (e) {}
+    if (/iPhone|iPod/.test(ua)) return 'iphone';
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && ((W.navigator && W.navigator.maxTouchPoints) || 0) > 1)) return 'ipad';
+    if (/Android/.test(ua)) return /Mobile/.test(ua) ? 'android' : 'tablet';
+    return 'pc';
+  }
+  function shell(){
+    try { if (W.Capacitor && typeof W.Capacitor.isNativePlatform === 'function' && W.Capacitor.isNativePlatform()) return 'app'; } catch (e) {}
+    try { if (W.location && W.location.protocol === 'capacitor:') return 'app'; } catch (e) {}
+    try { if ((W.matchMedia && W.matchMedia('(display-mode: standalone)').matches) || (W.navigator && W.navigator.standalone === true)) return 'pwa'; } catch (e) {}
+    return 'web';
+  }
+  // だれが使っているか（個人のログインだけ）。店の共有ログイン・ログインの印の無いとき・審査用は null
+  function person(){
+    try {
+      if (!W.curRole || W.curStoreLogin) return null;
+      var tok = W._hwSession;
+      if (typeof tok !== 'string' || !tok) return null;
+      if (typeof W.fgReviewDemo === 'function' && W.fgReviewDemo()) return null;
+      var lp = W.loginPerson;
+      var id = (lp && lp.id != null && lp.id !== '') ? 'e' + String(lp.id) : (W.curUserName ? 'n' + String(W.curUserName) : '');
+      if (!id) return null;
+      return { who: h64('fgo-usage|' + id), tok: tok };
+    } catch (e) { return null; }
+  }
+  // 今の画面・中のタブ・見ている店
+  function key(){
+    var p = String(W.curPage || '');
+    if (!/^[a-z][a-z0-9_]{0,39}$/.test(p)) return null;
+    var t = '';
+    if (Object.prototype.hasOwnProperty.call(TAB, p)) { var tv = W[TAB[p]]; if (typeof tv === 'string' && /^[a-z0-9_]{1,24}$/.test(tv)) t = tv; }
+    var vs = W.curStore == null ? '' : String(W.curStore);
+    if (!/^[A-Za-z0-9_-]{0,30}$/.test(vs)) vs = '';
+    return { p: p, t: t, vs: vs, k: p + '|' + t + '|' + vs, view: p + '|' + t };
+  }
+
+  function open(t, k, o){
+    o = o || {};
+    var nv = (o.nv != null) ? !!o.nv : (k.view !== st.lastView);
+    var ns = st.ns || (st.lastEnd > 0 && t - st.lastEnd >= GAP);
+    st.ns = false;
+    st.seg = { id: rid(16), p: k.p, t: k.t, vs: k.vs, s: t, nv: nv, ns: !!ns, k: k.k, view: k.view, who: st.who };
+  }
+  function close(t, how){
+    var g = st.seg; if (!g) return;
+    st.seg = null;
+    if (t < g.s) t = g.s;
+    if (t - g.s < MIN_LEN) {            // 1 秒未満は捨てる（閲覧も数えない）。次の区間の始まりの印は引き継ぐ
+      if (g.ns) st.ns = true;
+      return;
+    }
+    st.lastView = g.view; st.lastEnd = t;
+    st.q.push({ w: g.who, s: { id: g.id, p: g.p, t: g.t, vs: g.vs, s: Math.round(g.s), e: Math.round(t), how: how, dv: st.dv, sh: st.sh, nv: g.nv, ns: g.ns } });
+    save();
+  }
+  // 見えなくなった・ほかのタブ・ログアウトなど：操作なしの限りを過ぎていればそこで止める
+  function closeEnd(t, how){
+    if (!st.seg) return;
+    var end = st.lastAct + lim(st.seg.p);
+    if (end < t) close(end, 'idle'); else close(t, how);
+  }
+  function check(t){
+    if (t == null) t = U.now();
+    var p = person();
+    if (!p) {
+      if (st.seg) closeEnd(t, 'logout');
+      if (st.who) { st.who = ''; st.lastView = ''; st.ns = true; }
+      return;
+    }
+    if (p.who !== st.who) {
+      if (st.seg) closeEnd(t, 'switch');
+      st.who = p.who; st.lastView = ''; st.ns = true;
+    }
+    st.toks[p.who] = p.tok;
+    if (st.offUntil > t || st.deny[p.who]) { if (st.seg) closeEnd(t, 'other'); return; }
+    if (!visible()) { if (st.seg) closeEnd(t, 'hidden'); return; }
+    if (!st.leader) { if (st.seg) closeEnd(t, 'other'); return; }
+    var k = key();
+    if (!k) { if (st.seg) closeEnd(t, 'nav'); return; }
+    if (st.seg) {
+      var end = st.lastAct + lim(st.seg.p);
+      if (t > end) close(end, 'idle');
+      else if (k.k !== st.seg.k) close(t, 'nav');
+    }
+    if (!st.seg && st.lastAct > 0 && t - st.lastAct <= lim(k.p)) open(t, k);
+  }
+  function post(force){
+    var t = U.now();
+    if (!st.bc || (!force && t - st.postAt < POST_GAP)) return;
+    st.postAt = t;
+    try { st.bc.postMessage({ t: 'act', id: st.tabId }); } catch (e) {}
+  }
+  // スリープ・画面のロック（ブラウザが知らせないとき）：見張りの時計が 1 分以上飛んだら、飛ぶ前からの区間は飛ぶ前の時刻で止める。
+  // 戻ってから開いた区間（始まりが最後の見張りより後）は止めない。見張りより先に操作・表示が来ても同じ
+  function sleepCheck(t){
+    if (!st.lastTick || t - st.lastTick <= SLEEP || !st.seg || st.seg.s > st.lastTick) return false;
+    var end = Math.min(st.lastTick, st.lastAct + lim(st.seg.p));
+    close(end, end < st.lastTick ? 'idle' : 'sleep');
+    return true;
+  }
+  function onAct(ev){
+    var t = U.now(); sleepCheck(t); st.lastAct = t;
+    var was = st.leader; st.leader = true; post(!was);
+    check(t);
+  }
+  function onSoon(){ onAct(); U.soon(); }
+  function onMove(){
+    var t = U.now(); sleepCheck(t); st.lastAct = t;
+    if (!st.leader) { st.leader = true; post(true); }
+    if (!st.seg) check(t);
+  }
+  function onVis(){
+    var t = U.now();
+    if (visible()) { sleepCheck(t); st.lastAct = t; st.leader = true; post(true); check(t); }
+    else hide(t, 'hidden');
+  }
+  function hide(t, how){ if (st.seg) closeEnd(t, how); flush(true); }
+  function tick(){
+    var t = U.now();
+    if (sleepCheck(t)) st.lastAct = 0;                              // 戻ったら、操作があるまで数えない
+    st.lastTick = t;
+    check(t);
+    if (st.seg && t - st.seg.s >= FLUSH) {                           // 長く同じ画面：5 分ごとに区切って送る（閲覧は増やさない）
+      var g = st.seg; var kk = { p: g.p, t: g.t, vs: g.vs, k: g.k, view: g.view };
+      close(t, 'cont'); open(t, kk, { nv: false });
+    }
+    if (t - st.flushAt >= FLUSH) flush(false);
+  }
+
+  // ---------------------------------------------------------------- 端末にためる・送る
+  function save(){
+    prune(U.now());
+    try { W.localStorage.setItem(QKEY, JSON.stringify({ v: 1, items: st.q })); } catch (e) {}   // 書けなければメモリだけ
+  }
+  function load(){
+    try {
+      var j = JSON.parse(W.localStorage.getItem(QKEY) || 'null');
+      if (j && j.v === 1 && Array.isArray(j.items)) st.q = j.items.filter(function(i){ return i && typeof i.w === 'string' && i.s && typeof i.s.id === 'string'; });
+    } catch (e) { st.q = []; }
+    prune(U.now());
+  }
+  function prune(t){
+    st.q = st.q.filter(function(i){ return i.s.e >= t - KEEP; });
+    if (st.q.length > QMAX) st.q = st.q.slice(st.q.length - QMAX);
+  }
+  function drop(fn){ st.q = st.q.filter(function(i){ return !fn(i); }); save(); }
+  function url(){ try { return (typeof SUPABASE_URL !== 'undefined' && SUPABASE_URL) ? SUPABASE_URL + '/functions/v1/usage-beat' : ''; } catch (e) { return ''; } }
+  function hdrs(){
+    try { if (typeof W.supaHeaders === 'function') return W.supaHeaders(); } catch (e) {}
+    var k = ''; try { k = (typeof SUPABASE_ANON !== 'undefined') ? SUPABASE_ANON : ''; } catch (e) {}
+    return { apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' };
+  }
+  function ver(){ try { return (typeof APP_VERSION !== 'undefined') ? String(APP_VERSION) : ''; } catch (e) { return ''; } }
+  function flush(keep){
+    var t = U.now(); st.flushAt = t;
+    prune(t);
+    if (st.offUntil > t) return Promise.resolve();
+    if (st.busy && !keep) return Promise.resolve();
+    var u = url(); if (!u || typeof W.fetch !== 'function') return Promise.resolve();
+    var by = {};
+    st.q.forEach(function(i){ if (!st.inflight[i.s.id] && st.toks[i.w] && !st.deny[i.w]) (by[i.w] = by[i.w] || []).push(i); });
+    var jobs = Object.keys(by).map(function(w){ return send(u, w, by[w].slice(0, BATCH), keep); });
+    if (!jobs.length) return Promise.resolve();
+    return Promise.all(jobs).then(function(){});
+  }
+  function send(u, w, items, keep){
+    var body = JSON.stringify({ action: 'beat', pin_session: st.toks[w], v: ver(), segs: items.map(function(i){ return i.s; }) });
+    items.forEach(function(i){ st.inflight[i.s.id] = 1; });
+    st.busy = true;
+    var ids = {}; items.forEach(function(i){ ids[i.s.id] = 1; });
+    var p;
+    try { p = W.fetch(u, { method: 'POST', headers: hdrs(), body: body, keepalive: !!keep }); } catch (e) { p = Promise.reject(e); }
+    return Promise.resolve(p).then(function(r){
+      return r.json().then(function(j){ return { s: r.status, j: j }; }, function(){ return { s: r.status, j: null }; });
+    }).then(function(res){
+      var j = res.j || {};
+      if (res.s === 200 && j.off === true) { st.offUntil = U.now() + OFF_WAIT; drop(function(){ return true; }); if (st.seg) st.seg = null; }
+      else if (res.s === 200) drop(function(i){ return ids[i.s.id]; });
+      else if (res.s === 401 || res.s === 403) { st.deny[w] = 1; drop(function(i){ return i.w === w; }); if (st.seg && st.seg.who === w) st.seg = null; }
+      else if (res.s === 404 || (res.s === 503 && j.error === 'usage_missing')) { st.offUntil = U.now() + OFF_WAIT; drop(function(){ return true; }); if (st.seg) st.seg = null; }
+      else if (res.s === 400 || res.s === 413) drop(function(i){ return ids[i.s.id]; });   // 形が合わない：送り直さない
+      // それ以外（つながらない・500・503）：ためたまま次に送る
+    }, function(){}).then(function(){
+      Object.keys(ids).forEach(function(id){ delete st.inflight[id]; });
+      st.busy = Object.keys(st.inflight).length > 0;
+    });
+  }
+
+  // ---------------------------------------------------------------- 外から呼ぶもの
+  U.soon = function(){ try { clearTimeout(st.soonT); st.soonT = setTimeout(function(){ check(U.now()); }, 150); } catch (e) {} };
+  // ログアウトの最初（印を消す前）：区間を閉じて、その人の分を送る（keepalive）
+  U.logout = function(){
+    var t = U.now();
+    try { check(t); } catch (e) {}
+    if (st.seg) closeEnd(t, 'logout');
+    var w = st.who;
+    var p = flush(true);
+    st.who = ''; st.lastView = ''; st.ns = true; st.lastEnd = 0;
+    return Promise.resolve(p).then(function(){ if (w && w !== st.who) delete st.toks[w]; });
+  };
+  U.flush = function(){ return flush(false); };
+  U.start = function(){
+    if (st.started) return; st.started = true;
+    st.tabId = rid(8); st.dv = kind(); st.sh = shell();
+    load();
+    var d = W.document;
+    ['pointerdown', 'keydown', 'touchstart'].forEach(function(n){ d.addEventListener(n, onAct, { capture: true, passive: true }); });
+    ['click', 'change'].forEach(function(n){ d.addEventListener(n, onSoon, { capture: true, passive: true }); });
+    ['wheel', 'scroll'].forEach(function(n){ d.addEventListener(n, onMove, { capture: true, passive: true }); });
+    d.addEventListener('visibilitychange', onVis);
+    try { d.addEventListener('freeze', function(){ hide(U.now(), 'hidden'); }); } catch (e) {}
+    try { W.addEventListener('pagehide', function(){ hide(U.now(), 'hidden'); }); } catch (e) {}
+    try {
+      if (typeof W.BroadcastChannel === 'function') {
+        st.bc = new W.BroadcastChannel('fgo-usage-v1');
+        st.bc.onmessage = function(ev){ var m = ev && ev.data; if (m && m.t === 'act' && m.id !== st.tabId) { st.leader = false; if (st.seg) closeEnd(U.now(), 'other'); } };
+      }
+    } catch (e) { st.bc = null; }
+    st.lastTick = U.now();
+    st.timer = setInterval(tick, TICK);
+  };
+  U._t = { st: st, tick: tick, check: check, key: key, person: person, h64: h64, flush: flush };   // 試験だけが使う
+  W.FUNERGY_USAGE = U;
+  try { U.start(); } catch (e) {}
+})(window);
+/* ==== FUNERGY_USAGE end ==== */
 </script>
 <script type="module" src="./web-office-cas.f7f5f2d21cda41ff32c82bdd0b6985ed60b4b9e4ab46cc0e653708fe0ab1223d.js"></script>
 </body>
