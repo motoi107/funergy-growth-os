@@ -9,7 +9,8 @@ select * from (
   case when to_regprocedure('public.usage_beat(jsonb)') is not null and to_regprocedure('public.usage_on()') is not null
    and to_regprocedure('usage_private.beat_at(jsonb,timestamptz)') is not null and to_regprocedure('usage_private.facts(date,date)') is not null
    and to_regprocedure('usage_private.roll_days(date,date)') is not null and to_regprocedure('usage_private.roll_week(date)') is not null
-   and to_regprocedure('usage_private.nightly(date)') is not null and to_regprocedure('usage_private.set_enabled(boolean,timestamptz)') is not null then 'OK' else 'NG' end, ''
+   and to_regprocedure('usage_private.nightly(date)') is not null and to_regprocedure('usage_private.set_enabled(boolean,timestamptz)') is not null
+   and to_regprocedure('usage_private.min_secs()') is not null then 'OK' else 'NG' end, ''
  union all
  select 3, 'ブラウザの役割（anon・authenticated）は表を読めない',
   case when not has_table_privilege('anon', 'usage_private.segs', 'select') and not has_table_privilege('authenticated', 'usage_private.segs', 'select')

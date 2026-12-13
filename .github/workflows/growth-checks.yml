@@ -323,6 +323,11 @@ jobs:
           set -o pipefail
           node --test tests/usage-sql-v1267.test.mjs tests/usage-server-v1267.test.mjs tests/usage-app-v1267.test.mjs tests/usage-deploy-v1267.test.mjs | tee /tmp/usage.txt
           grep -q '^# skipped 0$' /tmp/usage.txt
+      - name: Check v1267 usage recording with two real PostgreSQL connections (the same person's two sends never pass 6,000 segments a week; a temporary server; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node --test tests/usage-pg-v1267.test.mjs | tee /tmp/usage-pg.txt
+          grep -q '^# skipped 0$' /tmp/usage-pg.txt
 
   # Every protection of the invoice intake is removed one at a time and its test must fail by an assertion (tests/invoice-mutations.test.mjs).
   # Until 2026-12-08 only the item-linking screen's cases ran here ('紐づけ app'): the whole list (about 700 cases, about 6 hours on one

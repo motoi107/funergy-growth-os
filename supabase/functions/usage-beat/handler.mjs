@@ -4,7 +4,8 @@
 //   名前・役割は SQL に渡さない（区分・所属店舗は SQL が社員マスターから決める）。
 // ・スイッチ（usage_private.settings.enabled）が OFF なら、本人を確かめる前に {off:true} を返す（work-requests を呼ばない）。
 //   記録しているときは、答えに記録の期間の番号（pid）を付ける。アプリは区間を開いた時の番号を区間に付ける（pd）。
-// ・本文の ct（送った時の端末の時計）と受け取った時刻のずれを直してから、区間の時刻を確かめる（SQL も同じように直す）。
+// ・本文の ct（送った時の端末の時計）と、本文を受け取った時刻（rt・本人の確かめを待つ前）のずれを直してから、区間の時刻を確かめる。
+//   SQL にも rt を渡し、同じずれで直す（本人の確かめを待った時間をずれに入れない）。
 // ・中身・本文・IP・ユーザーエージェントはログに出さない。鍵は無い（Supabase の SUPABASE_URL・SUPABASE_SERVICE_ROLE_KEY・SUPABASE_ANON_KEY だけ）。
 export const FN = 1;
 export function postgrestDb({ fetch, url, key }) {
@@ -103,6 +104,7 @@ export function createHandler(deps) {
     const okOrigin = origin && origins.includes(origin) ? origin : null;
     const cors = okOrigin ? { 'access-control-allow-origin': okOrigin, 'access-control-allow-headers': 'authorization, apikey, content-type', 'access-control-allow-methods': 'POST, OPTIONS', vary: 'origin' } : {};
     const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: FN }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
+    const rt = now();          // 受け取った時刻（時計のずれを直す基準。本人の確かめを待つ前）
     try {
       if (req.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: cors });
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -118,13 +120,13 @@ export function createHandler(deps) {
       if (a.err) return json({ error: a.err }, 503);
       if (a.deny) return json({ error: 'unauthorized' }, 401);
       const t = now();
-      const skew = t - body.ct;
+      const skew = rt - body.ct;
       const segs = [];
       let dropped = 0;
       for (const x of body.segs) { const c = cleanSeg(x, t, skew); if (c) segs.push(c); else dropped++; }
       if (!segs.length) return json({ ok: true, saved: 0, dropped, pid: sw.pid });
       const v = (typeof body.v === 'string' || typeof body.v === 'number') && /^\d{1,6}$/.test(String(body.v)) ? String(body.v) : '';
-      const r = obj(await db.rpc('usage_beat', { emp_id: a.emp, v, ct: body.ct, segs })) || {};
+      const r = obj(await db.rpc('usage_beat', { emp_id: a.emp, v, ct: body.ct, rt, segs })) || {};
       if (r.off === true) { onCache = { on: false, pid: null, exp: now() + 30000 }; return json({ ok: true, off: true }); }
       const pid = Number.isSafeInteger(r.pid) && r.pid >= 1 ? r.pid : null;
       if (pid && pid !== sw.pid) onCache = { on: true, pid, exp: now() + 30000 };   // 止めて、また始めた：新しい番号を覚え直す

@@ -32,11 +32,25 @@ test('受け取る：社員 ID だけを SQL に渡す（名前・役割は渡�
   assert.deepEqual(r.body, { ok: true, saved: 1, dropped: 0, pid: 1, fn: 1 });
   const [name, p] = t.db.calls.find(c => c[0] === 'usage_beat');
   assert.equal(name, 'usage_beat');
-  assert.deepEqual(Object.keys(p).sort(), ['ct', 'emp_id', 'segs', 'v']);
+  assert.deepEqual(Object.keys(p).sort(), ['ct', 'emp_id', 'rt', 'segs', 'v']);
   assert.equal(p.emp_id, 'E8');
   assert.deepEqual(Object.keys(p.segs[0]).sort(), ['dv', 'e', 'how', 'id', 'ns', 'nv', 'p', 'pd', 's', 'sh', 't', 'vs']);
   assert.ok(!JSON.stringify(p).includes('Cam Crew') && !JSON.stringify(p).includes('Mozilla'));
   assert.equal(r.headers.get('access-control-allow-origin'), 'https://funergy-plus.com');
+});
+
+test('時計のずれは本文を受け取った時刻で直す（本人の確かめを待った時間を入れない）・SQL に受け取った時刻（rt）を渡す', async () => {
+  const db = fakeDb();
+  let clock = Date.now();
+  const t0 = clock;
+  const h = createHandler({ env: k => ENV[k], db, now: () => clock, whoami: async () => { clock += 6000; return { emp: 'E8' }; } });   // 確かめに 6 秒
+  const seg = segAt(t0, { s: t0 - 60e3, e: t0 });
+  const r = await h(new Request('https://fn.test/usage-beat', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://funergy-plus.com' },
+    body: JSON.stringify({ action: 'beat', pin_session: 'pin-x', v: '1267', ct: t0, segs: [seg] }) }));
+  assert.equal(r.status, 200);
+  const p = db.calls.find(c => c[0] === 'usage_beat')[1];
+  assert.equal(p.rt, t0, '受け取った時刻（確かめの前）');
+  assert.equal(p.ct, t0);
 });
 
 test('スイッチが OFF：本人を確かめる前に {off:true}（work-requests を呼ばない）', async () => {

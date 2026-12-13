@@ -203,6 +203,133 @@ test('Codex #284 の 3 回目の P1：区間は最初に届いた時の扱いで
   assert.equal((await w.q(`select count(*)::int n from usage_private.seen where id = $1`, [bad.id]))[0].n, 1);
 });
 
+test('Codex #284 の 4 回目の P1：最初の送信が 3 秒遅れて届いても、日曜の人数は 2 人のまま・店ごとの行は作らない（正しい時計・送り直しなし）／本当に 3 人なら作る', async () => {
+  for (const real3 of [false, true]) {
+    const w = await world();
+    const daily = async d => (await w.q(`select hr, basis, store, page, dv, people, uses, secs, views from usage_private.daily where day = $1 order by hr, basis, store, page, dv`, [d]));
+    const tot = rows => rows.find(r => r.hr === -1 && r.basis === '-' && r.page === '*' && r.store === '*' && r.dv === '*');
+    // 土曜 23:58:00〜23:59:59 に使った人（E8）が、終わると同時に送る。正しい時計（ct＝23:59:59）・届いたのは 3 秒後の日曜 00:00:02
+    const a = { ...seg({ s: '2027-01-09 23:58', e: '2027-01-09 23:59', p: 'mypage', vs: 'S1', ns: true }), e: hst('2027-01-09 23:59') + 59000 };
+    const r0 = await w.beat('E8', [a], new Date(hst('2027-01-10 00:00') + 2000).toISOString(), '1267', hst('2027-01-09 23:59') + 59000);
+    assert.deepEqual(r0, { saved: 1, dropped: 0 });
+    // 日曜に使ったのは同じ店の別の 2 人（3 分ずつ）
+    for (const e of ['E12', 'E13']) await w.beat(e, [seg({ s: '2027-01-10 00:01', e: '2027-01-10 00:04', p: 'mypage', vs: 'S1', ns: true })], at('2027-01-10 00:05'));
+    if (real3) await w.beat('E8', [seg({ s: '2027-01-10 00:05', e: '2027-01-10 00:08', p: 'mypage', vs: 'S1', ns: true, pd: 1 })], at('2027-01-10 00:09'));   // 本当に日曜にも使った
+    await w.q(`select usage_private.roll_days('2027-01-09', '2027-01-10')`);
+    const sun = await daily('2027-01-10');
+    if (!real3) {
+      assert.equal(tot(sun).people, 2, '日曜の人数：届くまでの 3 秒で日曜に入った 2 秒の人は数えない');
+      assert.ok(Math.abs(tot(sun).secs - 362) <= 1, '秒は全部を足す（2 人の 360 秒＋ずれた 2 秒）');
+      assert.ok(!sun.some(x => x.basis !== '-'), '店ごとの行（所属店舗・見ている店）は作らない');
+      assert.ok(!sun.some(x => x.hr === 0), '0 時の行も作らない（2 人）');
+      assert.equal(tot(await daily('2027-01-09')).people, 1, '土曜は E8 の 1 人');
+    } else {
+      assert.equal(tot(sun).people, 3);
+      assert.deepEqual(sun.filter(x => x.basis !== '-' && x.hr === -1 && x.page === '*' && x.dv === '*').map(x => [x.basis, x.store, x.people]).sort(), [['home', 'S1', 3], ['vs', 'S1', 3]], '本当に 3 人なら店ごとの行を作る');
+    }
+    // 週の集計も同じ（次の週＝日曜からの週）
+    await w.q(`select usage_private.nightly('2027-01-18')`);
+    const wk = await w.q(`select basis, store, people from usage_private.weekly where week = '2027-01-10' and grp = '*' and page = '*' and tab = '*' and dv = '*' and sh = '*' order by basis, store`);
+    assert.deepEqual(wk.map(x => [x.basis, x.store, x.people]), real3 ? [['-', '*', 3], ['home', 'S1', 3], ['vs', 'S1', 3]] : [['-', '*', 2]]);
+    const tw = (await w.q(`select days, nonusers from usage_private.weekly where week = '2027-01-10' and basis = '-' and store = '*' and grp = '*' and page = '*' and tab = '*' and dv = '*' and sh = '*'`))[0];
+    assert.equal(tw.days.reduce((x, y) => x + y, 0), real3 ? 3 : 2, '何日使ったかの分布も 2 秒の人を数えない');
+    assert.equal(tw.nonusers, 12 - (real3 ? 3 : 2));
+  }
+});
+
+test('人数は、その行で 1 分以上使った人（1 分未満の人は数えず、秒・閲覧・利用は足す）・3 人未満の行を残さない決まりもこの人数で', async () => {
+  const w = await world();
+  // 同じ店・同じ画面：3 人が 30 秒ずつ・2 人が 2 分ずつ
+  for (const e of ['E8', 'E12', 'E13']) await w.beat(e, [{ ...seg({ s: '2027-01-06 10:00', e: '2027-01-06 10:01', p: 'budget', t: 'daily', ns: true }), e: hst('2027-01-06 10:00') + 30000 }], at(AT));
+  for (const e of ['E6', 'E7']) await w.beat(e, [seg({ s: '2027-01-06 11:00', e: '2027-01-06 11:02', p: 'budget', t: 'daily', ns: true })], at(AT));
+  await w.q(`select usage_private.roll_days('2027-01-06', '2027-01-06')`);
+  const rows = await w.q(`select hr, basis, store, page, people, secs, views, uses from usage_private.daily where day = '2027-01-06' order by hr, basis, store, page`);
+  const t = rows.find(r => r.hr === -1 && r.basis === '-' && r.page === '*');
+  assert.deepEqual([t.people, t.secs, t.views, t.uses], [2, 330, 5, 5], '会社全体：1 分以上は 2 人・秒と閲覧と利用は 5 人分');
+  assert.ok(!rows.some(r => r.basis !== '-'), '店の行：1 分以上は 2 人なので残さない');
+  assert.ok(!rows.some(r => r.page === 'budget'), '画面の行も残さない');
+});
+
+test('Codex #284 の 4 回目の P2：1 人・1 週 6,000 区間まで（5,999 区間ある人が 100 区間まとめて送ると 1 つだけ受け取る）', async () => {
+  const w = await world();
+  // 週 2027-01-03 の E8 の区間を 5,999（1 つを送って週の番号を作り、残りは同じ週の番号で直に入れる）
+  await w.beat('E8', [seg({ s: '2027-01-06 01:00', e: '2027-01-06 01:01' })], at('2027-01-06 23:00'));
+  await w.q(`insert into usage_private.segs(id, week, wk, grp, home, vs, page, tab, s, e, how, dv, sh, nv, ns, sp, av)
+    select md5('fill' || i), g.week, g.wk, g.grp, g.home, g.vs, g.page, g.tab, g.s + i * interval '1 second', g.s + i * interval '1 second' + interval '500 milliseconds', g.how, g.dv, g.sh, false, false, false, g.av
+    from usage_private.segs g, generate_series(1, 5998) i`);
+  assert.equal((await w.q(`select count(*)::int n from usage_private.segs`))[0].n, 5999);
+  const batch = Array.from({ length: 100 }, (_, i) => ({ ...seg({ s: '2027-01-06 20:00', e: '2027-01-06 20:01' }), s: hst('2027-01-06 20:00') + i * 2000, e: hst('2027-01-06 20:00') + i * 2000 + 1000 }));
+  assert.deepEqual(await w.beat('E8', batch, at('2027-01-06 23:00')), { saved: 1, dropped: 99 });
+  assert.equal((await w.q(`select count(*)::int n from usage_private.segs`))[0].n, 6000);
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 21:00', e: '2027-01-06 21:01' })], at('2027-01-06 23:00')), { saved: 0, dropped: 1 }, '満杯');
+  assert.deepEqual(await w.beat('E12', [seg({ s: '2027-01-06 21:00', e: '2027-01-06 21:01' })], at('2027-01-06 23:00')), { saved: 1, dropped: 0 }, 'ほかの人は受け取る');
+  // 次の週は別に数える
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-10 09:00', e: '2027-01-10 09:01' })], at('2027-01-10 23:00')), { saved: 1, dropped: 0 });
+});
+
+test('時計のずれは、関数が本文を受け取った時刻（rt）で直す（受け取ってから SQL までの時間を入れない）', async () => {
+  const w = await world();
+  const ct = hst('2027-01-06 10:00');
+  const r = (await w.pg.query('select usage_private.beat_at($1::jsonb, $2::timestamptz) as r',
+    [JSON.stringify({ emp_id: 'E8', v: '1267', ct, rt: ct, segs: [{ ...seg({ s: '2027-01-06 09:59', e: '2027-01-06 10:00' }) }] }), new Date(ct + 6000).toISOString()])).rows[0].r;
+  assert.equal(r.saved, 1);
+  const row = (await w.q(`select extract(epoch from e)*1000 e from usage_private.segs`))[0];
+  assert.equal(Number(row.e), ct, '6 秒あとの at ではなく rt で直す');
+});
+
+test('乱数で確かめる：届くまでの時間（0〜30 秒）と端末の時計のずれ（±10 分）がどうあっても、残した行（会社全体の合計を除く）には本当にその行にいた人が 3 人以上いる', async () => {
+  const H = 3600e3, D = 24 * H;
+  const OFF = -10 * H;                                                      // HST（夏時間なし）
+  const dayOf = ms => new Date(ms + OFF).toISOString().slice(0, 10);
+  const day0 = d => Date.parse(d + 'T00:00:00-10:00');
+  const who = { E1: ['mgr', 'OFFICE'], E2: ['mgr', 'OFFICE'], E3: ['mgr', 'OFFICE'], E5: ['mgr', 'S1'], E6: ['g4', 'S1'], E7: ['staff', 'S1'], E8: ['staff', 'S1'],
+    E9: ['staff', 'S2'], E10: ['staff', 'S2'], E11: ['g4', 'S2'], E12: ['staff', 'S1'], E13: ['staff', 'S1'] };
+  const views = [['mypage', ''], ['budget', 'daily'], ['budget', 'setup'], ['dashboard', '']];
+  const anchors = ['2027-01-09 23:59', '2027-01-10 00:00', '2027-01-06 10:59', '2027-01-06 11:00', '2027-01-06 23:59', '2027-01-07 00:00'].map(hst);
+  let checked = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    let r = seed * 7919;
+    const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647;
+    const pick = a => a[Math.floor(rnd() * a.length)];
+    const w = await world();
+    const truth = [];
+    for (const e of Object.keys(who)) {
+      let t = pick(anchors) - Math.floor(rnd() * 240e3);
+      const n = 1 + Math.floor(rnd() * 4);
+      for (let k = 0; k < n; k++) {
+        const len = 1000 + Math.floor(rnd() * (rnd() < 0.5 ? 50e3 : 300e3));            // 1 秒〜5 分（半分は 1 分未満）
+        const [pg, tb] = pick(views);
+        const sg = { e, s: t, eTrue: t + len, p: pg, t: tb, vs: pick(['S1', 'S2', 'ALL']), dv: pick(['pc', 'iphone']) };
+        truth.push(sg);
+        const lat = Math.floor(rnd() * 30e3), o = Math.floor((rnd() - 0.5) * 20 * 60e3), sendTrue = sg.eTrue + Math.floor(rnd() * 600e3);
+        const res = await w.beat(e, [{ id: sid(), p: pg, t: tb, vs: sg.vs, s: sg.s + o, e: sg.eTrue + o, how: 'nav', dv: sg.dv, sh: 'web', nv: true, ns: k === 0, pd: 1 }],
+          new Date(sendTrue + lat).toISOString(), '1267', sendTrue + o);
+        assert.equal(res.saved, 1, JSON.stringify({ seed, e, k, res }));
+        t = sg.eTrue + Math.floor(rnd() * 120e3);
+      }
+    }
+    await w.q(`select usage_private.nightly('2027-01-19')`);               // 日ごと・2 つの週とも集計
+    const present = (row, from, to) => new Set(truth.filter(g => g.s < to && g.eTrue > from
+      && (row.grp === '*' || who[g.e][0] === row.grp) && (row.page === '*' || (g.p === row.page && g.t === row.tab)) && (row.dv === '*' || g.dv === row.dv)
+      && (row.basis === '-' || (row.basis === 'vs' ? g.vs === row.store : who[g.e][1] === row.store))).map(g => g.e)).size;
+    for (const row of await w.q(`select day::text as day, hr, basis, store, grp, page, tab, dv, sh, people from usage_private.daily`)) {
+      const total = row.hr === -1 && row.basis === '-' && row.grp === '*' && row.page === '*' && row.dv === '*' && row.sh === '*';
+      const from = day0(row.day) + (row.hr === -1 ? 0 : row.hr * H), to = row.hr === -1 ? day0(row.day) + D : from + H;
+      const n = present(row, from, to);
+      assert.ok(row.people <= n, `数えすぎ ${JSON.stringify({ seed, row, n })}`);
+      if (!total) { assert.ok(n >= 3, `3 人未満の行 ${JSON.stringify({ seed, row, n })}`); checked++; }
+    }
+    for (const row of await w.q(`select week::text as week, basis, store, grp, page, tab, dv, sh, people from usage_private.weekly`)) {
+      const total = row.basis === '-' && row.grp === '*' && row.page === '*' && row.dv === '*' && row.sh === '*';
+      const n = present(row, day0(row.week), day0(row.week) + 7 * D);
+      assert.ok(row.people <= n, `数えすぎ（週） ${JSON.stringify({ seed, row, n })}`);
+      if (!total) { assert.ok(n >= 3, `3 人未満の行（週） ${JSON.stringify({ seed, row, n })}`); checked++; }
+    }
+    assert.ok(dayOf(hst('2027-01-10 00:00')) === '2027-01-10');
+  }
+  assert.ok(checked > 50, '確かめた行の数 ' + checked);
+});
+
 test('Codex #284 P1：記録していた期間の中の区間だけ受け取る（始める前・止めていたあいだ・またぐものは、あとから届いても受け取らない）', async () => {
   const w = await world({ enabled: false });
   const on = (b, t) => w.q(`select usage_private.set_enabled($1, $2::timestamptz) r`, [b, at(t)]);
