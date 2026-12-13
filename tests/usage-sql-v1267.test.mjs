@@ -169,27 +169,68 @@ test('Codex #284 P1：日曜 0 時をまたぐ区間は週ごとに分ける（�
 test('Codex #284 P1：記録していた期間の中の区間だけ受け取る（始める前・止めていたあいだ・またぐものは、あとから届いても受け取らない）', async () => {
   const w = await world({ enabled: false });
   const on = (b, t) => w.q(`select usage_private.set_enabled($1, $2::timestamptz) r`, [b, at(t)]);
-  await on(true, '2027-01-06 12:00');
+  assert.equal((await on(true, '2027-01-06 12:00'))[0].r.pid, 1);
   await on(true, '2027-01-06 12:30');                                       // 2 回入れても期間は 1 つ
   assert.equal((await w.q('select count(*)::int n from usage_private.periods'))[0].n, 1);
+  assert.deepEqual((await w.q('select public.usage_on() r'))[0].r, { on: true, pid: 1 });
   assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 11:00', e: '2027-01-06 11:05' })], at('2027-01-06 12:06')), { saved: 0, dropped: 1 }, '始める前');
   assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 11:58', e: '2027-01-06 12:03' })], at('2027-01-06 12:06')), { saved: 0, dropped: 1 }, '始めた時刻をまたぐ');
-  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 12:01', e: '2027-01-06 12:05' })], at('2027-01-06 12:06')), { saved: 1, dropped: 0 });
+  assert.deepEqual(await w.beatRaw('E8', [seg({ s: '2027-01-06 12:01', e: '2027-01-06 12:05' })], at('2027-01-06 12:06')), { saved: 1, dropped: 0, pid: 1 });
+  assert.deepEqual(await w.beat('E8', [{ ...seg({ s: '2027-01-06 12:01', e: '2027-01-06 12:05' }), pd: undefined }], at('2027-01-06 12:06')), { saved: 0, dropped: 1 }, '期間の番号の無い区間');
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 12:01', e: '2027-01-06 12:05', pd: 9 })], at('2027-01-06 12:06')), { saved: 0, dropped: 1 }, '知らない番号');
   await on(false, '2027-01-06 13:00');
   assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 12:20', e: '2027-01-06 12:25' })], at('2027-01-06 13:30')), { off: true });
-  await on(true, '2027-01-06 14:00');
-  const late = await w.beat('E8', [
-    seg({ s: '2027-01-06 13:10', e: '2027-01-06 13:20' }),                 // 止めていたあいだ（オフラインでためていた）
+  assert.deepEqual((await w.q('select public.usage_on() r'))[0].r, { on: false });
+  assert.equal((await on(true, '2027-01-06 14:00'))[0].r.pid, 2);
+  const late = await w.beatRaw('E8', [
+    seg({ s: '2027-01-06 13:10', e: '2027-01-06 13:20' }),                 // 止めていたあいだ（オフラインでためていた・前の番号）
     seg({ s: '2027-01-06 12:55', e: '2027-01-06 13:05' }),                 // 止めた時刻をまたぐ
     seg({ s: '2027-01-06 12:30', e: '2027-01-06 12:40' }),                 // 前の期間の中（遅れて届いた）
-    seg({ s: '2027-01-06 14:01', e: '2027-01-06 14:04' }),
+    seg({ s: '2027-01-06 14:01', e: '2027-01-06 14:04', pd: 2 }),
+    seg({ s: '2027-01-06 13:10', e: '2027-01-06 13:20', pd: 2 }),          // 新しい番号でも、その期間の前なら受け取らない
   ], at('2027-01-06 14:05'));
-  assert.deepEqual(late, { saved: 2, dropped: 2 });
+  assert.deepEqual(late, { saved: 2, dropped: 3, pid: 2 });
   assert.equal((await w.q(`select count(*)::int n from usage_private.segs`))[0].n, 3);
   // スイッチを直接 update しても期間は開かない（受け取らない）
   await on(false, '2027-01-06 15:00');
   await w.pg.exec('update usage_private.settings set enabled = true');
-  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 15:10', e: '2027-01-06 15:12' })], at('2027-01-06 15:20')), { saved: 0, dropped: 1 });
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 15:10', e: '2027-01-06 15:12', pd: 2 })], at('2027-01-06 15:20')), { off: true });
+  assert.deepEqual((await w.q('select public.usage_on() r'))[0].r, { on: false });
+  assert.equal((await w.q(`select count(*)::int n from usage_private.segs`))[0].n, 3);
+});
+
+test('Codex #284 の 2 回目の P1：端末の時計がずれていても、止めていたあいだの利用は受け取らない（進んでいる・遅れている両方）', async () => {
+  const w = await world({ enabled: false });
+  const on = (b, t) => w.q(`select usage_private.set_enabled($1, $2::timestamptz) r`, [b, at(t)]);
+  const n = async () => (await w.q('select count(*)::int n from usage_private.segs'))[0].n;
+  const M5 = 5 * 60e3;
+  await on(true, '2027-01-06 12:00');   // 期間 1：12:00〜13:00（端末は 12 時に番号 1 を受け取り、そのあとオフライン）
+  await on(false, '2027-01-06 13:00');
+  await on(true, '2027-01-06 14:00');   // 期間 2：14:00〜15:00
+  // Codex の手順：端末の時計が 5 分進んでいる。本当は 13:56〜13:59 の利用が 14:01〜14:04 と記録され、14:01 に送られる（端末の時計は 14:06）
+  const ahead = { s: '2027-01-06 14:01', e: '2027-01-06 14:04' };
+  assert.deepEqual(await w.beat('E8', [seg({ ...ahead, pd: 1 })], at('2027-01-06 14:01'), '1267', hst('2027-01-06 14:06')), { saved: 0, dropped: 1 }, '番号 1 の期間は 13:00 まで');
+  assert.deepEqual(await w.beat('E8', [seg({ ...ahead, pd: 2 })], at('2027-01-06 14:01'), '1267', hst('2027-01-06 14:06')), { saved: 0, dropped: 1 }, '時計を直すと 13:56〜13:59＝期間 2 の前');
+  assert.equal(await n(), 0);
+  // 遅れている端末（5 分）：本当の 14:01〜14:04 が 13:56〜13:59 と記録される。番号 2・時計を直して受け取る
+  const behind = seg({ s: '2027-01-06 13:56', e: '2027-01-06 13:59', pd: 2 });
+  assert.deepEqual(await w.beat('E8', [behind], at('2027-01-06 14:05'), '1267', hst('2027-01-06 14:00')), { saved: 1, dropped: 0 });
+  const row = (await w.q(`select extract(epoch from s)*1000 s, extract(epoch from e)*1000 e from usage_private.segs`))[0];
+  assert.deepEqual([Number(row.s), Number(row.e)], [hst('2027-01-06 14:01'), hst('2027-01-06 14:04')], '本当の時刻で残す');
+  // 止める時刻の側：期間 2 は 15:00 まで。遅れている端末の本当の 15:01〜15:04（記録は 14:56〜14:59）は、番号 2 でも受け取らない
+  await on(false, '2027-01-06 15:00');
+  await on(true, '2027-01-06 16:00');   // 期間 3
+  const tail = seg({ s: '2027-01-06 14:56', e: '2027-01-06 14:59', pd: 2 });
+  assert.deepEqual(await w.beat('E8', [tail], at('2027-01-06 16:05'), '1267', hst('2027-01-06 16:00')), { saved: 0, dropped: 1 }, '時計を直すと 15:01〜15:04＝期間 2 の後');
+  // 進んでいる端末の、期間 3 の中の本当の利用は受け取る
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 16:10', e: '2027-01-06 16:12', pd: 3 })], at('2027-01-06 16:08'), '1267', hst('2027-01-06 16:13')), { saved: 1, dropped: 0 });
+  // 時計を直したあと、受け取った時刻より 2 分より先に終わる区間は受け取らない
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 16:20', e: '2027-01-06 16:25', pd: 3 })], at('2027-01-06 16:20'), '1267', hst('2027-01-06 16:20')), { saved: 0, dropped: 1 });
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 16:19', e: '2027-01-06 16:21', pd: 3 })], at('2027-01-06 16:20'), '1267', hst('2027-01-06 16:20')), { saved: 1, dropped: 0 });
+  assert.equal(await n(), 3);
+  // 送った時の端末の時計が無い・数でないときは受け取らない（形が合わない）
+  await assert.rejects(w.pg.query(`select usage_private.beat_at($1::jsonb, now())`, [JSON.stringify({ emp_id: 'E8', segs: [] })]), /bad_value/);
+  await assert.rejects(w.pg.query(`select usage_private.beat_at($1::jsonb, now())`, [JSON.stringify({ emp_id: 'E8', ct: '1800000000000', segs: [] })]), /bad_value/);
 });
 
 test('夜中の集計：翌週の日曜が終わった月曜に週を集計して明細と乱数を消す・遅れて届いた区間は受け取らない・13 か月より古い集計を消す', async () => {
@@ -245,9 +286,9 @@ test('だれが使えるか：ブラウザの役割は表も関数も使えな�
   }
   await w.pg.exec('set role service_role');
   const now = Date.now();
-  const s = { id: sid(), p: 'mypage', t: '', vs: 'S1', s: now - 20 * 60e3, e: now - 10 * 60e3, how: 'nav', dv: 'pc', sh: 'web', nv: true, ns: true };
-  assert.deepEqual((await w.pg.query(`select public.usage_beat($1::jsonb) r`, [JSON.stringify({ emp_id: 'E8', v: '1267', segs: [s] })])).rows[0].r, { saved: 1, dropped: 0 });
-  assert.deepEqual((await w.pg.query(`select public.usage_on() r`)).rows[0].r, { on: true });
+  const s = { id: sid(), p: 'mypage', t: '', vs: 'S1', s: now - 20 * 60e3, e: now - 10 * 60e3, how: 'nav', dv: 'pc', sh: 'web', nv: true, ns: true, pd: 1 };
+  assert.deepEqual((await w.pg.query(`select public.usage_beat($1::jsonb) r`, [JSON.stringify({ emp_id: 'E8', v: '1267', ct: now, segs: [s] })])).rows[0].r, { saved: 1, dropped: 0, pid: 1 });
+  assert.deepEqual((await w.pg.query(`select public.usage_on() r`)).rows[0].r, { on: true, pid: 1 });
   await assert.rejects(w.pg.query('select * from usage_private.daily'), /permission denied/, '集計は読めない（段階②の GM の関数で）');
   await assert.rejects(w.pg.query(`select usage_private.nightly()`), /permission denied/, '集計・消去は cron だけ');
   await assert.rejects(w.pg.query(`select usage_private.set_enabled(true)`), /permission denied/, 'スイッチは SQL Editor だけ');

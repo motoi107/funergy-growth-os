@@ -33,12 +33,15 @@ export async function world({ enabled = true, migrate = true } = {}) {
   if (migrate) await pg.exec(MIG);
   if (migrate && enabled) await pg.exec(`select usage_private.set_enabled(true, '2020-01-01 00:00+00')`);   // 記録していた期間：ずっと前から
   const q = async (sql, params) => (await pg.query(sql, params)).rows;
-  // 受け取る（at＝受け取った時刻。ふだんは now()）
-  const beat = async (emp, segs, at, v = '1267') => (await pg.query('select usage_private.beat_at($1::jsonb, $2::timestamptz) as r', [JSON.stringify({ emp_id: emp, v, segs }), at])).rows[0].r;
-  return { pg, q, beat };
+  // 受け取る（at＝受け取った時刻。ふだんは now()。ct＝送った時の端末の時計（ミリ秒）。ふだんは at と同じ＝ずれなし）。
+  // 答えの pid（記録の期間の番号）は beatRaw だけが返す
+  const beatRaw = async (emp, segs, at, v = '1267', ct = Date.parse(at)) => (await pg.query('select usage_private.beat_at($1::jsonb, $2::timestamptz) as r', [JSON.stringify({ emp_id: emp, v, ct, segs }), at])).rows[0].r;
+  const beat = async (...a) => { const r = await beatRaw(...a); if (r && typeof r === 'object' && 'pid' in r) { const { pid, ...rest } = r; return rest; } return r; };
+  return { pg, q, beat, beatRaw };
 }
 let n = 0;
 export const sid = () => (++n).toString(16).padStart(32, '0');
 // ハワイ時間の「YYYY-MM-DD HH:MM」→ ミリ秒
 export const hst = s => Date.parse(s.replace(' ', 'T') + ':00-10:00');
-export const seg = (o) => ({ id: o.id || sid(), p: o.p || 'dashboard', t: o.t || '', vs: o.vs ?? 'S1', s: hst(o.s), e: hst(o.e), how: o.how || 'nav', dv: o.dv || 'pc', sh: o.sh || 'web', nv: o.nv ?? true, ns: o.ns ?? false });
+// pd＝区間を開いた時に知っていた記録の期間の番号（ふだんは 1＝最初の期間）
+export const seg = (o) => ({ id: o.id || sid(), p: o.p || 'dashboard', t: o.t || '', vs: o.vs ?? 'S1', s: hst(o.s), e: hst(o.e), how: o.how || 'nav', dv: o.dv || 'pc', sh: o.sh || 'web', nv: o.nv ?? true, ns: o.ns ?? false, pd: o.pd ?? 1 });

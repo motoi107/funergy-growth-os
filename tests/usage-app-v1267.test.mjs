@@ -34,7 +34,7 @@ function tab({ BC = bus(), store = new Map(), clock = { t: T0 }, on = true, answ
   const U = ctx.FUNERGY_USAGE;
   U.now = () => clock.t;
   U._t.st.lastTick = clock.t;
-  if (on) U._t.st.on = true;   // 記録が始まっていると分かっている（hello の試験は on: false で）
+  if (on) { U._t.st.on = true; U._t.st.pid = 1; }   // 記録が始まっていると分かっている（期間 1）。hello の試験は on: false で
   const fire = n => { for (const f of doc.L[n] || []) f({}); };
   const tick = () => U._t.tick();
   const run = ms => { const end = clock.t + ms; while (clock.t + 15e3 <= end) { clock.t += 15e3; tick(); } clock.t = end; };
@@ -209,9 +209,11 @@ test('送る形：決まった項目だけ（名前・社員 ID・人の印・�
   assert.ok(t.sent.length >= 1);
   const b = t.sent[0];
   assert.equal(b.url, 'https://db.test/functions/v1/usage-beat');
-  assert.deepEqual(Object.keys(b.body).sort(), ['action', 'pin_session', 'segs', 'v']);
+  assert.deepEqual(Object.keys(b.body).sort(), ['action', 'ct', 'pin_session', 'segs', 'v']);
   assert.equal(b.body.v, '1267');
-  for (const s of b.body.segs) assert.deepEqual(Object.keys(s).sort(), ['dv', 'e', 'how', 'id', 'ns', 'nv', 'p', 's', 'sh', 't', 'vs']);
+  assert.ok(Number.isSafeInteger(b.body.ct) && b.body.ct >= T0, '送った時の端末の時計');
+  for (const s of b.body.segs) assert.deepEqual(Object.keys(s).sort(), ['dv', 'e', 'how', 'id', 'ns', 'nv', 'p', 'pd', 's', 'sh', 't', 'vs']);
+  assert.ok(b.body.segs.every(s => s.pd === 1), '区間を開いた時の記録の期間の番号');
   const txt = JSON.stringify(t.sent);
   for (const w of ['Cam Crew', '"E8"', 'Macintosh', t.st.q.length ? t.st.q[0].w : '__', t.st.tabId]) assert.ok(!txt.includes(w), w);
   const kept = t.stored().map(k => t.store.get(k)).join('');
@@ -227,7 +229,7 @@ test('サーバーのスイッチが OFF・関数がまだ無い：ためたも�
   const n = t.sent.length;
   t.fire('pointerdown'); t.run(30 * MIN); await new Promise(r => setImmediate(r));
   assert.equal(t.sent.length, n, '6 時間は送らない'); assert.equal(t.segs().length, 0, '数えない');
-  t.clock.t += 6 * 3600e3; ans = { status: 200, body: { ok: true, saved: 1 } };
+  t.clock.t += 6 * 3600e3; ans = { status: 200, body: { ok: true, saved: 1, pid: 2 } };
   t.fire('pointerdown');                                                  // 6 時間たったら、まず記録が始まっているかを聞く
   assert.equal(t.st.seg, null, '答えが来るまでは数えない');
   await new Promise(r => setImmediate(r));
@@ -263,7 +265,7 @@ test('Codex #284 P1：記録が始まっていると答えが来るまで数え�
   assert.equal(o.sent.length, 1, 'OFF のあいだは聞き直さない');
   // つながらない → 1 分あとに聞き直す → 始まっている → その時から数える
   let n = 0;
-  const r = tab({ on: false, answer: () => (++n === 1 ? 'net' : { status: 200, body: { ok: true, saved: 0 } }) });
+  const r = tab({ on: false, answer: () => (++n === 1 ? 'net' : { status: 200, body: { ok: true, saved: 0, pid: 3 } }) });
   r.login('E8'); r.fire('pointerdown'); await new Promise(res => setImmediate(res));
   r.run(30e3); r.fire('pointerdown'); await new Promise(res => setImmediate(res));
   assert.equal(r.sent.length, 1, '1 分たつまで聞き直さない');
@@ -271,7 +273,7 @@ test('Codex #284 P1：記録が始まっていると答えが来るまで数え�
   assert.equal(r.sent.length, 2);
   const since = r.clock.t;
   r.run(2 * MIN); r.ctx.curPage = 'budget'; r.fire('click');
-  assert.deepEqual(r.segs().map(x => [x.p, x.s === since, (x.e - x.s) / 1000]), [['mypage', true, 120]], '答えのあとから数える');  // サーバーの失敗（500）も 1 分は聞き直さない
+  assert.deepEqual(r.segs().map(x => [x.p, x.s === since, (x.e - x.s) / 1000, x.pd]), [['mypage', true, 120, 3]], '答えのあとから数える（答えの期間の番号で）');  // サーバーの失敗（500）も 1 分は聞き直さない
   const f = tab({ on: false, answer: () => ({ status: 500, body: { error: 'server_error' } }) });
   f.login('E8'); f.fire('pointerdown'); await new Promise(res => setImmediate(res));
   for (let i = 0; i < 5; i++) { f.clock.t += 5e3; f.fire('pointerdown'); await new Promise(res => setImmediate(res)); }
@@ -293,9 +295,83 @@ test('Codex #284 P2：同じ端末の 2 つのタブの送れていない区間�
   assert.deepEqual(c.segs().map(x => [x.p, (x.e - x.s) / 1000]).sort(), [['budget', 10], ['mypage', 10]]);
   net = false;
   await a.flushAll();
-  assert.deepEqual(a.sent.filter(x => x.body.segs.length).at(-1).body.segs.map(x => x.p), ['mypage']);
-  const left = [...store.keys()].filter(k => k.startsWith('_usage_q_v1/')).map(k => JSON.parse(store.get(k)).s.p);
-  assert.deepEqual(left, ['budget'], 'A が送れた区間だけ消し、B の区間は残す');
+  assert.deepEqual(a.sent.filter(x => x.body.segs.length).at(-1).body.segs.map(x => x.p).sort(), ['budget', 'mypage'], '端末にためた区間をまとめて送る（同じ人）');
+  assert.equal(a.stored().length, 0, '送れた区間を消す');
+  const nb = b.sent.length;
+  await b.flushAll();
+  assert.equal(b.sent.length, nb, 'B は、A が送って消した区間をメモリから送らない');
+  assert.equal(b.segs().length, 0);
+});
+
+test('Codex #284 の 2 回目の P1：区間には開いた時の記録の期間の番号を付ける（送り直しても付け替えない）・番号が変わったら開いている区間は捨てる', async () => {
+  let n = 0;
+  const t = tab({ answer: () => (++n === 1 ? 'net' : { status: 200, body: { ok: true, saved: 1, pid: 2 } }) });   // 期間 1 で始まっている
+  t.login('E8'); t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'budget'; t.fire('click');   // マイページ 1 分（番号 1）
+  await t.flushAll();                                                       // 送れない（オフライン）
+  assert.deepEqual(t.segs().map(x => [x.p, x.pd]), [['mypage', 1]]);
+  t.run(MIN); t.fire('pointerdown');                                        // 予実を開いている（番号 1 のまま）
+  await t.flushAll();                                                       // つながった：答えは期間 2（止めて、また始めた）
+  const b = t.sent.at(-1).body;
+  assert.deepEqual(b.segs.map(x => [x.p, x.pd]), [['mypage', 1]], '送り直しても番号を付け替えない');
+  assert.equal(b.ct, t.clock.t, '送った時の端末の時計');
+  assert.equal(t.st.pid, 2);
+  assert.equal(t.st.seg, null, '前の番号で開いていた予実の区間は捨てる（止めていたあいだかもしれない）');
+  t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'mypage'; t.fire('click');
+  assert.deepEqual(t.segs().map(x => [x.p, x.pd, x.ns]), [['budget', 2, true]], '新しい番号で開き直す（利用の始まり）');
+  // 送っているあいだに閉じた区間（番号 1）は、答えで番号が 2 になっても、次に送るとき番号 1 のまま
+  let release; let k = 0;
+  const u = tab({ answer: () => (++k === 1 ? new Promise(r => { release = () => r({ status: 200, body: { ok: true, saved: 1, pid: 2 } }); }) : { status: 200, body: { ok: true, saved: 1, pid: 2 } }) });
+  u.login('E8'); u.fire('pointerdown'); u.run(MIN); u.ctx.curPage = 'budget'; u.fire('click');
+  const pending = u.U._t.flush(false);
+  u.run(MIN); u.ctx.curPage = 'tasks'; u.fire('click');                    // 予実（番号 1）を閉じる・答えはまだ
+  release(); await pending; await new Promise(r => setImmediate(r));
+  assert.equal(u.st.pid, 2);
+  await u.flushAll();
+  assert.deepEqual(u.sent.at(-1).body.segs.map(x => [x.p, x.pd]), [['budget', 1]]);
+  // 番号の無い 200 の答えでは、記録が始まったことにしない
+  const h = tab({ on: false, answer: () => ({ status: 200, body: { ok: true, saved: 0 } }) });
+  h.login('E8'); h.fire('pointerdown'); await new Promise(r => setImmediate(r));
+  h.run(MIN); h.fire('pointerdown');
+  assert.equal(h.st.on, false); assert.equal(h.st.seg, null);
+});
+
+test('Codex #284 の 2 回目の P2：端末にためるのは端末全体で 300 区間（2 つのタブが交互に 402 回操作）・ほかのタブが消した区間は送らない', async () => {
+  let net = true;
+  const BC = bus(), store = new Map(), clock = { t: T0 };
+  const ans = () => (net ? 'net' : { status: 200, body: { ok: true, saved: 1, pid: 1 } });
+  const a = tab({ BC, store, clock, answer: ans }), b = tab({ BC, store, clock, answer: ans });
+  a.login('E8'); b.login('E8', { page: 'budget' });
+  b.st.lastTick = clock.t;
+  for (let i = 0; i < 402; i++) {                                          // 2 秒ごとに交互に操作（操作したタブがもう片方の区間を閉じる）
+    clock.t += 2000;
+    const x = i % 2 ? b : a;
+    x.st.lastTick = clock.t; x.fire('pointerdown');
+  }
+  await a.flushAll(); await b.flushAll();                                  // 送れない
+  assert.ok(a.stored().length <= 300, '端末に ' + a.stored().length);
+  assert.ok(a.st.q.length <= 300 && b.st.q.length <= 300, `A ${a.st.q.length}・B ${b.st.q.length}`);
+  const kept = new Set(a.stored().map(k => k.slice('_usage_q_v1/'.length)));
+  assert.equal(kept.size, 300);
+  // 端末の中で古いものから消える：残るのは新しい 300
+  const ends = a.stored().map(k => JSON.parse(store.get(k)).s.e).sort((x, y) => x - y);
+  assert.ok(ends[0] > T0 + 2000 * 100, '古い区間を消した');
+  // A だけが使い続けて端末のいちばん古い区間を消す。B のメモリにはまだ残っている（古い）
+  clock.t += 2000; a.st.lastTick = clock.t; a.fire('pointerdown');          // A が前に出る（B の区間を B が閉じる）
+  const staleB = b.st.q.map(i => i.s.id);
+  for (let i = 0; i < 5; i++) { clock.t += 2000; a.ctx.curPage = i % 2 ? 'mypage' : 'dashboard'; a.fire('click'); }
+  const keptNow = new Set(a.stored().map(k => k.slice('_usage_q_v1/'.length)));
+  const removed = staleB.filter(id => !keptNow.has(id));
+  assert.ok(removed.length >= 4, 'A が消した区間 ' + removed.length);
+  assert.ok(removed.every(id => b.st.q.some(i => i.s.id === id)), 'B のメモリにはまだある');
+  // つながった：B は、ためた場所を読み直してから送る（A が消した区間は送らない）
+  net = false;
+  const before = b.sent.length;
+  await b.flushAll();
+  const sent = b.sent.slice(before).flatMap(x => x.body.segs.map(y => y.id));
+  assert.equal(sent.length, 100, '1 回に 100 区間');
+  assert.ok(sent.every(id => keptNow.has(id)), 'B は端末に残っている区間だけを送る');
+  assert.ok(!sent.some(id => removed.includes(id)));
+  assert.ok(b.st.q.length <= 300);
 });
 
 test('古いログインの印の 401 が、ログインし直したあとに届いても止めない（ためたまま新しい印で送る）', async () => {

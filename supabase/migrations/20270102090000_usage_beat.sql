@@ -9,6 +9,8 @@
 -- 集計には「使った人が 3 人未満の行」を残さない（会社全体の合計の行だけは残す）。店 × 区分の組は作らない（店長は 1 店に 1 人が多い）。
 -- スイッチ usage_private.settings.enabled は false で入る（入れただけでは記録しない）。ON にするのは Moto さんの OK のあと（usage_private.set_enabled）。
 -- 受け取るのは「記録していた期間」（usage_private.periods）の中の区間だけ。始める前・止めていたあいだの区間は、あとから届いても受け取らない（Codex #284 の P1）。
+--   区間には、アプリが区間を開いた時に知っていた期間の番号（pd）が付く。その番号の期間の中の区間だけを受け取る（止めて、また始めたあとに
+--   前の番号の区間が届いても受け取らない）。時刻は、送った時の端末の時計（ct）と受け取った時刻のずれを直してから確かめる（Codex #284 の 2 回目の P1）。
 -- 日曜 0 時（HST）をまたぐ区間は、受け取ったときに週ごとに分けて、それぞれの週の番号を付ける（同じ人を 2 人と数えない・Codex #284 の P1）。
 -- 前提：employees・manager_auth・stores と、申請の SQL の public.wr_grade(text,text)・public.wr_emp_out(public.employees)。2 回流しても同じ。
 
@@ -204,13 +206,19 @@ declare
  r_emp public.employees; v_mgr text; v_grp text; v_home text; v_av integer;
  x jsonb; v_s timestamptz; v_e timestamptz; v_ms double precision; v_me double precision; v_week date; v_salt text; v_wk text;
  v_bnd timestamptz; v_ps timestamptz; v_pe timestamptz; v_id text; v_nv boolean; v_ns boolean; v_sp boolean; v_new boolean; v_kept boolean;
+ v_pid bigint; v_skew interval;
  v_salts jsonb := '{}'::jsonb; v_full jsonb := '{}'::jsonb; n_ok integer := 0; n_drop integer := 0; n integer;
 begin
- if not coalesce((select st.enabled from usage_private.settings st where st.id = 1), false) then return jsonb_build_object('off', true); end if;
+ -- スイッチが OFF か、開いている期間が無い（表を直に書き換えたときなど）なら受け取らない
+ select pr.id into v_pid from usage_private.periods pr where pr.stopped_at is null;
+ if not coalesce((select st.enabled from usage_private.settings st where st.id = 1), false) or v_pid is null then return jsonb_build_object('off', true); end if;
  if v_emp is null or length(v_emp) > 64 then raise exception 'forbidden'; end if;
  select * into r_emp from public.employees y where y.id::text = v_emp;
  if not found or public.wr_emp_out(r_emp) then raise exception 'forbidden'; end if;
  if jsonb_typeof(p->'segs') is distinct from 'array' or jsonb_array_length(p->'segs') > 200 then raise exception 'bad_value'; end if;
+ -- 送った時の端末の時計（ミリ秒）。受け取った時刻とのずれを、区間の時刻に足して直す（端末の時計が進んでいても遅れていても）
+ if jsonb_typeof(p->'ct') is distinct from 'number' or not ((p->>'ct')::double precision between 1.5e12 and 5e12) then raise exception 'bad_value'; end if;
+ v_skew := at - to_timestamp((p->>'ct')::double precision / 1000.0);
  -- 夜中の集計（明細と乱数を消す）と重ならない
  perform pg_advisory_xact_lock_shared(hashtext('usage_private'));
  select a.role into v_mgr from public.manager_auth a where a.emp_id::text = v_emp and a.role in ('ceo','gm','office','office_crew')
@@ -223,12 +231,15 @@ begin
      or jsonb_typeof(x->'s') is distinct from 'number' or jsonb_typeof(x->'e') is distinct from 'number' then n_drop := n_drop + 1; continue; end if;
   v_ms := (x->>'s')::double precision; v_me := (x->>'e')::double precision;
   if not (v_ms between 1.5e12 and 5e12 and v_me between 1.5e12 and 5e12) then n_drop := n_drop + 1; continue; end if;
-  v_s := to_timestamp(v_ms / 1000.0);
-  v_e := to_timestamp(v_me / 1000.0);
-  -- 時刻の範囲：終わり＞始まり・3 時間まで・36 時間前から・受け取った時刻の 10 分先まで
-  if not (v_e > v_s and v_e - v_s <= interval '3 hours' and v_s >= at - interval '36 hours' and v_e <= at + interval '10 minutes') then n_drop := n_drop + 1; continue; end if;
-  -- 記録していた期間の中の区間だけ（始める前・止めていたあいだの区間は受け取らない。期間をまたぐ区間も受け取らない）
-  if not exists (select 1 from usage_private.periods pr where pr.started_at <= v_s and (pr.stopped_at is null or v_e <= pr.stopped_at)) then n_drop := n_drop + 1; continue; end if;
+  v_s := to_timestamp(v_ms / 1000.0) + v_skew;
+  v_e := to_timestamp(v_me / 1000.0) + v_skew;
+  -- 時刻の範囲（ずれを直したあと）：終わり＞始まり・3 時間まで・36 時間前から・受け取った時刻の 2 分先まで（送るあいだの分）
+  if not (v_e > v_s and v_e - v_s <= interval '3 hours' and v_s >= at - interval '36 hours' and v_e <= at + interval '2 minutes') then n_drop := n_drop + 1; continue; end if;
+  -- 区間に付いた期間の番号の、その期間の中の区間だけ（番号の無い・知らない番号・始める前・止めたあと・期間をまたぐ区間は受け取らない）
+  if coalesce(x->>'pd', '') !~ '^[1-9][0-9]{0,15}$' or jsonb_typeof(x->'pd') is distinct from 'number'
+     or not exists (select 1 from usage_private.periods pr where pr.id = (x->>'pd')::bigint and pr.started_at <= v_s and (pr.stopped_at is null or v_e <= pr.stopped_at)) then
+   n_drop := n_drop + 1; continue;
+  end if;
   -- 日曜 0 時（HST）をまたぐ区間は 2 つに分ける。あとの半分は決まった ID（送り直しても 1 つ）・閲覧と利用の始まりの印は付けない
   v_bnd := ((usage_private.week_of(v_s) + 7)::timestamp at time zone 'Pacific/Honolulu');
   v_new := false; v_kept := false;
@@ -270,7 +281,7 @@ begin
   -- 同じ区間をもう一度送ったときは数えない（受け取った扱い）。どの半分も受け取れなければ捨てた数に
   if v_new then n_ok := n_ok + 1; elsif not v_kept then n_drop := n_drop + 1; end if;
  end loop;
- return jsonb_build_object('saved', n_ok, 'dropped', n_drop);
+ return jsonb_build_object('saved', n_ok, 'dropped', n_drop, 'pid', v_pid);
 end $$;
 
 create or replace function public.usage_beat(p jsonb) returns jsonb
@@ -280,7 +291,13 @@ begin return usage_private.beat_at(p, now()); end $$;
 -- スイッチを見るだけ（関数が本人の確かめの前に呼ぶ。OFF のあいだ work-requests を呼ばない）
 create or replace function public.usage_on() returns jsonb
 language plpgsql stable security invoker set search_path = public, pg_temp as $$
-begin return jsonb_build_object('on', coalesce((select s.enabled from usage_private.settings s where s.id = 1), false)); end $$;
+declare v_pid bigint;
+begin
+ select pr.id into v_pid from usage_private.periods pr where pr.stopped_at is null;
+ -- 記録している（スイッチ ON で開いている期間がある）なら、その期間の番号も返す（アプリが区間に付ける）
+ if coalesce((select s.enabled from usage_private.settings s where s.id = 1), false) and v_pid is not null then return jsonb_build_object('on', true, 'pid', v_pid); end if;
+ return jsonb_build_object('on', false);
+end $$;
 
 -- スイッチを入れる・止める（SQL Editor・cron と同じ持ち主だけ。関数 usage-beat からは呼べない）。入れた・止めた時刻を期間に残す。
 -- 2 回入れても期間は 1 つ（開いた期間があればそのまま）。止めると開いた期間を閉じる
@@ -299,7 +316,7 @@ begin
   update usage_private.periods set stopped_at = greatest(v_at, started_at + interval '1 millisecond') where stopped_at is null;
   update usage_private.settings set enabled = false, updated_at = now(), note = '止めた' where id = 1;
  end if;
- return jsonb_build_object('enabled', p_on, 'since', (select max(pr.started_at) from usage_private.periods pr where pr.stopped_at is null));
+ return (select jsonb_build_object('enabled', p_on, 'since', max(pr.started_at), 'pid', max(pr.id)) from usage_private.periods pr where pr.stopped_at is null);
 end $$;
 
 -- ---------------------------------------------------------------- 集計

@@ -1,5 +1,12 @@
 # Claude / Codex 共通記録
 
+## 2026-12-13 10:1x〜 HST　#284 の Codex の再レビュー（`2d67d29f`・マージ保留）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
+
+- 依頼：Moto さん 12/13 10:05 HST（Codex の結果を貼って「#284 は修正後の再レビューを推奨」）。対象：[7679408295](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7679408295)（P1：時計が 5 分進んだ端末の止めていたあいだの利用が、また始めたあとに残る／P2：端末の 300 区間がタブごとで 401 残る）。
+- 直し（仕様 `docs/USAGE_RECORD_V1267_JA.md` の 5e）：答えに記録の期間の番号 `pid`（`usage_on`・`beat_at`・`set_enabled`）→ アプリは区間を開いた時の番号を `pd` に（送り直しても付け替えない・番号が変わったら開いている区間を捨てる・番号の無い答えでは始めない）→ SQL は `pd` の期間の中の区間だけ。本文の `ct`（送った時の端末の時計）でずれを直してから比べる（関数と SQL・先の余裕 2 分・`ct` が無ければ 400／bad_value）。スイッチ ON でも開いている期間が無ければ `{off:true}`。端末にためる 1 日・300 は端末全体で数え、送る前に読み直す（ほかのタブが消した区間は送らない）。
+- 試験（合成データ）：usage の 4 ファイル 43/43（sql 13・server 9・app 18・deploy 3）。Codex の手順の再現（5 分進んだ時計・番号 1／2 のどちらでも残らない・遅れた時計・止める側）・本物の SQL を通した関数の試験・2 タブ 402 回で端末 300・ほかのタブが消した区間を送らない。わざと壊す 17/17。`isLocalOnlyKey` などの既存の試験 15 ファイル成功・static pass／1267。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ①〜⑤（スイッチ OFF のまま）→ マージ → Moto さんの OK でスイッチ ON。
+
 ## 2026-12-13 09:0x〜 HST　#284 の Codex のレビュー（`7bd5b566`・マージ保留）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
 
 - 依頼：Moto さん 12/13 08:57 HST（Codex の結果を貼って「両PRのCodexコメントを確認して修正」）。対象：[7678266413](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7678266413)（P1 2・P2 1）と Claude のルーティンのレビュー [7678111988](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7678111988) の P3（古い印への 401）。
