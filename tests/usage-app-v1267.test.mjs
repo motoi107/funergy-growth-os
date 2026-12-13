@@ -233,6 +233,8 @@ test('サーバーのスイッチが OFF・関数がまだ無い：ためたも�
   const d = tab({ answer: () => ({ status: 401, body: { error: 'unauthorized' } }) });
   d.login('E8'); d.fire('pointerdown'); d.run(MIN); d.ctx.curPage = 'budget'; d.fire('click'); await d.flushAll();
   assert.equal(d.segs().length, 0); d.fire('pointerdown'); d.run(2 * MIN); assert.equal(d.st.seg, null, '断られた人は数えない');
+  d.ctx._hwSession = 'tok-E8-new'; d.fire('pointerdown'); d.run(MIN);   // ログインし直して印が変わった
+  assert.ok(d.st.seg, '新しい印なら また数える');
   const s5 = tab({ answer: () => ({ status: 503, body: { error: 'auth_unavailable' } }) });
   s5.login('E8'); s5.fire('pointerdown'); s5.run(MIN); s5.ctx.curPage = 'budget'; s5.fire('click'); await s5.flushAll();
   assert.equal(s5.segs().length, 1, 'つながらない・一時の失敗は残して次に送る');

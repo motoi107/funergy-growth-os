@@ -137696,7 +137696,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
       if (st.seg) closeEnd(t, 'switch');
       st.who = p.who; st.lastView = ''; st.ns = true;
     }
-    st.toks[p.who] = p.tok;
+    if (st.toks[p.who] !== p.tok) { st.toks[p.who] = p.tok; delete st.deny[p.who]; }   // ログインし直して印が変われば、断られた印の止めを外す
     if (st.offUntil > t || st.deny[p.who]) { if (st.seg) closeEnd(t, 'other'); return; }
     if (!visible()) { if (st.seg) closeEnd(t, 'hidden'); return; }
     if (!st.leader) { if (st.seg) closeEnd(t, 'other'); return; }

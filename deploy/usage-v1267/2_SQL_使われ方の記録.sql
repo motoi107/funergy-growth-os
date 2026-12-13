@@ -260,12 +260,15 @@ language sql stable set search_path = usage_private, public, pg_temp as $$
   select (d_from::timestamp at time zone 'Pacific/Honolulu') t0, ((d_to + 1)::timestamp at time zone 'Pacific/Honolulu') t1
  ), g as (
   select x.* from usage_private.segs x, b where x.s < b.t1 + interval '3 hours' and x.e > b.t0 - interval '3 hours'
+ ), ov as (
+  -- あとから始まった区間（同じ週の番号＝同じ人・ほかの端末）のうち重なるもの（同じ人どうしだけを比べる＝人ごとの区間の数の 2 乗まで）
+  select g.id, range_agg(tstzrange(o.s, o.e)) r
+  from g join g o on o.wk = g.wk and o.id <> g.id and (o.s > g.s or (o.s = g.s and o.id > g.id)) and o.s < g.e and o.e > g.s
+  group by g.id
  ), eff as (
-  -- あとから始まった区間（同じ週の番号＝同じ人・ほかの端末）と重なる部分を、前の区間から除く
-  select g.*, tstzmultirange(tstzrange(g.s, g.e)) - coalesce((
-    select range_agg(tstzrange(o.s, o.e)) from g o
-    where o.wk = g.wk and o.id <> g.id and (o.s > g.s or (o.s = g.s and o.id > g.id)) and o.s < g.e and o.e > g.s), '{}'::tstzmultirange) r
-  from g
+  -- 重なる部分を前の区間から除く
+  select g.*, tstzmultirange(tstzrange(g.s, g.e)) - coalesce(ov.r, '{}'::tstzmultirange) r
+  from g left join ov on ov.id = g.id
  ), pc as (
   select eff.*, u piece from eff, unnest(eff.r) u
  ), hrs as (
