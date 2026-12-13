@@ -37,6 +37,7 @@ async function setup(sqls=[BRIDGE,FIXES]){
     insert into vault.decrypted_secrets values('ftm_support_transport_v1','synthetic-transport-secret');insert into vault.secrets values('ftm_support_transport_v1');
     create schema cron;create table cron.job(jobid bigserial primary key,jobname text,command text);`);
   for(const s of sqls) await db.exec(s);
+  const fixed=sqls.includes(FIXES);
   const write=async(op,c,data={},actor=gm)=>(await q('select bot_case_write($1,$2,$3,$4,$5) v',[op,actor,c?.id||null,c?.version||null,JSON.stringify(data)]))[0].v;
   const find=async(key,kind='labor',store='F05',fp='a')=>write('finding',null,{source_key:key,kind,store_id:store,business_date:'2026-12-09',
     subject:`${NAME} / missing OUT`,payload:{fingerprint:fp,amount:48.6,scope:'payment',store_name:'Synthetic store'}});
@@ -46,8 +47,15 @@ async function setup(sqls=[BRIDGE,FIXES]){
   const lastSent=async()=>(await q('select * from net.sent order by id desc limit 1'))[0];
   const sentCount=async()=>(await q('select count(*)::int n from net.sent'))[0].n;
   // Fake FTM: answer the most recent request, acknowledging every event it carried.
+  // A report made in FTM names the revision of the last case event FTM had shown for it (baseRevision).
+  // It is fixed when the report is first presented and kept when FTM presents it again.
+  // FTM has shown the case events of requests it took (2xx), including the one it is answering now.
+  const shown=async(now)=>{const m={};
+    for(const x of await q('select s.id,s.body from net.sent s left join net._http_response h on h.id=s.id where (h.status_code between 200 and 299) or s.id=$1 order by s.id',[now]))
+      for(const e of x.body.events||[])if(e.kind!=='receipt'&&e.revision!=null)m[e.id]=e.revision;return m;};
   const answer=async(reports=[],status=200,content)=>{
     const r=await lastSent();
+    if(fixed){const m=await shown(status>=200&&status<300?r.id:-1);for(const rep of reports)if(rep&&typeof rep==='object'&&!Object.hasOwn(rep,'baseRevision'))rep.baseRevision=m[rep.id];}
     const body=content??JSON.stringify({accepted:(r.body.events||[]).map(e=>e.key),reports});
     await q('insert into net._http_response(id,status_code,content) values($1,$2,$3)',[r.id,status,body]);
     return r;
@@ -56,7 +64,6 @@ async function setup(sqls=[BRIDGE,FIXES]){
   const round=async(reports=[])=>{await answer(reports);await tick();return lastSent();};
   const report=(c,extra={})=>({id:c.id,room:'support-labor',reportedRoom:'support-labor',storeRoom:'store-marujuu',report:'OUT 23:31 を入れました',reporter:'ftm-person-1',actor_name:'Synthetic manager',key:uuid(),...extra});
   const finance=(c,extra={})=>report(c,{room:'support-finance',reportedRoom:'support-finance',storeRoom:c.store_id==='F01'?'store-toriton':'store-marujuu',...extra});
-  const fixed=sqls.includes(FIXES);
   const outbox=async()=>q(`select event_key,body,delivered_at from ftm_support_int.outbox order by ${fixed?'seq':'created_at,event_key'}`);
   const receipts=async()=>(await outbox()).filter(o=>o.body.kind==='receipt');
   const trial=ids=>q('select ftm_support_int.set_trial_cases($1::uuid[])',[ids]);
@@ -111,7 +118,7 @@ test('event titles carry no free text (no names)', async()=>{
   assert.equal(ev.title,`Synthetic Marujuu · 2026-12-09 · 勤怠修正 · ${row.code}`);
   assert.ok(!JSON.stringify((await t.lastSent()).body).includes(NAME),'the name in the subject is not sent anywhere');
   assert.equal(ev.kind,'case');assert.equal(ev.lane,'labor');assert.equal(ev.caseType,'labor');assert.equal(ev.storeRoom,'store-marujuu');
-  assert.equal(ev.key,`case:${c.id}:${row.status_version}`);
+  assert.equal(ev.key,`case:${c.id}:${row.version}`);assert.equal(ev.revision,row.version);
 });
 
 test('trial: only the listed cases go out, with the Bearer from Vault; acknowledgements mark delivery', async()=>{
@@ -224,6 +231,116 @@ test('a returned report gets invalid even if another answer is approved before t
   const sent=await t.round();
   assert.deepEqual((await t.receipts()).map(r=>[r.body.reportKey,r.body.result]),[[r1.key,'invalid']],'the FTM report did not lead to the close');
   assert.deepEqual(sent.body.events.map(e=>e.kind),['receipt','done'],'invalid goes before the case is sent as done');
+});
+
+// Codex 7678261305: a report that waited in FTM's response while the case changed must not change it.
+const stale=async t=>(await t.receipts()).map(r=>[r.body.reportKey,r.body.result,r.body.reason]);
+const ftmFixed=async(t,id)=>(await t.q("select count(*)::int n from bot_events where case_id=$1 and kind='case_fixed' and data->>'via'='ftm'",[id]))[0].n;
+
+test('a late FTM report does not undo an HQ return made after it (Payment Void)', async()=>{
+  const t=await setup();
+  let v=await t.find('void-late','void','F01');
+  await t.start([v]);
+  await t.tick();await t.round();
+  const old=t.finance(v,{report:'earlier answer'});
+  await t.answer([old]); // FTM hands the report over in its answer; Funergy+ reads it on the next tick
+  assert.equal(old.baseRevision,v.version);
+  // Before that tick: another answer on LINE, and HQ returns it.
+  v=await t.respond(v,'fixed','LINE の別の回答');
+  assert.equal(v.status,'hq_review');
+  v=await t.respond(v,'hq_return','please revise');
+  const before=await t.get(v.id);
+  await t.tick();
+  const after=await t.get(v.id);
+  assert.equal(after.status,'correction','still returned');
+  assert.equal(after.payload.returned.note,'please revise','the return note stays');
+  assert.deepEqual(after.due_date,before.due_date,'the deadline stays');
+  assert.equal(after.payload.response.note,'LINE の別の回答','the old text is not taken');
+  assert.equal(after.version,before.version,'the report changed nothing');
+  assert.equal(await ftmFixed(t,v.id),0);
+  assert.deepEqual(await stale(t),[[old.key,'invalid','stale_revision']]);
+  // FTM is sent the receipt, then the current revision. A report on it is a valid answer to the return.
+  const sent=await t.lastSent();
+  assert.deepEqual(sent.body.events.map(e=>[e.kind,e.revision??null]),[['receipt',null],['case',after.version]]);
+  const again=t.finance(v,{report:'new answer'});
+  await t.round([again]);
+  assert.equal(again.baseRevision,after.version);
+  const now=await t.get(v.id);
+  assert.equal(now.status,'hq_review','the new answer goes to HQ');
+  assert.equal(now.payload.returned,undefined);
+  assert.equal(now.payload.response.note,'new answer');
+  assert.equal((await t.receipts()).length,1,'the new report waits for HQ');
+});
+
+test('a late FTM report does not move a case that new evidence reset (labor)', async()=>{
+  const t=await setup();
+  let c=await t.find('labor-late');
+  await t.start([c]);
+  await t.tick();await t.round();
+  const old=t.report(c,{report:'earlier answer'});
+  await t.answer([old]);
+  // Before the next tick: answered on LINE (waiting for the Toast re-check), then new evidence resets it.
+  c=await t.respond(c,'fixed','LINE で回答');
+  assert.equal(c.status,'verify');
+  await t.find('labor-late','labor','F05','b');
+  const before=await t.get(c.id);
+  assert.equal(before.status,'review');
+  await t.tick();
+  const after=await t.get(c.id);
+  assert.equal(after.status,'review','not moved to verify by the old report');
+  assert.equal(after.payload.response,undefined);
+  assert.equal(after.version,before.version);
+  assert.equal(await ftmFixed(t,c.id),0);
+  assert.deepEqual(await stale(t),[[old.key,'invalid','stale_revision']]);
+});
+
+test('new evidence with the same state makes a new revision; the draft, the assignee and checks do not', async()=>{
+  const t=await setup();
+  let c=await t.find('same-state');
+  let d=await t.find('same-state-other');
+  await t.start([c,d]);
+  await t.tick();await t.round();
+  const first=(await t.get(c.id)).version;
+  // The source changes while the case is still in review: the state (and status_version) stay the same.
+  await t.find('same-state','labor','F05','b');
+  const changed=await t.get(c.id);
+  assert.equal(changed.status,'review');assert.equal(changed.status_version,c.status_version);
+  const old=t.report(c);
+  assert.equal((await t.round([old])).body.events.filter(e=>e.id===c.id&&e.kind==='case').map(e=>e.revision).join(),String(changed.version),'the new evidence is sent as a new revision');
+  assert.equal(old.baseRevision,first);
+  assert.equal((await t.get(c.id)).status,'review');
+  assert.deepEqual(await stale(t),[[old.key,'invalid','stale_revision']]);
+  await t.round([t.report(c)]);
+  assert.equal((await t.get(c.id)).status,'verify','a report on the new revision is taken');
+  // The LINE draft text, the assignee and a Toast check change the version but not what FTM was shown.
+  const shownD=d.version;
+  d=await t.write('draft',d,{draft:'下書き'});
+  d=await t.write('assign',d,{assignee:'Someone'});
+  await t.q('select bot_record_check($1,$2,$3,$4)',[d.id,d.version,gm,JSON.stringify({message:'ok'})]);
+  assert.ok((await t.get(d.id)).version>shownD+2);
+  assert.ok(!(await t.round()).body.events.some(e=>e.id===d.id),'no new revision for D');
+  const rd=t.report(d);
+  await t.round([rd]);
+  assert.equal(rd.baseRevision,shownD);
+  assert.equal((await t.get(d.id)).status,'verify','the report on the shown revision is taken');
+});
+
+test('a report without a usable baseRevision is held until FTM sends one; another revision is stale', async()=>{
+  const t=await setup();
+  let a=await t.find('rev-a');let b=await t.find('rev-b');let c=await t.find('rev-c');
+  await t.start([a,b,c]);
+  await t.tick();await t.round();
+  const none=t.report(a,{baseRevision:undefined});
+  const text=t.report(b,{baseRevision:String(b.version)});
+  const other=t.report(c,{baseRevision:c.version+5});
+  await t.round([none,text,other]);
+  await t.round([none,text]);
+  assert.equal((await t.get(a.id)).status,'review');assert.equal((await t.get(b.id)).status,'review');
+  assert.deepEqual((await t.q("select case_id,reason,seen from ftm_support_int.rejected order by case_id")).map(r=>[r.case_id,r.reason,r.seen]),
+    [[a.id,'revision_missing',2],[b.id,'revision_missing',2]].sort((x,y)=>x[0]<y[0]?-1:1),'held and counted, no receipt');
+  assert.equal((await t.get(c.id)).status,'review');
+  assert.deepEqual(await stale(t),[[other.key,'invalid','stale_revision']]);
+  assert.equal((await t.q('select count(*)::int n from ftm_support_int.reports'))[0].n,0);
 });
 
 test('new evidence that reopens the case answers invalid', async()=>{
@@ -379,9 +496,16 @@ test('scope is checked when sending and when reports arrive (defence if the list
   assert.equal((await t.get(a.id)).status,'correction','an out-of-scope report changes nothing');
   assert.equal((await t.receipts()).length,0);
   assert.deepEqual((await t.q("select reason from ftm_support_int.rejected"))[0],{reason:'out_of_scope'});
-  // Back in scope: the same report (FTM presents it again) is processed.
+  // Back in scope: the same report (FTM presents it again) is checked. It was made on revision 1, before A
+  // moved to correction, so it changes nothing and FTM is told to report again (Codex 7678261305).
   await t.q('update ftm_support_int.settings set case_ids=$1::uuid[]',[[a.id,b.id]]);
-  await t.round([rep]);
+  assert.equal(rep.baseRevision,1);
+  const sent=await t.round([rep]);
+  assert.equal((await t.get(a.id)).status,'correction');
+  assert.deepEqual((await t.receipts()).map(r=>[r.body.reportKey,r.body.result,r.body.reason]),[[rep.key,'invalid','stale_revision']]);
+  // FTM now gets A's current revision; a report on it is processed.
+  assert.ok(sent.body.events.some(e=>e.id===a.id&&e.kind==='case'&&e.revision===a.version));
+  await t.round([t.report(a)]);
   assert.equal((await t.get(a.id)).status,'verify');
 });
 
@@ -532,6 +656,10 @@ test('the read-only check finds every function by signature and the fixed bodies
   await t.q('drop function ftm_support_int.set_trial_cases(uuid[])');
   const r=await ok(t);
   assert.equal(r['1_関数がある'],false,'a missing set_trial_cases is caught');
+  // A complete_report that takes reports without the case revision is caught even next to the new one.
+  const w=await setup();
+  await w.q(`create function ftm_support_int.complete_report(text,text,text,text,uuid[],text,text,text,text) returns jsonb language sql as $$ select '{}'::jsonb $$`);
+  assert.equal((await ok(w))['1_関数がある'],false,'the old form without the revision is caught');
   const u=await setup([BRIDGE]);
   const old=await ok(u);
   assert.equal(old['1_関数がある'],false,'the version without the fixes is caught');

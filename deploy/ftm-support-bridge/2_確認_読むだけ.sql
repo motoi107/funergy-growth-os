@@ -7,8 +7,11 @@ select
     and to_regprocedure('ftm_support_int.set_enabled(boolean)') is not null
     and to_regprocedure('ftm_support_int.set_trial_cases(uuid[])') is not null
     and to_regprocedure('ftm_support_int.store_room(text)') is not null
-    and to_regprocedure('ftm_support_int.complete_report(text,text,text,text,uuid[],text,text)') is not null
-    and to_regprocedure('ftm_support_int.complete_report(text,text,text,text,uuid[],text,text,text,text)') is not null
+    and to_regprocedure('ftm_support_int.complete_report(text,text,text,text,uuid[],text,text,text,text,integer)') is not null
+    -- 案件の版を持たない古い形は消えている（版の分からない報告を受け付けない）
+    and to_regprocedure('ftm_support_int.complete_report(text,text,text,text,uuid[],text,text)') is null
+    and to_regprocedure('ftm_support_int.complete_report(text,text,text,text,uuid[],text,text,text,text)') is null
+    and to_regprocedure('ftm_support_int.case_basis(integer,jsonb)') is not null
     and to_regprocedure('ftm_support_int.in_scope(uuid)') is not null
     and to_regprocedure('ftm_support_int.response_mark(jsonb)') is not null
     and to_regprocedure('ftm_support_int.reject(jsonb,text,text,text)') is not null
@@ -30,18 +33,20 @@ select
   -- 7 関数の中身がリポジトリの 2 つの SQL と同じ（全部の関数の本体の md5 をまとめたもの）
   (select md5(string_agg(p.oid::regprocedure::text||':'||md5(p.prosrc),',' order by p.oid::regprocedure::text))
      from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='ftm_support_int')
-    = 'bea7167b04e12095f618bda10725626e' as "7_直した版",
+    = '7db7089e379c83e93df015be2b8681a9' as "7_直した版",
   -- 8 試しの案件の LINE の知らせを止める仕掛けと、直した版の列
   to_regclass('ftm_support_int.rejected') is not null
     and exists(select 1 from pg_trigger g where g.tgname='ftm_trial_notice_hold' and g.tgrelid='public.bot_events'::regclass
            and g.tgenabled='O' and g.tgfoid=to_regprocedure('ftm_support_int.hold_trial_notice()'))
     and exists(select 1 from information_schema.columns where table_schema='ftm_support_int' and table_name='outbox' and column_name='seq')
     and exists(select 1 from information_schema.columns where table_schema='ftm_support_int' and table_name='case_versions' and column_name='trial')
+    and exists(select 1 from information_schema.columns where table_schema='ftm_support_int' and table_name='case_versions' and column_name='revision')
+    and exists(select 1 from information_schema.columns where table_schema='ftm_support_int' and table_name='case_versions' and column_name='basis')
     and exists(select 1 from information_schema.columns where table_schema='ftm_support_int' and table_name='reports' and column_name='response_mark') as "8_仕掛けと列";
 
 -- ON にしたあと（Moto さんの OK のあと）に見るもの：
 -- select enabled, activated_at, start_at, verified_at, cardinality(case_ids) as 試しの件数 from ftm_support_int.settings;
 -- select count(*) filter (where delivered_at is null) as 未達, count(*) as 全部 from ftm_support_int.outbox;
 -- select count(*) filter (where settled_at is null) as 結果待ちの完了報告, count(*) as 全部 from ftm_support_int.reports;
--- select reason, count(*), sum(seen) from ftm_support_int.rejected group by reason;  -- 照合できない・対象外の報告（中身は残さない）
+-- select reason, count(*), sum(seen) from ftm_support_int.rejected group by reason;  -- 照合できない・対象外・案件の版が無い（revision_missing＝FTM が baseRevision を送るまで保留）の報告（中身は残さない）
 -- select data->>'skipped_reason', count(*) from bot_events where kind='lifecycle_notice' and data->>'state'='skipped' group by 1;  -- 止めた LINE の知らせ

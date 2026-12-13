@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+## 2026-12-13 09:3x〜 HST　UI案115・Codex の再レビュー（#283・`84d385a9`・マージ保留）の直し（Claude・ブランチ `claude/ftm-support-sql`・本番未反映）
+
+- 依頼：Moto さん 12/13 08:57 HST（Codex の結果を貼って「両PRのCodexコメントを確認して修正」）。対象：[7678261305](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7678261305)（P1：FTM の答えの中で待っていた古い報告が、そのあとの本部の差戻しを消す・勤怠でも新しい証拠で戻した案件を進める）。
+- 直し（まだ本番に入れていない `20261212230000_ftm_support_bridge_fixes.sql` を直した・`docs/FTM_SUPPORT_BRIDGE_JA.md` の 7）：案件の知らせに `revision`（状態・証拠・回答が変わるたび。状態が同じままの証拠の変化も。LINE の下書きは除く）。報告の `baseRevision` を、案件をロックしてから最後に送った版とその時の中身（`case_basis`）に照合し、違えば何も変えず `invalid`＋`reason: stale_revision`。`baseRevision` の無い報告は保留（返事なし・`rejected` に `revision_missing`）。版を受け取らない古い `complete_report`（7・9 引数）を消した。確認の SQL の 1・7・8 を更新。
+- 試験（合成データ・PGlite・FTM は偽物）：`tests/ftm-support-bridge.test.mjs` 32/32（Codex の Payment Void と勤怠の手順の再現・正しい再回答・同じ状態の証拠の変化・下書き／担当／Toast の確認では版が変わらない・版の無い報告の保留・確認の SQL が古い形を見つける）。`bot-closure`・`bot-report-routes` 33/33。直しを 1 つずつ戻して 10/10 が落ちる。
+- FTM 側に要ること（Codex）：報告に `baseRevision`（報告を作った時に見せていた案件の `revision`・出し直しても同じ値）。`stale_revision` は最新の版を見せてから再報告（新しい報告キー）。**これが入るまで試しを始めない**（版の無い報告は全部保留）。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で直しを本番に（止めたまま）→ 確認の 1〜8 → FTM 側の `baseRevision`・隔離・40 件 → 試しの案件（Moto さんが選ぶ）。
+
 ## 2026-12-12 09:1x〜 HST　UI案115・Codex のレビュー（#283）の直し（Claude・ブランチ `claude/ftm-support-sql`・Codex の `0329540f` の上・本番は読むだけ）
 
 - 依頼：Moto さん 12/12 09:05 HST（Codex の結果を貼って「Claudeには今回のPRコメントを確認して修正を進めてもらってください」）。対象は [7657711453](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657711453)・[7657908004](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657908004)・`docs/FTM_UI115_RECEIPTS_JA.md` の 2。
