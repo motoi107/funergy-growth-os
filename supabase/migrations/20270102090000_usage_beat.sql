@@ -7,7 +7,9 @@
 -- 週の番号：社員 ID とその週だけの乱数（usage_private.salts）から作る。週の集計のあと（翌週の日曜が終わった月曜 3:07 HST）に、
 --   その週の明細（usage_private.segs）と乱数を消す。明細は最長 8 日。集計（daily・weekly）に名前・番号は無く、13 か月で消す。
 -- 集計には「使った人が 3 人未満の行」を残さない（会社全体の合計の行だけは残す）。店 × 区分の組は作らない（店長は 1 店に 1 人が多い）。
--- スイッチ usage_private.settings.enabled は false で入る（入れただけでは記録しない）。ON にするのは Moto さんの OK のあと。
+-- スイッチ usage_private.settings.enabled は false で入る（入れただけでは記録しない）。ON にするのは Moto さんの OK のあと（usage_private.set_enabled）。
+-- 受け取るのは「記録していた期間」（usage_private.periods）の中の区間だけ。始める前・止めていたあいだの区間は、あとから届いても受け取らない（Codex #284 の P1）。
+-- 日曜 0 時（HST）をまたぐ区間は、受け取ったときに週ごとに分けて、それぞれの週の番号を付ける（同じ人を 2 人と数えない・Codex #284 の P1）。
 -- 前提：employees・manager_auth・stores と、申請の SQL の public.wr_grade(text,text)・public.wr_emp_out(public.employees)。2 回流しても同じ。
 
 do $$
@@ -34,6 +36,15 @@ create table if not exists usage_private.settings (
  note text
 );
 insert into usage_private.settings(id) values (1) on conflict (id) do nothing;
+
+-- 記録していた期間（スイッチを入れた時刻〜止めた時刻）。開いている期間は 1 つだけ。区間はこの中のものだけ受け取る
+create table if not exists usage_private.periods (
+ id bigserial primary key,
+ started_at timestamptz not null,
+ stopped_at timestamptz,
+ check (stopped_at is null or stopped_at > started_at)
+);
+create unique index if not exists usage_periods_open on usage_private.periods ((true)) where stopped_at is null;
 
 -- 週（日曜始まり・HST）だけの乱数。関数と夜中の集計だけが読む。週の集計のあと消す
 create table if not exists usage_private.salts (
@@ -65,10 +76,12 @@ create table if not exists usage_private.segs (
  sh text not null,
  nv boolean not null,
  ns boolean not null,
+ sp boolean not null default false,   -- 日曜 0 時で分けたあとの半分（前の週の区間の続き）
  av integer,
  got timestamptz not null default now(),
  check (e > s and e - s <= interval '3 hours')
 );
+alter table usage_private.segs add column if not exists sp boolean not null default false;
 create index if not exists usage_segs_wk_s on usage_private.segs (wk, s);
 create index if not exists usage_segs_week on usage_private.segs (week);
 create index if not exists usage_segs_s on usage_private.segs (s);
@@ -118,13 +131,14 @@ alter table usage_private.weeks_done enable row level security;
 alter table usage_private.segs enable row level security;
 alter table usage_private.daily enable row level security;
 alter table usage_private.weekly enable row level security;
+alter table usage_private.periods enable row level security;
 revoke all on all tables in schema usage_private from public;
 do $$ begin
  if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on all tables in schema usage_private from anon'; end if;
  if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'revoke all on all tables in schema usage_private from authenticated'; end if;
 end $$;
 -- 関数 usage-beat（service_role）が受け取るのに要るものだけ。集計・消去は夜中の cron（postgres）
-grant select on usage_private.settings, usage_private.weeks_done to service_role;
+grant select on usage_private.settings, usage_private.weeks_done, usage_private.periods to service_role;
 grant select, insert on usage_private.salts to service_role;
 grant select, insert on usage_private.segs to service_role;
 
@@ -189,6 +203,7 @@ declare
  v_emp text := nullif(p->>'emp_id', '');
  r_emp public.employees; v_mgr text; v_grp text; v_home text; v_av integer;
  x jsonb; v_s timestamptz; v_e timestamptz; v_ms double precision; v_me double precision; v_week date; v_salt text; v_wk text;
+ v_bnd timestamptz; v_ps timestamptz; v_pe timestamptz; v_id text; v_nv boolean; v_ns boolean; v_sp boolean; v_new boolean; v_kept boolean;
  v_salts jsonb := '{}'::jsonb; v_full jsonb := '{}'::jsonb; n_ok integer := 0; n_drop integer := 0; n integer;
 begin
  if not coalesce((select st.enabled from usage_private.settings st where st.id = 1), false) then return jsonb_build_object('off', true); end if;
@@ -212,32 +227,48 @@ begin
   v_e := to_timestamp(v_me / 1000.0);
   -- 時刻の範囲：終わり＞始まり・3 時間まで・36 時間前から・受け取った時刻の 10 分先まで
   if not (v_e > v_s and v_e - v_s <= interval '3 hours' and v_s >= at - interval '36 hours' and v_e <= at + interval '10 minutes') then n_drop := n_drop + 1; continue; end if;
-  v_week := usage_private.week_of(v_s);
-  if exists (select 1 from usage_private.weeks_done d where d.week = v_week) then n_drop := n_drop + 1; continue; end if;
-  v_salt := v_salts->>(v_week::text);
-  if v_salt is null then
-   insert into usage_private.salts(week, salt) values (v_week, replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')) on conflict (week) do nothing;
-   select sl.salt into v_salt from usage_private.salts sl where sl.week = v_week;
-   v_salts := v_salts || jsonb_build_object(v_week::text, v_salt);
-  end if;
-  v_wk := left(encode(sha256(convert_to(v_salt || ':' || v_emp, 'UTF8')), 'hex'), 32);
-  -- 1 人の 1 週に 6,000 区間まで（ふだんは 1 日に数十）。こえたら受け取らない
-  if not (v_full ? v_wk) then
-   select count(*) into n from usage_private.segs g where g.wk = v_wk;
-   v_full := v_full || jsonb_build_object(v_wk, n >= 6000);
-  end if;
-  if (v_full->>v_wk)::boolean then n_drop := n_drop + 1; continue; end if;
-  insert into usage_private.segs(id, week, wk, grp, home, vs, page, tab, s, e, how, dv, sh, nv, ns, av)
-  values (x->>'id', v_week, v_wk, v_grp, v_home, usage_private.store_ok(x->>'vs', true),
-   usage_private.page_ok(x->>'p'), usage_private.tab_ok(usage_private.page_ok(x->>'p'), coalesce(x->>'t', '')),
-   v_s, v_e,
-   case when x->>'how' in ('nav','hidden','idle','sleep','logout','switch','other','cont') then x->>'how' else 'other' end,
-   case when x->>'dv' in ('pc','iphone','ipad','android','tablet') then x->>'dv' else 'other' end,
-   case when x->>'sh' in ('web','pwa','app') then x->>'sh' else 'web' end,
-   (x->'nv') = 'true'::jsonb, (x->'ns') = 'true'::jsonb, v_av)
-  on conflict (id) do nothing;
-  get diagnostics n = row_count;
-  if n = 1 then n_ok := n_ok + 1; end if;   -- 同じ区間をもう一度送ったときは数えない（受け取った扱い）
+  -- 記録していた期間の中の区間だけ（始める前・止めていたあいだの区間は受け取らない。期間をまたぐ区間も受け取らない）
+  if not exists (select 1 from usage_private.periods pr where pr.started_at <= v_s and (pr.stopped_at is null or v_e <= pr.stopped_at)) then n_drop := n_drop + 1; continue; end if;
+  -- 日曜 0 時（HST）をまたぐ区間は 2 つに分ける。あとの半分は決まった ID（送り直しても 1 つ）・閲覧と利用の始まりの印は付けない
+  v_bnd := ((usage_private.week_of(v_s) + 7)::timestamp at time zone 'Pacific/Honolulu');
+  v_new := false; v_kept := false;
+  for i in 1..2 loop
+   if i = 1 then
+    v_ps := v_s; v_pe := least(v_e, v_bnd); v_id := x->>'id'; v_nv := (x->'nv') = 'true'::jsonb; v_ns := (x->'ns') = 'true'::jsonb; v_sp := false;
+   else
+    exit when v_e <= v_bnd;
+    v_ps := v_bnd; v_pe := v_e; v_id := md5((x->>'id') || ':w2'); v_nv := false; v_ns := false; v_sp := true;
+   end if;
+   v_week := usage_private.week_of(v_ps);
+   continue when exists (select 1 from usage_private.weeks_done d where d.week = v_week);
+   v_salt := v_salts->>(v_week::text);
+   if v_salt is null then
+    insert into usage_private.salts(week, salt) values (v_week, replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')) on conflict (week) do nothing;
+    select sl.salt into v_salt from usage_private.salts sl where sl.week = v_week;
+    v_salts := v_salts || jsonb_build_object(v_week::text, v_salt);
+   end if;
+   v_wk := left(encode(sha256(convert_to(v_salt || ':' || v_emp, 'UTF8')), 'hex'), 32);
+   -- 1 人の 1 週に 6,000 区間まで（ふだんは 1 日に数十）。こえたら受け取らない
+   if not (v_full ? v_wk) then
+    select count(*) into n from usage_private.segs g where g.wk = v_wk;
+    v_full := v_full || jsonb_build_object(v_wk, n >= 6000);
+   end if;
+   continue when (v_full->>v_wk)::boolean;
+   insert into usage_private.segs(id, week, wk, grp, home, vs, page, tab, s, e, how, dv, sh, nv, ns, sp, av)
+   values (v_id, v_week, v_wk, v_grp, v_home, usage_private.store_ok(x->>'vs', true),
+    usage_private.page_ok(x->>'p'), usage_private.tab_ok(usage_private.page_ok(x->>'p'), coalesce(x->>'t', '')),
+    v_ps, v_pe,
+    case when i = 1 and v_e > v_bnd then 'cont' when x->>'how' in ('nav','hidden','idle','sleep','logout','switch','other','cont') then x->>'how' else 'other' end,
+    case when x->>'dv' in ('pc','iphone','ipad','android','tablet') then x->>'dv' else 'other' end,
+    case when x->>'sh' in ('web','pwa','app') then x->>'sh' else 'web' end,
+    v_nv, v_ns, v_sp, v_av)
+   on conflict (id) do nothing;
+   get diagnostics n = row_count;
+   v_kept := true;
+   if n = 1 then v_new := true; end if;
+  end loop;
+  -- 同じ区間をもう一度送ったときは数えない（受け取った扱い）。どの半分も受け取れなければ捨てた数に
+  if v_new then n_ok := n_ok + 1; elsif not v_kept then n_drop := n_drop + 1; end if;
  end loop;
  return jsonb_build_object('saved', n_ok, 'dropped', n_drop);
 end $$;
@@ -250,6 +281,26 @@ begin return usage_private.beat_at(p, now()); end $$;
 create or replace function public.usage_on() returns jsonb
 language plpgsql stable security invoker set search_path = public, pg_temp as $$
 begin return jsonb_build_object('on', coalesce((select s.enabled from usage_private.settings s where s.id = 1), false)); end $$;
+
+-- スイッチを入れる・止める（SQL Editor・cron と同じ持ち主だけ。関数 usage-beat からは呼べない）。入れた・止めた時刻を期間に残す。
+-- 2 回入れても期間は 1 つ（開いた期間があればそのまま）。止めると開いた期間を閉じる
+create or replace function usage_private.set_enabled(p_on boolean, p_at timestamptz default null) returns jsonb
+language plpgsql volatile set search_path = usage_private, public, pg_temp as $$
+declare v_at timestamptz := coalesce(p_at, now());
+begin
+ perform pg_advisory_xact_lock(hashtext('usage_private'));   -- 受け取りの途中と重ならない
+ perform 1 from usage_private.settings s where s.id = 1 for update;
+ if p_on then
+  if not exists (select 1 from usage_private.periods pr where pr.stopped_at is null) then
+   insert into usage_private.periods(started_at) values (v_at);
+  end if;
+  update usage_private.settings set enabled = true, updated_at = now(), note = '記録を始めた' where id = 1;
+ else
+  update usage_private.periods set stopped_at = greatest(v_at, started_at + interval '1 millisecond') where stopped_at is null;
+  update usage_private.settings set enabled = false, updated_at = now(), note = '止めた' where id = 1;
+ end if;
+ return jsonb_build_object('enabled', p_on, 'since', (select max(pr.started_at) from usage_private.periods pr where pr.stopped_at is null));
+end $$;
 
 -- ---------------------------------------------------------------- 集計
 -- d_from〜d_to（HST の日）の事実の行：時間（同じ人のほかの端末とあとから重なった部分は除く・1 時間のマスに分ける）・閲覧・利用の始まり
@@ -275,7 +326,8 @@ language sql stable set search_path = usage_private, public, pg_temp as $$
   select pc.*, greatest(lower(pc.piece), h, b.t0) a, least(upper(pc.piece), h + interval '1 hour', b.t1) z
   from pc, b, generate_series(date_trunc('hour', lower(pc.piece), 'Pacific/Honolulu'), upper(pc.piece), interval '1 hour') h
  ), ss as (
-  -- 利用の始まり：同じ人の前の区間の終わりから 30 分以上あいた・ログインし直した（ns）
+  -- 利用の始まり：同じ人（その週）の前の区間の終わりから 30 分以上あいた・ログインし直した（ns）。
+  -- その週の最初の区間は、アプリが「始まり」（ns）と言ったときだけ（日曜 0 時で分けた続き・前の週から 30 分以内の続きは数えない）
   select x.*, max(x.e) over (partition by x.wk order by x.s, x.id rows between unbounded preceding and 1 preceding) pe
   from usage_private.segs x where x.wk in (select distinct g.wk from g)
  )
@@ -289,7 +341,7 @@ language sql stable set search_path = usage_private, public, pg_temp as $$
  union all
  select x.wk, (x.s at time zone 'Pacific/Honolulu')::date, extract(hour from x.s at time zone 'Pacific/Honolulu')::smallint,
   x.vs, x.home, x.grp, x.page, x.tab, x.dv, x.sh, 0, 0, 1
- from ss x, b where (x.pe is null or x.s > x.pe + interval '30 minutes' or (x.ns and x.s >= x.pe)) and x.s >= b.t0 and x.s < b.t1;
+ from ss x, b where ((x.pe is null and x.ns) or x.s > x.pe + interval '30 minutes' or (x.ns and x.s >= x.pe)) and x.s >= b.t0 and x.s < b.t1;
 $$;
 
 -- 日ごとの集計を作り直す（d_from〜d_to）。3 人未満の行は残さない（その日の会社全体の合計だけは残す）。店 × 区分は作らない
@@ -415,13 +467,14 @@ begin
  delete from usage_private.daily where day < (today - interval '13 months')::date;
  delete from usage_private.weekly where week < (today - interval '13 months')::date;
  delete from usage_private.weeks_done where week < today - 400;
+ delete from usage_private.periods where stopped_at < now() - interval '400 days';
  return jsonb_build_object('days', n_days, 'weeks', n_weeks);
 end $$;
 
 -- だれが呼べるか：受け取るのは関数 usage-beat（service_role）だけ。集計・消去は cron（postgres）だけ
 revoke all on function usage_private.week_of(timestamptz), usage_private.grp_of(text, text, text), usage_private.page_ok(text), usage_private.tab_ok(text, text),
  usage_private.store_ok(text, boolean), usage_private.beat_at(jsonb, timestamptz), usage_private.facts(date, date), usage_private.roll_days(date, date),
- usage_private.roster(), usage_private.roll_week(date), usage_private.nightly(date), public.usage_beat(jsonb), public.usage_on() from public;
+ usage_private.roster(), usage_private.roll_week(date), usage_private.nightly(date), usage_private.set_enabled(boolean, timestamptz), public.usage_beat(jsonb), public.usage_on() from public;
 do $$ begin
  if exists (select 1 from pg_roles where rolname = 'anon') then
   execute 'revoke all on function public.usage_beat(jsonb), public.usage_on() from anon';

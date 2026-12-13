@@ -31,7 +31,7 @@ export async function world({ enabled = true, migrate = true } = {}) {
     if (ma) await pg.query('insert into manager_auth(role, emp_id) values($1,$2)', [ma, id]);
   }
   if (migrate) await pg.exec(MIG);
-  if (migrate && enabled) await pg.exec('update usage_private.settings set enabled = true');
+  if (migrate && enabled) await pg.exec(`select usage_private.set_enabled(true, '2020-01-01 00:00+00')`);   // 記録していた期間：ずっと前から
   const q = async (sql, params) => (await pg.query(sql, params)).rows;
   // 受け取る（at＝受け取った時刻。ふだんは now()）
   const beat = async (emp, segs, at, v = '1267') => (await pg.query('select usage_private.beat_at($1::jsonb, $2::timestamptz) as r', [JSON.stringify({ emp_id: emp, v, segs }), at])).rows[0].r;

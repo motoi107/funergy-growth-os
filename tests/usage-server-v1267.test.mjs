@@ -45,6 +45,19 @@ test('スイッチが OFF：本人を確かめる前に {off:true}（work-reques
   assert.ok(!t.db.calls.some(c => c[0] === 'usage_beat'));
 });
 
+test('アプリの問い合わせ（segs が空）：ON なら本人を確かめて 200（SQL は呼ばない）・OFF なら {off:true}・店の共有ログインは 401', async () => {
+  const t = mk();
+  const r = await t.call({ action: 'beat', pin_session: 'pin-E8', v: '1267', segs: [] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true, saved: 0, dropped: 0, fn: 1 });
+  assert.deepEqual(t.asked, ['pin-E8']);
+  assert.ok(!t.db.calls.some(c => c[0] === 'usage_beat'));
+  assert.equal((await t.call({ action: 'beat', pin_session: 'pin-store', segs: [] })).status, 401);
+  const o = mk({ db: fakeDb({ on: false }) });
+  assert.deepEqual((await o.call({ action: 'beat', pin_session: 'pin-E8', segs: [] })).body, { ok: true, off: true, fn: 1 });
+  assert.equal(o.asked.length, 0);
+});
+
 test('店の共有ログイン・期限切れ（whoami が断る）は 401・印が無いのも 401・つながらなければ 503', async () => {
   const t = mk();
   assert.equal((await t.call({ action: 'beat', pin_session: 'pin-store', segs: [segAt(t.now())] })).status, 401);

@@ -1,5 +1,12 @@
 # Claude / Codex 共通記録
 
+## 2026-12-13 09:0x〜 HST　#284 の Codex のレビュー（`7bd5b566`・マージ保留）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
+
+- 依頼：Moto さん 12/13 08:57 HST（Codex の結果を貼って「両PRのCodexコメントを確認して修正」）。対象：[7678266413](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7678266413)（P1 2・P2 1）と Claude のルーティンのレビュー [7678111988](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7678111988) の P3（古い印への 401）。
+- 直し（仕様 `docs/USAGE_RECORD_V1267_JA.md` の 5c・5d）：① 日曜 0 時（HST）をまたぐ区間を受け取るときに週ごとに分ける（後の半分は ID `md5(ID+':w2')`・閲覧／利用の印なし・`sp`）・利用の始まりは「その週の最初の区間で `ns`」に。② 記録の期間 `usage_private.periods`＋`usage_private.set_enabled(on)`（スイッチはこれでだけ変える・期間の外と境をまたぐ区間は受け取らない・表を直接 ON にしても受け取らない）・アプリはサーバーが「記録している」と答えるまで数えない（`segs:[]` の問い合わせ・500 は 1 分あけて）。③ 端末にためる区間を 1 区間 1 キー（`_usage_q_v1/<ID>`・`isLocalOnlyKey`）。④ 401／403 で止めるのは送った時の印が今の印と同じときだけ。
+- 試験（合成データ）：usage の 4 ファイル 39/39（sql 12・server 8・app 16・deploy 3）。Codex の手順（土曜 23:58〜日曜 00:05 の 2 人）の再現は直す前 4 人 → 2 人・前の週を消したあとも同じ。わざと壊す：直しの 14 通りのうち 13 が落ちる（残り 1 つは同じ働きの書き換え）。`isLocalOnlyKey`・ログアウトを見る既存の試験 15 ファイル成功。`perf-v1098` の 2 つは main と同じ失敗。static pass/1267。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ①〜⑤（スイッチ OFF のまま）→ マージ → Moto さんの OK で `6_記録を始める_スイッチON.sql`。
+
 ## 2026-12-13 07:3x〜 HST　UI案116 の段階①：使われ方の記録（名前を残さない形）（Claude・ブランチ `claude/access-usage-1267`・main `113a8a0f`＋提案 `272b62c9` の上・本番未反映）
 
 - 依頼：Moto さん 12/13 07:36 HST「はい、実装進めてください」（記録の部分から・本番は改めて OK のあと）。仕様：`docs/USAGE_RECORD_V1267_JA.md`。入れる一式：`deploy/usage-v1267/`（① 確認 → ② SQL → ③ 確認 → ④ 新しい関数 usage-beat（Verify JWT OFF）→ ⑤ cron → ⑥ マージ → ⑦ スイッチ ON は別の OK）。

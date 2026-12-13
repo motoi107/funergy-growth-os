@@ -13,18 +13,19 @@ const T0 = Date.parse('2027-01-06T09:00:00-10:00');
 const MIN = 60e3;
 
 function bus() { const subs = []; return class BC { constructor() { this.onmessage = null; subs.push(this); } postMessage(d) { for (const s of subs) if (s !== this && s.onmessage) s.onmessage({ data: d }); } close() {} }; }
-function tab({ BC = bus(), store = new Map(), clock = { t: T0 }, answer = () => ({ status: 200, body: { ok: true, saved: 1 } }) } = {}) {
+function tab({ BC = bus(), store = new Map(), clock = { t: T0 }, on = true, answer = () => ({ status: 200, body: { ok: true, saved: 1 } }) } = {}) {
   const doc = { visibilityState: 'visible', L: {}, addEventListener(n, f) { (this.L[n] = this.L[n] || []).push(f); } };
   const sent = [];
   const ctx = {
     document: doc, navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)', maxTouchPoints: 0 },
-    localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
+    localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k),
+      get length() { return store.size; }, key: i => [...store.keys()][i] ?? null },
     BroadcastChannel: BC, crypto: globalThis.crypto, Math, JSON, Object, Promise, Uint8Array, String, Number, Array,
     setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {},
     SUPABASE_URL: 'https://db.test', SUPABASE_ANON: 'anon', APP_VERSION: '1267',
     supaHeaders: () => ({ apikey: 'anon', Authorization: 'Bearer anon', 'Content-Type': 'application/json' }),
     curRole: null, curStoreLogin: false, curPage: 'dashboard', curStore: null, loginPerson: null, curUserName: null, _hwSession: null, budgetTab: 'daily',
-    fetch: async (url, o) => { const a = answer(o); sent.push({ url, keepalive: o.keepalive, body: JSON.parse(o.body) }); if (a === 'net') throw new Error('net'); return { status: a.status, json: async () => a.body }; },
+    fetch: async (url, o) => { sent.push({ url, keepalive: o.keepalive, body: JSON.parse(o.body) }); const a = await answer(o); if (a === 'net') throw new Error('net'); return { status: a.status, json: async () => a.body }; },
   };
   ctx.window = ctx;
   ctx.addEventListener = (n, f) => { (doc.L['win:' + n] = doc.L['win:' + n] || []).push(f); };
@@ -33,13 +34,15 @@ function tab({ BC = bus(), store = new Map(), clock = { t: T0 }, answer = () => 
   const U = ctx.FUNERGY_USAGE;
   U.now = () => clock.t;
   U._t.st.lastTick = clock.t;
+  if (on) U._t.st.on = true;   // 記録が始まっていると分かっている（hello の試験は on: false で）
   const fire = n => { for (const f of doc.L[n] || []) f({}); };
   const tick = () => U._t.tick();
   const run = ms => { const end = clock.t + ms; while (clock.t + 15e3 <= end) { clock.t += 15e3; tick(); } clock.t = end; };
   const login = (id, o = {}) => Object.assign(ctx, { curRole: o.role || 'crew', curStoreLogin: false, loginPerson: { id, name: o.name || 'Cam Crew' }, curUserName: o.name || 'Cam Crew', _hwSession: 'tok-' + id, curPage: o.page || 'mypage', curStore: o.store ?? 'S1' });
   const segs = () => JSON.parse(JSON.stringify(U._t.st.q.map(i => i.s)));
+  const stored = () => [...store.keys()].filter(k => k.startsWith('_usage_q_v1/'));
   const flushAll = async () => { await U._t.flush(false); await new Promise(r => setImmediate(r)); };
-  return { ctx, U, doc, fire, tick, run, login, segs, sent, clock, store, BC, flushAll, st: U._t.st };
+  return { ctx, U, doc, fire, tick, run, login, segs, stored, sent, clock, store, BC, flushAll, st: U._t.st };
 }
 const secs = ss => ss.reduce((a, s) => a + (s.e - s.s), 0) / 1000;
 
@@ -168,7 +171,7 @@ test('ログアウト：印を消す前に区間を閉じてその人の印で�
   assert.deepEqual(t.sent[0].body.segs.map(x => x.how), ['logout']);
   Object.assign(t.ctx, { curRole: null, loginPerson: null, curUserName: null, _hwSession: null });   // ここで doLogout が印を消す
   assert.equal(t.segs().length, 1, '送れなかった分は残す');
-  assert.ok(store.get('_usage_q_v1').length > 0);
+  assert.equal(t.stored().length, 1, '1 区間ずつの名前で端末に残す');
   fail = false;
   t.login('E12', { name: 'Moe Crew' });
   t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'budget'; t.fire('click');
@@ -211,8 +214,8 @@ test('送る形：決まった項目だけ（名前・社員 ID・人の印・�
   for (const s of b.body.segs) assert.deepEqual(Object.keys(s).sort(), ['dv', 'e', 'how', 'id', 'ns', 'nv', 'p', 's', 'sh', 't', 'vs']);
   const txt = JSON.stringify(t.sent);
   for (const w of ['Cam Crew', '"E8"', 'Macintosh', t.st.q.length ? t.st.q[0].w : '__', t.st.tabId]) assert.ok(!txt.includes(w), w);
-  const stored = t.store.get('_usage_q_v1') || '';
-  assert.ok(!stored.includes('Cam Crew') && !stored.includes('E8'), '端末にも名前・社員 ID は残さない');
+  const kept = t.stored().map(k => t.store.get(k)).join('');
+  assert.ok(!kept.includes('Cam Crew') && !kept.includes('E8'), '端末にも名前・社員 ID は残さない');
 });
 
 test('サーバーのスイッチが OFF・関数がまだ無い：ためたものを捨てて 6 時間送らない（数えもしない）。断られた人（401）の分は捨てる', async () => {
@@ -225,7 +228,11 @@ test('サーバーのスイッチが OFF・関数がまだ無い：ためたも�
   t.fire('pointerdown'); t.run(30 * MIN); await new Promise(r => setImmediate(r));
   assert.equal(t.sent.length, n, '6 時間は送らない'); assert.equal(t.segs().length, 0, '数えない');
   t.clock.t += 6 * 3600e3; ans = { status: 200, body: { ok: true, saved: 1 } };
-  t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'mypage'; t.fire('click');
+  t.fire('pointerdown');                                                  // 6 時間たったら、まず記録が始まっているかを聞く
+  assert.equal(t.st.seg, null, '答えが来るまでは数えない');
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(t.sent.at(-1).body.segs, [], '区間なしで聞く');
+  t.run(MIN); t.ctx.curPage = 'mypage'; t.fire('click');
   assert.equal(t.segs().length, 1, '6 時間たったら また数える');
   const m = tab({ answer: () => ({ status: 404, body: {} }) });
   m.login('E8'); m.fire('pointerdown'); m.run(MIN); m.ctx.curPage = 'budget'; m.fire('click'); await m.flushAll();
@@ -240,15 +247,83 @@ test('サーバーのスイッチが OFF・関数がまだ無い：ためたも�
   assert.equal(s5.segs().length, 1, 'つながらない・一時の失敗は残して次に送る');
 });
 
+test('Codex #284 P1：記録が始まっていると答えが来るまで数えない（区間なしで聞く）・OFF なら数えない・つながらなければ 1 分あとに聞き直す', async () => {
+  let ans = () => new Promise(() => {});                                    // まだ答えない
+  const t = tab({ on: false, answer: o => ans(o) });
+  t.login('E8');
+  t.fire('pointerdown'); t.run(3 * MIN);
+  assert.equal(t.st.seg, null); assert.equal(t.segs().length, 0, '答えが来るまでは何もためない');
+  assert.equal(t.sent.length, 1, '聞くのは 1 回（答えを待つあいだ繰り返さない）');
+  assert.deepEqual(t.sent[0].body.segs, []); assert.equal(t.sent[0].body.pin_session, 'tok-E8');
+  // OFF の答え
+  const o = tab({ on: false, answer: () => ({ status: 200, body: { ok: true, off: true } }) });
+  o.login('E8'); o.fire('pointerdown'); await new Promise(r => setImmediate(r));
+  o.fire('pointerdown'); o.run(10 * MIN);
+  assert.equal(o.segs().length, 0); assert.equal(o.st.seg, null); assert.ok(o.st.offUntil > o.clock.t);
+  assert.equal(o.sent.length, 1, 'OFF のあいだは聞き直さない');
+  // つながらない → 1 分あとに聞き直す → 始まっている → その時から数える
+  let n = 0;
+  const r = tab({ on: false, answer: () => (++n === 1 ? 'net' : { status: 200, body: { ok: true, saved: 0 } }) });
+  r.login('E8'); r.fire('pointerdown'); await new Promise(res => setImmediate(res));
+  r.run(30e3); r.fire('pointerdown'); await new Promise(res => setImmediate(res));
+  assert.equal(r.sent.length, 1, '1 分たつまで聞き直さない');
+  r.run(45e3); r.fire('pointerdown'); await new Promise(res => setImmediate(res));
+  assert.equal(r.sent.length, 2);
+  const since = r.clock.t;
+  r.run(2 * MIN); r.ctx.curPage = 'budget'; r.fire('click');
+  assert.deepEqual(r.segs().map(x => [x.p, x.s === since, (x.e - x.s) / 1000]), [['mypage', true, 120]], '答えのあとから数える');  // サーバーの失敗（500）も 1 分は聞き直さない
+  const f = tab({ on: false, answer: () => ({ status: 500, body: { error: 'server_error' } }) });
+  f.login('E8'); f.fire('pointerdown'); await new Promise(res => setImmediate(res));
+  for (let i = 0; i < 5; i++) { f.clock.t += 5e3; f.fire('pointerdown'); await new Promise(res => setImmediate(res)); }
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.segs().length, 0);
+});
+
+test('Codex #284 P2：同じ端末の 2 つのタブの送れていない区間を上書きしない（1 区間ずつ・送れた区間だけ消す）', async () => {
+  let net = true;
+  const BC = bus(), store = new Map(), clock = { t: T0 };
+  const ans = () => (net ? 'net' : { status: 200, body: { ok: true, saved: 1 } });
+  const a = tab({ BC, store, clock, answer: ans }), b = tab({ BC, store, clock, answer: ans });
+  a.login('E8'); b.login('E8', { page: 'budget' });
+  a.fire('pointerdown'); a.clock.t += 10e3; a.ctx.curPage = 'dashboard'; a.fire('click');            // A：マイページ 10 秒
+  b.st.lastTick = clock.t; b.fire('pointerdown'); b.clock.t += 10e3; b.ctx.curPage = 'mypage'; b.fire('click');   // B：予実 10 秒
+  await a.flushAll(); await b.flushAll();                                // 送れない
+  assert.equal(a.stored().length, 2, 'A のマイページ 10 秒・B の予実 10 秒（A のダッシュボードは B の操作ですぐ閉じた＝1 秒未満）');
+  const c = tab({ BC, store, clock, answer: ans });                     // 読み込み直したタブ
+  assert.deepEqual(c.segs().map(x => [x.p, (x.e - x.s) / 1000]).sort(), [['budget', 10], ['mypage', 10]]);
+  net = false;
+  await a.flushAll();
+  assert.deepEqual(a.sent.filter(x => x.body.segs.length).at(-1).body.segs.map(x => x.p), ['mypage']);
+  const left = [...store.keys()].filter(k => k.startsWith('_usage_q_v1/')).map(k => JSON.parse(store.get(k)).s.p);
+  assert.deepEqual(left, ['budget'], 'A が送れた区間だけ消し、B の区間は残す');
+});
+
+test('古いログインの印の 401 が、ログインし直したあとに届いても止めない（ためたまま新しい印で送る）', async () => {
+  let release;
+  let first = true;
+  const t = tab({ answer: () => (first ? (first = false, new Promise(r => { release = () => r({ status: 401, body: { error: 'unauthorized' } }); })) : { status: 200, body: { ok: true, saved: 1 } }) });
+  t.login('E8'); t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'budget'; t.fire('click');
+  const p = t.U._t.flush(false);
+  t.ctx._hwSession = 'tok-E8-new'; t.fire('pointerdown');               // 送っているあいだにログインし直した
+  release(); await p; await new Promise(r => setImmediate(r));
+  assert.equal(t.st.deny[t.st.who], undefined, '止めない');
+  assert.equal(t.segs().length, 1, 'ためたまま');
+  await t.flushAll();
+  assert.equal(t.sent.at(-1).body.pin_session, 'tok-E8-new');
+  assert.equal(t.segs().length, 0);
+});
+
 test('端末にためるのは 300 区間・1 日まで（古いものから捨てる）', () => {
   const store = new Map(), clock = { t: T0 };
   const items = [];
   for (let i = 0; i < 350; i++) items.push({ w: 'aaaa', s: { id: i.toString(16).padStart(32, '0'), p: 'mypage', t: '', vs: 'S1', s: T0 - 2 * 3600e3 + i * 1000, e: T0 - 2 * 3600e3 + i * 1000 + 500, how: 'nav', dv: 'pc', sh: 'web', nv: true, ns: false } });
   items.unshift({ w: 'aaaa', s: { ...items[0].s, id: 'f'.repeat(32), s: T0 - 30 * 3600e3, e: T0 - 25 * 3600e3 } });   // いちばん古い
-  store.set('_usage_q_v1', JSON.stringify({ v: 1, items }));
+  for (const it of items) store.set('_usage_q_v1/' + it.s.id, JSON.stringify(it));
+  store.set('_usage_q_v1/' + 'a'.repeat(32), '{"bad":1}');                // 形の合わないものは消す
   const t = tab({ store, clock });
-  t.U._t.flush(false);                                                  // 次に送る・ためる時に整える（端末の時計で）
+  t.U._t.prune(clock.t);                                                // 次に送る・ためる時に整える（端末の時計で）
   assert.equal(t.st.q.length, 300);
+  assert.equal(t.stored().length, 300, '捨てた区間は端末からも消す');
   assert.ok(!t.st.q.some(i => i.s.id === 'f'.repeat(32)), '1 日より古いものは捨てる');
   assert.equal(t.st.q[0].s.id, (50).toString(16).padStart(32, '0'), '古いものから捨てる');
 });
@@ -264,7 +339,7 @@ test('アプリに組み込んだ所：ログアウトの最初（印を消す�
     assert.ok(i > body.indexOf('mrUnsaved()'), 'ログアウトをやめたときは送らない');
   }
   assert.match(html, /function go\(page\) \{\n  if \(page === 'chat'[^\n]*\n  try\{ if\(window\.FUNERGY_USAGE\) FUNERGY_USAGE\.soon\(\); \}catch\(e\)\{\}/);
-  assert.match(html, /var LS_LOCAL_ONLY = \[[^\]]*'_usage_q_v1'\]/);
+  assert.match(html, /function isLocalOnlyKey\(key\)\{[^\n]*k\.indexOf\('_usage_q_v1\/'\)===0/);
   assert.match(html, /const APP_VERSION = '1267';/);
   assert.match(sw, /const SW_BUILD = '1267';/);
   assert.ok(!/userAgent[^\n]*segs|navigator\.userAgent[^;]*body/.test(code), 'ユーザーエージェントは送らない');

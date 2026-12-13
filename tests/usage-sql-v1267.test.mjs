@@ -116,10 +116,10 @@ test('数え方：2 台の重なりはあとから始まった区間に・1 時�
 test('集計：3 人未満の行は残さない（その日の会社全体の合計だけ残す）・店 × 区分の行は作らない', async () => {
   const w = await world();
   // 予実 › Daily は 2 人・マイページは 3 人
-  for (const e of ['E8', 'E12']) await w.beat(e, [seg({ s: '2027-01-06 09:00', e: '2027-01-06 09:20', p: 'budget', t: 'daily' })], at(AT));
-  for (const e of ['E8', 'E12', 'E13']) await w.beat(e, [seg({ s: '2027-01-06 10:00', e: '2027-01-06 10:10', p: 'mypage' })], at(AT));
+  for (const e of ['E8', 'E12']) await w.beat(e, [seg({ s: '2027-01-06 09:00', e: '2027-01-06 09:20', p: 'budget', t: 'daily', ns: true })], at(AT));
+  for (const e of ['E8', 'E12', 'E13']) await w.beat(e, [seg({ s: '2027-01-06 10:00', e: '2027-01-06 10:10', p: 'mypage', ns: true })], at(AT));
   // 1 人しか使っていない日
-  await w.beat('E6', [seg({ s: '2027-01-05 23:00', e: '2027-01-05 23:10', p: 'mypage' })], at(AT));
+  await w.beat('E6', [seg({ s: '2027-01-05 23:00', e: '2027-01-05 23:10', p: 'mypage', ns: true })], at(AT));
   await w.q(`select usage_private.nightly('2027-01-07')`);
   const d = await w.q(`select day::text as day, hr, basis, store, grp, page, tab, dv, sh, people, uses, secs, views from usage_private.daily`);
   assert.ok(d.length > 0);
@@ -137,6 +137,59 @@ test('集計：3 人未満の行は残さない（その日の会社全体の合
   assert.ok(d.some(r => r.basis === 'home' && r.store === 'S1'), '所属店舗');
   assert.ok(!d.some(r => r.store !== '*' && r.grp !== '*'), '店 × 区分は無い');
   await assert.rejects(w.pg.query(`insert into usage_private.daily(day, store, grp, people, uses, secs, views) values ('2027-01-01', 'S1', 'g4', 5, 1, 1, 1)`), /check/i);
+});
+
+test('Codex #284 P1：日曜 0 時をまたぐ区間は週ごとに分ける（同じ人を 2 人と数えない・前の週を消す前と後で同じ・閲覧と利用を 2 回数えない）', async () => {
+  const w = await world();
+  const daily = async d => (await w.q(`select hr, basis, store, page, people, uses, secs, views from usage_private.daily where day = $1 order by hr, basis, store, page`, [d]));
+  const tot = rows => rows.find(r => r.hr === -1 && r.basis === '-' && r.page === '*');
+  for (const e of ['E8', 'E12']) {
+    const a = seg({ s: '2027-01-09 23:58', e: '2027-01-10 00:02', p: 'mypage', vs: 'S1', ns: true, nv: true });
+    const b = seg({ s: '2027-01-10 00:02', e: '2027-01-10 00:05', p: 'mypage', vs: 'S1', ns: false, nv: false });
+    assert.deepEqual(await w.beat(e, [a, b], at('2027-01-10 01:00')), { saved: 2, dropped: 0 });
+    assert.deepEqual(await w.beat(e, [a], at('2027-01-10 01:00')), { saved: 0, dropped: 0 }, '送り直しても増えない');
+  }
+  const r = await w.q(`select week::text w, s, e, nv, ns, sp, how from usage_private.segs order by s, e`);
+  assert.equal(r.length, 6, '2 人 ×（前の週の 2 分・次の週の 2 分・次の週の 3 分）');
+  assert.deepEqual(r.filter(x => x.sp).map(x => [x.w, x.nv, x.ns]), [['2027-01-10', false, false], ['2027-01-10', false, false]]);
+  assert.deepEqual(r.filter(x => x.w === '2027-01-03').map(x => x.how), ['cont', 'cont']);
+  await w.q(`select usage_private.nightly('2027-01-11')`);                 // 月曜：前の週を集計して消す
+  const mon = await daily('2027-01-10');
+  assert.deepEqual([tot(mon).people, tot(mon).secs, tot(mon).uses, tot(mon).views], [2, 600, 0, 0], '日曜：2 人・600 秒・利用と閲覧は土曜に');
+  assert.ok(!mon.some(x => x.basis !== '-'), '2 人なので店ごとの行は無い');
+  const sat = tot(await daily('2027-01-09'));
+  assert.deepEqual([sat.people, sat.secs, sat.uses, sat.views], [2, 240, 2, 2]);
+  assert.equal((await w.q(`select count(*)::int n from usage_private.segs where week = '2027-01-03'`))[0].n, 0, '前の週の明細は消えた');
+  await w.q(`select usage_private.nightly('2027-01-12')`);                 // 火曜：前の週を消したあとに作り直す
+  assert.deepEqual(await daily('2027-01-10'), mon, '前の週を消す前と後で同じ');
+  const wk = (await w.q(`select people, secs from usage_private.weekly where week = '2027-01-03' and basis = '-' and grp = '*' and page = '*' and dv = '*' and sh = '*' and store = '*'`))[0];
+  assert.deepEqual([wk.people, wk.secs], [2, 240]);
+});
+
+test('Codex #284 P1：記録していた期間の中の区間だけ受け取る（始める前・止めていたあいだ・またぐものは、あとから届いても受け取らない）', async () => {
+  const w = await world({ enabled: false });
+  const on = (b, t) => w.q(`select usage_private.set_enabled($1, $2::timestamptz) r`, [b, at(t)]);
+  await on(true, '2027-01-06 12:00');
+  await on(true, '2027-01-06 12:30');                                       // 2 回入れても期間は 1 つ
+  assert.equal((await w.q('select count(*)::int n from usage_private.periods'))[0].n, 1);
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 11:00', e: '2027-01-06 11:05' })], at('2027-01-06 12:06')), { saved: 0, dropped: 1 }, '始める前');
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 11:58', e: '2027-01-06 12:03' })], at('2027-01-06 12:06')), { saved: 0, dropped: 1 }, '始めた時刻をまたぐ');
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 12:01', e: '2027-01-06 12:05' })], at('2027-01-06 12:06')), { saved: 1, dropped: 0 });
+  await on(false, '2027-01-06 13:00');
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 12:20', e: '2027-01-06 12:25' })], at('2027-01-06 13:30')), { off: true });
+  await on(true, '2027-01-06 14:00');
+  const late = await w.beat('E8', [
+    seg({ s: '2027-01-06 13:10', e: '2027-01-06 13:20' }),                 // 止めていたあいだ（オフラインでためていた）
+    seg({ s: '2027-01-06 12:55', e: '2027-01-06 13:05' }),                 // 止めた時刻をまたぐ
+    seg({ s: '2027-01-06 12:30', e: '2027-01-06 12:40' }),                 // 前の期間の中（遅れて届いた）
+    seg({ s: '2027-01-06 14:01', e: '2027-01-06 14:04' }),
+  ], at('2027-01-06 14:05'));
+  assert.deepEqual(late, { saved: 2, dropped: 2 });
+  assert.equal((await w.q(`select count(*)::int n from usage_private.segs`))[0].n, 3);
+  // スイッチを直接 update しても期間は開かない（受け取らない）
+  await on(false, '2027-01-06 15:00');
+  await w.pg.exec('update usage_private.settings set enabled = true');
+  assert.deepEqual(await w.beat('E8', [seg({ s: '2027-01-06 15:10', e: '2027-01-06 15:12' })], at('2027-01-06 15:20')), { saved: 0, dropped: 1 });
 });
 
 test('夜中の集計：翌週の日曜が終わった月曜に週を集計して明細と乱数を消す・遅れて届いた区間は受け取らない・13 か月より古い集計を消す', async () => {
@@ -197,6 +250,8 @@ test('だれが使えるか：ブラウザの役割は表も関数も使えな�
   assert.deepEqual((await w.pg.query(`select public.usage_on() r`)).rows[0].r, { on: true });
   await assert.rejects(w.pg.query('select * from usage_private.daily'), /permission denied/, '集計は読めない（段階②の GM の関数で）');
   await assert.rejects(w.pg.query(`select usage_private.nightly()`), /permission denied/, '集計・消去は cron だけ');
+  await assert.rejects(w.pg.query(`select usage_private.set_enabled(true)`), /permission denied/, 'スイッチは SQL Editor だけ');
+  await assert.rejects(w.pg.query(`insert into usage_private.periods(started_at) values (now())`), /permission denied/);
   await assert.rejects(w.pg.query(`update usage_private.settings set enabled = false`), /permission denied/, 'スイッチは変えられない');
   await assert.rejects(w.pg.query(`delete from usage_private.segs`), /permission denied/);
   await w.pg.exec('reset role');

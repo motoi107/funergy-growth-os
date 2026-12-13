@@ -14796,8 +14796,8 @@ function retryObSecretPending(manual){
    pl_actual: 実PLの確定値（opex / netop / 科目明細）。
      v910 のコメントが「セキュアページの端末にしか無い」と宣言している内容を、
      実装として成立させる。匿名キーで読める app_state に利益を置かない。 */
-var LS_LOCAL_ONLY = ['pl_actual', 'live_tip_rate', 'kv_seen_v1', 'financial_save_recovery_v2', 'financial_pre_guard_archive_v1', 'vendor_base_v1', 'vendor_touched_v1', 'fgo_inv_sel_v1', 'drive_oauth_tmp', '_usage_q_v1'];   /* v1267: _usage_q_v1＝送れていない使われ方の区間（この端末だけ・1 日・300 まで・名前なし） */   /* v1266: drive_oauth_tmp＝Drive 連携の Client ID・Secret（Google へ行くあいだだけ・この端末だけ・クラウドへ送らない） */   /* v1260: fgo_inv_sel_v1＝棚卸しでこの端末が入力していた月（端末だけ）。 v1121: vendor_base_v1＝業者をクラウドから読んだときの姿（この端末だけ） */   /* v1104: 売上・予算の保護の退避（この端末だけ・クラウドへ送らない・受け取らない） */   /* v1098: kv_seen_v1 は差分の取り込みの記録（この端末だけ） */   /* v1091: live_tip_rate は Tip Rate を変えた合図（クラウドだけ。端末には書かない・端末から送らない） */
-function isLocalOnlyKey(key){ var k=String(key||''); return LS_LOCAL_ONLY.indexOf(k) >= 0 || k.indexOf('financial_save_recovery_v2/')===0 || k.indexOf('financial_pre_guard_archive_v1/')===0 || k.indexOf('whole_base_v1/')===0; }   /* v1149：whole_base_v1/<キー>＝直す前の値（この端末だけ・送らない・受け取らない） */   /* v1104: 退避の記録は 1 件ずつの名前（この端末だけ） */
+var LS_LOCAL_ONLY = ['pl_actual', 'live_tip_rate', 'kv_seen_v1', 'financial_save_recovery_v2', 'financial_pre_guard_archive_v1', 'vendor_base_v1', 'vendor_touched_v1', 'fgo_inv_sel_v1', 'drive_oauth_tmp'];   /* v1266: drive_oauth_tmp＝Drive 連携の Client ID・Secret（Google へ行くあいだだけ・この端末だけ・クラウドへ送らない） */   /* v1260: fgo_inv_sel_v1＝棚卸しでこの端末が入力していた月（端末だけ）。 v1121: vendor_base_v1＝業者をクラウドから読んだときの姿（この端末だけ） */   /* v1104: 売上・予算の保護の退避（この端末だけ・クラウドへ送らない・受け取らない） */   /* v1098: kv_seen_v1 は差分の取り込みの記録（この端末だけ） */   /* v1091: live_tip_rate は Tip Rate を変えた合図（クラウドだけ。端末には書かない・端末から送らない） */
+function isLocalOnlyKey(key){ var k=String(key||''); return LS_LOCAL_ONLY.indexOf(k) >= 0 || k.indexOf('financial_save_recovery_v2/')===0 || k.indexOf('financial_pre_guard_archive_v1/')===0 || k.indexOf('whole_base_v1/')===0 || k.indexOf('_usage_q_v1/')===0; }   /* v1267: _usage_q_v1/<区間の ID>＝送れていない使われ方の区間（この端末だけ・1 日・300 まで・名前なし・1 区間ずつ） */   /* v1149：whole_base_v1/<キー>＝直す前の値（この端末だけ・送らない・受け取らない） */   /* v1104: 退避の記録は 1 件ずつの名前（この端末だけ） */
 function isOpSyncKey(key){
   if (isLocalOnlyKey(key)) return false;   /* v919 */
   if (!key) return false;
@@ -137594,18 +137594,21 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
      名前・社員 ID・端末の印・入力した内容・URL・ユーザーエージェントは送らない。だれかはサーバーがログインの印（_hwSession）から決め、名前は残さない。
    ・店の共有ログイン（店の PIN・curStoreLogin）・審査用（デモ）は記録しない。
    ・5 分ごとにまとめて 1 回送る（見えなくなったとき・ログアウトのときは keepalive）。送れなくても画面・保存・同期は止めない。
-     端末には最大 1 日・300 区間だけためる（localStorage `_usage_q_v1`・同期しない。人ごとの印は名前の見えない短い印）。
-   ・サーバーのスイッチが OFF・関数がまだ無いときは 6 時間送らない（ためたものも捨てる）。ログインの印が断られた人の分は捨てる。 */
+     端末には最大 1 日・300 区間だけためる（localStorage `_usage_q_v1/<区間の ID>` に 1 区間ずつ・同期しない。人ごとの印は名前の見えない短い印）。
+     1 区間ずつの名前なので、同じ端末のほかのタブがためた区間を上書きしない。送れた区間の名前だけを消す。
+   ・記録が始まっているか（スイッチ）をサーバーに聞いて「始まっている」と答えが来るまでは数えない（Codex #284 の P1）。
+     サーバーのスイッチが OFF・関数がまだ無いときは 6 時間送らない（ためたものも捨てる）。ログインの印が断られた人の分は捨てる（送った印のときだけ）。 */
 (function(W){
   'use strict';
   var U = {};
   var QKEY = '_usage_q_v1';
   var IDLE = 5 * 60e3, IDLE_READ = 10 * 60e3, TICK = 15e3, SLEEP = 60e3, FLUSH = 5 * 60e3, GAP = 30 * 60e3, OFF_WAIT = 6 * 3600e3;
-  var KEEP = 24 * 3600e3, QMAX = 300, BATCH = 100, MIN_LEN = 1000, POST_GAP = 2000;
+  var KEEP = 24 * 3600e3, QMAX = 300, BATCH = 100, MIN_LEN = 1000, POST_GAP = 2000, HELLO_RETRY = 60e3, QP = '_usage_q_v1/';
   var READ = { crew_handbook: 1, totoya_docs: 1, career: 1, meeting: 1, mid_review: 1 };          // 読む画面（操作なし 10 分）
   var TAB = { budget: 'budgetTab', tasks: 'workTab', acct_center: '_acCat', labor: 'laborTab', hiring: 'hiringTab' };   // 中のタブまで分ける画面
   var st = { seg: null, who: '', lastView: '', lastEnd: 0, lastAct: 0, lastTick: 0, ns: true, leader: true, q: [], toks: {}, deny: {},
-    inflight: {}, flushAt: 0, busy: false, offUntil: 0, postAt: 0, started: false, bc: null, tabId: '', timer: null, soonT: null, dv: '', sh: '' };
+    inflight: {}, flushAt: 0, busy: false, offUntil: 0, postAt: 0, started: false, bc: null, tabId: '', timer: null, soonT: null, dv: '', sh: '',
+    on: false, helloBusy: false, helloAt: 0 };
   U.now = function(){ return Date.now(); };
 
   function rid(n){
@@ -137675,8 +137678,8 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
       return;
     }
     st.lastView = g.view; st.lastEnd = t;
-    st.q.push({ w: g.who, s: { id: g.id, p: g.p, t: g.t, vs: g.vs, s: Math.round(g.s), e: Math.round(t), how: how, dv: st.dv, sh: st.sh, nv: g.nv, ns: g.ns } });
-    save();
+    var it = { w: g.who, s: { id: g.id, p: g.p, t: g.t, vs: g.vs, s: Math.round(g.s), e: Math.round(t), how: how, dv: st.dv, sh: st.sh, nv: g.nv, ns: g.ns } };
+    st.q.push(it); put(it); prune(U.now());
   }
   // 見えなくなった・ほかのタブ・ログアウトなど：操作なしの限りを過ぎていればそこで止める
   function closeEnd(t, how){
@@ -137698,6 +137701,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     }
     if (st.toks[p.who] !== p.tok) { st.toks[p.who] = p.tok; delete st.deny[p.who]; }   // ログインし直して印が変われば、断られた印の止めを外す
     if (st.offUntil > t || st.deny[p.who]) { if (st.seg) closeEnd(t, 'other'); return; }
+    if (!st.on) { if (st.seg) closeEnd(t, 'other'); hello(p, t); return; }   // 記録が始まっていると分かるまで数えない
     if (!visible()) { if (st.seg) closeEnd(t, 'hidden'); return; }
     if (!st.leader) { if (st.seg) closeEnd(t, 'other'); return; }
     var k = key();
@@ -137753,22 +137757,28 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   }
 
   // ---------------------------------------------------------------- 端末にためる・送る
-  function save(){
-    prune(U.now());
-    try { W.localStorage.setItem(QKEY, JSON.stringify({ v: 1, items: st.q })); } catch (e) {}   // 書けなければメモリだけ
-  }
+  // 1 区間ずつ `_usage_q_v1/<ID>` に置く（ほかのタブの区間を上書きしない）。書けなければメモリだけ
+  function put(it){ try { W.localStorage.setItem(QP + it.s.id, JSON.stringify(it)); } catch (e) {} }
+  function unput(id){ try { W.localStorage.removeItem(QP + id); } catch (e) {} }
+  function okItem(it){ return it && typeof it.w === 'string' && it.s && typeof it.s.id === 'string' && /^[0-9a-f]{32}$/.test(it.s.id) && typeof it.s.e === 'number'; }
   function load(){
-    try {
-      var j = JSON.parse(W.localStorage.getItem(QKEY) || 'null');
-      if (j && j.v === 1 && Array.isArray(j.items)) st.q = j.items.filter(function(i){ return i && typeof i.w === 'string' && i.s && typeof i.s.id === 'string'; });
-    } catch (e) { st.q = []; }
+    var ls = W.localStorage, keys = [], out = [];
+    try { for (var i = 0; i < ls.length; i++) { var k = ls.key(i); if (k && k.indexOf(QP) === 0) keys.push(k); } } catch (e) { keys = []; }
+    keys.forEach(function(k){
+      var it = null; try { it = JSON.parse(ls.getItem(k)); } catch (e) { it = null; }
+      if (okItem(it) && QP + it.s.id === k) out.push(it); else { try { ls.removeItem(k); } catch (e) {} }
+    });
+    out.sort(function(a, b){ return a.s.e - b.s.e; });
+    st.q = out;
     prune(U.now());
   }
   function prune(t){
-    st.q = st.q.filter(function(i){ return i.s.e >= t - KEEP; });
-    if (st.q.length > QMAX) st.q = st.q.slice(st.q.length - QMAX);
+    var keep = [];
+    st.q.forEach(function(i){ if (i.s.e >= t - KEEP) keep.push(i); else unput(i.s.id); });
+    if (keep.length > QMAX) { keep.slice(0, keep.length - QMAX).forEach(function(i){ unput(i.s.id); }); keep = keep.slice(keep.length - QMAX); }
+    st.q = keep;
   }
-  function drop(fn){ st.q = st.q.filter(function(i){ return !fn(i); }); save(); }
+  function drop(fn){ st.q = st.q.filter(function(i){ if (fn(i)) { unput(i.s.id); return false; } return true; }); }
   function url(){ try { return (typeof SUPABASE_URL !== 'undefined' && SUPABASE_URL) ? SUPABASE_URL + '/functions/v1/usage-beat' : ''; } catch (e) { return ''; } }
   function hdrs(){
     try { if (typeof W.supaHeaders === 'function') return W.supaHeaders(); } catch (e) {}
@@ -137789,7 +137799,8 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     return Promise.all(jobs).then(function(){});
   }
   function send(u, w, items, keep){
-    var body = JSON.stringify({ action: 'beat', pin_session: st.toks[w], v: ver(), segs: items.map(function(i){ return i.s; }) });
+    var tok = st.toks[w];
+    var body = JSON.stringify({ action: 'beat', pin_session: tok, v: ver(), segs: items.map(function(i){ return i.s; }) });
     items.forEach(function(i){ st.inflight[i.s.id] = 1; });
     st.busy = true;
     var ids = {}; items.forEach(function(i){ ids[i.s.id] = 1; });
@@ -137799,16 +137810,40 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
       return r.json().then(function(j){ return { s: r.status, j: j }; }, function(){ return { s: r.status, j: null }; });
     }).then(function(res){
       var j = res.j || {};
-      if (res.s === 200 && j.off === true) { st.offUntil = U.now() + OFF_WAIT; drop(function(){ return true; }); if (st.seg) st.seg = null; }
-      else if (res.s === 200) drop(function(i){ return ids[i.s.id]; });
-      else if (res.s === 401 || res.s === 403) { st.deny[w] = 1; drop(function(i){ return i.w === w; }); if (st.seg && st.seg.who === w) st.seg = null; }
-      else if (res.s === 404 || (res.s === 503 && j.error === 'usage_missing')) { st.offUntil = U.now() + OFF_WAIT; drop(function(){ return true; }); if (st.seg) st.seg = null; }
+      if (res.s === 200 && j.off === true) off();
+      else if (res.s === 200) { st.on = true; drop(function(i){ return ids[i.s.id]; }); }
+      else if (res.s === 401 || res.s === 403) {
+        // 送った印が今もその人の印のときだけ止める（ログインし直したあとに古い印の答えが届いたときは、ためたまま新しい印で送り直す）
+        if (st.toks[w] === tok) { st.deny[w] = 1; drop(function(i){ return i.w === w; }); if (st.seg && st.seg.who === w) st.seg = null; }
+      }
+      else if (res.s === 404 || (res.s === 503 && j.error === 'usage_missing')) off();
       else if (res.s === 400 || res.s === 413) drop(function(i){ return ids[i.s.id]; });   // 形が合わない：送り直さない
       // それ以外（つながらない・500・503）：ためたまま次に送る
     }, function(){}).then(function(){
       Object.keys(ids).forEach(function(id){ delete st.inflight[id]; });
       st.busy = Object.keys(st.inflight).length > 0;
     });
+  }
+
+  // スイッチ OFF・関数がまだ無い：ためたものを捨てて 6 時間送らない・数えない
+  function off(){ st.on = false; st.offUntil = U.now() + OFF_WAIT; drop(function(){ return true; }); st.seg = null; }
+  // 記録が始まっているかを聞く（区間なしの beat）。「始まっている」と答えが来るまで数えない
+  function hello(p, t){
+    if (st.helloBusy || t < st.helloAt) return;
+    var u = url(); if (!u || typeof W.fetch !== 'function') return;
+    st.helloBusy = true;
+    var w = p.who, tok = p.tok, pr;
+    try { pr = W.fetch(u, { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: 'beat', pin_session: tok, v: ver(), segs: [] }) }); } catch (e) { pr = Promise.reject(e); }
+    Promise.resolve(pr).then(function(r){
+      return r.json().then(function(j){ return { s: r.status, j: j }; }, function(){ return { s: r.status, j: null }; });
+    }).then(function(res){
+      var j = res.j || {};
+      if (res.s === 200 && j.off === true) off();
+      else if (res.s === 200) { st.on = true; st.helloBusy = false; check(U.now()); return; }
+      else if (res.s === 401 || res.s === 403) { if (st.toks[w] === tok) st.deny[w] = 1; }
+      else if (res.s === 404 || (res.s === 503 && j.error === 'usage_missing')) off();
+      else st.helloAt = U.now() + HELLO_RETRY;
+    }, function(){ st.helloAt = U.now() + HELLO_RETRY; }).then(function(){ st.helloBusy = false; });
   }
 
   // ---------------------------------------------------------------- 外から呼ぶもの
@@ -137844,7 +137879,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     st.lastTick = U.now();
     st.timer = setInterval(tick, TICK);
   };
-  U._t = { st: st, tick: tick, check: check, key: key, person: person, h64: h64, flush: flush };   // 試験だけが使う
+  U._t = { st: st, tick: tick, check: check, key: key, person: person, h64: h64, flush: flush, prune: prune };   // 試験だけが使う
   W.FUNERGY_USAGE = U;
   try { U.start(); } catch (e) {}
 })(window);
