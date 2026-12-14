@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-14 00:0x〜00:1x HST　v1267 使われ方の記録：受け取る側を本番に入れた（スイッチ OFF のまま・Claude・Moto さんの OK）
+
+- 依頼：Moto さん 12/14 00:07 HST「次お願いします」（Claude の問い「Codex のレビューを待たずに、受け取る側を本番に入れてよいですか？（スイッチは OFF のまま）」への答え）。Codex の `d6c38ac` の再レビューの前に入れた。
+- ① `1_最初に確認_読むだけ.sql`：1〜4 OK（PostgreSQL 17.6・pg_cron あり）・5〜6「まだ」。
+- ② SQL：apply_migration（履歴 `20261214100950 usage_beat`・main `b12912e` の `deploy/usage-v1267/2_SQL_使われ方の記録.sql`＝`supabase/migrations/20270102090000_usage_beat.sql`・sha256 `b43c7de1…`）。本番の 15 の関数の本体の md5 が、同じファイルを PGlite に入れたものと 15/15 一致。
+- ③ `3_確認_読むだけ.sql`：1〜5・9・10 OK・6 OFF（記録していた期間なし）・明細 0。
+- ④ 関数 `usage-beat` を新しく作った（v1・Verify JWT OFF・00:11:07 HST・中身は `4_関数_usage-beat_index.ts`）。⑤ cron `usage-nightly`（`7 13 * * *`・active）。
+- 確かめ：入れる前のアプリ 1267 の OPTIONS 13 件は 404（関数が無かった・1 分ごとに聞き直し）。入れたあと 00:13 HST に OPTIONS 204・POST 200（OFF の答え）。表は periods 0・segs 0・seen 0・salts 0（何も書いていない）。FTM の案件連携は ON のまま。
+- まだ：⑦ スイッチ ON（Moto さんの OK のあと・その前に「利用者＝1 分以上か」を決める）・Codex の `d6c38ac` の再レビュー・GM の画面（段階②・1〜2 週の記録のあと・UI 案から）。
+
 ## 2026-12-13 23:5x HST　#283（FTM 案件連携）を ON に戻した（Claude・Moto さんの指示）・#284 のマージ
 
 - 依頼：Moto さん 12/13 23:53 HST「FTMの案件連携はONに戻してください」。
