@@ -137601,7 +137601,11 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
      （ためた区間は消さない。ほかのタブの同じ人の新しいログインが送る）。
    ・答えに付いてくる記録の期間の番号（pid）を、区間を開いた時に区間に付ける（あとで付け替えない）。番号が変わったら（止めて、また始めた）、
      開いている区間は捨てて新しい番号で開き直す。サーバーは区間の番号の期間の外の区間を受け取らない（Codex #284 の 2 回目の P1）。
-     送るときに端末の時計（ct）を付け、サーバーが自分の時計とのずれを直してから確かめる。
+   ・区間の時刻は、区間を閉じた時に、サーバーの時計に直して残す（Codex #284 の 5 回目の P1）。サーバーとのやりとりの答えに付く DB の時刻（now）と、
+     送る前・答えが来た時の端末の時計から、ずれ（off）を測る。不確かさ u＝往復の時間の半分＋0.3 秒（測ってからの時間とともに少し増やす）。
+     往復が 10 秒より長い測り・往復のあいだに端末の時計が動いた測りは使わない。測れていないあいだは数えない。
+     端末の時計（Date.now）と止まらない時計（performance.now）の差が飛んだら（時計が直された・スリープで止まった）、開いている区間を前に見た時刻で止め、
+     測り直すまで数えない。区間はサーバーの時計の時刻と u で送る（送った時の時計・届くまでの時間に関係しない）。
    ・端末にためる 1 日・300 区間は、端末全体（ほかのタブの分も）で数える。送る前にためた場所を読み直し、ほかのタブが消した区間は送らない（同 P2）。 */
 (function(W){
   'use strict';
@@ -137609,12 +137613,14 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   var QKEY = '_usage_q_v1';
   var IDLE = 5 * 60e3, IDLE_READ = 10 * 60e3, TICK = 15e3, SLEEP = 60e3, FLUSH = 5 * 60e3, GAP = 30 * 60e3, OFF_WAIT = 6 * 3600e3;
   var KEEP = 24 * 3600e3, QMAX = 300, BATCH = 100, MIN_LEN = 1000, POST_GAP = 2000, HELLO_RETRY = 60e3, QP = '_usage_q_v1/';
+  var RTT_MAX = 10e3, U_ADD = 300, DRIFT = 5e-4, ANC_AGE = 6 * 3600e3, U_MAX = 15e3, U_SEND = 20e3, JUMP = 1500, J_RTT = 250;   // サーバーの時計の測り
   var READ = { crew_handbook: 1, totoya_docs: 1, career: 1, meeting: 1, mid_review: 1 };          // 読む画面（操作なし 10 分）
   var TAB = { budget: 'budgetTab', tasks: 'workTab', acct_center: '_acCat', labor: 'laborTab', hiring: 'hiringTab' };   // 中のタブまで分ける画面
   var st = { seg: null, who: '', lastView: '', lastEnd: 0, lastAct: 0, lastTick: 0, ns: true, leader: true, q: [], toks: {}, deny: {},
     inflight: {}, flushAt: 0, busy: false, offUntil: 0, postAt: 0, started: false, bc: null, tabId: '', timer: null, soonT: null, dv: '', sh: '',
-    on: false, helloBusy: false, helloAt: 0, pid: null, mem: {} };
+    on: false, helloBusy: false, helloAt: 0, pid: null, mem: {}, anc: null, jx: null, lastObs: 0 };
   U.now = function(){ return Date.now(); };
+  U.mono = function(){ return W.performance.now(); };                // 止まらない時計（端末の時計を直しても動かない）
 
   function rid(n){
     var a = new Uint8Array(n);
@@ -137678,12 +137684,14 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     var g = st.seg; if (!g) return;
     st.seg = null;
     if (t < g.s) t = g.s;
-    if (t - g.s < MIN_LEN) {            // 1 秒未満は捨てる（閲覧も数えない）。次の区間の始まりの印は引き継ぐ
+    var a = st.anc, u = a ? Math.ceil(Math.max(uAt(g.s), uAt(t))) : Infinity;
+    if (t - g.s < MIN_LEN || !(u <= U_SEND)) {   // 1 秒未満は捨てる（閲覧も数えない）。サーバーの時計が分からないものも。次の区間の始まりの印は引き継ぐ
       if (g.ns) st.ns = true;
       return;
     }
     st.lastView = g.view; st.lastEnd = t;
-    var it = { w: g.who, s: { id: g.id, p: g.p, t: g.t, vs: g.vs, s: Math.round(g.s), e: Math.round(t), how: how, dv: st.dv, sh: st.sh, nv: g.nv, ns: g.ns, pd: g.pd } };
+    // 時刻はサーバーの時計に直す（区間を作った・閉じた時の端末の時計で。送る時の時計は使わない）。d＝端末の時計で閉じた時刻（ためる期限だけに使う・送らない）
+    var it = { w: g.who, d: Math.round(t), s: { id: g.id, p: g.p, t: g.t, vs: g.vs, s: Math.round(g.s + a.off), e: Math.round(t + a.off), u: u, how: how, dv: st.dv, sh: st.sh, nv: g.nv, ns: g.ns, pd: g.pd } };
     st.q.push(it); put(it); prune(U.now());
   }
   // 見えなくなった・ほかのタブ・ログアウトなど：操作なしの限りを過ぎていればそこで止める
@@ -137694,6 +137702,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   }
   function check(t){
     if (t == null) t = U.now();
+    obs(t);
     var p = person();
     if (!p) {
       if (st.seg) closeEnd(t, 'logout');
@@ -137706,7 +137715,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     }
     if (st.toks[p.who] !== p.tok) { st.toks[p.who] = p.tok; delete st.deny[p.who]; }   // ログインし直して印が変われば、断られた印の止めを外す
     if (st.offUntil > t || st.deny[p.who]) { if (st.seg) closeEnd(t, 'other'); return; }
-    if (!st.on || !st.pid) { if (st.seg) closeEnd(t, 'other'); hello(p, t); return; }   // 記録が始まっていると分かるまで数えない
+    if (!st.on || !st.pid || !ancOk(t)) { if (st.seg) closeEnd(t, 'other'); hello(p, t); return; }   // 記録が始まっていると分かる・サーバーの時計を測れるまで数えない
     if (!visible()) { if (st.seg) closeEnd(t, 'hidden'); return; }
     if (!st.leader) { if (st.seg) closeEnd(t, 'other'); return; }
     var k = key();
@@ -137733,24 +137742,24 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     return true;
   }
   function onAct(ev){
-    var t = U.now(); sleepCheck(t); st.lastAct = t;
+    var t = U.now(); obs(t); sleepCheck(t); st.lastAct = t;
     var was = st.leader; st.leader = true; post(!was);
     check(t);
   }
   function onSoon(){ onAct(); U.soon(); }
   function onMove(){
-    var t = U.now(); sleepCheck(t); st.lastAct = t;
+    var t = U.now(); obs(t); sleepCheck(t); st.lastAct = t;
     if (!st.leader) { st.leader = true; post(true); }
     if (!st.seg) check(t);
   }
   function onVis(){
-    var t = U.now();
+    var t = U.now(); obs(t);
     if (visible()) { sleepCheck(t); st.lastAct = t; st.leader = true; post(true); check(t); }
     else hide(t, 'hidden');
   }
-  function hide(t, how){ if (st.seg) closeEnd(t, how); flush(true); }
+  function hide(t, how){ obs(t); if (st.seg) closeEnd(t, how); flush(true); }
   function tick(){
-    var t = U.now();
+    var t = U.now(); obs(t);
     if (sleepCheck(t)) st.lastAct = 0;                              // 戻ったら、操作があるまで数えない
     st.lastTick = t;
     check(t);
@@ -137761,11 +137770,41 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     if (t - st.flushAt >= FLUSH) flush(false);
   }
 
+  // ---------------------------------------------------------------- サーバーの時計（Codex #284 の 5 回目の P1）
+  // 測り（anc）：off＝サーバーの時計 − 端末の時計、u＝不確かさ、at＝測った時の端末の時計。時刻 x の不確かさは u ＋ |x − at| × 0.05%
+  function uAt(x){ var a = st.anc; return a ? a.u + Math.abs(x - a.at) * DRIFT : Infinity; }
+  function ancOk(t){ var a = st.anc; return !!a && st.jx != null && Math.abs(t - a.at) <= ANC_AGE && uAt(t) <= U_MAX; }
+  // 端末の時計 − 止まらない時計。止まらない時計が無ければ null（そのときは数えない）
+  function jnow(t){ var m; try { m = U.mono(); } catch (e) { m = NaN; } return (typeof m === 'number' && isFinite(m)) ? t - m : null; }
+  // 見張り・操作・表示・送る前のたびに：端末の時計が飛んだら、開いている区間を前に見た時刻で止め（前の測りで直す）、測り直すまで数えない
+  function obs(t){
+    var j = jnow(t);
+    var jumped = (st.lastObs > 0 && t < st.lastObs - JUMP) || (j == null && st.jx != null) || (j != null && st.jx != null && Math.abs(j - st.jx) > JUMP);
+    if (jumped) {
+      if (st.seg) close(Math.max(st.seg.s, Math.min(st.lastObs, st.lastAct + lim(st.seg.p))), 'sleep');
+      st.anc = null; st.lastAct = 0;
+    }
+    st.jx = j; st.lastObs = t;
+    return jumped;
+  }
+  // 答えの now（DB の時刻・ミリ秒）で測る。c0・j0＝送る前の端末の時計と jnow。長い往復・時計が動いた往復は使わない。前の測りより確かなときだけ入れ替える。
+  // 先に obs で、まだ見ていない時計の飛びを片づける（開いている区間は前の測りで止める）
+  function measure(c0, j0, srv){
+    var c1 = U.now(); obs(c1);
+    var j1 = st.jx;
+    if (typeof srv !== 'number' || !(srv > 1.5e12 && srv < 5e12)) return false;
+    if (j0 == null || j1 == null || Math.abs(j1 - j0) > J_RTT || !(c1 >= c0) || c1 - c0 > RTT_MAX) return false;
+    var u = (c1 - c0) / 2 + U_ADD;
+    if (st.anc && u > uAt(c1)) return false;
+    st.anc = { off: srv - (c0 + c1) / 2, u: u, at: c1 };
+    return true;
+  }
+
   // ---------------------------------------------------------------- 端末にためる・送る
   // 1 区間ずつ `_usage_q_v1/<ID>` に置く（ほかのタブの区間を上書きしない）。書けなければこのタブのメモリだけ（st.mem）
   function put(it){ try { W.localStorage.setItem(QP + it.s.id, JSON.stringify(it)); delete st.mem[it.s.id]; } catch (e) { st.mem[it.s.id] = it; } }
   function unput(id){ delete st.mem[id]; try { W.localStorage.removeItem(QP + id); } catch (e) {} }
-  function okItem(it){ return it && typeof it.w === 'string' && it.s && typeof it.s.id === 'string' && /^[0-9a-f]{32}$/.test(it.s.id) && typeof it.s.e === 'number'; }
+  function okItem(it){ return it && typeof it.w === 'string' && it.s && typeof it.s.id === 'string' && /^[0-9a-f]{32}$/.test(it.s.id) && typeof it.s.e === 'number' && typeof it.s.u === 'number' && typeof it.d === 'number'; }
   // 端末にためた区間を全部読む（ほかのタブの分も）。読めなければ null
   function readAll(){
     var ls, keys = [], out = [];
@@ -137787,8 +137826,8 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
       Object.keys(st.mem).forEach(function(id){ if (!seen[id]) { list.push(st.mem[id]); seen[id] = 1; } });
     }
     var keep = [];
-    list.forEach(function(i){ if (i.s.e >= t - KEEP) keep.push(i); else unput(i.s.id); });
-    keep.sort(function(a, b){ return a.s.e - b.s.e; });
+    list.forEach(function(i){ if (i.d >= t - KEEP) keep.push(i); else unput(i.s.id); });   // 期限は端末の時計で閉じた時刻（d）で
+    keep.sort(function(a, b){ return a.d - b.d; });
     if (keep.length > QMAX) { keep.slice(0, keep.length - QMAX).forEach(function(i){ unput(i.s.id); }); keep = keep.slice(keep.length - QMAX); }
     st.q = keep;
   }
@@ -137820,7 +137859,8 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
   }
   function send(u, w, items, keep){
     var tok = st.toks[w];
-    var body = JSON.stringify({ action: 'beat', pin_session: tok, v: ver(), ct: Math.round(U.now()), segs: items.map(function(i){ return i.s; }) });
+    var body = JSON.stringify({ action: 'beat', pin_session: tok, v: ver(), segs: items.map(function(i){ return i.s; }) });
+    var c0 = U.now(), j0 = jnow(c0);
     items.forEach(function(i){ st.inflight[i.s.id] = 1; });
     st.busy = true;
     var ids = {}; items.forEach(function(i){ ids[i.s.id] = 1; });
@@ -137831,7 +137871,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     }).then(function(res){
       var j = res.j || {};
       if (res.s === 200 && j.off === true) off();
-      else if (res.s === 200) { drop(function(i){ return ids[i.s.id]; }); if (setPid(j.pid)) st.on = true; }
+      else if (res.s === 200) { drop(function(i){ return ids[i.s.id]; }); if (setPid(j.pid)) st.on = true; measure(c0, j0, j.now); }
       else if (res.s === 401 || res.s === 403) {
         // 断られたのはこのタブのログインの印。送った印が今もこのタブの印なら、このタブはその印で送らない・数えない（印が変われば外す）。
         // ためた区間は消さない：ほかのタブ（同じ人の新しいログイン）が送れる（Codex #284 の 3 回目の P2）。送れないままなら 1 日・300 区間で消える
@@ -137853,14 +137893,18 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     if (st.helloBusy || t < st.helloAt) return;
     var u = url(); if (!u || typeof W.fetch !== 'function') return;
     st.helloBusy = true;
-    var w = p.who, tok = p.tok, pr;
-    try { pr = W.fetch(u, { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: 'beat', pin_session: tok, v: ver(), ct: Math.round(U.now()), segs: [] }) }); } catch (e) { pr = Promise.reject(e); }
+    var w = p.who, tok = p.tok, pr, c0 = U.now(), j0 = jnow(c0);
+    try { pr = W.fetch(u, { method: 'POST', headers: hdrs(), body: JSON.stringify({ action: 'beat', pin_session: tok, v: ver(), segs: [] }) }); } catch (e) { pr = Promise.reject(e); }
     Promise.resolve(pr).then(function(r){
       return r.json().then(function(j){ return { s: r.status, j: j }; }, function(){ return { s: r.status, j: null }; });
     }).then(function(res){
       var j = res.j || {};
       if (res.s === 200 && j.off === true) off();
-      else if (res.s === 200 && setPid(j.pid)) { st.on = true; st.helloBusy = false; check(U.now()); return; }
+      else if (res.s === 200 && setPid(j.pid)) {
+        st.on = true;
+        if (!measure(c0, j0, j.now) && !ancOk(U.now())) st.helloAt = U.now() + HELLO_RETRY;   // 時計を測れなかった（長い往復など）：1 分あとに測り直す
+        st.helloBusy = false; check(U.now()); return;
+      }
       else if (res.s === 401 || res.s === 403) { if (st.toks[w] === tok) st.deny[w] = 1; }
       else if (res.s === 404 || (res.s === 503 && j.error === 'usage_missing')) off();
       else st.helloAt = U.now() + HELLO_RETRY;
@@ -137900,7 +137944,7 @@ window.FUNERGY_ROLE_GUIDE = {"version":"ROLE_GUIDE_2026_Q4_V1","basedOn":"CAREER
     st.lastTick = U.now();
     st.timer = setInterval(tick, TICK);
   };
-  U._t = { st: st, tick: tick, check: check, key: key, person: person, h64: h64, flush: flush, prune: prune, setPid: setPid };   // 試験だけが使う
+  U._t = { st: st, tick: tick, check: check, key: key, person: person, h64: h64, flush: flush, prune: prune, setPid: setPid, measure: measure, obs: obs, ancOk: ancOk };   // 試験だけが使う
   W.FUNERGY_USAGE = U;
   try { U.start(); } catch (e) {}
 })(window);

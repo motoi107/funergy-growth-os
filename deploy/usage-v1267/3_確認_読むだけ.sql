@@ -1,4 +1,4 @@
--- v1267 使われ方の記録：② のあとに確かめる（読むだけ）。1〜5 と 9 が OK。6 はスイッチ（入れた直後は OFF＝まだ記録しない）。
+-- v1267 使われ方の記録：② のあとに確かめる（読むだけ）。1〜5・9・10 が OK。6 はスイッチ（入れた直後は OFF＝まだ記録しない）。
 -- 名前・社員 ID は出ません（表にその列がありません）。
 select * from (
  select 1 as no, '表 8 つ（settings・periods・salts・weeks_done・seen・segs・daily・weekly）' as item,
@@ -38,6 +38,12 @@ select * from (
  select 9, 'スイッチと記録していた期間が合っている（ON なら開いた期間が 1 つ・OFF なら 0）',
   case when coalesce((select s.enabled from usage_private.settings s where s.id = 1), false) = exists (select 1 from usage_private.periods pr where pr.stopped_at is null) then 'OK' else 'NG' end,
   'NG なら set_enabled で入れ直す（直接 update しない）'
+ union all
+ select 10, '区間の時刻の不確かさ（u）と、確かに使った時間（cs）で人数を数える版（Codex #284 の 5 回目）',
+  case when exists (select 1 from information_schema.columns where table_schema = 'usage_private' and table_name = 'segs' and column_name = 'u')
+   and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'usage_private' and p.proname = 'facts' and 'cs' = any (p.proargnames))
+   and pg_get_functiondef('usage_private.beat_at(jsonb,timestamptz)'::regprocedure) not like '%v_skew%' then 'OK' else 'NG' end,
+  'NG なら ② を流し直す'
  union all
  select 7, '明細・乱数・集計の数',
   'info', format('明細 %s・乱数 %s・日ごと %s・週ごと %s・集計した週 %s',

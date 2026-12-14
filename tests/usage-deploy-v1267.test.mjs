@@ -43,7 +43,7 @@ test('①：前提があれば STOP なし（入れる前は「まだ」）・�
   r1 = await q(read('1_最初に確認_読むだけ.sql'));
   assert.match(r1.find(x => x.no === 5).result, /もう入っています/);
   let r3 = await q(read('3_確認_読むだけ.sql'));
-  assert.deepEqual(r3.filter(x => x.no <= 5 && x.result !== 'OK'), [], JSON.stringify(r3));
+  assert.deepEqual(r3.filter(x => (x.no <= 5 || x.no === 9 || x.no === 10) && x.result !== 'OK'), [], JSON.stringify(r3));
   assert.equal(r3.find(x => x.no === 6).result, 'OFF（記録しない）');
   await q(read('6_記録を始める_スイッチON.sql'));
   r3 = await q(read('3_確認_読むだけ.sql'));
@@ -75,4 +75,11 @@ test('③ はわざと緩めた権限を NG にする', async () => {
   const w3 = await world();
   await w3.pg.exec('grant execute on function public.usage_beat(jsonb) to authenticated');
   assert.equal((await w3.pg.exec(read('3_確認_読むだけ.sql'))).at(-1).rows.find(x => x.no === 4).result, 'NG');
+  // 10：不確かさの列が無い・人数を確かに使った時間で数えない古い集計なら NG
+  const w4 = await world();
+  await w4.pg.exec('alter table usage_private.segs drop column u');
+  assert.equal((await w4.pg.exec(read('3_確認_読むだけ.sql'))).at(-1).rows.find(x => x.no === 10).result, 'NG');
+  const w5 = await world();
+  await w5.pg.exec(`drop function usage_private.facts(date, date); create function usage_private.facts(d_from date, d_to date) returns table(wk text, secs double precision) language sql as $$ select ''::text, 0::double precision $$`);
+  assert.equal((await w5.pg.exec(read('3_確認_読むだけ.sql'))).at(-1).rows.find(x => x.no === 10).result, 'NG');
 });

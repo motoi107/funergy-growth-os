@@ -13,7 +13,9 @@ const T0 = Date.parse('2027-01-06T09:00:00-10:00');
 const MIN = 60e3;
 
 function bus() { const subs = []; return class BC { constructor() { this.onmessage = null; subs.push(this); } postMessage(d) { for (const s of subs) if (s !== this && s.onmessage) s.onmessage({ data: d }); } close() {} }; }
-function tab({ BC = bus(), store = new Map(), clock = { t: T0 }, on = true, answer = () => ({ status: 200, body: { ok: true, saved: 1 } }) } = {}) {
+// clock.t＝端末の時計・clock.j＝端末の時計 − 止まらない時計（時計を直す・止まらない時計が止まると変わる）・clock.srv＝サーバーの時計 − 端末の時計。
+// autoNow：200 の答えに now（サーバーの時計）を付ける（ふだん）。on：記録が始まっていて、サーバーの時計も測れている（期間 1）
+function tab({ BC = bus(), store = new Map(), clock = { t: T0 }, on = true, autoNow = true, answer = () => ({ status: 200, body: { ok: true, saved: 1, pid: 1 } }) } = {}) {
   const doc = { visibilityState: 'visible', L: {}, addEventListener(n, f) { (this.L[n] = this.L[n] || []).push(f); } };
   const sent = [];
   const ctx = {
@@ -25,7 +27,11 @@ function tab({ BC = bus(), store = new Map(), clock = { t: T0 }, on = true, answ
     SUPABASE_URL: 'https://db.test', SUPABASE_ANON: 'anon', APP_VERSION: '1267',
     supaHeaders: () => ({ apikey: 'anon', Authorization: 'Bearer anon', 'Content-Type': 'application/json' }),
     curRole: null, curStoreLogin: false, curPage: 'dashboard', curStore: null, loginPerson: null, curUserName: null, _hwSession: null, budgetTab: 'daily',
-    fetch: async (url, o) => { sent.push({ url, keepalive: o.keepalive, body: JSON.parse(o.body) }); const a = await answer(o); if (a === 'net') throw new Error('net'); return { status: a.status, json: async () => a.body }; },
+    fetch: async (url, o) => {
+      sent.push({ url, keepalive: o.keepalive, body: JSON.parse(o.body) }); const a = await answer(o); if (a === 'net') throw new Error('net');
+      const b = autoNow && a.status === 200 && a.body && typeof a.body === 'object' && !('now' in a.body) ? { ...a.body, now: clock.t + (clock.srv || 0) } : a.body;
+      return { status: a.status, json: async () => b };
+    },
   };
   ctx.window = ctx;
   ctx.addEventListener = (n, f) => { (doc.L['win:' + n] = doc.L['win:' + n] || []).push(f); };
@@ -33,8 +39,9 @@ function tab({ BC = bus(), store = new Map(), clock = { t: T0 }, on = true, answ
   vm.runInContext(code, ctx);
   const U = ctx.FUNERGY_USAGE;
   U.now = () => clock.t;
+  U.mono = () => clock.t - (clock.j || 0);
   U._t.st.lastTick = clock.t;
-  if (on) { U._t.st.on = true; U._t.st.pid = 1; }   // 記録が始まっていると分かっている（期間 1）。hello の試験は on: false で
+  if (on) { U._t.st.on = true; U._t.st.pid = 1; U._t.st.anc = { off: clock.srv || 0, u: 300, at: clock.t }; }   // 記録が始まっていると分かっている（期間 1）・時計も測れている。hello の試験は on: false で
   const fire = n => { for (const f of doc.L[n] || []) f({}); };
   const tick = () => U._t.tick();
   const run = ms => { const end = clock.t + ms; while (clock.t + 15e3 <= end) { clock.t += 15e3; tick(); } clock.t = end; };
@@ -209,10 +216,10 @@ test('送る形：決まった項目だけ（名前・社員 ID・人の印・�
   assert.ok(t.sent.length >= 1);
   const b = t.sent[0];
   assert.equal(b.url, 'https://db.test/functions/v1/usage-beat');
-  assert.deepEqual(Object.keys(b.body).sort(), ['action', 'ct', 'pin_session', 'segs', 'v']);
+  assert.deepEqual(Object.keys(b.body).sort(), ['action', 'pin_session', 'segs', 'v'], '送った時の端末の時計は送らない（区間の時刻はサーバーの時計に直してある）');
   assert.equal(b.body.v, '1267');
-  assert.ok(Number.isSafeInteger(b.body.ct) && b.body.ct >= T0, '送った時の端末の時計');
-  for (const s of b.body.segs) assert.deepEqual(Object.keys(s).sort(), ['dv', 'e', 'how', 'id', 'ns', 'nv', 'p', 'pd', 's', 'sh', 't', 'vs']);
+  for (const s of b.body.segs) assert.deepEqual(Object.keys(s).sort(), ['dv', 'e', 'how', 'id', 'ns', 'nv', 'p', 'pd', 's', 'sh', 't', 'u', 'vs']);
+  assert.ok(b.body.segs.every(s => Number.isSafeInteger(s.u) && s.u >= 300 && s.u < 1000), '時刻の不確かさ（往復の半分＋0.3 秒・測ってからの時間で少し増える）');
   assert.ok(b.body.segs.every(s => s.pd === 1), '区間を開いた時の記録の期間の番号');
   const txt = JSON.stringify(t.sent);
   for (const w of ['Cam Crew', '"E8"', 'Macintosh', t.st.q.length ? t.st.q[0].w : '__', t.st.tabId]) assert.ok(!txt.includes(w), w);
@@ -272,7 +279,7 @@ test('Codex #284 P1：記録が始まっていると答えが来るまで数え�
   r.login('E8'); r.fire('pointerdown'); await new Promise(res => setImmediate(res));
   r.run(30e3); r.fire('pointerdown'); await new Promise(res => setImmediate(res));
   assert.equal(r.sent.length, 1, '1 分たつまで聞き直さない');
-  r.run(45e3); r.fire('pointerdown'); await new Promise(res => setImmediate(res));
+  r.clock.t += 31e3; r.fire('pointerdown'); await new Promise(res => setImmediate(res));   // 1 分たった（見張りの時計の前に操作）
   assert.equal(r.sent.length, 2);
   const since = r.clock.t;
   r.run(2 * MIN); r.ctx.curPage = 'budget'; r.fire('click');
@@ -316,7 +323,6 @@ test('Codex #284 の 2 回目の P1：区間には開いた時の記録の期間
   await t.flushAll();                                                       // つながった：答えは期間 2（止めて、また始めた）
   const b = t.sent.at(-1).body;
   assert.deepEqual(b.segs.map(x => [x.p, x.pd]), [['mypage', 1]], '送り直しても番号を付け替えない');
-  assert.equal(b.ct, t.clock.t, '送った時の端末の時計');
   assert.equal(t.st.pid, 2);
   assert.equal(t.st.seg, null, '前の番号で開いていた予実の区間は捨てる（止めていたあいだかもしれない）');
   t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'mypage'; t.fire('click');
@@ -418,16 +424,127 @@ test('古いログインの印の 401 が、ログインし直したあとに届
 test('端末にためるのは 300 区間・1 日まで（古いものから捨てる）', () => {
   const store = new Map(), clock = { t: T0 };
   const items = [];
-  for (let i = 0; i < 350; i++) items.push({ w: 'aaaa', s: { id: i.toString(16).padStart(32, '0'), p: 'mypage', t: '', vs: 'S1', s: T0 - 2 * 3600e3 + i * 1000, e: T0 - 2 * 3600e3 + i * 1000 + 500, how: 'nav', dv: 'pc', sh: 'web', nv: true, ns: false } });
-  items.unshift({ w: 'aaaa', s: { ...items[0].s, id: 'f'.repeat(32), s: T0 - 30 * 3600e3, e: T0 - 25 * 3600e3 } });   // いちばん古い
+  for (let i = 0; i < 350; i++) items.push({ w: 'aaaa', d: T0 - 2 * 3600e3 + i * 1000 + 500, s: { id: i.toString(16).padStart(32, '0'), p: 'mypage', t: '', vs: 'S1', s: T0 - 2 * 3600e3 + i * 1000, e: T0 - 2 * 3600e3 + i * 1000 + 500, u: 300, how: 'nav', dv: 'pc', sh: 'web', nv: true, ns: false } });
+  items.unshift({ w: 'aaaa', d: T0 - 25 * 3600e3, s: { ...items[0].s, id: 'f'.repeat(32), s: T0 - 30 * 3600e3, e: T0 - 25 * 3600e3 } });   // いちばん古い
+  // サーバーの時計に直す前の形（u・d が無い）は捨てる
+  items.push({ w: 'aaaa', s: { ...items[1].s, id: 'e'.repeat(32), u: undefined } });
   for (const it of items) store.set('_usage_q_v1/' + it.s.id, JSON.stringify(it));
   store.set('_usage_q_v1/' + 'a'.repeat(32), '{"bad":1}');                // 形の合わないものは消す
   const t = tab({ store, clock });
+  assert.ok(!t.st.q.some(i => i.s.id === 'e'.repeat(32)), '時刻を直していない古い形は捨てる');
   t.U._t.prune(clock.t);                                                // 次に送る・ためる時に整える（端末の時計で）
   assert.equal(t.st.q.length, 300);
   assert.equal(t.stored().length, 300, '捨てた区間は端末からも消す');
   assert.ok(!t.st.q.some(i => i.s.id === 'f'.repeat(32)), '1 日より古いものは捨てる');
   assert.equal(t.st.q[0].s.id, (50).toString(16).padStart(32, '0'), '古いものから捨てる');
+});
+
+test('Codex #284 の 5 回目の P1（アプリ）：区間の時刻は、区間を閉じた時にサーバーの時計に直す（端末の時計が 5 分遅れていても本当の時刻）。送るのが 62 秒遅れても時刻は変わらない・その往復では測り直さない', async () => {
+  const clock = { t: T0, srv: 5 * MIN };                                 // 端末の時計は 5 分遅れ
+  let delay = 0;
+  const t = tab({ clock, on: false, answer: () => { clock.t += delay; return { status: 200, body: { ok: true, saved: 1, pid: 1 } }; } });
+  t.login('E8'); t.fire('pointerdown'); await new Promise(r => setImmediate(r));   // 問い合わせ（往復 0 秒）で測る
+  assert.deepEqual([t.st.on, t.st.anc.off, t.st.anc.u], [true, 5 * MIN, 300]);
+  t.fire('pointerdown'); t.run(2 * MIN); t.ctx.curPage = 'budget'; t.fire('click');
+  const s0 = t.segs()[0];
+  assert.deepEqual([s0.s, s0.e, s0.u >= 300 && s0.u < 400], [T0 + 5 * MIN, T0 + 2 * MIN + 5 * MIN, true], '本当の時刻（端末の時計＋5 分）');
+  const anc = JSON.stringify(t.st.anc);
+  delay = 62e3;                                                           // 送るのに 62 秒かかる
+  t.run(5 * MIN); await new Promise(r => setImmediate(r));
+  const b = t.sent.filter(x => x.body.segs.length).at(-1).body;
+  assert.deepEqual([b.segs[0].s, b.segs[0].e], [s0.s, s0.e], '送った時刻は区間を閉じた時に直したまま');
+  assert.equal(JSON.stringify(t.st.anc), anc, '62 秒の往復では測り直さない（10 秒まで）');
+});
+
+test('Codex #284 の 5 回目の P1（アプリ）：往復が 10 秒より長い・往復のあいだに端末の時計が動いた測りは使わない（数えない・1 分あとに測り直す）。前の測りより不確かな測りでは入れ替えない', async () => {
+  const clock = { t: T0 };
+  let delay = 11e3, jumpInFlight = 0;
+  const t = tab({ clock, on: false, answer: () => { clock.t += delay; clock.j = (clock.j || 0) + jumpInFlight; return { status: 200, body: { ok: true, saved: 0, pid: 1 } }; } });
+  t.login('E8'); t.fire('pointerdown'); await new Promise(r => setImmediate(r));
+  assert.equal(t.st.anc, null); assert.equal(t.st.on, true);
+  t.fire('pointerdown'); t.run(30e3);
+  assert.equal(t.segs().length, 0); assert.equal(t.st.seg, null, '測れるまで数えない');
+  assert.equal(t.sent.length, 1, '1 分たつまで測り直さない');
+  delay = 0; jumpInFlight = 2000;                                         // 往復は短いが、そのあいだに端末の時計が 2 秒直された
+  t.clock.t += 31e3; t.fire('pointerdown'); await new Promise(r => setImmediate(r));
+  assert.equal(t.sent.length, 2); assert.equal(t.st.anc, null);
+  jumpInFlight = 0;
+  t.clock.t += 61e3; t.fire('pointerdown'); await new Promise(r => setImmediate(r));
+  assert.equal(t.sent.length, 3); assert.deepEqual([t.st.anc.u, t.st.anc.off], [300, 0]);
+  t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'budget'; t.fire('click');
+  assert.equal(t.segs().length, 1, '測れたら数える');
+  // 不確かな測り（往復 4 秒＝u 2.3 秒）では、前の測り（u 0.3 秒＋1 分 × 0.05%＝0.33 秒）を入れ替えない。もっと確かな測り（往復 20 ミリ秒）は入れ替える
+  assert.equal(t.U._t.measure(t.clock.t - 4000, clock.j, t.clock.t + 777), false);
+  assert.equal(t.st.anc.off, 0);
+  assert.equal(t.U._t.measure(t.clock.t - 20, clock.j, t.clock.t + 50), true);
+  assert.deepEqual([t.st.anc.off, t.st.anc.u], [60, 310]);
+});
+
+test('Codex #284 の 5 回目の P1（アプリ・Codex の手順）：古い番号のまま 5 分遅れの時計でオフラインで使った区間は、その時の測りで本当の時刻（13:01〜13:02）に直して残す。時計が直ったら開いている区間を前に見た時刻で止め、測り直すまで数えない', async () => {
+  const real = hhmm => Date.parse(`2027-01-06T${hhmm}-10:00`);
+  const clock = { t: real('12:00:30') - 5 * MIN, srv: 5 * MIN };          // 本当は 12:00:30。端末の時計は 5 分遅れ
+  let online = true, pid = 1;
+  const t = tab({ clock, on: false, answer: () => (online ? { status: 200, body: { ok: true, saved: 1, pid } } : 'net') });
+  t.login('E8'); t.fire('pointerdown'); await new Promise(r => setImmediate(r));
+  assert.deepEqual([t.st.pid, t.st.anc.off], [1, 5 * MIN]);
+  online = false;                                                         // ここからオフライン（番号 1 のまま）
+  t.run(real('13:01:00') - 5 * MIN - t.clock.t);                         // 本当の 13:01（端末は 12:56）
+  const before = t.segs().length;
+  t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'budget'; t.fire('click');   // 13:01〜13:02 にマイページ
+  t.run(30e3); t.fire('pointerdown'); t.run(15e3);                         // 予実を開いたまま（最後に見たのは 13:02:45）
+  clock.t += 15e3 + 5 * MIN; clock.j = 5 * MIN; clock.srv = 0;           // 13:03：端末の時計が直る（5 分進む・止まらない時計は動かない）
+  t.tick();
+  let s = t.segs().slice(before);
+  assert.deepEqual(s.map(x => [x.p, x.how, x.s, x.e, x.pd]), [['mypage', 'nav', real('13:01:00'), real('13:02:00'), 1], ['budget', 'sleep', real('13:02:00'), real('13:02:45'), 1]],
+    '本当の時刻・番号 1。開いていた区間は飛ぶ前に見た時刻で止め、前の測りで直す');
+  assert.equal(t.st.anc, null); assert.equal(t.st.seg, null, '測り直すまで数えない');
+  t.fire('pointerdown'); await new Promise(r => setImmediate(r));          // オフライン：測れない
+  t.run(real('14:01:00') - t.clock.t); await new Promise(r => setImmediate(r));
+  assert.equal(t.segs().length, before + 2, 'オフラインのあいだ（測れない）は数えない');
+  online = true; pid = 2;                                                  // 14:01：つながった（止めて、また始めた＝番号 2）
+  t.clock.t += 61e3; t.fire('pointerdown'); await new Promise(r => setImmediate(r));   // 前に測れなかった 1 分あと
+  assert.deepEqual([t.st.pid, t.st.anc.off], [2, 0]);
+  await t.flushAll();
+  const b = t.sent.filter(x => x.body.segs.length).at(-1).body;
+  assert.deepEqual(b.segs.filter(x => x.s >= real('13:00:00')).map(x => [x.p, x.pd, x.s, x.e]), [['mypage', 1, real('13:01:00'), real('13:02:00')], ['budget', 1, real('13:02:00'), real('13:02:45')]],
+    '送る時（14:01）の時計では直さない（サーバーは番号 1 の期間＝13:00 までの外として受け取らない）');
+});
+
+test('Codex #284 の 5 回目の P1（アプリ）：スリープで止まらない時計が止まった（iPhone）・時計が戻された：開いている区間を前に見た時刻で止め、測り直してから数える。止まらない時計の無い端末では数えない', async () => {
+  const clock = { t: T0 };
+  const t = tab({ clock });
+  t.login('E8'); t.fire('pointerdown'); t.run(MIN);
+  clock.t += 10 * MIN; clock.j = 10 * MIN;                                // 10 分スリープ（止まらない時計は止まっていた）
+  t.fire('pointerdown');
+  assert.deepEqual(t.segs().map(x => [x.how, (x.e - x.s) / 1000]), [['sleep', 60]]);
+  assert.equal(t.st.anc, null); assert.equal(t.st.seg, null);
+  await new Promise(r => setImmediate(r));                                // 測り直し（答えに now）
+  t.fire('pointerdown'); t.run(MIN); t.ctx.curPage = 'budget'; t.fire('click');
+  assert.deepEqual(t.segs().map(x => [x.p, (x.e - x.s) / 1000]), [['mypage', 60], ['mypage', 60]]);
+  // 時計が 1 分戻された
+  t.run(MIN); clock.t -= MIN; clock.j -= MIN; t.tick();
+  assert.equal(t.segs().at(-1).how, 'sleep'); assert.equal(t.st.anc, null);
+  // 止まらない時計が無い：測れない・前の測りがあっても数えない
+  const n = tab({ on: false });
+  n.U.mono = () => { throw new Error('no performance'); };
+  n.login('E8'); n.fire('pointerdown'); await new Promise(r => setImmediate(r));
+  n.fire('pointerdown'); n.run(3 * MIN); n.ctx.curPage = 'budget'; n.fire('click');
+  assert.equal(n.segs().length, 0); assert.equal(n.st.anc, null);
+  const m = tab();
+  m.U.mono = () => undefined;
+  m.login('E8'); m.fire('pointerdown'); m.run(3 * MIN); m.ctx.curPage = 'budget'; m.fire('click');
+  assert.equal(m.segs().length, 0, '測りがあっても、時計の飛びを見られない端末では数えない');
+});
+
+test('Codex #284 の 5 回目の P1（アプリ）：答えが来た時に、まだ見ていない時計の飛びがあれば、先に開いている区間を前の測りで止めてから測り直す', () => {
+  const clock = { t: T0, srv: 0 };
+  const t = tab({ clock });
+  t.login('E8'); t.fire('pointerdown'); t.run(MIN);                         // マイページを開いている（最後に見たのは 1 分）
+  clock.t += 5 * MIN; clock.j = 5 * MIN; clock.srv = -5 * MIN;           // 端末の時計が 5 分進められた（サーバーの時計は変わらない）
+  assert.equal(t.U._t.measure(clock.t, clock.j, clock.t - 5 * MIN), true);   // 見張りより先に答えが来た
+  const s = t.segs();
+  assert.deepEqual(s.map(x => [x.how, x.s, x.e]), [['sleep', T0, T0 + MIN]], '前の測りで直す（新しい測りで直すと 5 分先になる）');
+  assert.equal(t.st.anc.off, -5 * MIN);
 });
 
 test('アプリに組み込んだ所：ログアウトの最初（印を消す前・ほかのログインを閉じる前）・go・同期しない端末の置き場・版 1267', () => {

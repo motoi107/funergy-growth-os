@@ -4,8 +4,8 @@
 //   名前・役割は SQL に渡さない（区分・所属店舗は SQL が社員マスターから決める）。
 // ・スイッチ（usage_private.settings.enabled）が OFF なら、本人を確かめる前に {off:true} を返す（work-requests を呼ばない）。
 //   記録しているときは、答えに記録の期間の番号（pid）を付ける。アプリは区間を開いた時の番号を区間に付ける（pd）。
-// ・本文の ct（送った時の端末の時計）と、本文を受け取った時刻（rt・本人の確かめを待つ前）のずれを直してから、区間の時刻を確かめる。
-//   SQL にも rt を渡し、同じずれで直す（本人の確かめを待った時間をずれに入れない）。
+// ・区間の時刻（s・e）は、アプリがサーバーの時計に直して送る（区間を作った時の端末の時計で直す）。不確かさ u（ミリ秒）も付く。
+//   関数は届くまでの時間を足さない（Codex #284 の 5 回目の P1）。答えにはいつも DB の時刻（now・ミリ秒）を付ける（アプリがサーバーの時計を測る）。
 // ・中身・本文・IP・ユーザーエージェントはログに出さない。鍵は無い（Supabase の SUPABASE_URL・SUPABASE_SERVICE_ROLE_KEY・SUPABASE_ANON_KEY だけ）。
 export const FN = 1;
 export function postgrestDb({ fetch, url, key }) {
@@ -28,11 +28,11 @@ const SH = ['web', 'pwa', 'app'];
 const MAX_SEGS = 200;
 const MAX_LEN = 3 * 3600e3;       // 1 つの区間は 3 時間まで
 const PAST = 36 * 3600e3;          // 36 時間前まで（端末にためるのは 1 日）
-const FUTURE = 2 * 60e3;           // 端末の時計のずれを直したあと、送るあいだの分だけ
-const CT_MIN = 1.5e12, CT_MAX = 5e12;
+const FUTURE = 60e3;               // 受け取った時刻の 1 分先まで（不確かさの分）
+const U_MAX = 20000;               // 時刻の不確かさは 20 秒まで（アプリは 10 秒より長い往復の測りを使わない）
 // 区間を確かめて、決まった項目だけにする（ほかの項目は捨てる）。合わなければ null（数えて捨てる）。
-// skew＝受け取った時刻 − 送った時の端末の時計（端末の時計のずれ）。時刻の範囲はずれを直して確かめ、送るのは端末の時刻のまま（SQL が直す）
-export function cleanSeg(x, now, skew = 0) {
+// 時刻（s・e）はアプリがサーバーの時計に直したもの。u＝その不確かさ（ミリ秒・整数）。u の無い区間は受け取らない
+export function cleanSeg(x, now) {
   if (!obj(x)) return null;
   if (typeof x.id !== 'string' || !/^[0-9a-f]{32}$/.test(x.id)) return null;
   if (typeof x.p !== 'string' || !/^[a-z][a-z0-9_]{0,39}$/.test(x.p)) return null;
@@ -41,11 +41,12 @@ export function cleanSeg(x, now, skew = 0) {
   const vs = x.vs == null ? '' : x.vs;
   if (typeof vs !== 'string' || !/^[A-Za-z0-9_-]{0,30}$/.test(vs)) return null;
   if (!Number.isSafeInteger(x.s) || !Number.isSafeInteger(x.e)) return null;
-  if (!(x.e > x.s) || x.e - x.s > MAX_LEN || x.s + skew < now - PAST || x.e + skew > now + FUTURE) return null;
+  if (!Number.isSafeInteger(x.u) || x.u < 0 || x.u > U_MAX) return null;
+  if (!(x.e > x.s) || x.e - x.s > MAX_LEN || x.s < now - PAST || x.e > now + FUTURE) return null;
   if (!HOW.includes(x.how) || !DV.includes(x.dv) || !SH.includes(x.sh)) return null;
   if (typeof x.nv !== 'boolean' || typeof x.ns !== 'boolean') return null;
   if (!Number.isSafeInteger(x.pd) || x.pd < 1) return null;            // 区間を開いた時の記録の期間の番号
-  return { id: x.id, p: x.p, t, vs, s: x.s, e: x.e, how: x.how, dv: x.dv, sh: x.sh, nv: x.nv, ns: x.ns, pd: x.pd };
+  return { id: x.id, p: x.p, t, vs, s: x.s, e: x.e, u: x.u, how: x.how, dv: x.dv, sh: x.sh, nv: x.nv, ns: x.ns, pd: x.pd };
 }
 
 export function createHandler(deps) {
@@ -59,7 +60,7 @@ export function createHandler(deps) {
   const cache = new Map();   // sha256(印) → { a, exp }（社員 ID だけ。10 分。同じ印で何度も work-requests を呼ばない）
   const enc = new TextEncoder();
   const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
-  let onCache = null;        // スイッチと記録の期間の番号（30 秒覚える）
+  let onCache = null;        // スイッチと記録の期間の番号（30 秒覚える。OFF のあいだ本人を確かめないため）
 
   async function whoami(tok) {
     if (typeof deps.whoami === 'function') {
@@ -91,12 +92,16 @@ export function createHandler(deps) {
     cache.set(h, { a, exp: now() + (a.deny ? 60000 : 600000) });
     return a;
   }
-  async function isOn() {
-    if (onCache && onCache.exp > now()) return onCache;
+  async function onNow() {    // 覚えずに聞く（DB の今の時刻 now も）
     const r = obj(await db.rpc('usage_on'));
     const pid = r && Number.isSafeInteger(r.pid) && r.pid >= 1 ? r.pid : null;
+    const at = r && Number.isSafeInteger(r.now) && r.now > 1.5e12 ? r.now : null;
     onCache = { on: !!(r && r.on === true && pid), pid, exp: now() + 30000 };
-    return onCache;
+    return { ...onCache, now: at };
+  }
+  async function isOn() {
+    if (onCache && onCache.exp > now()) return onCache;
+    return onNow();
   }
 
   return async function handler(req) {
@@ -104,7 +109,6 @@ export function createHandler(deps) {
     const okOrigin = origin && origins.includes(origin) ? origin : null;
     const cors = okOrigin ? { 'access-control-allow-origin': okOrigin, 'access-control-allow-headers': 'authorization, apikey, content-type', 'access-control-allow-methods': 'POST, OPTIONS', vary: 'origin' } : {};
     const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: FN }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
-    const rt = now();          // 受け取った時刻（時計のずれを直す基準。本人の確かめを待つ前）
     try {
       if (req.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: cors });
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -113,24 +117,28 @@ export function createHandler(deps) {
       try { const t = await req.text(); if (t.length > 120000) return json({ error: 'too_large' }, 413); body = JSON.parse(t || '{}'); } catch { return json({ error: 'bad_value' }, 400); }
       if (!obj(body) || body.action !== 'beat') return json({ error: 'bad_value' }, 400);
       if (!Array.isArray(body.segs) || body.segs.length > MAX_SEGS) return json({ error: 'bad_value' }, 400);
-      if (!Number.isSafeInteger(body.ct) || body.ct < CT_MIN || body.ct > CT_MAX) return json({ error: 'bad_value' }, 400);
       const sw = await isOn();
       if (!sw.on) return json({ ok: true, off: true });
       const a = await actorOf(body);
       if (a.err) return json({ error: a.err }, 503);
       if (a.deny) return json({ error: 'unauthorized' }, 401);
       const t = now();
-      const skew = rt - body.ct;
       const segs = [];
       let dropped = 0;
-      for (const x of body.segs) { const c = cleanSeg(x, t, skew); if (c) segs.push(c); else dropped++; }
-      if (!segs.length) return json({ ok: true, saved: 0, dropped, pid: sw.pid });
+      for (const x of body.segs) { const c = cleanSeg(x, t); if (c) segs.push(c); else dropped++; }
+      if (!segs.length) {
+        // 問い合わせ（区間なし）・全部捨てた：DB に今の時刻とスイッチを聞き直して答える（覚えた答えは使わない。アプリはこの now で時計を測る）
+        const o = await onNow();
+        if (!o.on) return json({ ok: true, off: true });
+        return json({ ok: true, saved: 0, dropped, pid: o.pid, ...(o.now ? { now: o.now } : {}) });
+      }
       const v = (typeof body.v === 'string' || typeof body.v === 'number') && /^\d{1,6}$/.test(String(body.v)) ? String(body.v) : '';
-      const r = obj(await db.rpc('usage_beat', { emp_id: a.emp, v, ct: body.ct, rt, segs })) || {};
+      const r = obj(await db.rpc('usage_beat', { emp_id: a.emp, v, segs })) || {};
       if (r.off === true) { onCache = { on: false, pid: null, exp: now() + 30000 }; return json({ ok: true, off: true }); }
       const pid = Number.isSafeInteger(r.pid) && r.pid >= 1 ? r.pid : null;
       if (pid && pid !== sw.pid) onCache = { on: true, pid, exp: now() + 30000 };   // 止めて、また始めた：新しい番号を覚え直す
-      return json({ ok: true, saved: Number(r.saved) || 0, dropped: dropped + (Number(r.dropped) || 0), ...(pid ? { pid } : {}) });
+      const at = Number.isSafeInteger(r.now) && r.now > 1.5e12 ? r.now : null;
+      return json({ ok: true, saved: Number(r.saved) || 0, dropped: dropped + (Number(r.dropped) || 0), ...(pid ? { pid } : {}), ...(at ? { now: at } : {}) });
     } catch (e) {
       const m = String((e && e.message) || '');
       const code0 = m.split(/[\s:]/)[0];

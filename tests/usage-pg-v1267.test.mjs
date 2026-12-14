@@ -80,8 +80,8 @@ const waitFor = async (fn, why, ms = 15000) => {
 const WAITING = `select count(*) from pg_stat_activity where wait_event_type = 'Lock' and pid <> pg_backend_pid()`;
 const hst = s => Date.parse(s.replace(' ', 'T') + ':00-10:00');
 const segs = (from, n, tag) => Array.from({ length: n }, (_, i) => ({ id: (tag + i.toString(16)).padStart(32, '0'), p: 'mypage', t: '', vs: 'S1',
-  s: from + i * 2000, e: from + i * 2000 + 1000, how: 'nav', dv: 'pc', sh: 'web', nv: true, ns: false, pd: 1 }));
-const beatSql = (list, atMs) => `select usage_private.beat_at('${JSON.stringify({ emp_id: 'E8', v: '1267', ct: atMs, segs: list })}'::jsonb, '${new Date(atMs).toISOString()}'::timestamptz);`;
+  s: from + i * 2000, e: from + i * 2000 + 1000, u: 300, how: 'nav', dv: 'pc', sh: 'web', nv: true, ns: false, pd: 1 }));
+const beatSql = (list, atMs) => `select usage_private.beat_at('${JSON.stringify({ emp_id: 'E8', v: '1267', segs: list })}'::jsonb, '${new Date(atMs).toISOString()}'::timestamptz);`;
 
 test('同じ人の 2 つの受け取りが重なっても、1 週 6,000 区間をこえない（あとの受け取りは前のが終わるまで待つ）', { skip: SKIP }, async t => {
   const C = await cluster(t);
@@ -117,7 +117,7 @@ insert into public.employees values ('E8','Cam Crew','crew','Crew','S1','[]','�
   // ほかの人の受け取りは待たない（同じ人だけ 1 つずつ）
   await C.one(`insert into public.employees values ('E12','Moe Crew','crew','Crew','S1','[]','在籍','{}');`);
   await A.send(`begin; ${beatSql(segs(hst('2027-01-06 13:00'), 1, 'd'), at)}`);
-  const other = await C.one(`select usage_private.beat_at('${JSON.stringify({ emp_id: 'E12', v: '1267', ct: at, segs: segs(hst('2027-01-06 14:00'), 1, 'e') })}'::jsonb, '${new Date(at).toISOString()}'::timestamptz)->>'saved';`);
+  const other = await C.one(`select usage_private.beat_at('${JSON.stringify({ emp_id: 'E12', v: '1267', segs: segs(hst('2027-01-06 14:00'), 1, 'e') })}'::jsonb, '${new Date(at).toISOString()}'::timestamptz)->>'saved';`);
   assert.equal(other, '1');
   await A.send('rollback;');
 });

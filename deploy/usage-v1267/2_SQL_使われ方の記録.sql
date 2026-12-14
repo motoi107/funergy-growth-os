@@ -10,13 +10,18 @@
 -- スイッチ usage_private.settings.enabled は false で入る（入れただけでは記録しない）。ON にするのは Moto さんの OK のあと（usage_private.set_enabled）。
 -- 受け取るのは「記録していた期間」（usage_private.periods）の中の区間だけ。始める前・止めていたあいだの区間は、あとから届いても受け取らない（Codex #284 の P1）。
 --   区間には、アプリが区間を開いた時に知っていた期間の番号（pd）が付く。その番号の期間の中の区間だけを受け取る（止めて、また始めたあとに
---   前の番号の区間が届いても受け取らない）。時刻は、送った時の端末の時計（ct）と受け取った時刻のずれを直してから確かめる（Codex #284 の 2 回目の P1）。
+--   前の番号の区間が届いても受け取らない）。
+-- 区間の時刻（s・e）は、アプリがサーバーの時計に直した時刻（ミリ秒）と、その不確かさ（u・ミリ秒）で届く（Codex #284 の 5 回目の P1）。
+--   アプリは、サーバーとのやりとり（往復）でサーバーの時計（答えの now）を測り、往復にかかった時間の半分を不確かさにする（10 秒より長い往復は使わない）。
+--   区間を作った時の端末の時計で直す（送った時の時計・届くまでの時間には関係しない）。端末の時計が飛んだら、測り直すまで数えない。
+--   本当の時刻は「s − u 〜 e ＋ u」のどこか（s・e が同じだけずれる）。サーバーは届くまでの時間を足さない。
+-- 記録していた期間の確かめは、不確かさの分も含めて期間の中にあるときだけ受け取る（止めていたあいだにかかりうる区間は受け取らない）。
 -- 日曜 0 時（HST）をまたぐ区間は、受け取ったときに週ごとに分けて、それぞれの週の番号を付ける（同じ人を 2 人と数えない・Codex #284 の P1）。
--- 区間は最初に届いた時の扱いで決める（usage_private.seen に区間の ID を 3 日残す）。送り直しは、時計のずれの直しが数秒違って分け方が変わっても、
---   前の週の明細を消したあとでも、何も足さない（Codex #284 の 3 回目の P1）。
--- 時計のずれの直しには届くまでの時間も入るので、区間の時刻は最大で数秒あとにずれうる（日・時間・週の境で、隣の枠に数秒だけ入る）。
---   そこで集計の「人数」は、その行（日・時間・画面・店・週）で 1 分（min_secs）以上使った人だけを数える。3 人未満の行を残さない決まりも、
---   この人数で決める（数秒だけ隣の枠に入った人で 3 人にならない・Codex #284 の 4 回目の P1）。秒・閲覧・利用は全部を足す。
+-- 区間は最初に届いた時の扱いで決める（usage_private.seen に区間の ID を 3 日残す）。送り直しは何も足さない（Codex #284 の 3 回目の P1）。
+-- 集計の「人数」は、その行（日・時間・画面・店・週）で「確かに使った時間」が min_secs 以上の人だけを数える。確かに使った時間＝区間を両端から
+--   不確かさ（u）だけ縮めた時間（本当の時刻がどうずれていても、その行の中にある時間）。3 人未満の行を残さない決まりも、この人数で決める
+--   （不確かさの中で隣の枠に入りうる人で 3 人にならない・Codex #284 の 5 回目の P1）。秒・閲覧・利用は全部を足す（縮めない）。
+-- 週の「何日使ったか」（days）と「使わなかった人」（nonusers）は、その行と同じ人たち（その行の人数に数えた人）で数える（週の途中の異動・同 P2）。
 -- 1 人の 1 週は 6,000 区間まで。同じ人の受け取りは 1 つずつ（ロック）にして、受け取った数で残りを減らす（同 P2）。
 -- 前提：employees・manager_auth・stores と、申請の SQL の public.wr_grade(text,text)・public.wr_emp_out(public.employees)。2 回流しても同じ。
 
@@ -92,10 +97,12 @@ create table if not exists usage_private.segs (
  ns boolean not null,
  sp boolean not null default false,   -- 日曜 0 時で分けたあとの半分（前の週の区間の続き）
  av integer,
+ u integer not null default 0 check (u between 0 and 20000),   -- 時刻の不確かさ（ミリ秒）。本当の時刻は s − u 〜 e ＋ u のどこか
  got timestamptz not null default now(),
  check (e > s and e - s <= interval '3 hours')
 );
 alter table usage_private.segs add column if not exists sp boolean not null default false;
+alter table usage_private.segs add column if not exists u integer not null default 0 check (u between 0 and 20000);
 create index if not exists usage_segs_wk_s on usage_private.segs (wk, s);
 create index if not exists usage_segs_week on usage_private.segs (week);
 create index if not exists usage_segs_s on usage_private.segs (s);
@@ -211,8 +218,9 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- 受け取る
--- at：受け取った時刻（public.usage_beat は now()。試験だけが別の時刻で呼ぶ）
--- p：{emp_id, v, segs:[{id,p,t,vs,s,e,how,dv,sh,nv,ns}]}（s・e はミリ秒）。社員 ID は週の番号を作るためだけに使い、どこにも書かない
+-- at：受け取った時刻（public.usage_beat は now()。試験だけが別の時刻で呼ぶ）。答えの now（ミリ秒）にもする（アプリが時計を測る）
+-- p：{emp_id, v, segs:[{id,p,t,vs,s,e,u,how,dv,sh,nv,ns,pd}]}（s・e はサーバーの時計に直したミリ秒・u は不確かさのミリ秒）。
+--   社員 ID は週の番号を作るためだけに使い、どこにも書かない
 create or replace function usage_private.beat_at(p jsonb, at timestamptz) returns jsonb
 language plpgsql volatile set search_path = public, pg_temp as $$
 declare
@@ -220,23 +228,18 @@ declare
  r_emp public.employees; v_mgr text; v_grp text; v_home text; v_av integer;
  x jsonb; v_s timestamptz; v_e timestamptz; v_ms double precision; v_me double precision; v_week date; v_salt text; v_wk text;
  v_bnd timestamptz; v_ps timestamptz; v_pe timestamptz; v_id text; v_nv boolean; v_ns boolean; v_sp boolean; v_new boolean; v_kept boolean;
- v_pid bigint; v_skew interval;
- v_salts jsonb := '{}'::jsonb; v_cnt jsonb := '{}'::jsonb; n_ok integer := 0; n_drop integer := 0; n integer; v_rt timestamptz;
+ v_pid bigint; v_u integer; v_du interval;
+ v_salts jsonb := '{}'::jsonb; v_cnt jsonb := '{}'::jsonb; n_ok integer := 0; n_drop integer := 0; n integer;
+ v_now bigint := round(extract(epoch from at) * 1000);
 begin
  -- スイッチが OFF か、開いている期間が無い（表を直に書き換えたときなど）なら受け取らない
  select pr.id into v_pid from usage_private.periods pr where pr.stopped_at is null;
- if not coalesce((select st.enabled from usage_private.settings st where st.id = 1), false) or v_pid is null then return jsonb_build_object('off', true); end if;
+ if not coalesce((select st.enabled from usage_private.settings st where st.id = 1), false) or v_pid is null then return jsonb_build_object('off', true, 'now', v_now); end if;
  if v_emp is null or length(v_emp) > 64 then raise exception 'forbidden'; end if;
  select * into r_emp from public.employees y where y.id::text = v_emp;
  if not found or public.wr_emp_out(r_emp) then raise exception 'forbidden'; end if;
  if jsonb_typeof(p->'segs') is distinct from 'array' or jsonb_array_length(p->'segs') > 200 then raise exception 'bad_value'; end if;
- -- 送った時の端末の時計（ミリ秒）。受け取った時刻とのずれを、区間の時刻に足して直す（端末の時計が進んでいても遅れていても）
- if jsonb_typeof(p->'ct') is distinct from 'number' or not ((p->>'ct')::double precision between 1.5e12 and 5e12) then raise exception 'bad_value'; end if;
- -- 受け取った時刻：関数 usage-beat が本文を受け取った時刻（rt・本人の確かめを待つ前）。無ければ at
- v_rt := case when jsonb_typeof(p->'rt') = 'number' and (p->>'rt')::double precision between 1.5e12 and 5e12
-               and to_timestamp((p->>'rt')::double precision / 1000.0) between at - interval '5 minutes' and at + interval '5 seconds'
-              then to_timestamp((p->>'rt')::double precision / 1000.0) else at end;
- v_skew := v_rt - to_timestamp((p->>'ct')::double precision / 1000.0);
+ -- 区間の時刻は、アプリがサーバーの時計に直して送る（区間を作った時の端末の時計で直す）。サーバーは届くまでの時間を足さない（Codex #284 の 5 回目の P1）
  -- 夜中の集計（明細と乱数を消す）と重ならない
  perform pg_advisory_xact_lock_shared(hashtext('usage_private'));
  -- 同じ人の受け取りは 1 つずつ（同時に送っても 1 週 6,000 区間をこえない）。鍵は社員 ID のハッシュ（どこにも残らない）
@@ -255,13 +258,17 @@ begin
   continue when n = 0;
   v_ms := (x->>'s')::double precision; v_me := (x->>'e')::double precision;
   if not (v_ms between 1.5e12 and 5e12 and v_me between 1.5e12 and 5e12) then n_drop := n_drop + 1; continue; end if;
-  v_s := to_timestamp(v_ms / 1000.0) + v_skew;
-  v_e := to_timestamp(v_me / 1000.0) + v_skew;
-  -- 時刻の範囲（ずれを直したあと）：終わり＞始まり・3 時間まで・36 時間前から・受け取った時刻の 2 分先まで（送るあいだの分）
-  if not (v_e > v_s and v_e - v_s <= interval '3 hours' and v_s >= at - interval '36 hours' and v_e <= at + interval '2 minutes') then n_drop := n_drop + 1; continue; end if;
-  -- 区間に付いた期間の番号の、その期間の中の区間だけ（番号の無い・知らない番号・始める前・止めたあと・期間をまたぐ区間は受け取らない）
+  -- 時刻の不確かさ（ミリ秒・0〜20 秒）。無い・数でない区間（サーバーの時計に直していない）は受け取らない
+  if jsonb_typeof(x->'u') is distinct from 'number' or coalesce(x->>'u', '') !~ '^[0-9]{1,5}$' or (x->>'u')::integer > 20000 then n_drop := n_drop + 1; continue; end if;
+  v_u := (x->>'u')::integer; v_du := v_u * interval '1 millisecond';
+  v_s := to_timestamp(v_ms / 1000.0);
+  v_e := to_timestamp(v_me / 1000.0);
+  -- 時刻の範囲：終わり＞始まり・3 時間まで・36 時間前から・受け取った時刻の 1 分先まで（不確かさの分）
+  if not (v_e > v_s and v_e - v_s <= interval '3 hours' and v_s >= at - interval '36 hours' and v_e <= at + interval '1 minute') then n_drop := n_drop + 1; continue; end if;
+  -- 区間に付いた期間の番号の、その期間の中の区間だけ。不確かさの分も含めて中にあるときだけ（番号の無い・知らない番号・始める前・止めたあと・
+  -- 期間をまたぐ・止めていたあいだにかかりうる区間は受け取らない）
   if coalesce(x->>'pd', '') !~ '^[1-9][0-9]{0,15}$' or jsonb_typeof(x->'pd') is distinct from 'number'
-     or not exists (select 1 from usage_private.periods pr where pr.id = (x->>'pd')::bigint and pr.started_at <= v_s and (pr.stopped_at is null or v_e <= pr.stopped_at)) then
+     or not exists (select 1 from usage_private.periods pr where pr.id = (x->>'pd')::bigint and pr.started_at <= v_s - v_du and (pr.stopped_at is null or v_e + v_du <= pr.stopped_at)) then
    n_drop := n_drop + 1; continue;
   end if;
   -- 日曜 0 時（HST）をまたぐ区間は 2 つに分ける。あとの半分は決まった ID（送り直しても 1 つ）・閲覧と利用の始まりの印は付けない
@@ -289,14 +296,14 @@ begin
     v_cnt := v_cnt || jsonb_build_object(v_wk, n);
    end if;
    continue when (v_cnt->>v_wk)::integer >= 6000;
-   insert into usage_private.segs(id, week, wk, grp, home, vs, page, tab, s, e, how, dv, sh, nv, ns, sp, av)
+   insert into usage_private.segs(id, week, wk, grp, home, vs, page, tab, s, e, how, dv, sh, nv, ns, sp, av, u)
    values (v_id, v_week, v_wk, v_grp, v_home, usage_private.store_ok(x->>'vs', true),
     usage_private.page_ok(x->>'p'), usage_private.tab_ok(usage_private.page_ok(x->>'p'), coalesce(x->>'t', '')),
     v_ps, v_pe,
     case when i = 1 and v_e > v_bnd then 'cont' when x->>'how' in ('nav','hidden','idle','sleep','logout','switch','other','cont') then x->>'how' else 'other' end,
     case when x->>'dv' in ('pc','iphone','ipad','android','tablet') then x->>'dv' else 'other' end,
     case when x->>'sh' in ('web','pwa','app') then x->>'sh' else 'web' end,
-    v_nv, v_ns, v_sp, v_av)
+    v_nv, v_ns, v_sp, v_av, v_u)
    on conflict (id) do nothing;
    get diagnostics n = row_count;
    v_kept := true;
@@ -305,7 +312,7 @@ begin
   -- 同じ区間をもう一度送ったときは数えない（受け取った扱い）。どの半分も受け取れなければ捨てた数に
   if v_new then n_ok := n_ok + 1; elsif not v_kept then n_drop := n_drop + 1; end if;
  end loop;
- return jsonb_build_object('saved', n_ok, 'dropped', n_drop, 'pid', v_pid);
+ return jsonb_build_object('saved', n_ok, 'dropped', n_drop, 'pid', v_pid, 'now', v_now);
 end $$;
 
 create or replace function public.usage_beat(p jsonb) returns jsonb
@@ -314,13 +321,14 @@ begin return usage_private.beat_at(p, now()); end $$;
 
 -- スイッチを見るだけ（関数が本人の確かめの前に呼ぶ。OFF のあいだ work-requests を呼ばない）
 create or replace function public.usage_on() returns jsonb
-language plpgsql stable security invoker set search_path = public, pg_temp as $$
-declare v_pid bigint;
+language plpgsql volatile security invoker set search_path = public, pg_temp as $$
+declare v_pid bigint; v_now bigint := round(extract(epoch from clock_timestamp()) * 1000);
 begin
  select pr.id into v_pid from usage_private.periods pr where pr.stopped_at is null;
- -- 記録している（スイッチ ON で開いている期間がある）なら、その期間の番号も返す（アプリが区間に付ける）
- if coalesce((select s.enabled from usage_private.settings s where s.id = 1), false) and v_pid is not null then return jsonb_build_object('on', true, 'pid', v_pid); end if;
- return jsonb_build_object('on', false);
+ -- 記録している（スイッチ ON で開いている期間がある）なら、その期間の番号も返す（アプリが区間に付ける）。
+ -- now＝DB の今の時刻（ミリ秒）。関数 usage-beat はアプリの問い合わせ（区間なし）の答えに付ける（アプリがサーバーの時計を測る）
+ if coalesce((select s.enabled from usage_private.settings s where s.id = 1), false) and v_pid is not null then return jsonb_build_object('on', true, 'pid', v_pid, 'now', v_now); end if;
+ return jsonb_build_object('on', false, 'now', v_now);
 end $$;
 
 -- スイッチを入れる・止める（SQL Editor・cron と同じ持ち主だけ。関数 usage-beat からは呼べない）。入れた・止めた時刻を期間に残す。
@@ -344,25 +352,37 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- 集計
--- d_from〜d_to（HST の日）の事実の行：時間（同じ人のほかの端末とあとから重なった部分は除く・1 時間のマスに分ける）・閲覧・利用の始まり
-create or replace function usage_private.facts(d_from date, d_to date)
-returns table(wk text, day date, hr smallint, vs text, home text, grp text, page text, tab text, dv text, sh text, secs double precision, views integer, uses integer)
+-- d_from〜d_to（HST の日）の事実の行：時間（同じ人のほかの端末とあとから重なった部分は除く・1 時間のマスに分ける）・閲覧・利用の始まり。
+-- secs＝時間（区間の時刻のまま）。cs＝確かに使った時間（区間を両端から不確かさ u だけ縮めた時間。本当の時刻がどうずれていても、そのマスの中にある時間）。
+-- 人数は cs で数える（Codex #284 の 5 回目の P1）。秒は secs を足す
+drop function if exists usage_private.facts(date, date);   -- 返す列が変わった（cs を足した）
+create function usage_private.facts(d_from date, d_to date)
+returns table(wk text, day date, hr smallint, vs text, home text, grp text, page text, tab text, dv text, sh text, secs double precision, views integer, uses integer, cs double precision)
 language sql stable set search_path = usage_private, public, pg_temp as $$
  with b as (
   select (d_from::timestamp at time zone 'Pacific/Honolulu') t0, ((d_to + 1)::timestamp at time zone 'Pacific/Honolulu') t1
  ), g as (
-  select x.* from usage_private.segs x, b where x.s < b.t1 + interval '3 hours' and x.e > b.t0 - interval '3 hours'
+  select x.*, x.u * interval '1 millisecond' du from usage_private.segs x, b where x.s < b.t1 + interval '3 hours' and x.e > b.t0 - interval '3 hours'
  ), ov as (
   -- あとから始まった区間（同じ週の番号＝同じ人・ほかの端末）のうち重なるもの（同じ人どうしだけを比べる＝人ごとの区間の数の 2 乗まで）
   select g.id, range_agg(tstzrange(o.s, o.e)) r
   from g join g o on o.wk = g.wk and o.id <> g.id and (o.s > g.s or (o.s = g.s and o.id > g.id)) and o.s < g.e and o.e > g.s
   group by g.id
+ ), cv as (
+  -- 確かに使った時間の重なり：縮めた区間どうしで同じように（あとから始まった区間の縮めた部分を、前の区間の縮めた部分から除く）
+  select g.id, range_agg(tstzrange(o.s + o.du, o.e - o.du)) r
+  from g join g o on o.wk = g.wk and o.id <> g.id and (o.s > g.s or (o.s = g.s and o.id > g.id))
+   and o.e - o.du > o.s + o.du and g.e - g.du > g.s + g.du and o.s + o.du < g.e - g.du and o.e - o.du > g.s + g.du
+  group by g.id
  ), eff as (
-  -- 重なる部分を前の区間から除く
-  select g.*, tstzmultirange(tstzrange(g.s, g.e)) - coalesce(ov.r, '{}'::tstzmultirange) r
+  -- 重なる部分を前の区間から除く（k＝'e'：区間の時刻のまま／'c'：縮めた区間＝確かに使った時間）
+  select g.*, 'e'::text k, tstzmultirange(tstzrange(g.s, g.e)) - coalesce(ov.r, '{}'::tstzmultirange) r
   from g left join ov on ov.id = g.id
+  union all
+  select g.*, 'c'::text k, tstzmultirange(tstzrange(g.s + g.du, g.e - g.du)) - coalesce(cv.r, '{}'::tstzmultirange) r
+  from g left join cv on cv.id = g.id where g.e - g.du > g.s + g.du
  ), pc as (
-  select eff.*, u piece from eff, unnest(eff.r) u
+  select eff.*, pz piece from eff, unnest(eff.r) pz
  ), hrs as (
   select pc.*, greatest(lower(pc.piece), h, b.t0) a, least(upper(pc.piece), h + interval '1 hour', b.t1) z
   from pc, b, generate_series(date_trunc('hour', lower(pc.piece), 'Pacific/Honolulu'), upper(pc.piece), interval '1 hour') h
@@ -373,24 +393,26 @@ language sql stable set search_path = usage_private, public, pg_temp as $$
   from usage_private.segs x where x.wk in (select distinct g.wk from g)
  )
  select h.wk, (h.a at time zone 'Pacific/Honolulu')::date, extract(hour from h.a at time zone 'Pacific/Honolulu')::smallint,
-  h.vs, h.home, h.grp, h.page, h.tab, h.dv, h.sh, extract(epoch from (h.z - h.a))::double precision, 0, 0
+  h.vs, h.home, h.grp, h.page, h.tab, h.dv, h.sh,
+  case when h.k = 'e' then extract(epoch from (h.z - h.a))::double precision else 0 end, 0, 0,
+  case when h.k = 'c' then extract(epoch from (h.z - h.a))::double precision else 0 end
  from hrs h where h.z > h.a
  union all
  select g.wk, (g.s at time zone 'Pacific/Honolulu')::date, extract(hour from g.s at time zone 'Pacific/Honolulu')::smallint,
-  g.vs, g.home, g.grp, g.page, g.tab, g.dv, g.sh, 0, 1, 0
+  g.vs, g.home, g.grp, g.page, g.tab, g.dv, g.sh, 0, 1, 0, 0
  from g, b where g.nv and g.s >= b.t0 and g.s < b.t1
  union all
  select x.wk, (x.s at time zone 'Pacific/Honolulu')::date, extract(hour from x.s at time zone 'Pacific/Honolulu')::smallint,
-  x.vs, x.home, x.grp, x.page, x.tab, x.dv, x.sh, 0, 0, 1
+  x.vs, x.home, x.grp, x.page, x.tab, x.dv, x.sh, 0, 0, 1, 0
  from ss x, b where ((x.pe is null and x.ns) or x.s > x.pe + interval '30 minutes' or (x.ns and x.s >= x.pe)) and x.s >= b.t0 and x.s < b.t1;
 $$;
 
 -- 日ごとの集計を作り直す（d_from〜d_to）。3 人未満の行は残さない（その日の会社全体の合計だけは残す）。店 × 区分は作らない
--- 人数に数える長さ（秒）：その行（日・時間・画面・店・週）で 1 分以上使った人だけを「使った人」に数える。
--- 区間の時刻は、届くまでの時間の分（ふつう数秒）だけあとにずれうるので、日・時間・週の境で隣の枠に数秒だけ入った人を数えないため
+-- 人数に数える長さ（秒）：その行（日・時間・画面・店・週）で「確かに使った時間」（cs）がこの秒以上の人だけを「使った人」に数える。
+-- 時刻の不確かさは cs が受け持つ（不確かさの中で隣の枠に入りうる時間は cs に入らない）。この秒は「何秒から利用者と呼ぶか」の決まり（Moto さんが決める・仕様の 5h）
 create or replace function usage_private.min_secs() returns integer language sql immutable parallel safe as $$ select 60 $$;
 
--- 日ごとの集計。1 人ずつその行の秒を足してから（内側）、行ごとに人数（1 分以上の人）・秒・閲覧・利用をまとめる（外側）。
+-- 日ごとの集計。1 人ずつその行の秒を足してから（内側）、行ごとに人数（確かに使った時間が min_secs 以上の人）・秒・閲覧・利用をまとめる（外側）。
 -- 3 人未満の行は残さない（その日の会社全体の合計だけ残す）。店 × 区分の行は作らない
 create or replace function usage_private.roll_days(d_from date, d_to date) returns integer
 language plpgsql volatile set search_path = usage_private, public, pg_temp as $$
@@ -401,10 +423,10 @@ begin
  delete from usage_private.daily where day between d_from and d_to;
  insert into usage_private.daily(day, hr, basis, store, grp, page, tab, dv, sh, people, uses, secs, views)
  select p.day, coalesce(p.hr, -1), '-', '*', coalesce(p.grp, '*'), coalesce(p.page, '*'), coalesce(p.tab, '*'), coalesce(p.dv, '*'), coalesce(p.sh, '*'),
-  count(*) filter (where p.secs >= v_min), sum(p.uses), round(sum(p.secs)), sum(p.views)
+  count(*) filter (where p.cs >= v_min), sum(p.uses), round(sum(p.secs)), sum(p.views)
  from (
   select f.day, f.hr, f.grp, f.page, f.tab, f.dv, f.sh, f.wk, grouping(f.hr, f.grp, f.page, f.tab, f.dv, f.sh) g,
-   sum(f.secs) secs, sum(f.uses) uses, sum(f.views) views
+   sum(f.secs) secs, sum(f.cs) cs, sum(f.uses) uses, sum(f.views) views
   from pg_temp.usage_df f
   where f.day between d_from and d_to
   group by grouping sets (
@@ -417,14 +439,14 @@ begin
    (f.day, f.grp, f.page, f.tab, f.wk), (f.day, f.grp, f.page, f.tab, f.dv, f.wk))
  ) p
  group by p.day, p.g, p.hr, p.grp, p.page, p.tab, p.dv, p.sh
- having count(*) filter (where p.secs >= v_min) >= 3 or p.g = 63;
+ having count(*) filter (where p.cs >= v_min) >= 3 or p.g = 63;
  get diagnostics n = row_count;
  insert into usage_private.daily(day, hr, basis, store, grp, page, tab, dv, sh, people, uses, secs, views)
  select p.day, coalesce(p.hr, -1), p.basis, p.store, '*', coalesce(p.page, '*'), coalesce(p.tab, '*'), coalesce(p.dv, '*'), '*',
-  count(*) filter (where p.secs >= v_min), sum(p.uses), round(sum(p.secs)), sum(p.views)
+  count(*) filter (where p.cs >= v_min), sum(p.uses), round(sum(p.secs)), sum(p.views)
  from (
   select f.day, f.hr, q.basis, q.store, f.page, f.tab, f.dv, f.wk, grouping(f.hr, f.page, f.tab, f.dv) g,
-   sum(f.secs) secs, sum(f.uses) uses, sum(f.views) views
+   sum(f.secs) secs, sum(f.cs) cs, sum(f.uses) uses, sum(f.views) views
   from pg_temp.usage_df f
   cross join lateral (values ('vs', f.vs), ('home', f.home)) q(basis, store)
   where q.store <> '' and f.day between d_from and d_to
@@ -434,7 +456,7 @@ begin
    (f.day, q.basis, q.store, f.page, f.tab, f.wk), (f.day, q.basis, q.store, f.page, f.tab, f.dv, f.wk))
  ) p
  group by p.day, p.g, p.hr, p.basis, p.store, p.page, p.tab, p.dv
- having count(*) filter (where p.secs >= v_min) >= 3;
+ having count(*) filter (where p.cs >= v_min) >= 3;
  get diagnostics m = row_count;
  drop table if exists pg_temp.usage_df;
  return n + m;
@@ -450,7 +472,7 @@ language sql stable set search_path = usage_private, public, pg_temp as $$
  group by 1, 2;
 $$;
 
--- 週ごとの集計（w＝日曜）。人数はその週を通して同じ人を 1 人（その行で 1 分以上使った人）。3 人未満の行は残さない（会社全体の合計だけは残す）
+-- 週ごとの集計（w＝日曜）。人数はその週を通して同じ人を 1 人（その行で確かに使った時間が min_secs 以上の人）。3 人未満の行は残さない（会社全体の合計だけは残す）
 create or replace function usage_private.roll_week(w date) returns integer
 language plpgsql volatile set search_path = usage_private, public, pg_temp as $$
 declare n integer := 0; m integer; v_min integer := usage_private.min_secs();
@@ -458,52 +480,56 @@ begin
  delete from usage_private.weekly where week = w;
  drop table if exists pg_temp.usage_wf;
  create temp table usage_wf on commit drop as select * from usage_private.facts(w, w + 6) f where f.day between w and w + 6;
- -- 使った人（その週に 1 分以上）の区分・所属店舗（週の途中で変わったら、行のいちばん多い方）と使った日数（1 分以上の日・少なくとも 1）
+ -- 何日使ったか（days）の元：行の範囲（会社全体 all・区分 grp・所属店舗 home）ごとに、その範囲で使った人（確かに使った時間が min_secs 以上）と、
+ -- その範囲で使った日数（その範囲で確かに使った時間が min_secs 以上の日・少なくとも 1）。行の人数と同じ人たち（週の途中の異動でも合う・Codex #284 の 5 回目の P2）
  drop table if exists pg_temp.usage_wp;
  create temp table usage_wp on commit drop as
-  select d.wk, g.grp, g.home, d.nd
-  from (select x.wk, greatest(count(*) filter (where x.secs >= v_min), 1)::integer nd
-        from (select f.wk, f.day, sum(f.secs) secs from pg_temp.usage_wf f group by f.wk, f.day) x
-        group by x.wk having sum(x.secs) >= v_min) d
-  cross join lateral (select f.grp, f.home from pg_temp.usage_wf f where f.wk = d.wk group by f.grp, f.home order by count(*) desc, f.grp, f.home limit 1) g;
+  select z.sk, z.sv, z.wk, greatest(count(*) filter (where z.cs >= v_min), 1)::integer nd
+  from (select q.sk, q.sv, f.wk, f.day, sum(f.cs) cs
+        from pg_temp.usage_wf f cross join lateral (values ('all', '*'), ('grp', f.grp), ('home', f.home)) q(sk, sv)
+        where q.sv <> ''
+        group by q.sk, q.sv, f.wk, f.day) z
+  group by z.sk, z.sv, z.wk
+  having sum(z.cs) >= v_min;
  insert into usage_private.weekly(week, basis, store, grp, page, tab, dv, sh, people, uses, secs, views)
  select w, '-', '*', coalesce(p.grp, '*'), coalesce(p.page, '*'), coalesce(p.tab, '*'), coalesce(p.dv, '*'), coalesce(p.sh, '*'),
-  count(*) filter (where p.secs >= v_min), sum(p.uses), round(sum(p.secs)), sum(p.views)
+  count(*) filter (where p.cs >= v_min), sum(p.uses), round(sum(p.secs)), sum(p.views)
  from (
-  select f.grp, f.page, f.tab, f.dv, f.sh, f.wk, grouping(f.grp, f.page, f.tab, f.dv, f.sh) g, sum(f.secs) secs, sum(f.uses) uses, sum(f.views) views
+  select f.grp, f.page, f.tab, f.dv, f.sh, f.wk, grouping(f.grp, f.page, f.tab, f.dv, f.sh) g, sum(f.secs) secs, sum(f.cs) cs, sum(f.uses) uses, sum(f.views) views
   from pg_temp.usage_wf f
   group by grouping sets ((f.wk), (f.dv, f.wk), (f.sh, f.wk), (f.dv, f.sh, f.wk), (f.grp, f.wk), (f.grp, f.dv, f.wk), (f.page, f.tab, f.wk), (f.page, f.tab, f.dv, f.wk),
    (f.grp, f.page, f.tab, f.wk), (f.grp, f.page, f.tab, f.dv, f.wk))
  ) p
  group by p.g, p.grp, p.page, p.tab, p.dv, p.sh
- having count(*) filter (where p.secs >= v_min) >= 3 or p.g = 31;
+ having count(*) filter (where p.cs >= v_min) >= 3 or p.g = 31;
  get diagnostics n = row_count;
  insert into usage_private.weekly(week, basis, store, grp, page, tab, dv, sh, people, uses, secs, views)
  select w, p.basis, p.store, '*', coalesce(p.page, '*'), coalesce(p.tab, '*'), coalesce(p.dv, '*'), '*',
-  count(*) filter (where p.secs >= v_min), sum(p.uses), round(sum(p.secs)), sum(p.views)
+  count(*) filter (where p.cs >= v_min), sum(p.uses), round(sum(p.secs)), sum(p.views)
  from (
-  select q.basis, q.store, f.page, f.tab, f.dv, f.wk, grouping(f.page, f.tab, f.dv) g, sum(f.secs) secs, sum(f.uses) uses, sum(f.views) views
+  select q.basis, q.store, f.page, f.tab, f.dv, f.wk, grouping(f.page, f.tab, f.dv) g, sum(f.secs) secs, sum(f.cs) cs, sum(f.uses) uses, sum(f.views) views
   from pg_temp.usage_wf f cross join lateral (values ('vs', f.vs), ('home', f.home)) q(basis, store)
   where q.store <> ''
   group by grouping sets ((q.basis, q.store, f.wk), (q.basis, q.store, f.dv, f.wk), (q.basis, q.store, f.page, f.tab, f.wk), (q.basis, q.store, f.page, f.tab, f.dv, f.wk))
  ) p
  group by p.g, p.basis, p.store, p.page, p.tab, p.dv
- having count(*) filter (where p.secs >= v_min) >= 3;
+ having count(*) filter (where p.cs >= v_min) >= 3;
  get diagnostics m = row_count;
- -- 何日使ったかの分布（days[k]＝k 日使った人の数）と、使わなかった人の数（在籍の人 − 使った人）。会社全体・区分ごと・所属店舗ごと（残した行だけ）
+ -- 何日使ったかの分布（days[k]＝k 日使った人の数）と、使わなかった人の数（在籍の人 − 使った人）。会社全体・区分ごと・所属店舗ごと（残した行だけ）。
+ -- どれもその行の範囲で数えた人たち（days の合計＝行の人数）
  update usage_private.weekly k set
-  days = (select array_agg((select count(*)::integer from pg_temp.usage_wp p where p.nd = i) order by i) from generate_series(1, 7) i),
-  nonusers = greatest(coalesce((select sum(r.n) from usage_private.roster() r), 0)::integer - (select count(*)::integer from pg_temp.usage_wp), 0)
+  days = (select array_agg((select count(*)::integer from pg_temp.usage_wp p where p.sk = 'all' and p.nd = i) order by i) from generate_series(1, 7) i),
+  nonusers = greatest(coalesce((select sum(r.n) from usage_private.roster() r), 0)::integer - (select count(*)::integer from pg_temp.usage_wp p where p.sk = 'all'), 0)
  where k.week = w and k.basis = '-' and k.store = '*' and k.grp = '*' and k.page = '*' and k.tab = '*' and k.dv = '*' and k.sh = '*';
  update usage_private.weekly k set
-  days = (select array_agg((select count(*)::integer from pg_temp.usage_wp p where p.grp = k.grp and p.nd = i) order by i) from generate_series(1, 7) i),
+  days = (select array_agg((select count(*)::integer from pg_temp.usage_wp p where p.sk = 'grp' and p.sv = k.grp and p.nd = i) order by i) from generate_series(1, 7) i),
   nonusers = greatest(coalesce((select sum(r.n) from usage_private.roster() r where r.grp = k.grp), 0)::integer
-   - (select count(*)::integer from pg_temp.usage_wp p where p.grp = k.grp), 0)
+   - (select count(*)::integer from pg_temp.usage_wp p where p.sk = 'grp' and p.sv = k.grp), 0)
  where k.week = w and k.basis = '-' and k.store = '*' and k.grp <> '*' and k.page = '*' and k.tab = '*' and k.dv = '*' and k.sh = '*';
  update usage_private.weekly k set
-  days = (select array_agg((select count(*)::integer from pg_temp.usage_wp p where p.home = k.store and p.nd = i) order by i) from generate_series(1, 7) i),
+  days = (select array_agg((select count(*)::integer from pg_temp.usage_wp p where p.sk = 'home' and p.sv = k.store and p.nd = i) order by i) from generate_series(1, 7) i),
   nonusers = greatest(coalesce((select sum(r.n) from usage_private.roster() r where r.home = k.store), 0)::integer
-   - (select count(*)::integer from pg_temp.usage_wp p where p.home = k.store), 0)
+   - (select count(*)::integer from pg_temp.usage_wp p where p.sk = 'home' and p.sv = k.store), 0)
  where k.week = w and k.basis = 'home' and k.store <> '*' and k.grp = '*' and k.page = '*' and k.tab = '*' and k.dv = '*' and k.sh = '*';
  drop table if exists pg_temp.usage_wf;
  drop table if exists pg_temp.usage_wp;

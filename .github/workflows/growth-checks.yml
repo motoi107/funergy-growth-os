@@ -320,10 +320,10 @@ jobs:
           set -o pipefail
           node --test tests/employee-resign-sync.test.mjs | tee /tmp/resign.txt
           grep -q '^# skipped 0$' /tmp/resign.txt
-      - name: Check v1267 usage recording without names (real SQL on PGlite, the real usage-beat handler, the app module in a VM, the deploy files; synthetic data; no skipped test)
+      - name: Check v1267 usage recording without names (real SQL on PGlite, the real usage-beat handler, the app module in a VM, end to end with network delays and device clock errors, the deploy files; synthetic data; no skipped test)
         run: |
           set -o pipefail
-          node --test tests/usage-sql-v1267.test.mjs tests/usage-server-v1267.test.mjs tests/usage-app-v1267.test.mjs tests/usage-deploy-v1267.test.mjs | tee /tmp/usage.txt
+          node --test tests/usage-sql-v1267.test.mjs tests/usage-server-v1267.test.mjs tests/usage-app-v1267.test.mjs tests/usage-e2e-v1267.test.mjs tests/usage-deploy-v1267.test.mjs | tee /tmp/usage.txt
           grep -q '^# skipped 0$' /tmp/usage.txt
       - name: Check v1267 usage recording with two real PostgreSQL connections (the same person's two sends never pass 6,000 segments a week; a temporary server; synthetic data; no skipped test)
         run: |
