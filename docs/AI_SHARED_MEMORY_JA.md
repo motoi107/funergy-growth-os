@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+## 2026-12-13 23:5x HST　#283（FTM 案件連携）を ON に戻した（Claude・Moto さんの指示）・#284 のマージ
+
+- 依頼：Moto さん 12/13 23:53 HST「FTMの案件連携はONに戻してください」。
+- した：先に読んで、OFF にしたあとから何も変わっていないことを確かめた（OFF・試しの指定 8 件・送り箱 8・要求 1・FTM からの報告 0・tick を動かす cron なし・migration の最新は `20261213084118`）。23:54 HST に `select ftm_support_int.set_enabled(true);` → 読んで ON（`start_at`・`activated_at` は 12/12 19:41 UTC のまま・試しの指定 8 件はそのまま）。tick は呼んでいない・cron も作っていない。
+- 今の本番は 12/12 版（`20261212193900`）のまま。12/13 版（`revision`／`baseRevision`・Codex の再レビュー `84d385a9` の P1 の直し）は入っていない。FTM 側の `baseRevision` もまだ。
+- #284（使われ方の記録・アプリ 1267）：Moto さんが 12/13 23:49 HST にマージ（`b12912e`・head `d6c38ac` の CI 18 成功）。Codex の `d6c38ac` の再レビューは PR に無い。本番の SQL・関数 usage-beat・cron は入れていない（`usage_private` は本番に無い）→ アプリ 1267 は問い合わせで 404 を受けて 6 時間聞かない（数えない・送らない）。
+- 次：12/13 版の SQL（Moto さんの準備ができたら・確認の画面は 2 分以内）。#284 は Codex の再レビュー（`d6c38ac`）→ Moto さんの OK で `deploy/usage-v1267/` の ①〜⑤ → スイッチ ON は別の OK。
+
 ## 2026-12-13 17:2x〜 HST　#284 の Codex の 5 回目のレビュー（`1298b371`・blocked）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
 
 - 依頼：Moto さん 12/13（Codex の結果を貼って「はい直してください」・17:2x「まず２８４がマージできない」）。対象：[7682725488](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7682725488)（P1：62 秒の遅れで日曜が 2 → 3 人・同じ補正で記録 OFF 中の利用が残る／P2：週の途中の異動で利用者 3 人・1 日利用 4 人）。
