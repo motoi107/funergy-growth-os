@@ -1,5 +1,5 @@
 // v1269（UI案117・Moto さん 12/16 の答え）：年間業績推移（PL）を本物のブラウザ（Chromium）のふつうの操作で確かめる。
-// 本物の関数 secure-state（SS_REAL=1）と本物の SQL（PL_DB=1：20270103090000_pl_vault を PGlite に）。合成データだけ（本番にはつながない・金額は架空）。
+// 本物の関数 secure-state（SS_REAL=1）と本物の SQL（PL_DB=1：20270103090000_pl_vault ＋直し 20270104090000_pl_vault_fixes を PGlite に）。合成データだけ（本番にはつながない・金額は架空）。
 //   node tests/perf/gen-data.mjs /tmp/v1269/e2e/base.json 2026-12-16
 //   node tests/e2e-v1246/data-v1246.mjs /tmp/v1269/e2e/base.json /tmp/v1269/e2e/data.json
 //   DATA_FILE=/tmp/v1269/e2e/data.json VENDOR_DIR=/tmp/e2e/vendor/node_modules CERT_DIR=/tmp/e2e/cert SS_REAL=1 PL_DB=1 node tests/perf/server.mjs &
@@ -232,7 +232,8 @@ await openSecure(B.page, CEO);
 const KB = await kpis(B.page);
 ok('CEO on another device sees the same numbers from the server', JSON.stringify(KB.fin) === JSON.stringify(K.fin) && JSON.stringify(KB.lfl) === JSON.stringify(K.lfl) && KB.kgi === K.kgi, { ceo: KB.fin, gm: K.fin });
 const hyd = await B.page.evaluate(() => { const a = ls('pl_actual', {}) || {}; return { oct: Object.keys(a['2026-10'] || {}).sort(), nov: Object.keys(a['2026-11'] || {}).map(k => [k, !!a['2026-11'][k].prov]) }; });
-ok('the server PL fills this device for PL表 (no zero month; confirmed November not provisional)', hyd.oct.length === 3 && !hyd.oct.includes('F03+F03-G') && hyd.nov.every(x => !x[1]), hyd);
+const hydZ = await B.page.evaluate(() => { const z = ((ls('pl_actual', {}) || {})['2026-10'] || {})['F03+F03-G']; return z ? { zero: !!z.zero, sales: z.sales } : null; });
+ok('the server PL fills this device for PL表 (the zero month as 0; confirmed November not provisional)', hyd.oct.length === 4 && hydZ && hydZ.zero && hydZ.sales === 0 && hyd.nov.every(x => !x[1]), { hyd, hydZ });
 await shot(B.page, '07_ceo_trend', true);
 
 // ================================================================ 3. AM：関数が断る
@@ -240,7 +241,7 @@ const C = await device('am');
 await login(C.page, AM);
 const am = await C.page.evaluate(async () => { const r = await ssCall({ action: 'pl_year', year: 2026 }); return { status: r.status, error: r.error, ok: r.ok }; });
 ok('AM cannot read the PL vault (403)', am.status === 403 && !am.ok, am);
-const amPut = await C.page.evaluate(async () => { const r = await ssCall({ action: 'pl_confirm', items: [{ store: 'F01', ym: '2026-10', final: false }] }); return { status: r.status, error: r.error }; });
+const amPut = await C.page.evaluate(async () => { const r = await ssCall({ action: 'pl_confirm', items: [{ store: 'F01', ym: '2026-10', final: false, mver: 1, cver: 1 }] }); return { status: r.status, error: r.error }; });
 ok('AM cannot confirm (403)', amPut.status === 403, amPut);
 
 // ================================================================ 4. スマホ（GM）
@@ -257,6 +258,36 @@ await shot(P.page, '10_phone_drill', true);
 for (const s of ['PL表', '予算と目標', '取込']) { await sub(P.page, s); await shot(P.page, '11_phone_' + s, true); }
 const over2 = await P.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
 ok('phone: other sub-tabs also do not scroll sideways', over2.sw <= over2.iw + 1, over2);
+
+// ================================================================ 5. Codex #287 の直し（古い画面・端末の PL の送り・暫定に戻す）
+// P1-3：CEO の端末にはサーバーの PL しか無い → 「この端末の PL を送る」は何も送らない
+const put0 = (await (await fetch(BASE + '/__pl')).json()).byFn.pl_put || 0;
+await B.page.evaluate(() => plaUploadDevice()); await sleep(800);
+ok('P1-3: sending this device’s PL sends nothing that the server already has', ((await (await fetch(BASE + '/__pl')).json()).byFn.pl_put || 0) === put0);
+// P1-1：CEO の画面（読んだまま）で 11 月の F01 を見ている間に、GM が確定のファイルで額を変える → CEO の画面から「暫定に戻す」は 409・何も書かない・読み直す
+const seenB = await B.page.evaluate(() => { const m = _plaSrv.data.months.find(x => x.store === 'F01' && x.ym === '2026-11'); const c = _plaSrv.data.confirms.find(x => x.store === 'F01' && x.ym === '2026-11'); return { mver: m.ver, cver: c.ver, rec: m.rec }; });
+const rec2 = JSON.parse(JSON.stringify(seenB.rec)); rec2.c.sales = Math.round((rec2.c.sales + 100) * 100) / 100; rec2.c.gp = Math.round((rec2.c.sales - rec2.c.cogs) * 100) / 100;
+const chg = await A.page.evaluate(async rec => { const r = await ssCall({ action: 'pl_put', rows: [{ store: 'F01', ym: '2026-11', prov: false, rec }], file: 'PL 修正.xlsx', sha: '' }); return r && r.ok ? r.j.rows.map(x => x.kind) : r; }, rec2);
+ok('P1-1: the GM saves a corrected final file for F01 November (finChg)', JSON.stringify(chg) === '["finChg"]', chg);
+const conf0 = (await srvYear(A.page)).confirms.find(c => c.store === 'F01' && c.ym === '2026-11');
+await B.page.evaluate(() => plaConfirmOne('F01', '2026-11', false));
+await B.page.waitForFunction(v => { const m = (_plaSrv.data && _plaSrv.data.months || []).find(x => x.store === 'F01' && x.ym === '2026-11'); return m && m.ver > v; }, seenB.mver, { timeout: 30000, polling: 200 });
+const conf1 = (await srvYear(A.page)).confirms.find(c => c.store === 'F01' && c.ym === '2026-11');
+ok('P1-1: the old screen cannot change the mark of an amount it has not seen (409, nothing written, the screen reloads)', conf1.final === true && conf1.ver === conf0.ver && conf1.at === conf0.at, { conf0, conf1 });
+// 読み直した画面からは暫定に戻せる。そのあとの暫定のファイルは「暫定のまま変わった」（確定を守ったにならない）
+await B.page.evaluate(() => plaConfirmOne('F01', '2026-11', false));
+await B.page.waitForFunction(() => (_plaSrv.data.confirms || []).some(c => c.store === 'F01' && c.ym === '2026-11' && c.final === false), null, { timeout: 30000, polling: 200 });
+const conf2 = (await srvYear(A.page)).confirms.find(c => c.store === 'F01' && c.ym === '2026-11');
+ok('P2-4: after reloading, “back to preliminary” is saved (mark version +1)', conf2.final === false && conf2.ver === conf0.ver + 1, conf2);
+const pubB = await B.page.evaluate(() => { const p = ((ls('pl_public', {}) || {})['2026-11'] || {}).F01; return p ? { prov: p.prov, dc: p.dc, at: p._at } : null; });
+ok('P2-4: the shared mark on this device is provisional with the decision time', pubB == null || (pubB.prov === 1 && pubB.dc === pubB.at), pubB);
+const rec3 = JSON.parse(JSON.stringify(rec2)); rec3.c.sales = Math.round((rec3.c.sales + 50) * 100) / 100; rec3.c.gp = Math.round((rec3.c.sales - rec3.c.cogs) * 100) / 100;
+const pchg = await A.page.evaluate(async rec => { const r = await ssCall({ action: 'pl_put', rows: [{ store: 'F01', ym: '2026-11', prov: true, rec }], file: 'PL 暫定.xlsx', sha: '' }); return r && r.ok ? r.j.rows.map(x => x.kind) : r; }, rec3);
+ok('P2-4: a provisional file after “back to preliminary” is saved (provChg, not kept)', JSON.stringify(pchg) === '["provChg"]', pchg);
+// P1-2：欠けた形の行は 400・何も変わらない
+const bad = await A.page.evaluate(async () => { const r = await ssCall({ action: 'pl_put', rows: [{ store: 'F01', ym: '2026-10', prov: false, rec: {} }], file: 'x', sha: '' }); return { status: r.status, error: r.error }; });
+const f10 = (await srvYear(A.page)).months.find(m => m.store === 'F01' && m.ym === '2026-10');
+ok('P1-2: a row without sales is refused (400) and the confirmed October stays', bad.status === 400 && f10.rec.c.sales > 0 && f10.ver === 1, { bad, ver: f10.ver });
 
 const pl = await (await fetch(BASE + '/__pl')).json();
 ok('the real SQL answered (PGlite)', pl.calls > 0, pl);

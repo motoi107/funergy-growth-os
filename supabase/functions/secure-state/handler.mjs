@@ -3842,16 +3842,23 @@ export function createHandler(deps) {
     plTop(a);
     const rows = b.rows;
     if (!Array.isArray(rows) || rows.length < 1 || rows.length > 400) throw bad();
-    for (const x of rows) if (!obj(x) || typeof x.store !== 'string' || !PL_KEY_RE.test(x.store) || typeof x.ym !== 'string' || !PL_YM_RE.test(x.ym) || typeof x.prov !== 'boolean' || !obj(x.rec)) throw bad();
-    return plOk(await cs4Rpc(a, 'pl_put', { p_rows: rows.map(x => ({ store: x.store, ym: x.ym, prov: x.prov, rec: x.rec })), ...plFile(b), ...cs4By(a) }));
+    // base（v1269 の直し・Codex #287 の P1-3）：その店月の今の版（無ければ 0）。付けた行は版が違えば書かない（端末の PL をサーバーへ送るとき）
+    const plBase = v => v === undefined || (Number.isSafeInteger(v) && v >= 0 && v <= 999999999);
+    for (const x of rows) if (!obj(x) || typeof x.store !== 'string' || !PL_KEY_RE.test(x.store) || typeof x.ym !== 'string' || !PL_YM_RE.test(x.ym) || typeof x.prov !== 'boolean' || !obj(x.rec) || !plBase(x.base)) throw bad();
+    return plOk(await cs4Rpc(a, 'pl_put', { p_rows: rows.map(x => ({ store: x.store, ym: x.ym, prov: x.prov, rec: x.rec, ...(x.base !== undefined ? { base: x.base } : {}) })), ...plFile(b), ...cs4By(a) }));
   }
   async function plConfirm(a, b) {
     plTop(a);
     const items = b.items, reason = b.reason === undefined || b.reason === null ? '' : b.reason;
     if (!Array.isArray(items) || items.length < 1 || items.length > 200 || typeof reason !== 'string' || reason.length > 300) throw bad();
+    // mver・cver（v1269 の直し・Codex #287 の P1-1）：画面が読んだその店月の PL の版と確定の印の版（無ければ 0）。今の版と違えば SQL は何も書かない → 409 conflict（ids に店|月）
+    const ver = (v, min) => Number.isSafeInteger(v) && v >= min && v <= 999999999;
     for (const x of items) if (!obj(x) || typeof x.store !== 'string' || !PL_KEY_RE.test(x.store) || typeof x.ym !== 'string' || !PL_YM_RE.test(x.ym) || typeof x.final !== 'boolean'
+      || !ver(x.mver, 1) || !ver(x.cver, 0)
       || (x.note !== undefined && x.note !== null && (typeof x.note !== 'string' || x.note.length > 300))) throw bad();
-    return plOk(await cs4Rpc(a, 'pl_confirm', { p_items: items.map(x => ({ store: x.store, ym: x.ym, final: x.final, ...(typeof x.note === 'string' ? { note: x.note } : {}) })), p_reason: reason, ...cs4By(a) }));
+    const r = await cs4Rpc(a, 'pl_confirm', { p_items: items.map(x => ({ store: x.store, ym: x.ym, final: x.final, mver: x.mver, cver: x.cver, ...(typeof x.note === 'string' ? { note: x.note } : {}) })), p_reason: reason, ...cs4By(a) });
+    if (r.ok === false && r.error === 'stale') { const e = err('conflict', 409); e.ids = (Array.isArray(r.rows) ? r.rows : []).filter(obj).map(x => String(x.store) + '|' + String(x.ym)); throw e; }
+    return plOk(r);
   }
   async function plPlanPut(a, b) {
     plTop(a);
@@ -3899,8 +3906,9 @@ export function createHandler(deps) {
     // cstab:1＝v1248（Career Score のタブの対象区分 cs_tab_cfg を GM・CEO だけが書ける）。アプリはこれの無い答えのあいだは保存しない
     // invul:1＝v1260（棚卸しの前倒し inv_unlock を GM だけが書く）。アプリはこれの無い答えを前の版とみなし、前倒しを送らない
     // plfn:1＝v1269（会計 PL の置き場所・pl_year・pl_put・pl_confirm・pl_plan_put を CEO・GM だけが使う）。アプリはこれの無い答えを前の版とみなし、PL をこの端末だけに持つ（今までどおり）
+    // plfn2:1＝v1269 の直し（Codex #287）：確定・暫定の切り替えは画面が読んだ版（mver・cver）と照らす・取り込みの行に base。アプリはこれの無い答えでは確定・暫定の切り替えを送らない
     // csset2:1＝v1247（保存の前の確かめ cs_set_preview・外れるグレード履歴の記録を replaced に残す・1 人だけ写す）。アプリはそれの無い答えを前の版とみなし、確かめずに保存する（v1246 と同じ）
-    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1, csset2: 1, cstab: 1, invul: 1, plfn: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
+    const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1, csset2: 1, cstab: 1, invul: 1, plfn: 1, plfn2: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (req.method !== 'POST') return json({ error: 'method' }, 405);
     let body;

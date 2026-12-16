@@ -24,7 +24,7 @@ const BLOCK = html.slice(html.indexOf('/* ======================================
 assert.ok(BLOCK.length > 10000, 'the v1269 block');
 
 // 合成の予算（店 ID × 月 → [額, 状態]）
-function load({ budgets = {}, stores = [], store = {}, ss = null } = {}) {
+function load({ budgets = {}, stores = [], store = {}, ss = null, extra = {} } = {}) {
   const toasts = [], calls = [];
   const ctx = {
     console, JSON, Math, Object, Array, String, Number, RegExp, Date, Promise, isFinite, parseInt, parseFloat, XLSX,
@@ -40,9 +40,10 @@ function load({ budgets = {}, stores = [], store = {}, ss = null } = {}) {
     renderSimplePL: () => '<PL分析>', renderHqBudget: () => '<本部予算>', _ssGen: 0, window: {},
     PL_DET_KEY: { inc: 'detailInc', cogs: 'detailCogs', pay: 'detailPay', exp: 'detail', oinc: 'detailOthInc', oexp: 'detailOth' },
   };
+  Object.assign(ctx, extra);
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(BLOCK + '\nthis.__ok=1;', ctx);
+  vm.runInContext(fnSrc('_plDc') + '\n' + BLOCK + '\nthis.__ok=1;', ctx);   // _plDc は pl_public の合流の近く（v1269 の外）
   return Object.assign(ctx, { toasts, calls, store });
 }
 const run = (c, code) => vm.runInContext(code, c);
@@ -185,27 +186,38 @@ test('the annual trend renders the four cards, the KGI/budget line, the chart, t
   run(c, "_plaSub='import'"); h = run(c, 'renderPlAnnualTab()'); assert.ok(h.includes('確定の状態') && h.includes('取り込みと確定の履歴') && !/NaN|undefined/.test(h));
 });
 
-test('hydrate: server PL fills this device for the existing PL screens (not zero months; a confirmed November is not provisional; a newer device record is kept)', async () => {
-  const store = { pl_actual: { '2026-02': { F01: { sales: 1, imp: Date.parse('2027-01-01T00:00:00Z'), prov: false } } } };
+// Codex #287（P1-3）：サーバーにある店月はサーバーが勝つ（端末の取り込みの時刻が新しくても）。計上なしも 0 で入れる。送れていない取り込み（pend）だけ残す
+test('hydrate: the server PL replaces this device for the months it has (zero months too, a later device import time does not win); only rows not yet sent (pend) stay', async () => {
+  const store = { pl_actual: {
+    '2026-02': { F01: { sales: 1, imp: Date.parse('2027-01-01T00:00:00Z'), prov: false } },
+    '2026-10': { 'F03+F03-G': { sales: 100, cogs: 30, payroll: 30, opex: 10, netop: 30, netinc: 20, c: { sales: 100 }, prov: false } },
+    '2026-03': { F01: { sales: 7, c: { sales: 7 }, prov: false, pend: 1, bver: 1 } } } };
   const c = await ready({ store });
   const act = c.store.pl_actual;
   assert.equal(act['2026-01'].F01.c.sales, 101000.01);
   assert.equal(act['2026-01'].F01.detailOth['Head Office Expenses'], 500, 'line details rebuilt for the PL tables');
-  assert.equal(act['2026-02'].F01.sales, 1, 'newer device record kept');
+  assert.equal(act['2026-01'].F01.sver, 1, 'the server version is kept with the row');
+  assert.equal(act['2026-02'].F01.sales, 102000, 'the server wins over an older copy with a later import time');
+  assert.equal(act['2026-03'].F01.sales, 7, 'an import not yet sent to the server stays');
   assert.equal(act['2026-11'].F01.prov, false, 'confirmed on the server');
   assert.equal(act['2026-11'].F06.prov, true);
-  assert.equal(act['2026-10']['F03+F03-G'], undefined, 'zero months are not put into the device PL');
+  const z = act['2026-10']['F03+F03-G'];
+  assert.equal(z.zero, true); assert.equal(z.sales, 0); assert.equal(z.cogs, 0); assert.equal(z.netinc, 0, 'a confirmed zero month replaces the old 100 on this device');
   assert.ok(String(act._src['2026-01']).includes('サーバーの PL'));
+  // 2 回目は変えない（同じ版・同じ時刻）
+  const before = JSON.stringify(act); run(c, 'plaHydrate(_plaSrv.data)'); assert.equal(JSON.stringify(c.store.pl_actual), before);
 });
 
-test('confirming on the screen sends pl_confirm (CEO/GM) and removes the shared provisional mark for the meeting tab', async () => {
+test('confirming on the screen sends pl_confirm (CEO/GM) with the versions it read, and removes the shared provisional mark for the meeting tab (with the decision time dc)', async () => {
   const store = { pl_public: { '2026-11': { F06: { sales: 25000, cogs: 1, payroll: 1, prov: 1, _at: 5 } }, _at: 5 } };
   const c = await ready({ store });
-  await run(c, "plaConfirm([{ store:'F06', ym:'2026-11', final:true }], 'test')");
+  await run(c, "plaConfirmOne('F06', '2026-11', true)");
+  await new Promise(r => setImmediate(r));
   const p = c.calls.find(x => x.action === 'pl_confirm');
-  assert.deepEqual(J(p.items), [{ store: 'F06', ym: '2026-11', final: true }]);
+  assert.deepEqual(J(p.items), [{ store: 'F06', ym: '2026-11', final: true, mver: 1, cver: 0 }]);
   assert.equal(c.store.pl_public['2026-11'].F06.prov, undefined);
   assert.ok(c.store.pl_public['2026-11'].F06._at > 5);
+  assert.equal(c.store.pl_public['2026-11'].F06.dc, c.store.pl_public['2026-11'].F06._at);
 });
 
 test('before the v1269 server: the trend uses this device’s PL and says so; nothing is sent', async () => {
@@ -261,7 +273,7 @@ test('plan workbook: KGI rows by store name (Alamoana = Piikoi), annual from col
   assert.deepEqual(w.checks.sheetDiff['F04-P'], [3], 'a store sheet that disagrees with the KGI sheet is shown (month 3)');
   assert.deepEqual(w.data.stores['F04-P'].kgi, P, 'the KGI sheet stays the source');
   assert.equal(r.data.ref.f5, 9999999, 'F5 kept as a reference only');
-  assert.equal(r.data.until, '2026-06');
+  assert.equal(r.data.until, '2026-06', 'the KGI is the budget only for the first half of 2026');
   const h1 = [A, P, W].reduce((s, x) => s + x.slice(0, 6).reduce((a, v) => a + v, 0), 0);
   assert.ok(Math.abs(r.data.total.h1 - h1) < 1e-6);
   assert.deepEqual(r.issues, []);
@@ -298,4 +310,200 @@ test('PL import: months with a column but no amounts are recorded as zero (for t
   const f1 = rows.find(x => x.ym === '2026-01' && x.store === 'F01');
   assert.equal(f1.rec.c.sales, 1000); assert.ok(f1.rec.ln.some(l => l[0] === 'oexp' && l[2] === 'Head Office Expenses' && l[4] === 50));
   assert.equal(run(c, 'plaAmt')(f1.rec).hq, 5000, 'HQ cost read from the line, in cents');
+});
+
+// ===================== Codex #287（head 8793541）の直し =====================
+const SD = () => serverData();
+function srvWorld({ data = SD, confirm = null, put = null, budgets = BUD, store = {}, extra = {} } = {}) {
+  return load({ budgets, stores: STORES, store, extra, ss: p => (p.action === 'pl_year' ? { ok: true, j: data() } : p.action === 'pl_confirm' ? (confirm ? confirm(p) : { ok: true, j: { ok: true, rows: [] } }) : p.action === 'pl_put' ? (put ? put(p) : { ok: true, j: { ok: true, counts: {}, rows: [] } }) : { ok: true, j: {} }) });
+}
+const tick = () => new Promise(r => setImmediate(r));
+
+test('Codex P1-1 (app): a confirmation carries the PL version and the mark version the screen read; a changed row (409) changes nothing here and reloads; an old server is not asked; no server row = no request', async () => {
+  const d = () => { const x = serverData(); x.months.find(m => m.store === 'F01' && m.ym === '2026-10').ver = 3; x.confirms.push({ store: 'F01', ym: '2026-10', final: true, ver: 2 }); return x; };
+  let c = srvWorld({ data: d, store: { pl_public: { '2026-10': { F01: { sales: 1, cogs: 1, payroll: 1, _at: 9 } }, _at: 9 } } });
+  run(c, 'plaLoad(true)'); await tick();
+  await run(c, "plaConfirmOne('F01', '2026-10', false)"); await tick();
+  assert.deepEqual(J(c.calls.filter(x => x.action === 'pl_confirm')[0].items), [{ store: 'F01', ym: '2026-10', final: false, mver: 3, cver: 2 }]);
+  // 409（ほかの人が変えた）：pl_public は変えず、読み直す
+  c = srvWorld({ data: d, confirm: () => ({ ok: false, status: 409, error: 'conflict' }), store: { pl_public: { '2026-10': { F01: { sales: 1, cogs: 1, payroll: 1, _at: 9 } }, _at: 9 } } });
+  run(c, 'plaLoad(true)'); await tick();
+  const n0 = c.calls.filter(x => x.action === 'pl_year').length;
+  await run(c, "plaConfirmOne('F01', '2026-10', false)"); await tick();
+  assert.deepEqual(c.store.pl_public['2026-10'].F01, { sales: 1, cogs: 1, payroll: 1, _at: 9 }, 'the shared mark is not changed');
+  assert.equal(c.calls.filter(x => x.action === 'pl_year').length, n0 + 1, 'reloaded');
+  assert.ok(c.toasts.some(([k, m]) => k === 'error' && m.includes('ほかの人')));
+  // 前の版の関数（plfn2 なし）
+  c = srvWorld({ data: d, confirm: () => ({ legacy: true, plOld: true }), store: { pl_public: { '2026-10': { F01: { sales: 1, cogs: 1, payroll: 1, _at: 9 } }, _at: 9 } } });
+  run(c, 'plaLoad(true)'); await tick();
+  await run(c, "plaConfirmOne('F01', '2026-10', false)"); await tick();
+  assert.equal(c.store.pl_public['2026-10'].F01.prov, undefined);
+  assert.ok(c.toasts.some(([k, m]) => k === 'error' && m.includes('関数を新しく')));
+  // サーバーに PL の無い店月・読めていないとき
+  c = srvWorld({ data: d }); run(c, 'plaLoad(true)'); await tick();
+  run(c, "plaConfirmOne('F01', '2026-12', true)"); await tick();
+  assert.equal(c.calls.filter(x => x.action === 'pl_confirm').length, 0);
+  // 本物の ssCall：plfn2 の無い答えでは確定・保存を頼まない（読むのは今までどおり）
+  const ssc = fnSrc('ssCall');
+  assert.ok(/j\.plfn2!==1 && \(payload\.action==='pl_confirm' \|\| payload\.action==='pl_put'\)\) return \{ legacy:true, plOld:true \}/.test(ssc));
+});
+
+test('Codex P1-3 (app): “send this device’s PL” sends only months the server lacks (base 0) and rows not yet sent (base = the version seen); never a month the server has, zero months included', async () => {
+  const store = { pl_actual: {
+    '2026-10': { 'F03+F03-G': { sales: 100, cogs: 30, payroll: 30, opex: 10, netop: 30, netinc: 20, c: { sales: 100, cogs: 30, gp: 70, payroll: 30, opex: 10, netop: 30, netinc: 20 }, ln: [], prov: false } },
+    '2026-12': { F01: { sales: 9, c: { sales: 9, cogs: 1, gp: 8, payroll: 1, opex: 1, netop: 6, netinc: 6 }, ln: [], prov: true } },
+    '2025-05': { F01: { sales: 5, c: { sales: 5, cogs: 1, gp: 4, payroll: 1, opex: 1, netop: 2, netinc: 2 }, ln: [], prov: false } } } };
+  let sent = null;
+  const c = srvWorld({ store, put: p => { sent = p; return { ok: true, j: { ok: true, counts: { new: 2 }, rows: p.rows.map(r => ({ store: r.store, ym: r.ym, kind: 'new' })) } }; } });
+  run(c, 'plaLoad(true)'); await tick();
+  // 読み直しのあと、端末の 10 月の Waikiki（100）はサーバーの計上なしに置き換わっている
+  assert.equal(c.store.pl_actual['2026-10']['F03+F03-G'].zero, true);
+  // 取り込みで送れなかった行（pend・見ていた版 4）を 1 つ足す
+  const a = c.store.pl_actual; a['2026-09'].F01 = { ...a['2026-09'].F01, sales: 1, pend: 1, bver: 4 }; delete a['2026-09'].F01.sver;
+  run(c, 'plaUploadDevice()'); await tick(); await tick();
+  assert.ok(sent, 'sent');
+  assert.deepEqual(J(sent.rows).map(r => [r.store, r.ym, r.base]).sort(), [['F01', '2025-05', 0], ['F01', '2026-09', 4], ['F01', '2026-12', 0]], 'server months (Oct Waikiki and the rest) are not sent');
+  assert.equal(c.store.pl_actual['2026-09'].F01.pend, undefined, 'the sent row is no longer pending');
+});
+
+test('Codex P1-3 (app): an import marks rows pending until the server has them; a failed save keeps them so a reload does not replace them', async () => {
+  const block = (a, b) => { const i = html.indexOf(a), j = html.indexOf(b, i); assert.ok(i >= 0 && j > i); return html.slice(i, j); };
+  for (const ok of [true, false]) {
+    const c = srvWorld({ put: p => (ok ? { ok: true, j: { ok: true, counts: { finChg: 1 }, rows: p.rows.map(r => ({ store: r.store, ym: r.ym, kind: 'finChg' })) } } : { ok: false, status: 500, error: 'server' }) });
+    run(c, 'plaLoad(true)'); await tick();
+    vm.runInContext(fnSrc('_plKeepsFinal') + fnSrc('_plRecRank') + fnSrc('_plIsObj') + fnSrc('_plIsNumPos') + fnSrc('_plAt') + fnSrc('_plDc') + fnSrc('_plDcPick') + fnSrc('_plRecPick') + fnSrc('_plMergeMonth') + fnSrc('mergePlPublic') + fnSrc('_mapPick') + fnSrc('_cjson') + 'var PL_YM_RE=/^[0-9]{4}-[0-9]{2}$/;' + fnSrc('plImportSave'), c);
+    run(c, "todayJP = () => '12/16'");
+    c._plImport = { file: 'PL.xlsx', sha: '', cloudPub: {}, zero: [], rows: [{ ok: true, storeKey: 'F01', ym: '2026-04', prov: false, v: { sales: 555, cogs: 1, payroll: 1, opex: 1, netop: 552, netinc: 552 }, c: { sales: 555, cogs: 1, gp: 554, payroll: 1, opex: 1, netop: 552, netinc: 552 }, lines: [], sheet: 'S', col: 'B' }] };
+    run(c, 'plImportSave()'); await tick(); await tick(); await tick();
+    const r = c.store.pl_actual['2026-04'].F01;
+    const put = c.calls.find(x => x.action === 'pl_put');
+    assert.equal(put.rows.length, 1); assert.equal(put.rows[0].base, undefined, 'an import is a deliberate save from a file (no base)');
+    if (ok) { assert.equal(r.pend, undefined, 'saved: no longer pending'); assert.equal(r.sver, 1, 'reloaded from the server'); }
+    else { assert.equal(r.pend, 1); assert.equal(r.bver, 1, 'the server version it replaced'); assert.equal(r.sales, 555, 'kept after a reload');
+      run(c, 'plaLoad(true)'); await tick(); assert.equal(c.store.pl_actual['2026-04'].F01.sales, 555); }
+  }
+});
+
+test('Codex P2-4 (app): “back to preliminary” (dc) beats an older final copy on another device, in either merge order; a later final import beats the earlier decision; the push check sees an old final as not covering', () => {
+  const ctx = {}; vm.createContext(ctx);
+  vm.runInContext('var PL_YM_RE=/^[0-9]{4}-[0-9]{2}$/;' + ['_cjson', '_mapPick', '_plIsObj', '_plIsNumPos', '_plRecRank', '_plAt', '_plDc', '_plDcPick', '_plRecPick', '_plMergeMonth', 'mergePlPublic', '_coversPlPublic'].map(fnSrc).join('\n'), ctx);
+  const M = (a, b) => J(ctx.mergePlPublic(J(a), J(b)));
+  const oldFinal = { '2026-11': { F01: { sales: 100, cogs: 30, payroll: 30, _at: 100 } }, _at: 100 };
+  const revert = { '2026-11': { F01: { sales: 100, cogs: 30, payroll: 30, prov: 1, _at: 200, dc: 200 } }, _at: 200 };
+  assert.equal(M(oldFinal, revert)['2026-11'].F01.prov, 1); assert.equal(M(revert, oldFinal)['2026-11'].F01.prov, 1);
+  assert.equal(ctx._coversPlPublic(J(oldFinal), J(revert)), false, 'the cloud still has the old final');
+  assert.equal(ctx._coversPlPublic(J(revert), J(revert)), true);
+  const laterFinal = { '2026-11': { F01: { sales: 120, cogs: 30, payroll: 30, _at: 300 } }, _at: 300 };
+  assert.equal(M(revert, laterFinal)['2026-11'].F01.sales, 120); assert.equal(M(laterFinal, revert)['2026-11'].F01.sales, 120);
+  const reconfirm = { '2026-11': { F01: { sales: 100, cogs: 30, payroll: 30, _at: 250, dc: 250 } }, _at: 250 };
+  assert.equal(M(revert, reconfirm)['2026-11'].F01.prov, undefined, 'the later decision wins'); assert.equal(M(reconfirm, revert)['2026-11'].F01.prov, undefined);
+  // dc の無い記録どうしは今までどおり（確定が暫定に勝つ）
+  const prov = { '2026-11': { F01: { sales: 100, cogs: 30, payroll: 30, prov: 1, _at: 500 } }, _at: 500 };
+  assert.equal(M(oldFinal, prov)['2026-11'].F01.prov, undefined); assert.equal(M(prov, oldFinal)['2026-11'].F01.prov, undefined);
+  // 5 つをどの順で合わせても同じ（120 通りの並べ方すべて）
+  const all = [oldFinal, revert, laterFinal, reconfirm, prov];
+  const perms = a => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map(r => [x, ...r])));
+  const outs = new Set(perms(all).map(o => JSON.stringify(o.reduce((x, y) => M(x, y))['2026-11'])));
+  assert.equal(outs.size, 1, [...outs].join(' | '));
+  assert.equal(JSON.parse([...outs][0]).F01.sales, 120, 'the latest final import');
+});
+
+test('Codex P2-4 (app): the plan import sets until only for 2026 (the first half); a 2027 plan uses only submitted budgets', () => {
+  const c = load({ stores: STORES });
+  const { wb } = planBook();
+  const ws = wb.Sheets['2026数値及びKGI（結果）']; const name = '2027数値及びKGI（結果）';
+  wb.SheetNames[wb.SheetNames.indexOf('2026数値及びKGI（結果）')] = name; wb.Sheets[name] = ws; delete wb.Sheets['2026数値及びKGI（結果）'];
+  const r = J(run(c, 'parsePlanWorkbook')(wb, { fileName: 'plan2027.xlsx' }));
+  assert.equal(r.year, 2027); assert.equal(r.data.until, null);
+  const h = run(c, 'parsePlanWorkbook') && run(c, 'planPreviewHtml')(r);
+  assert.ok(h.includes('<option value="" selected>使わない'));
+  // 2027 の計画で until が無い：予算は KGI ではない
+  const plan27 = J(PLAN); plan27.until = null;
+  const c2 = load({ budgets: {}, stores: STORES, ss: p => (p.action === 'pl_year' ? { ok: true, j: { ...serverData(), year: 2027, months: [], confirms: [], plan: { data: plan27, ver: 1 } } } : { ok: true, j: {} }) });
+  run(c2, '_plaYear=2027; plaLoad(true)');
+  return tick().then(() => { const M = run(c2, 'plaModel(2027)'); assert.ok(M.rows.find(x => x.key === 'F01').cells.every(x => x.code !== 'K'), 'no KGI budget in 2027'); });
+});
+
+test('Codex (app): 2027+ budgets count only for submitted months (a daily override alone is not a budget); submitted but not approved = M; approved = F', () => {
+  const months = { '2027-01': { status: '下書き' }, '2027-02': { status: 'GM承認待ち' }, '2027-03': { status: '承認済み' }, '2027-04': { sub: true, status: '差し戻し' } };
+  const bud = { 'F01|2027-01': [60, '下書き'], 'F01|2027-02': [70, 'GM承認待ち'], 'F01|2027-03': [80, '承認済み'], 'F01|2027-04': [90, '差し戻し'], 'F01|2026-12': [50, '承認済み'] };
+  const c = load({ budgets: bud, stores: STORES, extra: { getBudgets: () => [{ storeId: 'F01', months }], bq27IsSub: m => !!(m && (m.sub || ['GM承認待ち', '承認済み', '差し戻し', '再提出済み'].indexOf(m.status) >= 0)) } });
+  const f = ym => J(run(c, `plaF2Budget('F01', '${ym}')`));
+  assert.equal(f('2027-01'), null, 'unsubmitted: the daily override (60) is not a budget');
+  assert.deepEqual([f('2027-02').code, f('2027-02').v], ['M', 70]);
+  assert.deepEqual([f('2027-03').code, f('2027-03').v], ['F', 80]);
+  assert.equal(f('2027-04').code, 'M');
+  assert.equal(f('2027-05'), null, 'no month record');
+  assert.equal(f('2026-12').code, 'F', '2026 unchanged');
+});
+
+test('Codex (app): Waikiki (two stores in one row) is not approved when one part has no budget; the drill and the missing-budget table say so', async () => {
+  const b = { ...BUD }; delete b['F03-G|2026-08'];
+  const c = srvWorld({ budgets: b }); run(c, 'plaLoad(true)'); await tick();
+  const w = run(c, 'plaModel(2026)').rows.find(x => x.key === 'F03+F03-G').cells[7];
+  assert.equal(w.code, 'M'); assert.equal(w.part, true); assert.equal(w.bud, 20500, 'the sum of the stores with a budget');
+  run(c, "plaPick('F03+F03-G','m7')");
+  assert.ok(run(c, 'renderPlaTrend(2026)').includes('一部の店に予算が無い'));
+  run(c, "window._secTab='pla'; _plaSub='budget'");
+  assert.ok(run(c, 'renderPlAnnualTab()').includes('F03-G：なし'));
+  // 両方あれば今までどおり F
+  const c2 = srvWorld(); run(c2, 'plaLoad(true)'); await tick();
+  const w2 = run(c2, 'plaModel(2026)').rows.find(x => x.key === 'F03+F03-G').cells[7];
+  assert.equal(w2.code, 'F'); assert.equal(w2.part, false);
+});
+
+test('Codex (app): all-store rates include store-months with sales 0 (COGS 300/1000 + 100/0 = 40%, not 30%)', () => {
+  const c = load({ stores: STORES });
+  const cell = (sales, cogs) => ({ st: 'f', code: 'F', bud: 1000, fr: 0.3, lr: 0.3, a: { sales, cogs, labor: 0 } });
+  const r = J(run(c, 'plaRate')([cell(100000, 30000), cell(0, 10000)], 'cogs', 'fp'));
+  assert.ok(Math.abs(r.ar - 0.4) < 1e-12, String(r.ar)); assert.equal(r.n, 2);
+  assert.equal(run(c, 'plaRate')([cell(0, 10000)], 'cogs', 'fp'), null, 'a 0 denominator after summing gives no rate');
+});
+
+test('Codex (app): a month without a budget shows “—” and the actual in the chosen measure (not the sales amount for a rate)', async () => {
+  const b = { ...BUD }; delete b['F01|2026-07'];
+  const c = srvWorld({ budgets: b }); run(c, 'plaLoad(true)'); await tick();
+  const row = run(c, 'plaModel(2026)').rows.find(x => x.key === 'F01');
+  assert.equal(row.cells[6].code, 'U');
+  const v = m => J(run(c, `(function(){ _plaMeas='${m}'; return plaCellView(plaModel(2026).rows.find(function(x){ return x.key==='F01'; }).cells, { ms:[6], mode:'fp' }, true); })()`));
+  for (const m of ['sales', 'fl', 'cr', 'lr']) { const x = v(m); assert.equal(x.text, '—', m); assert.ok(x.sub.startsWith('予算なし'), m); }
+  assert.ok(v('cr').sub.includes('30.0%') || v('cr').sub.includes('30%'), v('cr').sub);
+  assert.ok(!v('cr').sub.includes('k') && !v('cr').sub.includes('$'), 'not the sales amount');
+  assert.ok(/[0-9]/.test(v('sales').sub));
+});
+
+test('Codex (app): the gross-profit budget line is dashed in months where a store has a sales budget but no food-cost target', async () => {
+  // Waikiki の 9〜12 月も承認済みにして、9〜12 月の「一部だけ」は F06（原価率目標なし）だけにする
+  const b = { ...BUD }; for (let m = 9; m <= 12; m++) { b['F03|' + ym(m)] = [19000, '承認済み']; b['F03-G|' + ym(m)] = [29000, '承認済み']; }
+  const c = srvWorld({ budgets: b }); run(c, 'plaLoad(true)'); await tick();
+  run(c, "_plaChart='gross'");
+  const M = run(c, 'plaModel(2026)');
+  const svg = run(c, 'plaChartHtml')(M, M.rows);
+  // F06 は 9〜12 月に承認済みの売上予算があり、原価率目標が無い → 9 月の点は白（一部だけの予算）
+  const pts = [...svg.matchAll(/<circle cx="([0-9.]+)" cy="[0-9.]+" r="3.2" fill="([^"]+)"/g)].map(m => [Math.round((Number(m[1]) - 81) / 57.5), m[2]]);
+  assert.deepEqual(pts.filter(([i]) => i >= 8).map(x => x[1]), ['#fff', '#fff', '#fff', '#fff']);
+  assert.equal(pts.find(([i]) => i === 7)[1], '#c2410c', 'August: every store with a sales budget has a target (F06 is pre-open)');
+  assert.ok(run(c, '(function(){ var M=plaModel(2026); return M.rows.filter(function(r){ return r.cells[8].code==="M" || r.cells[8].code==="U"; }).length; })()') === 0, 'September has no unapproved or missing budget');
+  run(c, "_plaChart='sales'");
+  const s2 = run(c, 'plaChartHtml')(M, M.rows);
+  const p2 = [...s2.matchAll(/<circle cx="([0-9.]+)" cy="[0-9.]+" r="3.2" fill="([^"]+)"/g)].map(m => [Math.round((Number(m[1]) - 81) / 57.5), m[2]]);
+  assert.equal(p2.find(([i]) => i === 0)[1], '#c2410c', 'a full sales budget stays solid');
+});
+
+test('Codex (app): loading uses only the latest answer; after an error the screen does not reload on every render (only on ↻)', async () => {
+  const pend = [];
+  const c = load({ budgets: BUD, stores: STORES, ss: p => new Promise(r => pend.push(r)) });
+  run(c, 'plaLoad(true)'); run(c, 'plaLoad(true)');
+  assert.equal(pend.length, 2);
+  pend[1]({ ok: true, j: serverData() }); await tick();
+  assert.equal(run(c, '_plaSrv.st'), 'ok');
+  pend[0]({ ok: false, status: 500, error: 'old' }); await tick();
+  assert.equal(run(c, '_plaSrv.st'), 'ok', 'the older answer is ignored');
+  const c2 = load({ budgets: BUD, stores: STORES, ss: () => ({ ok: false, status: 500, error: 'server' }) });
+  run(c2, 'plaLoad()'); await tick();
+  assert.equal(run(c2, '_plaSrv.st'), 'err');
+  for (let i = 0; i < 6; i++) { run(c2, 'plaLoad()'); await tick(); }
+  assert.equal(c2.calls.filter(x => x.action === 'pl_year').length, 1, 'no reload on each render after an error');
+  run(c2, 'plaLoad(true)'); await tick();
+  assert.equal(c2.calls.filter(x => x.action === 'pl_year').length, 2, 'the reload button still reads again');
 });

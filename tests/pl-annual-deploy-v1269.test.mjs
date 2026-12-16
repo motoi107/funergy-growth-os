@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { build, OUT, syntaxCheck } from '../scripts/build-secure-state-one.mjs';
+import crypto from 'node:crypto';
+import { syntaxCheck } from '../scripts/build-secure-state-one.mjs';
 import { PGlite, plWorld } from './pl-vault-world-v1269.mjs';
 
 const rd = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
@@ -13,12 +14,12 @@ const CHECK = rd(D + '3_確認_読むだけ.sql');
 const stmts = sql => sql.replace(/--[^\n]*/g, '').split(/;\s*\n/).map(x => x.trim()).filter(Boolean);
 async function runCheck(pg) { const out = {}; for (const st of stmts(CHECK)) { let r; try { r = (await pg.query(st)).rows; } catch (e) { out[(st.match(/'([0-9] [^']*)'/) || [])[1]] = 'error: ' + e.message; continue; } if (r[0] && 'ok' in r[0]) out[r[0].chk] = r[0].ok; else if (r[0]) out[r[0].chk] = r; } return out; }
 
-test('the v1269 deploy folder: the SQL is the migration, the one-file function is built from the current parts with the PL actions', () => {
+test('the v1269 deploy folder: the SQL is the migration, the one-file function (put in production as v22 on 12/16) is kept as built, with the PL actions', () => {
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(), ['1_SQL_20270103090000_pl_vault.sql', '2_関数_secure-state_index.ts', '3_確認_読むだけ.sql', '手順.md']);
   assert.equal(rd(D + '1_SQL_20270103090000_pl_vault.sql'), rd('supabase/migrations/20270103090000_pl_vault.sql'));
-  assert.equal(OUT, D + '2_関数_secure-state_index.ts');
-  const one = rd(OUT);
-  assert.equal(one, build(), 'the one file is up to date (node scripts/build-secure-state-one.mjs)');
+  // 直し（deploy/pl-vault-fix-v1269/）から build() はそちらに書く。v1269 の 1 ファイルは本番 v22 に入れたまま（sha256 で固定・戻すときに使う）
+  const one = rd(D + '2_関数_secure-state_index.ts');
+  assert.equal(crypto.createHash('sha256').update(one).digest('hex'), '292e9470855d65ccd8e1268a27a8de2cc3238a1fd9a3144b1ed825c2e76eaf84', 'the v1269 one file is as deployed (v22)');
   syntaxCheck(one);
   for (const a of ['pl_year: plYear', 'pl_put: plPut', 'pl_confirm: plConfirm', 'pl_plan_put: plPlanPut', 'plfn: 1', 'invul: 1', "INV_UNLOCK_ROLES = ['gm']"]) assert.ok(one.includes(a), a);
   assert.ok(!/verifyPin/.test(one), 'no PIN check source in the public file');
@@ -49,7 +50,7 @@ test('the read-only check: only reads; before the SQL 1-4 are false; after the S
 });
 
 test('6: counts only (no amounts); rollback drops the functions and keeps the tables and rows', async () => {
-  const w = await plWorld();
+  const w = await plWorld({ fix: false });   // v1269 の SQL だけ（直しは deploy/pl-vault-fix-v1269 の試験で）
   await w.pg.exec(`create table public.app_settings (key text primary key, value jsonb, updated_at timestamptz default now()); insert into public.app_settings values ('pl_public', '{}')`);
   const rec = (s, zero) => ({ c: { sales: s, cogs: 1, gp: 1, payroll: 1, opex: 1, netop: 1, netinc: 1 }, ...(zero ? { zero: true } : {}) });
   await w.put([{ store: 'S1', ym: '2026-10', prov: false, rec: rec(100) }, { store: 'S1', ym: '2026-11', prov: true, rec: rec(200) }, { store: 'S2', ym: '2026-10', prov: false, rec: rec(0, true) }]);

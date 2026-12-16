@@ -1,4 +1,4 @@
-// v1269（UI案117）：模擬サーバーの PL_DB=1。関数 secure-state がサーバーの鍵で呼ぶ rpc/pl_* を、本物の SQL（20270103090000_pl_vault）を入れた PGlite で答える。
+// v1269（UI案117）：模擬サーバーの PL_DB=1。関数 secure-state がサーバーの鍵で呼ぶ rpc/pl_* を、本物の SQL（20270103090000_pl_vault ＋直し 20270104090000_pl_vault_fixes）を入れた PGlite で答える。
 // 合成データだけ。PostgREST と同じく、名前つきの引数・22023 は 400・無い関数は 404。
 import { plWorld } from '../pl-vault-world-v1269.mjs';
 

@@ -1,5 +1,6 @@
 // v1269（UI案117）：関数 secure-state の会計 PL の頼み（pl_year・pl_put・pl_confirm・pl_plan_put）。本物の handler を合成のクラウド（tests/lib/secure-state-world.mjs）で、
-// pl_* の SQL は PGlite（20270103090000_pl_vault）で動かす。CEO・GM だけ・だれは関数が付ける・SQL が無いときは not_installed・答えに plfn:1。合成データだけ。
+// pl_* の SQL は PGlite（20270103090000_pl_vault＋直し 20270104090000）で動かす。CEO・GM だけ・だれは関数が付ける・SQL が無いときは not_installed・答えに plfn:1・plfn2:1。
+// 確定・暫定は画面が読んだ版（mver・cver）と照らし、古ければ 409 conflict（ids に店|月）・何も書かない。合成データだけ。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler } from '../supabase/functions/secure-state/handler.mjs';
@@ -61,14 +62,15 @@ const ROWS = [{ store: 'S1', ym: '2026-01', prov: false, rec: rec(1000000) }, { 
 test('GM (email or PIN) and CEO can save and read; the server writes who; the answer has plfn:1', async () => {
   const S = await setup();
   const r = await S.call({ action: 'pl_put', rows: ROWS, file: 'PL Jan.xlsx', sha: 'b'.repeat(64), by: 'Someone', role: 'crew' }, S.email('gm'));
-  assert.equal(r.status, 200); assert.equal(r.j.plfn, 1); assert.equal(r.j.ok, true);
-  assert.deepEqual(r.j.counts, { new: 2, same: 0, kept: 0, p2f: 0, finChg: 0, provChg: 0 });
+  assert.equal(r.status, 200); assert.equal(r.j.plfn, 1); assert.equal(r.j.plfn2, 1); assert.equal(r.j.ok, true);
+  assert.deepEqual(r.j.counts, { new: 2, same: 0, kept: 0, stale: 0, p2f: 0, finChg: 0, provChg: 0 });
   const y = await S.call({ action: 'pl_year', year: 2026, ...S.pin('ceo') });
   assert.equal(y.status, 200); assert.equal(y.j.months.length, 2);
   assert.equal(y.j.months[0].by, 'Gina M'); assert.equal(y.j.months[0].role, 'gm', 'who comes from the login, not from the request');
   assert.equal(y.j.imports[0].file, 'PL Jan.xlsx');
-  const c = await S.call({ action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true, note: 'ok' }], reason: '1〜11 月を確定', ...S.pin('gm') });
-  assert.equal(c.status, 200); assert.equal(c.j.rows[0].final, true);
+  const c = await S.call({ action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true, mver: 1, cver: 0, note: 'ok' }], reason: '1〜11 月を確定', ...S.pin('gm') });
+  assert.equal(c.status, 200); assert.equal(c.j.rows[0].final, true); assert.equal(c.j.rows[0].cver, 1);
+  assert.deepEqual(S.calls.find(x => x[0] === 'pl_confirm')[1].p_items, [{ store: 'S1', ym: '2026-01', final: true, mver: 1, cver: 0, note: 'ok' }], 'the versions reach SQL');
   const p = await S.call({ action: 'pl_plan_put', year: 2026, data: { until: '2026-06', stores: { S1: { kgi: Array(12).fill(100.5), annual: 1206 } } }, file: 'plan.xlsx' }, S.email('ceo'));
   assert.equal(p.status, 200); assert.equal(p.j.ver, 1);
   assert.equal((await S.call({ action: 'pl_year', year: 2026 }, S.email('gm'))).j.plan.data.stores.S1.kgi[0], 100.5);
@@ -77,7 +79,7 @@ test('GM (email or PIN) and CEO can save and read; the server writes who; the an
 test('accounting, AM, the public key and a device claiming gm cannot read or write; nothing reaches the database', async () => {
   const S = await setup();
   for (const [who, how] of [['of', 'email'], ['of', 'pin'], ['am', 'pin']]) {
-    for (const body of [{ action: 'pl_year', year: 2026 }, { action: 'pl_put', rows: ROWS }, { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true }] },
+    for (const body of [{ action: 'pl_year', year: 2026 }, { action: 'pl_put', rows: ROWS }, { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true, mver: 1, cver: 0 }] },
       { action: 'pl_plan_put', year: 2026, data: { stores: { S1: {} } } }]) {
       const r = await S.call({ ...body, ...(how === 'pin' ? S.pin(who) : {}) }, how === 'email' ? S.email(who) : {});
       assert.equal(r.status, 403, who + ' ' + how + ' ' + body.action); assert.equal(r.j.error, 'forbidden');
@@ -92,7 +94,10 @@ test('bad requests are refused before the database (400); bad shapes found by SQ
   const S = await setup();
   for (const body of [{ action: 'pl_year', year: '2026' }, { action: 'pl_year', year: 2019 }, { action: 'pl_put', rows: [] }, { action: 'pl_put', rows: [{ store: 'S 1', ym: '2026-01', prov: false, rec: {} }] },
     { action: 'pl_put', rows: ROWS, sha: 'xyz' }, { action: 'pl_put', rows: ROWS, file: 'x'.repeat(201) }, { action: 'pl_put', rows: [{ ...ROWS[0], prov: 'no' }] },
-    { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: 1 }] }, { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true }], reason: 'x'.repeat(301) },
+    { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: 1, mver: 1, cver: 0 }] }, { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true, mver: 1, cver: 0 }], reason: 'x'.repeat(301) },
+    { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true }] }, { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true, mver: 0, cver: 0 }] },
+    { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true, mver: '1', cver: 0 }] }, { action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-01', final: true, mver: 1, cver: -1 }] },
+    { action: 'pl_put', rows: [{ ...ROWS[0], base: -1 }] }, { action: 'pl_put', rows: [{ ...ROWS[0], base: '0' }] }, { action: 'pl_put', rows: [{ ...ROWS[0], base: 1.5 }] },
     { action: 'pl_plan_put', year: 2026, data: [] }, { action: 'pl_plan_put', year: 2026, data: { stores: [] } }]) {
     const r = await S.call(body, S.email('gm'));
     assert.equal(r.status, 400, JSON.stringify(body).slice(0, 80)); assert.equal(r.j.error, 'bad_value');
@@ -100,7 +105,23 @@ test('bad requests are refused before the database (400); bad shapes found by SQ
   assert.equal(S.calls.length, 0, 'none of these reached the database');
   const r = await S.call({ action: 'pl_put', rows: [{ store: 'S1', ym: '2026-01', prov: false, rec: { c: { sales: 'x' } } }] }, S.email('gm'));
   assert.equal(r.status, 400); assert.equal(r.j.error, 'bad_value');
+  const r2 = await S.call({ action: 'pl_put', rows: [ROWS[0], { store: 'S2', ym: '2026-01', prov: false, rec: {} }] }, S.email('gm'));
+  assert.equal(r2.status, 400, 'Codex P1-2: a row without sales is refused (and the good row is not written either)');
   assert.equal((await S.P.q('select count(*)::int n from pl_months'))[0].n, 0);
+});
+
+test('Codex P1-1 through the function: a stale confirmation is 409 conflict with the store|month, and nothing is written; base rows come back stale', async () => {
+  const S = await setup();
+  await S.call({ action: 'pl_put', rows: [{ store: 'S1', ym: '2026-11', prov: true, rec: rec(100) }] }, S.email('gm'));
+  await S.call({ action: 'pl_put', rows: [{ store: 'S1', ym: '2026-11', prov: true, rec: rec(200) }] }, S.email('ceo'));
+  const c = await S.call({ action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-11', final: true, mver: 1, cver: 0 }] }, S.email('gm'));
+  assert.equal(c.status, 409); assert.equal(c.j.error, 'conflict'); assert.deepEqual(c.j.ids, ['S1|2026-11']); assert.equal(c.j.plfn2, 1);
+  assert.equal((await S.P.q('select count(*)::int n from pl_confirms'))[0].n, 0);
+  const ok = await S.call({ action: 'pl_confirm', items: [{ store: 'S1', ym: '2026-11', final: true, mver: 2, cver: 0 }] }, S.email('gm'));
+  assert.equal(ok.status, 200);
+  const up = await S.call({ action: 'pl_put', rows: [{ store: 'S1', ym: '2026-11', prov: false, rec: rec(100), base: 0 }] }, S.email('gm'));
+  assert.equal(up.status, 200); assert.deepEqual(up.j.rows, [{ store: 'S1', ym: '2026-11', kind: 'stale' }]);
+  assert.equal(S.calls.filter(x => x[0] === 'pl_put').pop()[1].p_rows[0].base, 0, 'base reaches SQL');
 });
 
 test('before the SQL is installed: not_installed (503) and the app keeps the PL on the device as today', async () => {

@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+## 2026-12-16 10:0x〜 HST　#287 の Codex のレビュー（`8793541`・blocked）の直し（Claude・ブランチ `claude/pl-annual-ui117`・本番の直しはまだ）
+
+- 依頼：Moto さん 12/16 10:01 HST（Codex の結果を貼る）。対象：[7783895295](https://github.com/motoi107/funergy-growth-os/pull/287#issuecomment-7783895295)（P1 3：古い画面から見ていない額を確定・`rec:{}` で確定の PL が空・古い端末の 100 で計上なしの確定 0 を上書き／P2：暫定に戻すが続かない／ほか：全店の原価率・計画の until・2027 年の予算・Waikiki の片方・予算の無い月の表示・粗利の予算の線・読み込みの順番と失敗のあと）。
+- 直し（仕様 `docs/PL_ANNUAL_UI117_JA.md` の 14）：SQL `20270104090000_pl_vault_fixes`（確定は `mver`・`cver` を照らし違えば何も書かず `stale`・確定の印に `ver`・`pl_rec_ok`・行の `base`・確定かどうかは確定の印を先に・確定のファイルで暫定に戻した印を外す）、関数 secure-state（`stale` → 409 `conflict`・`plfn2:1`）、アプリ 1269（版を送る・409 で読み直す・サーバーの PL が勝つ・計上なしも 0・`pend`・端末の PL はサーバーに無い月だけ・`pl_public` の `dc`・率・until・2027 年・Waikiki・表示・グラフ・読み込みの番号）。入れる一式 `deploy/pl-vault-fix-v1269/`（v1269 の 1 ファイル＝本番 v22 は sha256 で固定）。
+- 試験（合成データ）：SQL 11・関数（pl-vault-server）・アプリ 22・入れる一式 5＋前の 4・`pl_public` の合流の前からの試験・本物のブラウザ 37/37（`PL_DB=1` は直しまで入れる）。わざと壊す 28/28。static pass／1269。全部の試験を 1 ファイルずつ（391 ファイル）：4,330 成功・失敗 43 は main `b380007` でも同じ（approval-rules の 2・bot-database・chat-deploy-v1156・cooking-sake・cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・kpi-sysacct-noid-v1188・meeting-budget・meeting-sales・perf-v1098・specialist-career・toast-alias）。`pv-tab-server-v1197` は `plfn2` の印を外す決まりに足した。重い 2 つ（employee-resign-mutations・invoice-mutations・普段の一式に入れない）は 10 分で切れたので見ていない。
+- 本番は 12/16 09:50 HST のまま（SQL `20261216194148 pl_vault`・secure-state v22）。本番のアプリは 1268 で pl_* を使わないので、指摘の 4 件は今は使う人に起きない。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ① 直しの SQL → ② 関数 → ③ 確認（`deploy/pl-vault-fix-v1269/手順.md`）→ マージ（1269）→ PC とスマホで数を確かめる。
+
 ## 2026-12-16 09:39〜09:5x HST　v1269 年間業績推移（PL）を本番に（Claude・Moto さんの OK・アプリのマージはまだ）
 
 - 依頼：Moto さん 12/16 09:39 HST「はい、入れて本番に反映してください」（① SQL・② 関数 secure-state・③ 2026 年のデータ）。Codex のレビューの前に入れた。
