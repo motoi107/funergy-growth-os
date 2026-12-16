@@ -17859,6 +17859,7 @@ function ssOnLogout(){
   try{ if(window.FUNERGY_PV) FUNERGY_PV.onLogout(); }catch(e){}   /* v1193：画面の表示の設定も */
   try{ if(window.FUNERGY_AFF) FUNERGY_AFF.onLogout(); }catch(e){}   /* v1195：所属の確認も（待っている答えは使わない・Codex #200 P2-2） */
   try{ if(window.FUNERGY_LOC) FUNERGY_LOC.onLogout(); }catch(e){}   /* v1196：自分の確かめた所属も（前の人の見え方を残さない） */
+  try{ if(typeof plaOnLogout==='function') plaOnLogout(); }catch(e){}   /* v1269：年間業績推移（PL）のサーバーの写し（前の人の答えを残さない） */
 }
 /* 関数を呼ぶ。返す：{ok, j}／{legacy}／{none}（ログインの印が無い）／{net}／{status, error} */
 async function ssCall(payload, retried){
@@ -17940,6 +17941,7 @@ async function ssCall(payload, retried){
   if(j.cs4self!==1 && typeof payload.action==='string' && payload.action.indexOf('cs4_self_')===0) return { legacy:true };   /* v1246：本人評価を扱わない前の版の関数 */
   if(j.csset!==1 && typeof payload.action==='string' && payload.action.indexOf('cs_set_')===0) return { legacy:true };   /* v1246：キャリア設定を扱わない前の版の関数 */
   if(j.invul!==1 && payload.action==='inv_unlock') return { legacy:true };   /* v1260：棚卸しの前倒しを扱わない前の版の関数（何も書かない） */
+  if(j.plfn!==1 && typeof payload.action==='string' && payload.action.indexOf('pl_')===0) return { legacy:true };   /* v1269：会計 PL の置き場所を扱わない前の版の関数（PL はこの端末だけ・今までどおり） */
   /* v1248：Career Score のタブの対象区分（cs_tab_cfg）を書ける関数か（cstab:1）。表示設定の画面は、これを見てから保存する（前の関数は「知らないキー」と断る） */
   try{ if(typeof _ss!=='undefined') _ss.cstab = (j.cstab===1) ? { id:S.id, at:Date.now() } : null; }catch(e){}
   if(!r.ok){
@@ -21096,6 +21098,688 @@ async function showManagerSecure(){
     try{ body.innerHTML=renderSecureBody(); }catch(e){ body.innerHTML='<div class="card" style="padding:16px;color:var(--red)">表示エラー: '+escapeHtml(String(e))+'</div>'; }
   }
 }
+/* ============================================================
+   v1269（UI案117・Moto さん 2026-12-16）：年間業績推移（PL）。「PL分析」と「本部予算」を 1 つのタブに。仕様：docs/PL_ANNUAL_UI117_JA.md
+   ・中のタブ：年間推移（新しい・読むだけ）／PL表（今の PL分析）／予算と目標（今の本部予算＋経営数値計画書）／取込と明細（取込・履歴・確定）
+   ・実績：関数 secure-state の pl_year（CEO・GM だけの表・SQL 20270103090000）。関数が前の版・SQL がまだなら、この端末の PL（pl_actual）で（今までどおり）。
+     サーバーから読んだ PL は、この端末の pl_actual にも入れる（PL表・本部予算の実績の層が、取り込んでいない端末でも見られる）。
+   ・予算：計画（経営数値計画書）の until の月までは KGI。そのあとは Funergy＋ の月の予算（承認済み）。承認済みが無い月は、
+     会議タブと同じ計算（monthSalesBudget）の値を「未承認」として使う（Moto さん 12/16 の 4）。撤退した Waikiki は元の予算を残す。
+   ・目標率：添付 1 の各店シートの「目標」「Target」の行（12/16 の 2）。原価率の実績は PL の原価合計 ÷ 売上（12/16 の 3）。
+   ・確定：確定の印（pl_confirms）があればそれ、無ければファイルの暫定の印（12/16 の 1：1〜11 月は確定）。PL に金額の無い月は「計上なし（実績 0）」（12/16 の 5）。
+   ・営業経費・営業利益・本部費・純利益の予算は未設定（12/16 の 6）。本部費は各店の純利益で引き済み（もう一度は引かない）。本部の PL はまだ無い（12/16 の 8）。
+   ・実績は整数のセントで足し、予算は元の精度で足す（Neumaier の和）。表示だけ丸める。全店の率は分子・分母を足してから。率の差はポイント。
+============================================================ */
+var _plaSub = 'trend';
+var _plaYear = null;
+var _plaMeas = 'sales', _plaGran = 'm', _plaChart = 's', _plaExClosed = false, _plaSelK = null, _plaSelC = null;
+var _plaSrv = { year:null, st:'', data:null, at:0, err:'', who:'' };
+var PLA_ORDER = ['F01','F02','F03+F03-G','F04-K','F04-P','F04-A','F05','F06'];
+var PLA_MN = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+var PLA_MN_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function plaMon(i){ return t(PLA_MN[i], PLA_MN_EN[i]); }
+function plaYearNow(){ return _plaYear || (typeof curYm==='function' ? parseInt(String(curYm()).slice(0,4),10) : (new Date()).getFullYear()); }
+function plaNsum(xs){ var s=0,c=0,n=0; for(var i=0;i<xs.length;i++){ var x=xs[i]; if(x==null||!isFinite(x)) continue; n++; var tt=s+x; if(Math.abs(s)>=Math.abs(x)) c+=(s-tt)+x; else c+=(x-tt)+s; s=tt; } return n? s+c : null; }
+/* サーバーの時刻（UTC）をハワイ時間の「YYYY-MM-DD HH:MM」に */
+function plaWhen(iso){ var ms = Date.parse(iso||''); if(!isFinite(ms)) return String(iso||''); return new Date(ms - 10*3600000).toISOString().slice(0,16).replace('T',' ')+' HST'; }
+function plaMoney(v){ if(v==null||!isFinite(v)) return '—'; return (v<0?'−$':'$')+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function plaSigned(v){ if(v==null||!isFinite(v)) return '—'; return (v>0?'+':v<0?'−':'±')+'$'+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function plaK(v, sign){ if(v==null||!isFinite(v)) return '—'; var a=Math.abs(v), s=v<0?'−':(sign&&v>0?'+':''); return s+'$'+(a>=1e6?(a/1e6).toFixed(2)+'M':a>=1000?(a/1000).toFixed(a>=100000?0:1)+'k':Math.round(a)); }
+function plaPct(v){ return (v==null||!isFinite(v)) ? '—' : (v<0?'−':'')+Math.abs(v*100).toFixed(1)+'%'; }
+function plaPt(v){ return (v==null||!isFinite(v)) ? '—' : (v>0?'+':v<0?'−':'±')+Math.abs(v).toFixed(1)+'pt'; }
+function plaSha(buf){
+  try { if(!(window.crypto && crypto.subtle)) return Promise.resolve(''); return crypto.subtle.digest('SHA-256', buf).then(function(h){ return Array.prototype.map.call(new Uint8Array(h), function(b){ return ('0'+b.toString(16)).slice(-2); }).join(''); }, function(){ return ''; }); }
+  catch(e){ return Promise.resolve(''); }
+}
+/* ---------- サーバー（関数 secure-state）---------- */
+function plaLoad(force){
+  var y = plaYearNow(), S = _plaSrv;
+  if(S.st==='loading' && S.year===y) return;
+  if(!force && S.year===y && (S.st==='ok' || S.st==='device') && Date.now()-S.at < 120000) return;
+  S.year=y; S.st='loading'; S.err='';
+  var gen=(typeof _ssGen!=='undefined') ? _ssGen : 0;
+  Promise.resolve(typeof ssCall==='function' ? ssCall({ action:'pl_year', year:y }) : { legacy:true }).then(function(r){
+    if(typeof _ssGen!=='undefined' && gen!==_ssGen) return;   /* ログインが変わった：前の人の答えは置かない */
+    if(_plaSrv.year!==y) return;
+    if(r && r.ok){ _plaSrv.st='ok'; _plaSrv.data=r.j; _plaSrv.at=Date.now(); try{ plaHydrate(r.j); }catch(e){} }
+    else if(r && (r.legacy || r.none || (r.status===503 && r.error==='not_installed'))){ _plaSrv.st='device'; _plaSrv.data=null; _plaSrv.at=Date.now(); }
+    else { _plaSrv.st='err'; _plaSrv.err=(r && (r.error || (r.net ? 'net' : ''))) || 'error'; _plaSrv.at=Date.now(); }
+    if(window._secTab==='pla') _secRerender();
+  });
+}
+function plaOnLogout(){ _plaSrv={ year:null, st:'', data:null, at:0, err:'', who:'' }; _plaSelK=null; _plaSelC=null; }
+/* 店 × 月の記録（サーバーの rec または この端末の pl_actual）→ セントの金額 */
+function plaAmt(r){
+  if(!r || typeof r!=='object') return null;
+  var c = (r.c && typeof r.c==='object') ? r.c : null;
+  var C = function(x){ return (x==null || x==='' || !isFinite(Number(x))) ? null : Math.round(Number(x)*100); };
+  var sales = c ? C(c.sales) : C(r.sales), cogs = c ? C(c.cogs) : C(r.cogs), labor = c ? C(c.payroll) : C(r.payroll),
+      opex = c ? C(c.opex) : C(r.opex), noi = c ? C(c.netop) : C(r.netop), ni = c ? C(c.netinc) : C(r.netinc);
+  if(sales==null) return null;
+  var hq = 0, hqKnown = false;
+  if(Array.isArray(r.ln)) r.ln.forEach(function(l){ if(Array.isArray(l) && l[0]==='oexp' && /^head office/i.test(String(l[2]||''))){ hq += Math.round(Number(l[4]||0)*100); hqKnown = true; } });
+  else if(r.detailOth && typeof r.detailOth==='object') Object.keys(r.detailOth).forEach(function(k){ if(/^head office/i.test(k)){ hq += Math.round(Number(r.detailOth[k]||0)*100); hqKnown = true; } });
+  if(!hqKnown && r.zero) hqKnown = true;
+  var gross = (cogs==null) ? null : sales-cogs;
+  return { sales:sales, cogs:cogs, gross:gross, labor:labor, opex:opex, noi:noi, hq:(hqKnown?hq:null), ni:ni,
+    other:(ni!=null && noi!=null && hqKnown) ? ni-noi+hq : null, fl:(cogs!=null && labor!=null) ? sales-cogs-labor : null };
+}
+/* サーバーの記録 → この端末の pl_actual の形（今の PL分析・本部予算がそのまま読める）。計上なし（zero）の月は入れない（今までどおり） */
+function plaRecLocal(rec, prov){
+  var c = rec.c || {}, R = Math.round;
+  var o = { sales:R(c.sales||0), cogs:R(c.cogs||0), payroll:R(c.payroll||0), opex:R(c.opex||0), netop:R(c.netop||0), netinc:(c.netinc==null?null:R(c.netinc)),
+    c:c, ln:Array.isArray(rec.ln)?rec.ln:[], at:rec.at||'', prov:!!prov, file:rec.file||'', imp:rec.imp||0 };
+  var keyOf = (typeof PL_DET_KEY!=='undefined') ? PL_DET_KEY : { inc:'detailInc', cogs:'detailCogs', pay:'detailPay', exp:'detail', oinc:'detailOthInc', oexp:'detailOth' };
+  o.ln.forEach(function(l){ var dk = keyOf[l[0]]; if(!dk) return; var d = o[dk] || (o[dk]={}); d[l[2]] = Math.round(((d[l[2]]||0) + Number(l[4]||0))*100)/100; });
+  return o;
+}
+function plaHydrate(d){
+  if(!d || !Array.isArray(d.months)) return;
+  var act = ls('pl_actual', {}) || {}, n = 0, conf = {};
+  (d.confirms||[]).forEach(function(x){ conf[x.store+'|'+x.ym] = x.final; });
+  d.months.forEach(function(m){
+    if(!m || !m.rec || m.rec.zero) return;
+    var fin = conf[m.store+'|'+m.ym], prov = (fin===true) ? false : (fin===false ? true : !!m.prov);
+    var at = Date.parse(m.at) || 0, cur = act[m.ym] && act[m.ym][m.store];
+    if(cur && (Number(cur.imp)||0) >= at && !!cur.prov === prov) return;
+    if(!act[m.ym]) act[m.ym] = {};
+    var o = plaRecLocal(m.rec, prov); o.imp = at;
+    act[m.ym][m.store] = o; n++;
+    if(!act._src) act._src = {};
+    act._src[m.ym] = t('サーバーの PL','Server PL') + (m.file ? '（'+String(m.file).slice(0,60)+'）' : '') + (prov ? t('（暫定）',' (prelim.)') : '');
+  });
+  if(n) lsSet('pl_actual', act);
+}
+/* ---------- データの形（年の店 × 月）---------- */
+function plaClosed(key){
+  try { var all = (typeof getStoresAll==='function') ? getStoresAll() : STORES; return String(key).split('+').every(function(id){ var s = all.find(function(x){ return x.id===id; }); return !!s && s.active===false; }); }
+  catch(e){ return false; }
+}
+function plaName(key){ if(key==='F03+F03-G') return 'Waikiki'; try { return (typeof _plStoreLabel==='function') ? _plStoreLabel(key) : key; } catch(e){ return key; } }
+/* Funergy＋ の月の予算（店 ID ごと）。承認済み＝F・未承認（下書き・承認待ち・差し戻し）＝M（会議タブと同じ計算の値）・無い＝null */
+function plaF2Budget(id, ym){
+  var amt = 0; try { amt = (typeof monthSalesBudget==='function') ? (Number(monthSalesBudget(id, ym))||0) : 0; } catch(e){ amt = 0; }
+  if(!(amt>0)) return null;
+  var st = '';
+  try {
+    if(typeof bq27On==='function' && bq27On(ym)) st = '承認済み';   /* 2027 年からは提出した月だけが予算（v1245） */
+    else { var b = getBudgets().find(function(x){ return x.storeId===id; }); st = (typeof budStatusFor==='function') ? budStatusFor(b, ym) : ''; }
+  } catch(e){ st=''; }
+  return { v:amt, code:(st==='承認済み' ? 'F' : 'M'), status:st||'下書き' };
+}
+function plaModel(year){
+  var d = (_plaSrv.st==='ok' && _plaSrv.year===year) ? _plaSrv.data : null;
+  var plan = (d && d.plan && d.plan.data) ? d.plan.data : null;
+  var recs = {}, confs = {}, src = d ? 'server' : 'device';
+  if(d){
+    (d.months||[]).forEach(function(m){ recs[m.store+'|'+m.ym] = { rec:m.rec, prov:!!m.prov, file:m.file, at:m.at, by:m.by }; });
+    (d.confirms||[]).forEach(function(x){ confs[x.store+'|'+x.ym] = x; });
+  } else {
+    var act = ls('pl_actual', null) || {};
+    Object.keys(act).forEach(function(ym){ if(!/^\d{4}-\d{2}$/.test(ym) || ym.slice(0,4)!==String(year)) return;
+      Object.keys(act[ym]||{}).forEach(function(k){ var r = act[ym][k]; if(r && typeof r==='object') recs[k+'|'+ym] = { rec:r, prov:!!r.prov, file:r.file||'', at:'' }; }); });
+  }
+  var keys = {};
+  Object.keys(recs).forEach(function(k){ keys[k.split('|')[0]] = 1; });
+  if(plan && plan.stores) Object.keys(plan.stores).forEach(function(k){ keys[k] = 1; });
+  if(!Object.keys(keys).length) PLA_ORDER.forEach(function(k){ keys[k]=1; });
+  var list = Object.keys(keys).sort(function(a,b){ var ia=PLA_ORDER.indexOf(a), ib=PLA_ORDER.indexOf(b); return (ia<0?99:ia)-(ib<0?99:ib) || (a<b?-1:a>b?1:0); });
+  var until = (plan && typeof plan.until==='string') ? plan.until : null;
+  var rows = list.map(function(key){
+    var ps = plan && plan.stores ? plan.stores[key] : null;
+    var cells = [];
+    for(var i=0;i<12;i++){
+      var ym = year+'-'+String(i+1).padStart(2,'0');
+      var kgi = (ps && Array.isArray(ps.kgi) && ps.kgi[i]!=null) ? Number(ps.kgi[i]) : null;
+      var fr = (ps && Array.isArray(ps.fc) && ps.fc[i]!=null) ? Number(ps.fc[i]) : null;
+      var lr = (ps && Array.isArray(ps.lab) && ps.lab[i]!=null) ? Number(ps.lab[i]) : null;
+      var R = recs[key+'|'+ym], a = R ? plaAmt(R.rec) : null, st = 'n';
+      if(R && a){
+        var cf = confs[key+'|'+ym];
+        if(R.rec && R.rec.zero) st = 'z';
+        else st = (cf && cf.final===true) ? 'f' : (cf && cf.final===false) ? 'p' : (R.prov ? 'p' : 'f');
+      }
+      /* 予算：KGI の月（計画の until まで）／Funergy＋ の月の予算（承認済み F・未承認 M）／無い U／開店前（KGI 0 で PL に金額なし）Z */
+      var bud = null, code = 'U', parts = null, open = (st==='f' || st==='p');
+      if(until && ym <= until){ if(kgi!=null){ bud = kgi; code = (kgi===0 && !open) ? 'Z' : 'K'; } }
+      else {
+        parts = []; var vals = [], anyM = false;
+        key.split('+').forEach(function(id){ var b = plaF2Budget(id, ym); parts.push({ id:id, b:b }); if(b){ vals.push(b.v); if(b.code==='M') anyM = true; } });
+        if(vals.length){ bud = plaNsum(vals); code = anyM ? 'M' : 'F'; }
+        else if(kgi===0 && !open) code = 'Z';
+      }
+      if(code==='Z') bud = null;
+      cells.push({ ym:ym, kgi:kgi, bud:bud, code:code, parts:parts, fr:fr, lr:lr, a:a, st:st, file:R?R.file:'', by:R?R.by:'' });
+    }
+    return { key:key, name:plaName(key), closed:plaClosed(key), kgiAnnual:(ps && ps.annual!=null) ? Number(ps.annual) : null, cells:cells };
+  });
+  return { year:year, src:src, plan:plan, planMeta:d && d.plan, until:until, rows:rows, imports:(d && d.imports)||[], confirms:d ? (d.confirms||[]) : [] };
+}
+/* ---------- 計算（店 × 月の集まり）---------- */
+/* 計上なし（z）は実績 0 として確定と同じに数える（Moto さん 12/16 の 5） */
+function plaOk(c, mode){ return c.st==='f' || c.st==='z' || (mode==='fp' && c.st==='p'); }
+function plaBud(c, k){
+  if(!(c.code==='K' || c.code==='F' || c.code==='M') || c.bud==null) return null;
+  if(k==='sales') return c.bud;
+  if(k==='cogs') return c.fr!=null ? c.bud*c.fr : null;
+  if(k==='labor') return c.lr!=null ? c.bud*c.lr : null;
+  if(k==='gross') return c.fr!=null ? c.bud*(1-c.fr) : null;
+  if(k==='fl') return (c.fr!=null && c.lr!=null) ? c.bud*(1-c.fr-c.lr) : null;
+  return null;
+}
+function plaGap(cells, k, mode){
+  var A=0, B=[], n=0, prov=false;
+  cells.forEach(function(c){ if(!plaOk(c, mode)) return; var b=plaBud(c,k), a=c.a && c.a[k]; if(b==null || a==null) return; A+=a; B.push(b); n++; if(c.st==='p') prov=true; });
+  if(!n) return null;
+  var a=A/100, b=plaNsum(B); return { a:a, b:b, gap:a-b, pct:b ? a/b : null, n:n, prov:prov };
+}
+function plaSum(cells, k, mode){
+  var A=0, S=0, n=0, prov=false;
+  cells.forEach(function(c){ if(!plaOk(c, mode)) return; var a=c.a && c.a[k]; if(a==null) return; A+=a; S+=c.a.sales; n++; if(c.st==='p') prov=true; });
+  if(!n) return null;
+  return { a:A/100, sales:S/100, rate:S ? A/S : null, n:n, prov:prov };
+}
+function plaRate(cells, k, mode){
+  var AN=0, AD=0, BN=[], BD=[], n=0, prov=false;
+  cells.forEach(function(c){ if(!plaOk(c, mode)) return; var bn=plaBud(c,k), bd=plaBud(c,'sales'), an=c.a && c.a[k], ad=c.a && c.a.sales; if(bn==null||bd==null||an==null||!ad) return;
+    AN+=an; AD+=ad; BN.push(bn); BD.push(bd); n++; if(c.st==='p') prov=true; });
+  if(!n) return null;
+  var ar=AN/AD, br=plaNsum(BN)/plaNsum(BD); return { ar:ar, br:br, pt:(ar-br)*100, n:n, prov:prov };
+}
+/* 原価・人件費を引いた利益の予算差の分解（店 × 月ごとに出して足す。合計は利益の差と同じ） */
+function plaEffects(cells, mode){
+  var V=[], C=[], L=[], n=0;
+  cells.forEach(function(c){ if(!plaOk(c, mode)) return; var sb=plaBud(c,'sales'); if(sb==null || c.fr==null || c.lr==null || !c.a || c.a.cogs==null || c.a.labor==null) return;
+    var sa=c.a.sales/100, ca=c.a.cogs/100, la=c.a.labor/100;
+    if(sa>0){ V.push((sa-sb)*(1-c.fr-c.lr)); C.push(-sa*(ca/sa-c.fr)); L.push(-sa*(la/sa-c.lr)); }
+    else { V.push(-sb*(1-c.fr-c.lr)); C.push(-ca); L.push(-la); }
+    n++; });
+  if(!n) return null;
+  return { vol:plaNsum(V), cogs:plaNsum(C), labor:plaNsum(L), n:n };
+}
+function plaCells(rows, ms){ var out=[]; rows.forEach(function(r){ ms.forEach(function(i){ out.push(r.cells[i]); }); }); return out; }
+function plaKpis(M, rows){
+  var all = plaCells(rows, [0,1,2,3,4,5,6,7,8,9,10,11]);
+  var lfl = plaGap(all, 'sales', 'f'), fin = plaSum(all, 'sales', 'f'), withP = plaSum(all, 'sales', 'fp');
+  var noi = plaSum(all, 'noi', 'f'), ni = plaSum(all, 'ni', 'f'), hq = plaSum(all, 'hq', 'f');
+  var kgi = plaNsum(rows.map(function(r){ return r.kgiAnnual; }));
+  var bud = plaNsum(all.map(function(c){ return (c.code==='K'||c.code==='F'||c.code==='M') ? c.bud : null; }));
+  var budF = plaNsum(all.map(function(c){ return (c.code==='K'||c.code==='F') ? c.bud : null; }));
+  var nM=0, nU=0; rows.forEach(function(r){ r.cells.forEach(function(c){ if(c.code==='M') nM++; if(c.code==='U' && (c.kgi||0)>0) nU++; }); });
+  return { lfl:lfl, fin:fin, withP:withP, noi:noi, ni:ni, hq:hq, kgi:kgi, bud:bud, budF:budF, nM:nM, nU:nU };
+}
+/* ---------- 画面 ---------- */
+function plaSet(o){ Object.keys(o).forEach(function(k){ window['_pla'+k] = o[k]; }); _secRerender(); }
+function plaSub(s){ _plaSub = s; _secRerender(); }
+function plaYearNav(d){ _plaYear = plaYearNow()+d; _plaSelK=null; _plaSelC=null; if(typeof _hqYear!=='undefined') _hqYear=_plaYear; _secRerender(); }
+function plaPick(k, c){ _plaSelK = k; _plaSelC = c; _secRerender(); }
+function renderPlAnnualTab(){
+  var y = plaYearNow();
+  plaLoad(false);
+  if(typeof _hqYear!=='undefined') _hqYear = y;
+  var sub = ['trend','table','budget','import'].indexOf(_plaSub)>=0 ? _plaSub : 'trend';
+  var S = _plaSrv;
+  var stLine = S.st==='loading' ? t('サーバーから読んでいます…','Loading from the server…')
+    : S.st==='ok' ? t('実績・計画：サーバー（CEO・GM だけ）','Actuals and plan: server (CEO and GM only)')
+    : S.st==='device' ? t('実績：この端末の PL（サーバーが v1269 になるまで）','Actuals: this device’s PL (until the server is v1269)')
+    : S.st==='err' ? t('サーバーから読めませんでした（この端末の PL で表示）','Could not read the server (showing this device’s PL)')+' '+escapeHtml(S.err) : '';
+  var h = '<div class="card" style="padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px">'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:16px;font-weight:800">'+t('年間業績推移（PL）','Annual performance (PL)')+'</div>'
+    + '<div style="font-size:11px;color:var(--muted)">'+stLine+'</div></div>'
+    + '<div style="display:flex;align-items:center;gap:8px;flex:none">'
+    + '<button class="btn btn-secondary btn-sm" aria-label="'+t('前の年','Previous year')+'" onclick="plaYearNav(-1)"><i class="ti ti-chevron-left"></i></button>'
+    + '<div style="font-weight:800;font-size:15px;font-variant-numeric:tabular-nums">'+y+t('年','')+'</div>'
+    + '<button class="btn btn-secondary btn-sm" aria-label="'+t('次の年','Next year')+'" onclick="plaYearNav(1)"><i class="ti ti-chevron-right"></i></button>'
+    + '<button class="btn btn-secondary btn-sm" onclick="plaLoad(true)" aria-label="'+t('読み直す','Reload')+'"><i class="ti ti-refresh"></i></button></div></div>';
+  h += '<div class="seg-tabs" style="margin-bottom:10px">'
+    + [['trend',t('年間推移','Annual trend'),'ti-chart-histogram'],['table',t('PL表','PL tables'),'ti-table'],['budget',t('予算と目標','Budget and targets'),'ti-target'],['import',t('取込と明細','Import and records'),'ti-file-upload']]
+      .map(function(x){ return '<div class="seg-tab'+(sub===x[0]?' active':'')+'" onclick="plaSub(\''+x[0]+'\')"><i class="ti '+x[2]+'"></i>'+x[1]+'</div>'; }).join('')
+    + '</div>';
+  if(sub==='table') return h + renderSimplePL();
+  if(sub==='budget') return h + renderPlaBudgetTab(y) + renderHqBudget();
+  if(sub==='import') return h + renderPlaImportTab(y);
+  return h + renderPlaTrend(y);
+}
+function plaChip(label, on, js){ return '<button class="btn btn-sm '+(on?'btn-primary':'btn-secondary')+'" style="min-height:36px" onclick="'+js+'">'+label+'</button>'; }
+var PLA_POS='#1d4ed8', PLA_NEG='#b4470e';
+function plaTint(r){ if(r==null||!isFinite(r)) return ''; var x=Math.max(-1,Math.min(1,r)); if(Math.abs(x)<0.02) return ''; return x>0 ? (x>0.08?'#b9d0f6':'#dbe7fb') : (x<-0.08?'#f5c3a0':'#fbe3d2'); }
+function renderPlaTrend(year){
+  var M = plaModel(year);
+  var rows = M.rows.filter(function(r){ return !(_plaExClosed && r.closed); });
+  var K = plaKpis(M, rows);
+  var any = rows.some(function(r){ return r.cells.some(function(c){ return c.st!=='n'; }); });
+  var h = '';
+  if(!M.plan) h += '<div class="alert alert-warning" style="font-size:11.5px;margin-bottom:10px"><i class="ti ti-info-circle"></i> '
+    + t('この年の経営数値計画書（年間 KGI・目標率）がまだありません。「取込と明細」から取り込むと、KGI の月の予算・目標率・年間 KGI が出ます。','No business plan (annual KGI, target rates) for this year yet. Import it under “Import and records”.')+'</div>';
+  if(!any) h += '<div class="card" style="text-align:center;padding:16px;color:var(--muted);font-size:12px">'+t('この年の PL がまだありません。','No PL for this year yet.')+'</div>';
+  var closedNames = M.rows.filter(function(r){ return r.closed; }).map(function(r){ return r.name; });
+  /* 4 枚 */
+  var card = function(title, big, side, sideColor, foot){ return '<div class="card" style="padding:12px 14px;margin:0"><div style="font-size:11px;color:var(--muted);font-weight:700">'+title+'</div>'
+    + '<div style="display:flex;align-items:baseline;gap:8px;margin-top:4px;flex-wrap:wrap"><span style="font-size:24px;font-weight:800;font-variant-numeric:tabular-nums">'+big+'</span>'
+    + '<span style="font-size:12px;font-weight:700;color:'+(sideColor||'var(--muted)')+';font-variant-numeric:tabular-nums">'+side+'</span></div>'
+    + '<div style="font-size:11px;color:var(--muted);margin-top:4px;line-height:1.6;font-variant-numeric:tabular-nums">'+foot+'</div></div>'; };
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px">'
+    + card(t('確定累計の売上 予実（同じ店・同じ月）','Confirmed sales vs budget (same stores and months)'), K.lfl ? plaPct(K.lfl.pct) : '—', K.lfl ? plaSigned(K.lfl.gap) : '', K.lfl && K.lfl.gap<0 ? PLA_NEG : PLA_POS,
+        K.lfl ? t('実績 ','Actual ')+plaMoney(K.lfl.a)+' ／ '+t('予算 ','Budget ')+plaMoney(K.lfl.b)+'<br>'+t('対象 ','')+K.lfl.n+t(' 店月（確定・予算あり）',' store-months (confirmed, with budget)') : t('確定・予算のある店月がまだありません','No confirmed store-months with a budget yet'))
+    + card(t('年間KGIへの進捗','Progress to the annual KGI'), (K.kgi && K.withP) ? plaPct(K.withP.a/K.kgi) : '—', (K.kgi && K.fin) ? t('うち確定 ','confirmed ')+plaPct(K.fin.a/K.kgi) : '', '',
+        t('実績 ','Actual ')+plaMoney(K.withP ? K.withP.a : null)+' ／ '+t('年間KGI ','Annual KGI ')+plaMoney(K.kgi))
+    + card(t('確定累計 営業利益（本部費の前）','Confirmed operating income (before HQ)'), K.noi ? plaMoney(K.noi.a) : '—', K.noi ? plaPct(K.noi.rate) : '', '', t('予算：未設定','Budget: not set'))
+    + card(t('確定累計 純利益（本部費・減価償却の後）','Confirmed net income (after HQ, depreciation)'), K.ni ? plaMoney(K.ni.a) : '—', K.ni ? plaPct(K.ni.rate) : '', '',
+        t('本部費 ','HQ cost ')+plaMoney(K.hq ? K.hq.a : null)+t(' は各店 PL で引き済み',' is already in each store’s PL'))
+    + '</div>';
+  h += '<div class="card" style="padding:9px 12px;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;font-size:12px;font-variant-numeric:tabular-nums;margin-bottom:10px">'
+    + '<span><b>'+t('年間KGI','Annual KGI')+'</b> '+plaMoney(K.kgi)+'</span>'
+    + '<span><b>'+t('月別予算の合計','Sum of monthly budgets')+'</b> '+plaMoney(K.bud)+'</span>'
+    + '<span style="font-weight:700;color:'+((K.bud!=null&&K.kgi!=null&&K.bud-K.kgi<0)?PLA_NEG:PLA_POS)+'">'+t('差 ','Diff ')+((K.bud!=null&&K.kgi!=null)?plaSigned(K.bud-K.kgi):'—')+'</span>'
+    + (K.nM ? '<span style="color:var(--yellow)">'+t('未承認の予算（会議タブと同じ計算）を使った店月 ','Store-months using unapproved budgets ')+K.nM+'</span>' : '')
+    + (K.nU ? '<span style="color:var(--yellow)">'+t('予算の無い店月 ','Store-months without a budget ')+K.nU+'</span>' : '')
+    + (closedNames.length ? '<span style="flex:1"></span>'+plaChip(_plaExClosed ? t('閉じた店を除いています（戻す）','Closed stores excluded (undo)') : t(closedNames.join('・')+' を除いて比べる','Compare without '+closedNames.join(', ')), _plaExClosed, 'plaSet({ExClosed:'+(!_plaExClosed)+'})') : '')
+    + '</div>';
+  h += '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start">'
+    + '<div style="flex:999 1 560px;min-width:0">' + plaChartHtml(M, rows) + plaMatrixHtml(M, rows) + '</div>'
+    + '<div style="flex:1 1 440px;min-width:0">' + plaDrillHtml(M, rows) + plaClosedHtml(M) + '</div></div>';   /* 詳しくの表（予算・実績・差をセントまで）が 1 行に入る幅 */
+  return h;
+}
+function plaChartHtml(M, rows){
+  var ck = ['sales','gross','noi','ni'].indexOf(_plaChart)>=0 ? _plaChart : 'sales';
+  var L = { sales:t('売上','Sales'), gross:t('粗利益','Gross profit'), noi:t('営業利益','Operating income'), ni:t('純利益','Net income') };
+  var vals=[], buds=[], part=[], stt=[];
+  for(var i=0;i<12;i++){
+    var cells = plaCells(rows, [i]), ag = plaSum(cells, ck, 'fp');
+    vals.push(ag ? ag.a : null); stt.push(ag ? (ag.prov ? 'p' : 'f') : 'n');
+    if(ck==='sales' || ck==='gross'){ var bb=[], miss=false; cells.forEach(function(c){ var b=plaBud(c, ck); if(c.code==='U' && (c.kgi||0)>0) miss=true; if(c.code==='M') miss=true; if(b!=null) bb.push(b); }); buds.push(plaNsum(bb)); part.push(miss); }
+    else { buds.push(null); part.push(false); }
+  }
+  var nums = vals.concat(buds).filter(function(v){ return v!=null; });
+  var top = nums.length ? Math.max.apply(null, nums.concat([1])) * 1.05 : 1;
+  var p = Math.pow(10, Math.floor(Math.log10(top))), q = top/p, mx = (q<=1?1:q<=2?2:q<=2.5?2.5:q<=5?5:10)*p;
+  var lo = Math.min(0, Math.min.apply(null, nums.concat([0])));
+  var Y = function(v){ return 206 - (v-lo)/(mx-lo)*190; };
+  /* スマホ（幅 600px 未満）は字を大きく（760 の幅を縮めて出すので、そのままだと 4px ほどの字になる） */
+  var fz = (typeof window!=='undefined' && window.innerWidth && window.innerWidth < 600) ? 2.1 : 1;
+  var s = '<svg viewBox="'+(fz>1?'-30 0 790':'0 0 760')+' '+(fz>1?250:236)+'" style="width:100%;height:auto;display:block" role="img" aria-label="'+escapeHtml(t('全店の'+L[ck]+'の月別推移と予算','All-store monthly '+L[ck]+' and budget'))+'">';
+  [0,0.25,0.5,0.75,1].forEach(function(f){ var v=lo+(mx-lo)*f, yy=Y(v); s += '<line x1="52" x2="752" y1="'+yy.toFixed(1)+'" y2="'+yy.toFixed(1)+'" stroke="var(--border)"/><text x="46" y="'+(yy+3).toFixed(1)+'" text-anchor="end" font-size="'+(10*fz)+'" fill="var(--muted)">'+plaK(v)+'</text>'; });
+  vals.forEach(function(v, i){ var x=64+i*57.5, st=stt[i];
+    if(v==null){ s += '<rect x="'+x+'" y="120" width="34" height="86" rx="3" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="'+(x+17)+'" y="116" text-anchor="middle" font-size="'+(9*fz)+'" fill="var(--muted)">'+t('未取込','none')+'</text>'; }
+    else { var y0=Y(Math.max(v,0)), y1=Y(Math.min(v,0)); s += '<rect x="'+x+'" y="'+y0.toFixed(1)+'" width="34" height="'+Math.max(1,y1-y0).toFixed(1)+'" rx="3" fill="'+(st==='p'?'#cbd5e1':'#5b6b7d')+'"'+(st==='p'?' stroke="#475569" stroke-dasharray="4 3"':'')+'/>'
+      + (st==='p' ? '<text x="'+(x+17)+'" y="'+(y0-4).toFixed(1)+'" text-anchor="middle" font-size="'+(9*fz)+'" fill="var(--muted)">'+t('暫定','prelim.')+'</text>' : ''); }
+    s += '<text x="'+(x+17)+'" y="'+(fz>1?244:226)+'" text-anchor="middle" font-size="'+(10.5*fz)+'" fill="var(--text)">'+plaMon(i)+'</text>'; });
+  for(var j=0;j<11;j++) if(buds[j]!=null && buds[j+1]!=null) s += '<line x1="'+(81+j*57.5)+'" y1="'+Y(buds[j]).toFixed(1)+'" x2="'+(81+(j+1)*57.5)+'" y2="'+Y(buds[j+1]).toFixed(1)+'" stroke="#c2410c" stroke-width="2"'+((part[j]||part[j+1])?' stroke-dasharray="4 4"':'')+'/>';
+  buds.forEach(function(b, i){ if(b!=null) s += '<circle cx="'+(81+i*57.5)+'" cy="'+Y(b).toFixed(1)+'" r="3.2" fill="'+(part[i]?'#fff':'#c2410c')+'" stroke="#c2410c" stroke-width="1.5"/>'; });
+  s += '</svg>';
+  var tabs = ['sales','gross','noi','ni'].map(function(k){ return plaChip(L[k], ck===k, 'plaSet({Chart:\''+k+'\'})'); }).join(' ');
+  var note = (ck==='noi'||ck==='ni') ? t(L[ck]+'の予算は未設定（実績だけ）','No budget for '+L[ck]+' (actuals only)') : (ck==='gross' ? t('粗利益の予算＝売上予算 ×（1 − 原価率目標）','Gross profit budget = sales budget × (1 − food cost target)') : '');
+  return '<div class="card" style="padding:12px 14px;margin:0 0 10px"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px"><div style="font-size:13px;font-weight:800;margin-right:6px">'+t('全店の月別推移','All stores by month')+'</div>'+tabs+'</div>'
+    + s + '<div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--muted);margin-top:4px">'
+    + '<span><span style="display:inline-block;width:11px;height:9px;background:#5b6b7d;border-radius:2px"></span> '+t('実績（確定）','Actual (confirmed)')+'</span>'
+    + '<span><span style="display:inline-block;width:11px;height:9px;background:#cbd5e1;border:1px dashed #475569;border-radius:2px"></span> '+t('実績（暫定）','Actual (preliminary)')+'</span>'
+    + '<span style="color:#c2410c">● '+t('予算（点線＝未承認・予算の無い店を含む月）','Budget (dashed = includes unapproved or missing budgets)')+'</span>'
+    + (note ? '<span>'+note+'</span>' : '') + '</div></div>';
+}
+function plaCols(){
+  var cols = [];
+  if(_plaGran==='q'){ for(var q=0;q<4;q++) cols.push({ id:'q'+q, label:'Q'+(q+1), ms:[q*3,q*3+1,q*3+2], mode:'fp' }); }
+  else for(var m=0;m<12;m++) cols.push({ id:'m'+m, label:plaMon(m), ms:[m], mode:'fp' });
+  cols.push({ id:'ytd', label:t('年初来（確定）','YTD (confirmed)'), ms:[0,1,2,3,4,5,6,7,8,9,10,11], mode:'f' });
+  cols.push({ id:'fy', label:t('通年（暫定含む）','Full year (incl. prelim.)'), ms:[0,1,2,3,4,5,6,7,8,9,10,11], mode:'fp' });
+  return cols;
+}
+function plaCellView(rowCells, col, single){
+  var meas = _plaMeas, cells = col.ms.map(function(i){ return rowCells[i]; });
+  if(cells.every(function(c){ return c.st==='n'; })) return { text:t('未取込','none'), sub:'', bg:'', color:'var(--muted)' };
+  if(single){ var c = cells[0];
+    if(c.st==='z') return { text:'—', sub:c.code==='Z' ? t('開店前','pre-open') : t('計上なし','no amounts'), bg:'', color:'var(--muted)' };
+    if((meas==='sales'||meas==='fl'||meas==='cr'||meas==='lr') && c.code==='U') return { text:plaK(c.a.sales/100), sub:t('予算なし','no budget')+(c.st==='p'?' '+t('暫','P'):''), bg:'repeating-linear-gradient(135deg,var(--surface) 0 5px,var(--surface2) 5px 10px)', color:'var(--text)' };
+  }
+  var r, out, prov=false, m = cells.some(function(c){ return c.code==='M' && c.st!=='n'; });
+  if(meas==='sales'||meas==='fl'){ r = plaGap(cells, meas, col.mode); if(!r) return { text:'—', sub:'', bg:'', color:'var(--muted)' };
+    out = { text:plaK(r.gap, true), sub:plaPct(r.pct), bg:plaTint(r.pct-1), color:r.gap<0?PLA_NEG:PLA_POS }; prov=r.prov; }
+  else if(meas==='cr'||meas==='lr'){ r = plaRate(cells, meas==='cr'?'cogs':'labor', col.mode); if(!r) return { text:'—', sub:t('目標なし','no target'), bg:'', color:'var(--muted)' };
+    out = { text:plaPt(r.pt), sub:plaPct(r.ar), bg:plaTint(-r.pt/25), color:r.pt>0?PLA_NEG:PLA_POS }; prov=r.prov; }
+  else { r = plaSum(cells, meas, col.mode); if(!r) return { text:'—', sub:'', bg:'', color:'var(--muted)' };
+    out = { text:plaK(r.a), sub:plaPct(r.rate), bg:'', color:r.a<0?PLA_NEG:'var(--text)' }; prov=r.prov; }
+  if(m && (meas==='sales'||meas==='fl'||meas==='cr'||meas==='lr')) out.sub += ' '+t('未承認','unappr.');
+  if(prov) out.sub += ' '+t('暫','P');
+  return out;
+}
+function plaMatrixHtml(M, rows){
+  var cols = plaCols();
+  var MEAS = [['sales',t('売上（差）','Sales (gap)')],['fl',t('原価・人件費後の利益（差）','Profit after food and labor (gap)')],['cr',t('原価率（差）','Food cost rate (gap)')],['lr',t('人件費率（差）','Labor rate (gap)')],['noi',t('営業利益（実績）','Operating income (actual)')],['ni',t('純利益（実績）','Net income (actual)')]];
+  var h = '<div class="card" style="padding:12px 14px;margin:0"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px"><div style="font-size:13px;font-weight:800;margin-right:6px">'+t('店 × 月　予算との差','Store × month vs budget')+'</div>'
+    + MEAS.map(function(x){ return plaChip(x[1], _plaMeas===x[0], 'plaSet({Meas:\''+x[0]+'\'})'); }).join(' ')
+    + '<span style="flex:1"></span>' + plaChip(t('月','Months'), _plaGran!=='q', 'plaSet({Gran:\'m\'})') + ' ' + plaChip(t('四半期','Quarters'), _plaGran==='q', 'plaSet({Gran:\'q\'})') + '</div>';
+  h += '<div style="overflow-x:auto"><table style="border-collapse:separate;border-spacing:0;width:100%;min-width:'+(_plaGran==='q'?560:980)+'px;font-size:11.5px">'
+    + '<thead><tr><th scope="col" style="text-align:left;padding:6px 8px;background:var(--surface2);font-size:11px;color:var(--muted)">'+t('店','Store')+'</th>'
+    + cols.map(function(c){ return '<th scope="col" style="padding:6px 3px;background:var(--surface2);font-size:11px;color:var(--muted);text-align:center">'+c.label+'</th>'; }).join('') + '</tr></thead><tbody>';
+  var all = { key:'ALL', name:t('全店','All stores'), cells:null };
+  var sel = function(k, c){ return _plaSelK===k && _plaSelC===c; };
+  [all].concat(rows).forEach(function(r){
+    h += '<tr><th scope="row" style="text-align:left;padding:4px 8px;white-space:nowrap;border-bottom:1px solid var(--border);'+(r.key==='ALL'?'background:var(--surface2);':'')+'">'+escapeHtml(r.name)+(r.closed?' <span style="font-size:9.5px;color:var(--muted)">'+t('撤退','closed')+'</span>':'')+'</th>';
+    cols.forEach(function(col){
+      var v;
+      if(r.key==='ALL') v = plaAllCell(plaCells(rows, col.ms), col);
+      else v = plaCellView(r.cells, col, col.ms.length===1);
+      var on = sel(r.key, col.id);
+      h += '<td style="padding:0;border-bottom:1px solid var(--border);'+(v.bg?'background:'+v.bg+';':'')+'"><button type="button" onclick="plaPick(\''+r.key+'\',\''+col.id+'\')" aria-label="'+escapeHtml(r.name+' '+col.label+' '+v.text+' '+v.sub)+'" style="font:inherit;width:100%;min-height:46px;border:0;background:transparent;cursor:pointer;padding:3px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;'+(on?'outline:2px solid var(--text);outline-offset:-2px;':'')+'">'
+        + '<span style="font-weight:800;color:'+v.color+';font-variant-numeric:tabular-nums">'+v.text+'</span><span style="font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums">'+v.sub+'</span></button></td>';
+    });
+    h += '</tr>';
+  });
+  h += '</tbody></table></div><div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--muted);margin-top:6px">'
+    + '<span><span style="display:inline-block;width:12px;height:9px;background:#b9d0f6"></span> '+t('予算より上','Above budget')+'</span>'
+    + '<span><span style="display:inline-block;width:12px;height:9px;background:#f5c3a0"></span> '+t('予算より下','Below budget')+'</span>'
+    + '<span>'+t('「暫」＝暫定','“P” = preliminary')+'</span><span>'+t('「未承認」＝会議タブと同じ計算の予算（承認前）','“unappr.” = budget not approved yet (same as the meeting tab)')+'</span>'
+    + '<span>'+t('「—」＝PL に計上なし','“—” = no amounts in the PL')+'</span><span>'+t('セルを押すと科目の内訳','Tap a cell for the line items')+'</span></div></div>';
+  return h;
+}
+function plaAllCell(cells, col){
+  if(!cells.length || cells.every(function(c){ return c.st==='n'; })) return { text:t('未取込','none'), sub:'', bg:'', color:'var(--muted)' };
+  return plaCellView(cells, { ms:cells.map(function(_, i){ return i; }), mode:col.mode }, false);
+}
+function plaDrillHtml(M, rows){
+  /* スマホ（幅 600px 未満）は詳しくの表の金額をドル単位で（予算・実績・差の 3 列が画面に入るように。計算はそのまま・表示だけ） */
+  var narrow = (typeof window!=='undefined' && window.innerWidth && window.innerWidth < 600);
+  var r0 = function(v){ return Math.round(v); };
+  var dm = function(v){ return narrow && v!=null && isFinite(v) ? plaMoney(r0(v)).replace(/\.00$/,'') : plaMoney(v); };
+  var ds = function(v){ return narrow && v!=null && isFinite(v) ? plaSigned(r0(v)).replace(/\.00$/,'') : plaSigned(v); };
+  var cols = plaCols(), col = cols.filter(function(c){ return c.id===_plaSelC; })[0];
+  var key = _plaSelK, row = key && key!=='ALL' ? rows.filter(function(r){ return r.key===key; })[0] : null;
+  if(!col || (key!=='ALL' && !row)){
+    /* 何も押していない：いちばん予算から遠い店 × 月を案内（確定・予算ありの月） */
+    return '<div class="card" style="padding:12px 14px;margin:0 0 10px;font-size:12px;color:var(--muted);line-height:1.7">'+t('表のセルを押すと、その店・その月（四半期・年初来）の科目の内訳と、予算との差の分解が出ます。','Tap a cell to see its line items and how the gap to budget splits.')+'</div>';
+  }
+  var cells = row ? col.ms.map(function(i){ return row.cells[i]; }) : plaCells(rows, col.ms);
+  var mode = col.mode, L = [];
+  var gl = function(name, k, isCost, rk){ var r = plaGap(cells, k, mode), all = plaSum(cells, k, mode), rr = rk ? plaRate(cells, rk, mode) : null;
+    if(!r){ L.push('<tr><th scope="row" style="text-align:left">'+name+'</th><td style="text-align:right;color:var(--muted)">'+t('未設定','not set')+'</td><td style="text-align:right">'+(all?dm(all.a):'—')+'</td><td style="text-align:right;color:var(--muted)">—</td></tr>'); return; }
+    var bad = isCost ? (rr ? rr.pt>0 : r.gap>0) : r.gap<0;
+    L.push('<tr><th scope="row" style="text-align:left">'+name+(k!=='sales'?'<div style="font-size:10px;color:var(--muted);font-weight:400">'+t('目標率から','from target rate')+'</div>':'')+'</th>'
+      + '<td style="text-align:right;'+(k!=='sales'?'font-style:italic;':'')+'">'+dm(r.b)+(rr?'<div style="font-size:10px;color:var(--muted)">'+plaPct(rr.br)+'</div>':'')+'</td>'
+      + '<td style="text-align:right">'+dm(r.a)+(rr?'<div style="font-size:10px;color:var(--muted)">'+plaPct(rr.ar)+'</div>':'')+'</td>'
+      + '<td style="text-align:right;font-weight:800;color:'+(bad?PLA_NEG:PLA_POS)+'">'+ds(r.gap)+'<div style="font-size:10px;font-weight:400">'+(rr?plaPt(rr.pt):plaPct(r.pct))+'</div></td></tr>'); };
+  var al = function(name, k, note, strong){ var r = plaSum(cells, k, mode);
+    L.push('<tr><th scope="row" style="text-align:left;font-weight:'+(strong?800:600)+'">'+name+(note?'<div style="font-size:10px;color:var(--muted);font-weight:400">'+note+'</div>':'')+'</th><td style="text-align:right;color:var(--muted)">'+t('未設定','not set')+'</td>'
+      + '<td style="text-align:right;font-weight:'+(strong?800:400)+';color:'+(r&&r.a<0?PLA_NEG:'inherit')+'">'+(r?dm(r.a):'—')+'<div style="font-size:10px;color:var(--muted)">'+(r?plaPct(r.rate):'')+'</div></td><td style="text-align:right;color:var(--muted)">—</td></tr>'); };
+  gl(t('売上','Sales'),'sales',false); gl(t('原価','COGS'),'cogs',true,'cogs'); gl(t('粗利益','Gross profit'),'gross',false); gl(t('人件費','Labor'),'labor',true,'labor');
+  al(t('営業経費','Operating expenses'),'opex','',false); al(t('営業利益','Operating income'),'noi',t('本部費の前','before HQ'),true); al(t('本部費','HQ cost'),'hq',t('各店 PL で配賦済み','allocated in each store PL'),false);
+  al(t('その他','Other'),'other',t('減価償却・資産売却・端数','depreciation, asset sales, rounding'),false); al(t('純利益','Net income'),'ni','',true);
+  var anyP = cells.some(function(c){ return c.st==='p'; }), allN = cells.every(function(c){ return c.st==='n'; });
+  var chip = mode==='f' ? t('確定だけ','confirmed only') : allN ? t('未取込','none') : anyP ? t('暫定を含む','incl. preliminary') : t('確定','confirmed');
+  var codes = {}; cells.forEach(function(c){ codes[c.code]=1; });
+  var srcTxt = Object.keys(codes).map(function(c){ return { K:t('予算＝経営数値計画書の KGI','budget = business plan KGI'), F:t('予算＝Funergy＋ の承認済みの月の予算','budget = approved Funergy＋ budget'),
+    M:t('未承認の予算（会議タブと同じ計算）を含む','includes unapproved budgets (same as the meeting tab)'), U:t('予算の無い月を含む','includes months without a budget'), Z:t('開店前','pre-open') }[c]; }).filter(Boolean).join('・');
+  var e = plaEffects(cells, mode), eff = '';
+  if(e){ var big = Math.max(Math.abs(e.vol), Math.abs(e.cogs), Math.abs(e.labor), 1);
+    eff = '<div style="margin-top:10px;font-size:12.5px;font-weight:800">'+t('原価・人件費を引いた利益の予算差 ','Gap in profit after food and labor ')+ds(e.vol+e.cogs+e.labor)+'</div>'
+      + [[t('売上の量','Sales volume'),e.vol],[t('原価率','Food cost rate'),e.cogs],[t('人件費率','Labor rate'),e.labor]].map(function(x){ var w=Math.abs(x[1])/big*50;
+        return '<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;margin-top:6px"><span style="width:80px;flex:none">'+x[0]+'</span><div style="flex:1;height:12px;background:var(--surface2);border-radius:3px;position:relative"><div style="position:absolute;top:0;bottom:0;left:'+(x[1]<0?50-w:50).toFixed(2)+'%;width:'+w.toFixed(2)+'%;background:'+(x[1]<0?'#e8955f':'#6f9ae6')+';border-radius:3px"></div><div style="position:absolute;top:-2px;bottom:-2px;left:50%;width:1px;background:var(--muted)"></div></div><span style="width:96px;text-align:right;font-weight:800;color:'+(x[1]<0?PLA_NEG:PLA_POS)+';font-variant-numeric:tabular-nums">'+ds(x[1])+'</span></div>'; }).join(''); }
+  var title = (row ? row.name : t('全店','All stores')) + ' · ' + col.label;
+  var ym1 = (row && col.ms.length===1) ? row.cells[col.ms[0]].ym : '';
+  return '<div class="card" style="padding:12px 14px;margin:0 0 10px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><div style="font-size:15px;font-weight:800">'+escapeHtml(title)+'</div>'
+    + '<span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:99px;border:1px '+(anyP||allN?'dashed var(--yellow);color:var(--yellow)':'solid var(--green);color:var(--green)')+'">'+chip+'</span></div>'
+    + '<div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.6">'+srcTxt+'</div>'
+    + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:'+(narrow?11:12)+'px;margin-top:6px;font-variant-numeric:tabular-nums"><thead><tr><th scope="col" style="text-align:left;font-size:10.5px;color:var(--muted)">'+t('科目','Line')+'</th><th scope="col" style="text-align:right;padding-left:'+(narrow?6:10)+'px;white-space:nowrap;font-size:10.5px;color:var(--muted)">'+t('予算','Budget')+'</th><th scope="col" style="text-align:right;padding-left:'+(narrow?6:10)+'px;white-space:nowrap;font-size:10.5px;color:var(--muted)">'+t('実績','Actual')+'</th><th scope="col" style="text-align:right;padding-left:'+(narrow?6:10)+'px;white-space:nowrap;font-size:10.5px;color:var(--muted)">'+t('差','Gap')+'</th></tr></thead><tbody>'
+    + L.join('').replace(/<tr>/g, '<tr style="border-bottom:1px solid var(--border)">').replace(/<td style="text-align:right;/g, '<td style="text-align:right;white-space:nowrap;padding:3px 0 3px '+(narrow?6:10)+'px;').replace(/<th scope="row" style="text-align:left/g, '<th scope="row" style="min-width:'+(narrow?62:84)+'px;text-align:left') + '</tbody></table></div>'
+    + '<div style="font-size:10.5px;color:var(--muted);margin-top:4px">'+t('斜体の予算＝目標率 × 売上予算（金額の予算ではない）。','Italic budgets = target rate × sales budget (not amount budgets).')+'</div>'
+    + eff
+    + (ym1 ? '<div style="margin-top:10px"><a href="javascript:void(0)" onclick="plaOpenTable(\''+ym1+'\')" style="font-size:12px;font-weight:700">'+t('PL表（勘定科目）で見る','Open in the PL tables')+'</a></div>' : '')
+    + '</div>';
+}
+function plaOpenTable(ym){
+  try { var now = curYm().split('-'), y = parseInt(ym.slice(0,4),10), m = parseInt(ym.slice(5,7),10); plOff = (y-parseInt(now[0],10))*12 + (m-parseInt(now[1],10)); if(plOff>0) plOff=0; _plOffInit = true; } catch(e){}
+  _plaSub = 'table'; _secRerender();
+}
+function plaClosedHtml(M){
+  var cl = M.rows.filter(function(r){ return r.closed; });
+  if(!cl.length) return '';
+  return cl.map(function(r){
+    var c = r.cells, h2 = c.slice(6), kgiH2 = plaNsum(h2.map(function(x){ return x.kgi; })), budH2 = plaNsum(h2.map(function(x){ return (x.code==='K'||x.code==='F'||x.code==='M') ? x.bud : null; }));
+    var appr = plaNsum(h2.map(function(x){ return x.code==='F' ? x.bud : null; })), unap = plaNsum(h2.map(function(x){ return x.code==='M' ? x.bud : null; }));
+    var actH2 = plaNsum(h2.map(function(x){ return x.a ? x.a.sales/100 : null; }));
+    var lines = [[t('下期の KGI（参考）','H2 KGI (reference)'), plaMoney(kgiH2)], [t('下期の予算（承認済み）','H2 budget (approved)'), plaMoney(appr)], [t('下期の予算（未承認・会議タブと同じ計算）','H2 budget (unapproved)'), plaMoney(unap)],
+      [t('下期の実績（取り込んだ月）','H2 actual (imported months)'), plaMoney(actH2)]];
+    c.forEach(function(x, i){ if(i<6) return; var s = x.st==='n' ? t('未取込','none') : x.st==='z' ? t('計上なし（実績 0）','no amounts (0)') : plaMoney(x.a.sales/100)+(x.st==='p'?t('（暫定）',' (prelim.)'):'')+' ／ '+t('純利益 ','NI ')+plaSigned(x.a.ni!=null?x.a.ni/100:null);
+      lines.push([plaMon(i), s]); });
+    lines.push([t('年間KGIと月別予算の合計の差','Annual KGI vs monthly budgets'), plaSigned((r.kgiAnnual!=null && budH2!=null) ? plaNsum(c.map(function(x){ return (x.code==='K'||x.code==='F'||x.code==='M')?x.bud:null; })) - r.kgiAnnual : null)]);
+    return '<div class="card" style="padding:12px 14px;margin:0 0 10px"><div style="font-size:13px;font-weight:800">'+escapeHtml(r.name)+t(' の撤退の影響',' — closure impact')+'</div>'
+      + '<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px;font-variant-numeric:tabular-nums"><tbody>'
+      + lines.map(function(l){ return '<tr style="border-bottom:1px solid var(--border)"><th scope="row" style="text-align:left;font-weight:400;padding:5px 0">'+l[0]+'</th><td style="text-align:right;font-weight:700">'+l[1]+'</td></tr>'; }).join('')
+      + '</tbody></table><div style="font-size:10.5px;color:var(--muted);margin-top:4px;line-height:1.6">'+t('営業した月の実績、撤退後の返金・手数料など PL に出た額をそのまま。日割り・一律ゼロにはしない。','Actuals as in the PL (including refunds and fees after closing). No proration, no forced zeros.')+'</div></div>';
+  }).join('');
+}
+/* ---------- 予算と目標 ---------- */
+function renderPlaBudgetTab(year){
+  var M = plaModel(year);
+  var h = '<div class="card" style="padding:12px 14px;margin:0 0 10px">';
+  h += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px"><div style="font-size:13px;font-weight:800;flex:1">'+t('経営数値計画書（年間 KGI・目標率）','Business plan (annual KGI, target rates)')+'</div>'
+    + '<button class="btn btn-secondary btn-sm" onclick="openPlanImport()"><i class="ti ti-file-upload"></i> '+t('計画書を取り込む','Import the plan')+'</button></div>';
+  if(!M.plan) h += '<div style="font-size:12px;color:var(--muted);margin-top:6px">'+(_plaSrv.st==='ok' ? t('この年の計画書はまだありません。','No plan for this year yet.') : t('計画書はサーバー（v1269）に置きます。サーバーが v1269 になると取り込めます。','The plan is kept on the server (v1269).'))+'</div>';
+  else {
+    var P = M.plan, meta = M.planMeta || {};
+    h += '<div style="font-size:11px;color:var(--muted);margin-top:4px">'+escapeHtml(meta.file||'')+(meta.at?' · '+escapeHtml(plaWhen(meta.at)):'')+(meta.by?' · '+escapeHtml(meta.by):'')+(meta.ver?' · v'+meta.ver:'')
+      + ' · '+t('KGI を予算にする月：','KGI months: ')+(P.until ? t('〜','to ')+escapeHtml(P.until) : '—')+'</div>';
+    h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px;font-variant-numeric:tabular-nums"><thead><tr><th scope="col" style="text-align:left">'+t('店','Store')+'</th><th scope="col" style="white-space:nowrap;padding-left:12px;text-align:right">'+t('年間KGI','Annual KGI')+'</th><th scope="col" style="white-space:nowrap;padding-left:12px;text-align:right">'+t('月別予算の合計','Monthly budgets')+'</th><th scope="col" style="white-space:nowrap;padding-left:12px;text-align:right">'+t('差','Diff')+'</th><th scope="col" style="white-space:nowrap;padding-left:12px;text-align:right">'+t('原価率目標','Food cost target')+'</th><th scope="col" style="white-space:nowrap;padding-left:12px;text-align:right">'+t('人件費率目標','Labor target')+'</th></tr></thead><tbody>';
+    M.rows.forEach(function(r){ var b = plaNsum(r.cells.map(function(c){ return (c.code==='K'||c.code==='F'||c.code==='M') ? c.bud : null; }));
+      var fr = r.cells.map(function(c){ return c.fr; }).filter(function(v){ return v!=null; }), lr = r.cells.map(function(c){ return c.lr; }).filter(function(v){ return v!=null; });
+      var rng = function(a){ if(!a.length) return t('未設定','not set'); var mn=Math.min.apply(null,a), mx=Math.max.apply(null,a); return mn===mx ? plaPct(mn) : plaPct(mn)+'〜'+plaPct(mx); };
+      h += '<tr style="border-top:1px solid var(--border)"><th scope="row" style="white-space:nowrap;padding:4px 8px 4px 0;text-align:left;font-weight:600">'+escapeHtml(r.name)+'</th><td style="white-space:nowrap;padding:4px 0 4px 12px;text-align:right">'+plaMoney(r.kgiAnnual)+'</td><td style="white-space:nowrap;padding:4px 0 4px 12px;text-align:right">'+plaMoney(b)+'</td><td style="white-space:nowrap;padding:4px 0 4px 12px;text-align:right;color:'+((b!=null&&r.kgiAnnual!=null&&b<r.kgiAnnual)?PLA_NEG:PLA_POS)+'">'+((b!=null&&r.kgiAnnual!=null)?plaSigned(b-r.kgiAnnual):'—')+'</td><td style="white-space:nowrap;padding:4px 0 4px 12px;text-align:right">'+rng(fr)+'</td><td style="white-space:nowrap;padding:4px 0 4px 12px;text-align:right">'+rng(lr)+'</td></tr>'; });
+    h += '</tbody></table></div>';
+    if(P.total) h += '<div style="font-size:11px;color:var(--muted);margin-top:4px">'+t('計画書の合計：','Plan totals: ')+t('上期 ','H1 ')+plaMoney(P.total.h1)+' · '+t('年間 ','annual ')+plaMoney(P.total.annual)+(P.ref && P.ref.f5!=null ? ' · '+t('参考指標（F5）','reference (F5) ')+plaMoney(P.ref.f5) : '')+'</div>';
+  }
+  /* 下期の予算の状態（承認済みでない・無い店月） */
+  var miss = [];
+  M.rows.forEach(function(r){ r.cells.forEach(function(c, i){ if(c.code==='M' || (c.code==='U' && (c.kgi||0)>0)) miss.push({ r:r, c:c, i:i }); }); });
+  if(miss.length){
+    h += '<div style="font-size:12.5px;font-weight:800;margin-top:12px">'+t('承認済みの予算が無い店月','Store-months without an approved budget')+'</div>'
+      + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:4px;font-variant-numeric:tabular-nums"><thead><tr><th scope="col" style="text-align:left">'+t('店','Store')+'</th><th scope="col" style="text-align:left">'+t('月','Month')+'</th><th scope="col" style="text-align:left">'+t('Funergy＋ の状態','Funergy＋ status')+'</th><th scope="col" style="white-space:nowrap;padding-left:12px;text-align:right">'+t('使う予算','Budget used')+'</th><th scope="col" style="white-space:nowrap;padding-left:12px;text-align:right">'+t('KGI（参考）','KGI (ref.)')+'</th></tr></thead><tbody>'
+      + miss.map(function(x){ var st = (x.c.parts||[]).map(function(p){ return escapeHtml(p.id)+'：'+(p.b ? escapeHtml(p.b.status)+' '+plaMoney(p.b.v) : t('なし','none')); }).join(' ／ ');
+        return '<tr style="border-top:1px solid var(--border)"><th scope="row" style="white-space:nowrap;padding:4px 8px 4px 0;text-align:left;font-weight:600">'+escapeHtml(x.r.name)+'</th><td style="white-space:nowrap;padding:4px 8px">'+plaMon(x.i)+'</td><td style="min-width:170px;padding:4px 0 4px 4px">'+st+'</td><td style="white-space:nowrap;padding:4px 0 4px 12px;text-align:right">'+(x.c.code==='M'?plaMoney(x.c.bud)+' '+t('（未承認）','(unapproved)'):t('なし','none'))+'</td><td style="white-space:nowrap;padding:4px 0 4px 12px;text-align:right;color:var(--muted)">'+plaMoney(x.c.kgi)+'</td></tr>'; }).join('')
+      + '</tbody></table></div><div style="font-size:10.5px;color:var(--muted);margin-top:4px;line-height:1.6">'+t('未承認の予算は会議タブと同じ計算（予算設定の値）。承認されると「承認済み」に変わる。KGI の下期目標では埋めない。','Unapproved budgets use the same calculation as the meeting tab. KGI H2 targets are never used to fill them.')+'</div>';
+  }
+  h += '<div style="font-size:11px;color:var(--muted);margin-top:10px;line-height:1.6">'+t('下の「本部予算」は今までどおり（入力・保存・層の切り替え）。本部予算の営業利益は本部費の前の計画、実績の層は純利益（本部費の後）なので、比べるときは上の年間推移の「営業利益」「純利益」を使う。','The HQ budget below works as before. Its operating income is before HQ cost while its actual layer is net income; use the annual trend for like-for-like comparisons.')+'</div>';
+  return h + '</div>';
+}
+/* ---------- 取込と明細 ---------- */
+function renderPlaImportTab(year){
+  var M = plaModel(year), S = _plaSrv, h = '';
+  h += '<div class="card" style="padding:12px 14px;margin:0 0 10px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">'
+    + '<div style="flex:1;min-width:180px;font-size:13px;font-weight:800">'+t('会計 PL の取り込み','Import the accounting PL')+'</div>'
+    + '<button class="btn btn-primary btn-sm" onclick="openPlImport()"><i class="ti ti-file-upload"></i> '+t('PLブックを取り込む','Import PL workbook')+'</button>'
+    + '<button class="btn btn-secondary btn-sm" onclick="backupPl()"><i class="ti ti-download"></i> '+t('書き出す','Export')+'</button>'
+    + (S.st==='ok' ? '<button class="btn btn-secondary btn-sm" onclick="plaUploadDevice()"><i class="ti ti-cloud-upload"></i> '+t('この端末の PL をサーバーに保存','Save this device’s PL to the server')+'</button>' : '')
+    + '</div><div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.7">'
+    + (S.st==='ok' ? t('取り込んだ PL は CEO・GM だけが読めるサーバーの表に保存されます。同じ店 × 月は置き換え（同じファイルを 2 回取り込んでも二重に数えない）、前の中身は履歴に残ります。確定の月は暫定のファイルで上書きしません。','PL imports are kept on the server for CEO and GM only. The same store-month is replaced (no double count), the previous one is kept in history, and confirmed months are not overwritten by preliminary files.')
+      : t('サーバー（関数 secure-state）が v1269 になるまで、PL はこの端末だけに保存します（今までどおり）。','Until the server is v1269 the PL is kept on this device only (as before).')) + '</div></div>';
+  /* 確定の状態（店 × 月） */
+  var canEdit = S.st==='ok';
+  h += '<div class="card" style="padding:12px 14px;margin:0 0 10px"><div style="font-size:13px;font-weight:800">'+t('確定の状態','Confirmation status')+'</div>'
+    + '<div style="font-size:11px;color:var(--muted);margin:2px 0 6px">'+t('確定の印があればそれ、無ければ PL のファイルの「暫定」の印。押すと確定／暫定を切り替える（CEO・GM）。','A confirmation mark wins; otherwise the file’s preliminary mark. Tap to switch (CEO and GM).')+'</div>'
+    + '<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:11px;min-width:760px;width:100%"><thead><tr><th scope="col" style="text-align:left">'+t('店','Store')+'</th>'
+    + PLA_MN.map(function(_, i){ return '<th scope="col" style="text-align:center">'+plaMon(i)+'</th>'; }).join('') + '</tr></thead><tbody>';
+  M.rows.forEach(function(r){
+    h += '<tr style="border-top:1px solid var(--border)"><th scope="row" style="text-align:left;font-weight:600;white-space:nowrap;padding:4px 6px 4px 0">'+escapeHtml(r.name)+'</th>';
+    r.cells.forEach(function(c){
+      var lab = { f:t('確定','final'), p:t('暫定','prelim.'), n:t('未取込','none'), z:t('計上なし','no amounts') }[c.st];
+      var sty = c.st==='f' ? 'border:1px solid var(--green);color:var(--green)' : c.st==='p' ? 'border:1px dashed var(--yellow);color:var(--yellow)' : 'border:1px solid var(--border);color:var(--muted)';
+      var btn = (canEdit && (c.st==='f' || c.st==='p')) ? ' onclick="plaConfirmOne(\''+r.key+'\',\''+c.ym+'\','+(c.st==='p')+')" style="cursor:pointer;font:inherit;background:none;'+sty+';border-radius:99px;padding:2px 6px;font-size:10px;font-weight:700;min-height:28px"' : ' disabled style="font:inherit;background:none;'+sty+';border-radius:99px;padding:2px 6px;font-size:10px;font-weight:700;min-height:28px"';
+      h += '<td style="text-align:center;padding:3px 1px"><button type="button" aria-label="'+escapeHtml(r.name+' '+c.ym+' '+lab)+'"'+btn+'>'+lab+'</button></td>';
+    });
+    h += '</tr>';
+  });
+  h += '</tbody></table></div></div>';
+  /* 履歴 */
+  if(S.st==='ok'){
+    var imps = M.imports || [];
+    h += '<div class="card" style="padding:12px 14px;margin:0 0 10px"><div style="font-size:13px;font-weight:800">'+t('取り込みと確定の履歴','Import and confirmation history')+'</div>';
+    if(!imps.length) h += '<div style="font-size:12px;color:var(--muted);margin-top:4px">'+t('まだありません','None yet')+'</div>';
+    else h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px"><thead><tr><th scope="col" style="text-align:left">'+t('いつ','When')+'</th><th scope="col" style="text-align:left">'+t('だれ','Who')+'</th><th scope="col" style="text-align:left">'+t('種類','Kind')+'</th><th scope="col" style="text-align:left">'+t('ファイル','File')+'</th><th scope="col" style="text-align:left">'+t('変わったこと','Changes')+'</th></tr></thead><tbody>'
+      + imps.map(function(i){ var s = i.summary || {}, ch = '';
+        if(i.kind==='pl'){ var c = s.counts || {}; ch = [['new',t('新しく','new')],['p2f',t('暫定→確定','prelim.→final')],['finChg',t('確定の額が変わる','final changed')],['provChg',t('暫定のまま変わる','prelim. changed')],['kept',t('確定を守った','kept final')],['same',t('同じ','same')]]
+          .filter(function(x){ return c[x[0]]; }).map(function(x){ return x[1]+' '+c[x[0]]; }).join('・'); }
+        else if(i.kind==='confirm'){ ch = (s.rows||[]).filter(function(x){ return !x.same; }).map(function(x){ return escapeHtml(plaName(x.store))+' '+escapeHtml(x.ym)+' → '+(x.final?t('確定','final'):t('暫定','prelim.')); }).join('・') || t('変化なし','no change'); }
+        else if(i.kind==='plan'){ ch = escapeHtml(String(s.year||''))+t(' 年の計画',' plan'); }
+        return '<tr style="border-top:1px solid var(--border)"><td style="white-space:nowrap;padding:4px 10px 4px 0">'+escapeHtml(plaWhen(i.at))+'</td><td style="white-space:nowrap;padding:4px 10px 4px 0">'+escapeHtml(i.by||'')+'</td><td style="white-space:nowrap;padding:4px 10px 4px 0">'+escapeHtml({ pl:t('PL','PL'), confirm:t('確定','confirm'), plan:t('計画','plan') }[i.kind]||i.kind)+'</td><td style="white-space:nowrap;padding:4px 10px 4px 0">'+escapeHtml(i.file||'')+'</td><td style="min-width:180px;padding:4px 0">'+ch+'</td></tr>'; }).join('')
+      + '</tbody></table></div>';
+    h += '</div>';
+  }
+  h += '<div class="card" style="padding:12px 14px;margin:0 0 10px;font-size:11.5px;color:var(--muted);line-height:1.7">'
+    + t('12 月など取り込んでいない月は「未取込」。PL に月の列があって金額が無い月（開店前・撤退後）は「計上なし（実績 0）」。本部の PL はまだ無いので、全店の合算は「店に配賦した後」の数です（全社の PL ではない）。','Months not imported show “none”. Months with a column but no amounts show “no amounts (0)”. There is no HQ PL yet, so totals are after allocation to stores (not a company PL).')+'</div>';
+  return h;
+}
+/* 確定・暫定の切り替え（1 店 × 1 月）。確定にした月は、会議タブなどが読む共有の印（pl_public）の暫定も外す */
+function plaConfirmOne(key, ym, toFinal){
+  var name = plaName(key);
+  if(!confirm(name+' '+ym+t(' を','')+(toFinal ? t('確定にしますか？',' — mark as final?') : t('暫定に戻しますか？',' — back to preliminary?')))) return;
+  plaConfirm([{ store:key, ym:ym, final:!!toFinal }], toFinal ? t('画面から確定','marked final') : t('画面から暫定に','marked preliminary'));
+}
+function plaConfirm(items, reason){
+  return Promise.resolve(ssCall({ action:'pl_confirm', items:items, reason:reason||'' })).then(function(r){
+    if(!(r && r.ok)){ showToast(t('保存できませんでした','Could not save')+(r && r.error ? '（'+r.error+'）' : ''), 'error'); return false; }
+    try {
+      var pub = ls('pl_public', {}) || {}, changed = false;
+      items.forEach(function(x){ var p = pub[x.ym] && pub[x.ym][x.store]; if(!p) return;
+        if(x.final && p.prov){ delete p.prov; p._at = Math.max(Date.now(), (Number(p._at)||0)+1); changed = true; }
+        else if(!x.final && !p.prov){ p.prov = 1; p._at = Math.max(Date.now(), (Number(p._at)||0)+1); changed = true; } });
+      if(changed){ pub._at = Math.max(Date.now(), (Number(pub._at)||0)+1); lsSet('pl_public', pub); }
+    } catch(e){}
+    showToast(t('確定の印を保存しました','Saved'), 'success');
+    plaLoad(true); return true;
+  });
+}
+/* 取り込みをサーバーにも（plImportSave から）。計上なしの月（PL に列はあるが金額なし）も「計上なし」として置く */
+function plaServerRows(r, good){
+  var rows = [];
+  (good||[]).forEach(function(x){ if(!x.c) return;
+    rows.push({ store:x.storeKey, ym:x.ym, prov:!!x.prov, rec:{ c:x.c, v:x.v, ln:(x.lines||[]).map(function(l){ return [l.sec, l.code||'', l.name||l.label, l.grp||'', l.amt, l.row+1, l.lump?1:0]; }),
+      at:(x.sheet||'')+'!'+(x.col||''), file:String(r.file||'').slice(0,120), imp:Date.now() } }); });
+  (r.zero||[]).forEach(function(z){ rows.push({ store:z.storeKey, ym:z.ym, prov:!!z.prov, rec:{ c:{ sales:0, cogs:0, gp:0, payroll:0, exp:0, opex:0, netop:0, othInc:0, othExp:0, netOther:0, netinc:0 }, zero:true, at:(z.sheet||'')+'!'+(z.col||''), file:String(r.file||'').slice(0,120) } }); });
+  return rows;
+}
+function plaServerPut(rows, file, sha){
+  if(!rows.length) return Promise.resolve(null);
+  return Promise.resolve(ssCall({ action:'pl_put', rows:rows, file:String(file||'').slice(0,200), sha:sha||'' })).then(function(res){
+    if(res && res.ok){ var c = res.j.counts || {};
+      showToast(t('サーバーに保存しました','Saved to the server')+'（'+t('新しく ','new ')+(c['new']||0)+'・'+t('暫定→確定 ','prelim.→final ')+(c.p2f||0)+'・'+t('変わった ','changed ')+((c.finChg||0)+(c.provChg||0))+'・'+t('確定を守った ','kept ')+(c.kept||0)+'・'+t('同じ ','same ')+(c.same||0)+'）', 'success');
+      plaLoad(true); return res.j; }
+    if(res && (res.legacy || (res.status===503 && res.error==='not_installed'))) return null;   /* 前の版のサーバー：今までどおりこの端末だけ */
+    showToast(t('サーバーに保存できませんでした（この端末には保存済み）','Could not save to the server (saved on this device)')+(res && res.error ? '（'+res.error+'）' : ''), 'error');
+    return null;
+  });
+}
+/* この端末の PL（pl_actual）をサーバーへ（取り込んだ端末から 1 回） */
+function plaUploadDevice(){
+  var act = ls('pl_actual', null) || {}, rows = [], skipped = 0;
+  Object.keys(act).forEach(function(ym){ if(!/^\d{4}-\d{2}$/.test(ym)) return;
+    Object.keys(act[ym]||{}).forEach(function(k){ var x = act[ym][k]; if(!x || typeof x!=='object') return;
+      if(!x.c || !Array.isArray(x.ln)){ skipped++; return; }
+      rows.push({ store:k, ym:ym, prov:!!x.prov, rec:{ c:x.c, v:{ sales:x.sales, cogs:x.cogs, payroll:x.payroll, opex:x.opex, netop:x.netop, netinc:x.netinc }, ln:x.ln, at:x.at||'', file:x.file||'', imp:x.imp||0 } }); }); });
+  if(!rows.length){ showToast(t('送れる PL がこの端末にありません','No PL on this device to send')+(skipped?t('（古い形 ','(old format ')+skipped+t(' 件は取り込み直しが必要）',' need re-import)'):''), 'info'); return; }
+  if(!confirm(t('この端末の PL（','Send this device’s PL (')+rows.length+t(' 店月）をサーバーに保存しますか？',' store-months) to the server?'))) return;
+  var chunks = []; for(var i=0;i<rows.length;i+=200) chunks.push(rows.slice(i, i+200));
+  chunks.reduce(function(p, ch){ return p.then(function(){ return plaServerPut(ch, t('この端末の PL','This device’s PL'), ''); }); }, Promise.resolve());
+}
+/* ---------- 経営数値計画書の取り込み ---------- */
+var _planImport = null;
+var PLAN_SHEET_STORES = [[/^tori\s*ton$/i,'F01'],[/^tenkichi$/i,'F02'],[/^waikiki$/i,'F03+F03-G'],[/kaimuki/i,'F04-K'],[/piikoi|alamoana/i,'F04-P'],[/aiea/i,'F04-A'],[/^marujuu$/i,'F05'],[/^la\s*la$/i,'F06']];
+var PLAN_KGI_STORES = [[/とりとん|tori\s*ton/i,'F01'],[/てんきち|tenkichi/i,'F02'],[/^waikiki$/i,'F03+F03-G'],[/kaimuki/i,'F04-K'],[/alamoana|piikoi/i,'F04-P'],[/aiea/i,'F04-A'],[/まるじゅう|marujuu/i,'F05'],[/lala|楽ら/i,'F06']];
+function planNum(v){
+  if(v==null || v==='') return null;
+  if(typeof v==='number') return isFinite(v) ? v : null;
+  var s = String(v).trim().replace(/％/g,'%').replace(/,/g,'');
+  var m = /^(-?[0-9.]+)\s*%$/.exec(s); if(m) return Number(m[1])/100;
+  return /^-?[0-9.]+$/.test(s) ? Number(s) : null;
+}
+function planCell(ws, r, c){ var X = XLSX.utils, cell = ws[X.encode_cell({ r:r, c:c })]; return cell ? cell.v : null; }
+function planMatch(list, s){ s = String(s||'').trim(); for(var i=0;i<list.length;i++) if(list[i][0].test(s)) return list[i][1]; return null; }
+/* ブック → { year, data:{ until, stores:{ <店>:{ name, kgi[12], annual, fc[12], lab[12] } }, total, ref, src }, checks } */
+function parsePlanWorkbook(wb, opt){
+  opt = opt || {};
+  var kName = wb.SheetNames.filter(function(n){ return /KGI/.test(n); })[0];
+  if(!kName) throw new Error(t('KGI のシートが見つかりません','No KGI sheet was found'));
+  var ym = /(20\d\d)/.exec(kName), year = ym ? parseInt(ym[1],10) : (opt.year || plaYearNow());
+  var K = wb.Sheets[kName], X = XLSX.utils, rg = X.decode_range(K['!ref'] || 'A1:O60');
+  var stores = {}, issues = [], total = null;
+  for(var r=rg.s.r; r<=rg.e.r; r++){
+    var a = planCell(K, r, 0);
+    if(typeof a!=='string') continue;
+    var key = planMatch(PLAN_KGI_STORES, a);
+    if(key && !stores[key]){
+      /* 店名の次の「売上目標」の行（C〜N＝1〜12 月・O＝年間） */
+      for(var r2=r+1; r2<=Math.min(r+3, rg.e.r); r2++){ var a2 = planCell(K, r2, 0);
+        if(typeof a2==='string' && /売上目標/.test(a2)){ var kg=[]; for(var c=2;c<14;c++) kg.push(planNum(planCell(K, r2, c)));
+          stores[key] = { name:a.trim(), kgi:kg, annual:planNum(planCell(K, r2, 14)), fc:[], lab:[], kgiRow:r2+1 }; break; } }
+      if(!stores[key]) issues.push(t('KGI シートの「'+a+'」の売上目標の行が見つかりません','No sales target row for '+a));
+    }
+    if(/総合計/.test(a) && /目標/.test(String(planCell(K, r, 1)||''))){ var tm=[]; for(var c2=2;c2<14;c2++) tm.push(planNum(planCell(K, r, c2))); total = { months:tm, annual:planNum(planCell(K, r, 14)), row:r+1 }; }
+  }
+  /* 各店のシート：売上目標の行（KGI と照合）と「目標」「Target」の率の行だけ（「結果」「Result」・金額の行は読まない） */
+  var checks = { sheetDiff:{}, rates:{} };
+  wb.SheetNames.forEach(function(n){
+    var key = planMatch(PLAN_SHEET_STORES, n); if(!key || !stores[key]) return;
+    var ws = wb.Sheets[n], g = X.decode_range(ws['!ref'] || 'A1:O60'), tgt = [];
+    for(var r3=g.s.r; r3<=Math.min(g.e.r, 80); r3++){
+      var lab = planCell(ws, r3, 0); if(typeof lab!=='string') continue;
+      var tx = lab.replace(/\n/g,' ');
+      /* 売上目標の行が 2 つ以上（Dinner・Lunch・Total）なら Total の行と照合する */
+      if(/売上目標|Sales Goal/i.test(tx)) tgt.push({ r:r3, total:/total/i.test(tx) });
+      if(!/目標|Target/.test(tx) || /結果|Result/.test(tx)) continue;
+      var kind = /食材原価|Food Cost/i.test(tx) ? 'fc' : (/人件費率|人件比率|Laber rate|Labor rate/i.test(tx) ? 'lab' : null);
+      if(!kind || stores[key][kind].length) continue;
+      var vals=[]; for(var c4=2;c4<14;c4++){ var v = planNum(planCell(ws, r3, c4)); vals.push(v!=null && v>1 ? v/100 : v); }
+      stores[key][kind] = vals; checks.rates[key] = (checks.rates[key]||[]).concat([kind+'@'+n+'!A'+(r3+1)]);
+    }
+    var pick = tgt.filter(function(x){ return x.total; })[0] || tgt[0];
+    if(pick && !checks.sheetDiff[key]){ var d=[]; for(var c3=2;c3<14;c3++){ var v1=planNum(planCell(ws, pick.r, c3)), v0=stores[key].kgi[c3-2]; if(Math.abs((v1||0)-(v0||0))>0.005) d.push(c3-1); } checks.sheetDiff[key]=d; }
+  });
+  Object.keys(stores).forEach(function(k){ ['fc','lab'].forEach(function(x){ if(!stores[k][x].length) stores[k][x] = [null,null,null,null,null,null,null,null,null,null,null,null]; }); delete stores[k].kgiRow; });
+  var h1 = plaNsum([].concat.apply([], Object.keys(stores).map(function(k){ return stores[k].kgi.slice(0,6); })));
+  var ann = plaNsum(Object.keys(stores).map(function(k){ return stores[k].annual; }));
+  if(total && total.annual!=null && ann!=null && Math.abs(total.annual-ann) > 0.005) issues.push(t('各店の年間 KGI の和が総合計と合いません','Store annual KGIs do not add up to the total'));
+  var f5 = planNum(planCell(K, 4, 5));
+  return { year:year, file:opt.fileName||'', data:{ until:year+'-06', stores:stores, total:{ h1:h1, annual:(total && total.annual!=null) ? total.annual : ann }, ref:{ f5:f5 }, src:{ sheet:kName } },
+    checks:checks, issues:issues, totalRow:total };
+}
+function openPlanImport(){
+  openModal('<div class="modal-title">'+t('経営数値計画書の取り込み','Import the business plan')+' <button class="modal-close" onclick="closeModalDirect()">×</button></div>'
+    + '<div style="font-size:11.5px;color:var(--muted);line-height:1.7;margin-bottom:10px">'+t('KGI のシートの各店の売上目標（月・年間）と、各店シートの「目標」「Target」の率を読みます。「結果」の行や金額の行は読みません。選んだだけでは保存しません。','Reads the KGI sheet’s monthly and annual targets and each store sheet’s target rates. Nothing is saved until you press Save.')+'</div>'
+    + '<input type="file" id="plan-file" accept=".xlsx,.xls" style="font-size:12px" onchange="planFilePicked(this)"><div id="plan-preview" style="margin-top:12px"></div>');
+}
+function planFilePicked(el){
+  var f = el && el.files && el.files[0]; if(!f) return;
+  var box = document.getElementById('plan-preview');
+  if(box) box.innerHTML = '<div style="font-size:12px;color:var(--muted)">'+t('読み込み中…','Reading…')+'</div>';
+  _plLoadXlsx().then(function(){
+    var fr = new FileReader();
+    fr.onload = function(){
+      var r; try { r = parsePlanWorkbook(XLSX.read(new Uint8Array(fr.result), { type:'array' }), { fileName:f.name }); }
+      catch(e){ if(box) box.innerHTML = '<div style="color:var(--red);font-size:12px">'+escapeHtml(String(e && e.message || e))+'</div>'; return; }
+      plaSha(fr.result).then(function(h){ r.sha = h; _planImport = r; if(box) box.innerHTML = planPreviewHtml(r); });
+    };
+    fr.readAsArrayBuffer(f);
+  }, function(e){ if(box) box.innerHTML = '<div style="color:var(--red);font-size:12px">'+escapeHtml(String(e && e.message || e))+'</div>'; });
+}
+function planPreviewHtml(r){
+  var D = r.data, keys = Object.keys(D.stores);
+  var h = '<div style="font-size:12px;font-weight:800">'+r.year+t(' 年の計画',' plan')+' · '+escapeHtml(D.src.sheet)+'</div>'
+    + '<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px;font-variant-numeric:tabular-nums"><thead><tr><th scope="col" style="text-align:left">'+t('店','Store')+'</th><th scope="col" style="text-align:right">'+t('上期','H1')+'</th><th scope="col" style="text-align:right">'+t('年間KGI','Annual')+'</th><th scope="col" style="text-align:right">'+t('原価率','Food')+'</th><th scope="col" style="text-align:right">'+t('人件費率','Labor')+'</th><th scope="col" style="text-align:left">'+t('店のシート','Store sheet')+'</th></tr></thead><tbody>'
+    + keys.map(function(k){ var s = D.stores[k], d = r.checks.sheetDiff[k];
+      var rng = function(a){ var v = a.filter(function(x){ return x!=null; }); if(!v.length) return t('なし','none'); var mn=Math.min.apply(null,v), mx=Math.max.apply(null,v); return mn===mx?plaPct(mn):plaPct(mn)+'〜'+plaPct(mx); };
+      return '<tr style="border-top:1px solid var(--border)"><th scope="row" style="text-align:left;font-weight:600">'+escapeHtml(plaName(k))+'<div style="font-size:10px;color:var(--muted);font-weight:400">'+escapeHtml(s.name)+'</div></th><td style="text-align:right">'+plaMoney(plaNsum(s.kgi.slice(0,6)))+'</td><td style="text-align:right">'+plaMoney(s.annual)+'</td><td style="text-align:right">'+rng(s.fc)+'</td><td style="text-align:right">'+rng(s.lab)+'</td><td>'+(d==null?t('見つからない','not found'):d.length?t('違う月 ','differs: ')+d.join(','):t('一致','match'))+'</td></tr>'; }).join('')
+    + '</tbody></table><div style="font-size:11.5px;margin-top:6px;font-variant-numeric:tabular-nums">'+t('上期の合計 ','H1 total ')+plaMoney(D.total.h1)+' · '+t('年間 KGI ','annual KGI ')+plaMoney(D.total.annual)+(D.ref.f5!=null?' · '+t('参考指標（F5・予算にはしない） ','reference (F5, not a budget) ')+plaMoney(D.ref.f5):'')+'</div>'
+    + (r.issues.length ? '<div style="color:var(--red);font-size:11.5px;margin-top:6px">'+r.issues.map(escapeHtml).join('<br>')+'</div>' : '')
+    + '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px"><label for="plan-until">'+t('KGI を予算にする月','Use KGI as the budget through')+'</label><select id="plan-until" style="font-size:12px">'
+    + PLA_MN.map(function(_, i){ var v = r.year+'-'+String(i+1).padStart(2,'0'); return '<option value="'+v+'"'+(v===D.until?' selected':'')+'>'+plaMon(i)+'</option>'; }).join('') + '</select></div>'
+    + '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="closeModalDirect()">'+t('やめる','Cancel')+'</button><button class="btn btn-primary btn-sm" onclick="planImportSave()">'+t('サーバーに保存','Save to server')+'</button></div>';
+  return h;
+}
+function planImportSave(){
+  var r = _planImport; if(!r) return;
+  var u = document.getElementById('plan-until'); if(u && /^\d{4}-\d{2}$/.test(u.value)) r.data.until = u.value;
+  Promise.resolve(ssCall({ action:'pl_plan_put', year:r.year, data:r.data, file:String(r.file||'').slice(0,200), sha:r.sha||'' })).then(function(res){
+    if(res && res.ok){ showToast(res.j.same ? t('同じ計画が保存済みです','The same plan is already saved') : t('計画を保存しました','Plan saved'), 'success'); _planImport = null; try{ closeModalDirect(); }catch(e){} _plaYear = r.year; plaLoad(true); return; }
+    showToast((res && (res.legacy || res.error==='not_installed')) ? t('サーバーが v1269 になるまで保存できません','Needs the v1269 server') : t('保存できませんでした','Could not save')+(res && res.error ? '（'+res.error+'）' : ''), 'error');
+  });
+}
 /* セキュアページの中身（タブ: 成長カルテ｜簡易PL） */
 function _secRerender(){ try{ if(typeof kevFlushText==='function') kevFlushText(); }catch(e){} var b=document.getElementById('mgr-secure-body'); if(b){ try{ b.innerHTML=renderSecureBody(); }catch(e){ b.innerHTML='<div class="card" style="padding:16px;color:var(--red)">表示エラー: '+escapeHtml(String(e))+'</div>'; } } }
 function secTab(t){ window._secTab=t; _secRerender(); }
@@ -21103,16 +21787,18 @@ function renderSecureBody(){
   if(!secureSessionAllowed()) return '<div class="card">管理者認証が必要です / Administrator sign-in required</div>';
   /* ★v1021: 変数名は _st。t にすると翻訳関数 t() を隠してしまい、
      v1016 が足した t('業務Bot',…) が TypeError になって、このページ全体が「表示エラー」になっていた。 */
-  var _st = (window._secTab==='pl'||window._secTab==='hq'||window._secTab==='bot') ? window._secTab : 'karte';
+  /* v1269（UI案117）：「PL分析」と「本部予算」を「年間業績推移（PL）」1 つに。前の値（pl・hq）は中のタブへ（PL表・予算と目標） */
+  if(window._secTab==='pl'){ window._secTab='pla'; _plaSub='table'; }
+  else if(window._secTab==='hq'){ window._secTab='pla'; _plaSub='budget'; }
+  var _st = (window._secTab==='pla'||window._secTab==='bot') ? window._secTab : 'karte';
   /* v925: 下のサブタブと見た目を揃える */
   var bar = '<div class="seg-tabs" style="max-width:520px">'
     +'<div class="seg-tab'+(_st==='karte'?' active':'')+'" onclick="secTab(\'karte\')"><i class="ti ti-id-badge-2"></i>成長カルテ</div>'
-    +'<div class="seg-tab'+(_st==='pl'?' active':'')+'" onclick="secTab(\'pl\')"><i class="ti ti-report-money"></i>PL分析</div>'
-    +'<div class="seg-tab'+(_st==='hq'?' active':'')+'" onclick="secTab(\'hq\')"><i class="ti ti-building-bank"></i>本部予算</div>'
+    +'<div class="seg-tab'+(_st==='pla'?' active':'')+'" onclick="secTab(\'pla\')"><i class="ti ti-report-money"></i>'+t('年間業績推移（PL）','Annual performance (PL)')+'</div>'
     +'<div class="seg-tab'+(_st==='bot'?' active':'')+'" onclick="secTab(\'bot\')"><i class="ti ti-robot"></i>'+t('業務Bot','Operations Bot')+'</div>'
     +'</div>';
   /* v1016: 業務Bot もタブの1つにする。別ボタンだと、開いている間どのタブも選択中にならない。 */
-  var _sb = (_st==='bot' ? renderBotCenter() : _st==='pl' ? renderSimplePL() : _st==='hq' ? renderHqBudget() : renderGrowthKarte());
+  var _sb = (_st==='bot' ? renderBotCenter() : _st==='pla' ? renderPlAnnualTab() : renderGrowthKarte());
   /* v1045: 本人に見せる表示のあいだは、上のタブ（PL分析・本部予算・業務Bot）を出さない。本人が押して開けないように（UI案31 段階4） */
   if(_st==='karte' && window._karteSelf && window._karteViewEmp && ['gm','ceo'].indexOf(curRole)>=0) bar='';
   return bar + _sb;
@@ -35762,7 +36448,7 @@ function _plLegacy(rec){
 /* ブック全体。ファイル名は「暫定」の判定にだけ使う。 */
 function parsePLWorkbook(wb, opt){
   opt = opt || {};
-  var out = { months:[], rows:[], warnings:[], issues:[], sheets:[], file:opt.fileName||'' }, seen = {};
+  var out = { months:[], rows:[], warnings:[], issues:[], sheets:[], file:opt.fileName||'', zero:[] }, seen = {};   /* v1269：zero＝金額の無い月 */
   var fileProv = PL_PROV_RE.test(String(opt.fileName||''));
   /* 先に全部のシートを読み、ブックの「金額のある最後の月」を決める（#156 の Codex 6879068684・6879547415）。
      末尾の空の月の列は数えない。店ごとではなくブック全体で決める（その月の金額が無い店の前の月に印を付けない）。
@@ -35788,7 +36474,8 @@ function parsePLWorkbook(wb, opt){
     sh.issues.forEach(function(i){ out.issues.push({ lv:i.lv, sheet:name, sid:sid, cell:(i.row!=null? name+'!A'+(i.row+1) : ''), msg:i.msg }); out.warnings.push(t('シート「'+name+'」：','Sheet "'+name+'": ')+i.msg); });
     x.built.forEach(function(b){
       var m = b.m, rec = b.rec;
-      if (rec.empty) return;
+      /* v1269（Moto さん 12/16 の 5）：PL に月の列はあるが金額の無い月（開店前・撤退後）。ブックの最後の月までだけ。この端末の PL には入れず、サーバーに「計上なし（実績 0）」として置く */
+      if (rec.empty){ if (m.ym <= last) out.zero.push({ storeKey:sid, ym:m.ym, sheet:name, col:_plColLetter(m.col), prov:(PL_PROV_RE.test(m.note) || ((fileProv || x.titleProv) && m.ym === last)) }); return; }
       rec.issues.forEach(function(i){
         out.issues.push({ lv:i.lv, sheet:name, sid:sid, ym:m.ym, item:i.item, cell:i.cell, expected:i.expected, actual:i.actual, diff:i.diff, msg:i.msg, fix:i.fix });
         out.warnings.push(name+' '+m.ym+'：'+i.msg+(i.cell?'（'+i.cell+'）':'')+(i.diff!=null?t(' 期待 ',' expected ')+i.expected+t(' / 実際 ',' / actual ')+i.actual+t(' / 差 ',' / diff ')+i.diff:''));
@@ -35957,6 +36644,7 @@ function plFilePicked(el){
       try { r = parsePLWorkbook(XLSX.read(new Uint8Array(fr.result), {type:'array'}), { fileName:f.name }); }   /* v1162: ファイル名は「暫定」の判定に使う */
       catch(e){ if(box) box.innerHTML = '<div style="color:var(--red);font-size:12px">'+escapeHtml(t('解析できませんでした','Could not parse'))+': '+escapeHtml(String(e && e.message || e))+'</div>'; return; }
       _plImport = r;
+      try { if (typeof plaSha === 'function') plaSha(fr.result).then(function(h){ r.sha = h; }); } catch(e){}   /* v1269：取り込みの履歴にファイルの中身の sha256 */
       /* v1174（PR #172 Codex P2）：保存の前にクラウドの最新（pl_public）を読み、ほかの端末で確定にした月も「確定済み」に出す。
          読めなくても取り込める（確定はクラウドとサーバーの見張りが残す）。読み終えるまで保存のボタンは出さない */
       if (box) box.innerHTML = '<div style="font-size:12px;color:var(--muted)"><i class="ti ti-loader"></i> '+t('クラウドの最新を確かめています…','Checking the latest cloud copy…')+'</div>';
@@ -36235,6 +36923,9 @@ function plImportSave(){
   pub._at = Math.max(now, _plAt(_pubCloud) + 1, _plAt(_pubLocal) + 1);
   lsSet('pl_actual', act);
   lsSet('pl_public', pub);
+  /* v1269（UI案117）：CEO・GM だけのサーバーの表にも置く（確定は暫定で上書きしない・同じ店 × 月は置き換え・履歴を残すのはサーバー）。計上なしの月も。
+     サーバーが前の版なら今までどおりこの端末だけ。保存の結果はあとから知らせる（この端末の保存は済んでいる） */
+  try { if (typeof plaServerPut === 'function') plaServerPut(plaServerRows(r, r.rows.filter(function(x){ return x.ok; })), r.file, r.sha || ''); } catch(e){}
   _plImport = null;
   try { closeModalDirect(); } catch(e){}
   showToast(n + t('件を取り込みました','rows imported') + (keepF.length ? t('（確定済みの '+keepF.length+' 件は暫定で上書きしていません）',' ('+keepF.length+' final months kept)') : ''), 'success');
@@ -52994,7 +53685,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1268';
+const APP_VERSION = '1269';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。

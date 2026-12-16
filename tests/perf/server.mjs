@@ -88,6 +88,7 @@ const appServer = http.createServer(async (req, res) => {
     res.writeHead(200); res.end(JSON.stringify({ RTT, BPS })); return;
   }
   if (u.pathname === '/__csq4') { const st = await mock.csq4Stats(); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(st || {})); return; }   // v1208：csq4_* を読んだ・呼んだ回数（CSQ4_DB=1）
+  if (u.pathname === '/__pl') { const st = await mock.plStats(); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(st || {})); return; }   // v1269：pl_* を PGlite で答えた回数（PL_DB=1）
   if (u.pathname === '/__ss_now') { const v = u.searchParams.get('ms'); mock.ss.now = v ? Number(v) : null; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ now: mock.ss.now })); return; }   // v1260：関数の時計（ミリ秒・空で戻す）
   if (u.pathname === '/__ss') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(mock.ss || {})); return; }   // v1140：関数を呼んだ回数・公開の鍵で渡った Career Score の行
   if (u.pathname === '/__hr') {   // v1142：採用・お悩み相談室の行（合成データ・hr-check.mjs が確かめる）
@@ -152,6 +153,8 @@ const ext = https.createServer({ key: fs.readFileSync(path.join(CERT, 'key.pem')
   }
   if (host === 'cdn.jsdelivr.net') {
     if (u.pathname.startsWith('/npm/@supabase/supabase-js@2')) return staticFile(req, res, path.join(VENDOR, '@supabase/supabase-js/dist/umd/supabase.js'), 'public, max-age=604800', 'cdn');
+    // v1269：SheetJS（PL・計画書の取り込み）は試験の runtime の同じ版（0.18.5）
+    if (u.pathname.startsWith('/npm/xlsx@0.18.5/dist/xlsx.full.min.js')) return staticFile(req, res, path.resolve(new URL('../runtime/node_modules/xlsx/dist/xlsx.full.min.js', import.meta.url).pathname), 'public, max-age=604800', 'cdn');
     const m = u.pathname.match(/^\/npm\/@tabler\/icons-webfont@[^/]+\/(.*)$/);
     if (m) return staticFile(req, res, path.join(VENDOR, '@tabler/icons-webfont', m[1]), 'public, max-age=31536000, immutable', 'cdn');
     return reply(req, res, 404, { 'content-type': 'text/plain' }, Buffer.from('nf'), 'cdn');
