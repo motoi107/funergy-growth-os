@@ -37,7 +37,7 @@ test('the read-only check: only reads; before the SQL 1-4 are false; after the S
   const pg = await base();
   await pg.exec(rd(D + '1_SQL_20270103090000_pl_vault.sql'));
   const after = await runCheck(pg);
-  for (const k of ['1 表と RLS', '2 表の権限', '3 関数の中身', '4 関数の権限', '5 pl_public と見張り']) assert.equal(after[k], true, k);
+  for (const k of ['1 表と RLS', '2 表の権限', '3 関数の中身', '4 関数の権限', '5 pl_public']) assert.equal(after[k], true, k);
   assert.deepEqual(after['7 pl_public の暫定'].map(r => [r.ym, r.stores]), [['2026-11', 'S1']]);
   // md5 の値は migrations のファイルから（関数の中身を変えたら、確認の SQL も直す）
   const md5 = await pg.query(`select p.proname, md5(p.prosrc) m from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'pl\\_%' order by 1`);

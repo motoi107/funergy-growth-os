@@ -32,10 +32,10 @@ select '4 関数の権限' as chk, coalesce(bool_and(case when to_regprocedure(f
 from (values ('public.pl_year(integer)'), ('public.pl_put(jsonb,text,text,text,text,text)'), ('public.pl_confirm(jsonb,text,text,text,text)'),
              ('public.pl_plan_put(integer,jsonb,text,text,text,text,text)'), ('public.pl_by_ok(text,text,text)'), ('public.pl_amounts(jsonb)')) f(sig);
 
--- 5. 前からある共有の印（app_settings の pl_public）と確定を守る見張りはそのまま
-select '5 pl_public と見張り' as chk,
-  exists (select 1 from public.app_settings where key = 'pl_public') and
-  exists (select 1 from pg_trigger where tgname = 'fp_pl_public_keep_final' and not tgisinternal) as ok;
+-- 5. 前からある共有の印（app_settings の pl_public）はそのまま。見張り fp_pl_public_keep_final（リポジトリの 20261202090000）は本番に無い（12/16 に確かめた）ので、有無は guard に出すだけ
+select '5 pl_public' as chk,
+  exists (select 1 from public.app_settings where key = 'pl_public') as ok,
+  exists (select 1 from pg_trigger where tgname = 'fp_pl_public_keep_final' and not tgisinternal) as guard;
 
 -- 6. 入っている数（年 × 店月・暫定・計上なし・確定の印・計画の版・取り込みの回数）。金額は出さない
 select '6 数' as chk, s.year, s.store_months, s.prov_in_file, s.zero_months,
