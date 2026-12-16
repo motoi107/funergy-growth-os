@@ -40,13 +40,17 @@ function load({ budgets = {}, stores = [], store = {}, ss = null, extra = {} } =
     renderSimplePL: () => '<PL分析>', renderHqBudget: () => '<本部予算>', _ssGen: 0, window: {},
     PL_DET_KEY: { inc: 'detailInc', cogs: 'detailCogs', pay: 'detailPay', exp: 'detail', oinc: 'detailOthInc', oexp: 'detailOth' },
   };
+  if (!('document' in extra)) ctx.document = { getElementById: () => null };
+  if (!('closeModalDirect' in extra)) ctx.closeModalDirect = () => {};
   Object.assign(ctx, extra);
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fnSrc('_plDc') + '\n' + BLOCK + '\nthis.__ok=1;', ctx);   // _plDc は pl_public の合流の近く（v1269 の外）
+  vm.runInContext(PRE + '\n' + BLOCK + '\nthis.__ok=1;', ctx);   // pl_public の合流・取り込みの保存（v1269 の外）も本物を
   return Object.assign(ctx, { toasts, calls, store });
 }
 const run = (c, code) => vm.runInContext(code, c);
+// v1269 の外にある本物の関数（共有の値 pl_public の合流・取り込みの保存）
+var PRE = 'var PL_YM_RE=/^[0-9]{4}-[0-9]{2}$/;\n' + ['_cjson', '_mapPick', '_plIsObj', '_plIsNumPos', '_plRecRank', '_plAt', '_plSv', '_plRecPick', '_plMergeMonth', 'mergePlPublic', '_coversPlPublic', '_plKeepsFinal', 'plImportSave'].map(n => fnSrc(n)).join('\n');
 // 1 店 × 月の rec（ドルでセントまで・本物の取り込みと同じ形）。hq＝本部費の行
 const REC = (sales, o = {}) => {
   const cogs = o.cogs ?? Math.round(sales * 0.3 * 100) / 100, pay = o.pay ?? Math.round(sales * 0.3 * 100) / 100, opex = o.opex ?? 1000, hq = o.hq ?? 500, dep = o.dep ?? 100;
@@ -191,7 +195,7 @@ test('hydrate: the server PL replaces this device for the months it has (zero mo
   const store = { pl_actual: {
     '2026-02': { F01: { sales: 1, imp: Date.parse('2027-01-01T00:00:00Z'), prov: false } },
     '2026-10': { 'F03+F03-G': { sales: 100, cogs: 30, payroll: 30, opex: 10, netop: 30, netinc: 20, c: { sales: 100 }, prov: false } },
-    '2026-03': { F01: { sales: 7, c: { sales: 7 }, prov: false, pend: 1, bver: 1 } } } };
+    '2026-03': { F01: { sales: 7, c: { sales: 7 }, prov: false, pend: 'iA', bver: 1 } } } };
   const c = await ready({ store });
   const act = c.store.pl_actual;
   assert.equal(act['2026-01'].F01.c.sales, 101000.01);
@@ -208,16 +212,20 @@ test('hydrate: the server PL replaces this device for the months it has (zero mo
   const before = JSON.stringify(act); run(c, 'plaHydrate(_plaSrv.data)'); assert.equal(JSON.stringify(c.store.pl_actual), before);
 });
 
-test('confirming on the screen sends pl_confirm (CEO/GM) with the versions it read, and removes the shared provisional mark for the meeting tab (with the decision time dc)', async () => {
+test('confirming on the screen sends pl_confirm2 (CEO/GM) with the versions it read; the meeting tab’s shared values come from the server state it reloads (sv), not from this device', async () => {
   const store = { pl_public: { '2026-11': { F06: { sales: 25000, cogs: 1, payroll: 1, prov: 1, _at: 5 } }, _at: 5 } };
-  const c = await ready({ store });
-  await run(c, "plaConfirmOne('F06', '2026-11', true)");
-  await new Promise(r => setImmediate(r));
-  const p = c.calls.find(x => x.action === 'pl_confirm');
+  let conf = false;
+  const c = srvWorld({ store, data: () => { const d = serverData(); d.confirms = d.confirms.filter(x => !(x.store === 'F06' && x.ym === '2026-11')); if (conf) d.confirms.push({ store: 'F06', ym: '2026-11', final: true, ver: 1, at: '2026-12-16T20:00:00Z' }); return d; },
+    confirm: () => { conf = true; return { ok: true, j: { ok: true, rows: [] } }; } });
+  run(c, 'plaLoad(true)'); await tick();
+  const p0 = c.store.pl_public['2026-11'].F06;
+  assert.equal(p0.prov, 1, 'before: provisional on the server'); assert.equal(p0.sv, 1000000, 'version 1, no mark');
+  await run(c, "plaConfirmOne('F06', '2026-11', true)"); await tick(); await tick();
+  const p = c.calls.find(x => x.action === 'pl_confirm2');
   assert.deepEqual(J(p.items), [{ store: 'F06', ym: '2026-11', final: true, mver: 1, cver: 0 }]);
-  assert.equal(c.store.pl_public['2026-11'].F06.prov, undefined);
-  assert.ok(c.store.pl_public['2026-11'].F06._at > 5);
-  assert.equal(c.store.pl_public['2026-11'].F06.dc, c.store.pl_public['2026-11'].F06._at);
+  const e = c.store.pl_public['2026-11'].F06;
+  assert.equal(e.prov, undefined, 'final after the reload'); assert.equal(e.sv, 1000001); assert.equal(e.sales, serverData().months.find(m => m.store === 'F06' && m.ym === '2026-11').rec.c.sales);
+  assert.equal(e.dc, undefined, 'no device-made decision time');
 });
 
 test('before the v1269 server: the trend uses this device’s PL and says so; nothing is sent', async () => {
@@ -315,7 +323,7 @@ test('PL import: months with a column but no amounts are recorded as zero (for t
 // ===================== Codex #287（head 8793541）の直し =====================
 const SD = () => serverData();
 function srvWorld({ data = SD, confirm = null, put = null, budgets = BUD, store = {}, extra = {} } = {}) {
-  return load({ budgets, stores: STORES, store, extra, ss: p => (p.action === 'pl_year' ? { ok: true, j: data() } : p.action === 'pl_confirm' ? (confirm ? confirm(p) : { ok: true, j: { ok: true, rows: [] } }) : p.action === 'pl_put' ? (put ? put(p) : { ok: true, j: { ok: true, counts: {}, rows: [] } }) : { ok: true, j: {} }) });
+  return load({ budgets, stores: STORES, store, extra, ss: p => (p.action === 'pl_year' ? { ok: true, j: data() } : p.action === 'pl_confirm2' ? (confirm ? confirm(p) : { ok: true, j: { ok: true, rows: [] } }) : p.action === 'pl_put2' ? (put ? put(p) : { ok: true, j: { ok: true, counts: {}, rows: [] } }) : { ok: true, j: {} }) });
 }
 const tick = () => new Promise(r => setImmediate(r));
 
@@ -324,13 +332,14 @@ test('Codex P1-1 (app): a confirmation carries the PL version and the mark versi
   let c = srvWorld({ data: d, store: { pl_public: { '2026-10': { F01: { sales: 1, cogs: 1, payroll: 1, _at: 9 } }, _at: 9 } } });
   run(c, 'plaLoad(true)'); await tick();
   await run(c, "plaConfirmOne('F01', '2026-10', false)"); await tick();
-  assert.deepEqual(J(c.calls.filter(x => x.action === 'pl_confirm')[0].items), [{ store: 'F01', ym: '2026-10', final: false, mver: 3, cver: 2 }]);
+  assert.deepEqual(J(c.calls.filter(x => x.action === 'pl_confirm2')[0].items), [{ store: 'F01', ym: '2026-10', final: false, mver: 3, cver: 2 }]);
   // 409（ほかの人が変えた）：pl_public は変えず、読み直す
   c = srvWorld({ data: d, confirm: () => ({ ok: false, status: 409, error: 'conflict' }), store: { pl_public: { '2026-10': { F01: { sales: 1, cogs: 1, payroll: 1, _at: 9 } }, _at: 9 } } });
   run(c, 'plaLoad(true)'); await tick();
+  const pub0 = J(c.store.pl_public['2026-10'].F01);
   const n0 = c.calls.filter(x => x.action === 'pl_year').length;
   await run(c, "plaConfirmOne('F01', '2026-10', false)"); await tick();
-  assert.deepEqual(c.store.pl_public['2026-10'].F01, { sales: 1, cogs: 1, payroll: 1, _at: 9 }, 'the shared mark is not changed');
+  assert.deepEqual(J(c.store.pl_public['2026-10'].F01), pub0, 'the shared value is not changed by the refused confirmation');
   assert.equal(c.calls.filter(x => x.action === 'pl_year').length, n0 + 1, 'reloaded');
   assert.ok(c.toasts.some(([k, m]) => k === 'error' && m.includes('ほかの人')));
   // 前の版の関数（plfn2 なし）
@@ -342,10 +351,11 @@ test('Codex P1-1 (app): a confirmation carries the PL version and the mark versi
   // サーバーに PL の無い店月・読めていないとき
   c = srvWorld({ data: d }); run(c, 'plaLoad(true)'); await tick();
   run(c, "plaConfirmOne('F01', '2026-12', true)"); await tick();
-  assert.equal(c.calls.filter(x => x.action === 'pl_confirm').length, 0);
+  assert.equal(c.calls.filter(x => x.action === 'pl_confirm2').length, 0);
   // 本物の ssCall：plfn2 の無い答えでは確定・保存を頼まない（読むのは今までどおり）
   const ssc = fnSrc('ssCall');
-  assert.ok(/j\.plfn2!==1 && \(payload\.action==='pl_confirm' \|\| payload\.action==='pl_put'\)\) return \{ legacy:true, plOld:true \}/.test(ssc));
+  assert.ok(ssc.includes("if(j.plfn2!==1 && (payload.action==='pl_confirm2' || payload.action==='pl_put2' || payload.action==='pl_plan_put2')) return { legacy:true, plOld:true };"));
+  assert.ok(!/action:'pl_(put|confirm|plan_put)'/.test(html), 'the app never sends the old write names (the old function would write them)');
 });
 
 test('Codex P1-3 (app): “send this device’s PL” sends only months the server lacks (base 0) and rows not yet sent (base = the version seen); never a month the server has, zero months included', async () => {
@@ -359,7 +369,7 @@ test('Codex P1-3 (app): “send this device’s PL” sends only months the serv
   // 読み直しのあと、端末の 10 月の Waikiki（100）はサーバーの計上なしに置き換わっている
   assert.equal(c.store.pl_actual['2026-10']['F03+F03-G'].zero, true);
   // 取り込みで送れなかった行（pend・見ていた版 4）を 1 つ足す
-  const a = c.store.pl_actual; a['2026-09'].F01 = { ...a['2026-09'].F01, sales: 1, pend: 1, bver: 4 }; delete a['2026-09'].F01.sver;
+  const a = c.store.pl_actual; a['2026-09'].F01 = { ...a['2026-09'].F01, sales: 1, pend: 'iA', bver: 4 }; delete a['2026-09'].F01.sver;
   run(c, 'plaUploadDevice()'); await tick(); await tick();
   assert.ok(sent, 'sent');
   assert.deepEqual(J(sent.rows).map(r => [r.store, r.ym, r.base]).sort(), [['F01', '2025-05', 0], ['F01', '2026-09', 4], ['F01', '2026-12', 0]], 'server months (Oct Waikiki and the rest) are not sent');
@@ -371,41 +381,51 @@ test('Codex P1-3 (app): an import marks rows pending until the server has them; 
   for (const ok of [true, false]) {
     const c = srvWorld({ put: p => (ok ? { ok: true, j: { ok: true, counts: { finChg: 1 }, rows: p.rows.map(r => ({ store: r.store, ym: r.ym, kind: 'finChg' })) } } : { ok: false, status: 500, error: 'server' }) });
     run(c, 'plaLoad(true)'); await tick();
-    vm.runInContext(fnSrc('_plKeepsFinal') + fnSrc('_plRecRank') + fnSrc('_plIsObj') + fnSrc('_plIsNumPos') + fnSrc('_plAt') + fnSrc('_plDc') + fnSrc('_plDcPick') + fnSrc('_plRecPick') + fnSrc('_plMergeMonth') + fnSrc('mergePlPublic') + fnSrc('_mapPick') + fnSrc('_cjson') + 'var PL_YM_RE=/^[0-9]{4}-[0-9]{2}$/;' + fnSrc('plImportSave'), c);
     run(c, "todayJP = () => '12/16'");
     c._plImport = { file: 'PL.xlsx', sha: '', cloudPub: {}, zero: [], rows: [{ ok: true, storeKey: 'F01', ym: '2026-04', prov: false, v: { sales: 555, cogs: 1, payroll: 1, opex: 1, netop: 552, netinc: 552 }, c: { sales: 555, cogs: 1, gp: 554, payroll: 1, opex: 1, netop: 552, netinc: 552 }, lines: [], sheet: 'S', col: 'B' }] };
     run(c, 'plImportSave()'); await tick(); await tick(); await tick();
     const r = c.store.pl_actual['2026-04'].F01;
-    const put = c.calls.find(x => x.action === 'pl_put');
+    const put = c.calls.find(x => x.action === 'pl_put2');
     assert.equal(put.rows.length, 1); assert.equal(put.rows[0].base, undefined, 'an import is a deliberate save from a file (no base)');
     if (ok) { assert.equal(r.pend, undefined, 'saved: no longer pending'); assert.equal(r.sver, 1, 'reloaded from the server'); }
-    else { assert.equal(r.pend, 1); assert.equal(r.bver, 1, 'the server version it replaced'); assert.equal(r.sales, 555, 'kept after a reload');
+    else { assert.match(String(r.pend), /^i[0-9a-z]+$/, 'the import id'); assert.equal(r.bver, 1, 'the server version it replaced'); assert.equal(r.sales, 555, 'kept after a reload');
       run(c, 'plaLoad(true)'); await tick(); assert.equal(c.store.pl_actual['2026-04'].F01.sales, 555); }
   }
 });
 
-test('Codex P2-4 (app): “back to preliminary” (dc) beats an older final copy on another device, in either merge order; a later final import beats the earlier decision; the push check sees an old final as not covering', () => {
-  const ctx = {}; vm.createContext(ctx);
-  vm.runInContext('var PL_YM_RE=/^[0-9]{4}-[0-9]{2}$/;' + ['_cjson', '_mapPick', '_plIsObj', '_plIsNumPos', '_plRecRank', '_plAt', '_plDc', '_plDcPick', '_plRecPick', '_plMergeMonth', 'mergePlPublic', '_coversPlPublic'].map(fnSrc).join('\n'), ctx);
+test('Codex (app, 2d5fec6 P1): the shared values merge by the server version (sv) in any order; old final 100 → back to provisional 100 → newer provisional 200 gives 200 in all 6 orders; without sv the old rule stays', () => {
+  const ctx = {}; vm.createContext(ctx); vm.runInContext(PRE, ctx);
   const M = (a, b) => J(ctx.mergePlPublic(J(a), J(b)));
-  const oldFinal = { '2026-11': { F01: { sales: 100, cogs: 30, payroll: 30, _at: 100 } }, _at: 100 };
-  const revert = { '2026-11': { F01: { sales: 100, cogs: 30, payroll: 30, prov: 1, _at: 200, dc: 200 } }, _at: 200 };
-  assert.equal(M(oldFinal, revert)['2026-11'].F01.prov, 1); assert.equal(M(revert, oldFinal)['2026-11'].F01.prov, 1);
-  assert.equal(ctx._coversPlPublic(J(oldFinal), J(revert)), false, 'the cloud still has the old final');
-  assert.equal(ctx._coversPlPublic(J(revert), J(revert)), true);
-  const laterFinal = { '2026-11': { F01: { sales: 120, cogs: 30, payroll: 30, _at: 300 } }, _at: 300 };
-  assert.equal(M(revert, laterFinal)['2026-11'].F01.sales, 120); assert.equal(M(laterFinal, revert)['2026-11'].F01.sales, 120);
-  const reconfirm = { '2026-11': { F01: { sales: 100, cogs: 30, payroll: 30, _at: 250, dc: 250 } }, _at: 250 };
-  assert.equal(M(revert, reconfirm)['2026-11'].F01.prov, undefined, 'the later decision wins'); assert.equal(M(reconfirm, revert)['2026-11'].F01.prov, undefined);
-  // dc の無い記録どうしは今までどおり（確定が暫定に勝つ）
-  const prov = { '2026-11': { F01: { sales: 100, cogs: 30, payroll: 30, prov: 1, _at: 500 } }, _at: 500 };
-  assert.equal(M(oldFinal, prov)['2026-11'].F01.prov, undefined); assert.equal(M(prov, oldFinal)['2026-11'].F01.prov, undefined);
-  // 5 つをどの順で合わせても同じ（120 通りの並べ方すべて）
-  const all = [oldFinal, revert, laterFinal, reconfirm, prov];
+  const one = e => ({ '2026-11': { F01: e }, _at: e._at });
+  const oldFinal = one({ sales: 100, cogs: 30, payroll: 30, _at: 900 });                       // 前の版のアプリ・時刻は新しい
+  const revert = one({ sales: 100, cogs: 30, payroll: 30, prov: 1, _at: 200, sv: 1000002 });   // サーバー：版 1・暫定に戻した印 2
+  const newer = one({ sales: 200, cogs: 30, payroll: 30, prov: 1, _at: 300, sv: 2000000 });   // サーバー：版 2（暫定のファイル）
   const perms = a => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map(r => [x, ...r])));
-  const outs = new Set(perms(all).map(o => JSON.stringify(o.reduce((x, y) => M(x, y))['2026-11'])));
+  const outs = new Set(perms([oldFinal, revert, newer]).map(o => JSON.stringify(o.reduce((x, y) => M(x, y))['2026-11'].F01)));
   assert.equal(outs.size, 1, [...outs].join(' | '));
-  assert.equal(JSON.parse([...outs][0]).F01.sales, 120, 'the latest final import');
+  assert.equal(JSON.parse([...outs][0]).sales, 200);
+  assert.equal(M(oldFinal, revert)['2026-11'].F01.prov, 1, 'the server state beats a device copy without sv');
+  assert.equal(ctx._coversPlPublic(J(oldFinal), J(revert)), false, 'the cloud still has the old value');
+  assert.equal(ctx._coversPlPublic(J(newer), J(revert)), true, 'a newer server state covers an older one');
+  // 5 つの記録・120 通り（sv あり・なし混ぜて）
+  const all = [oldFinal, revert, newer, one({ sales: 100, cogs: 30, payroll: 30, prov: 1, _at: 9999 }), one({ sales: 300, cogs: 30, payroll: 30, _at: 50, sv: 2000001 })];
+  const o5 = new Set(perms(all).map(o => JSON.stringify(o.reduce((x, y) => M(x, y))['2026-11'].F01)));
+  assert.equal(o5.size, 1); assert.equal(JSON.parse([...o5][0]).sales, 300);
+  // sv の無い記録どうしは今までどおり（確定が暫定に勝つ）
+  const prov = one({ sales: 100, cogs: 30, payroll: 30, prov: 1, _at: 5000 });
+  assert.equal(M(oldFinal, prov)['2026-11'].F01.prov, undefined); assert.equal(M(prov, oldFinal)['2026-11'].F01.prov, undefined);
+});
+
+test('Codex (app, 2d5fec6 P1): after confirming 200 on a device that still holds the old shared 100, the meeting tab gets 200 from the server state, in any merge order with the other device', async () => {
+  // この端末の pl_public には古い 100（確定・時刻は大きい）。サーバーは版 2（200）を確定
+  const store = { pl_public: { '2026-11': { F01: { sales: 100, cogs: 1, payroll: 1, _at: 99999999999999 } }, _at: 99999999999999 } };
+  const d = () => { const x = serverData(); const m = x.months.find(m => m.store === 'F01' && m.ym === '2026-11'); m.ver = 2; m.rec.v = { sales: 200, cogs: 60, payroll: 60 }; m.rec.c.sales = 200; x.confirms.find(c => c.store === 'F01' && c.ym === '2026-11').ver = 3; return x; };
+  const c = srvWorld({ store, data: d }); run(c, 'plaLoad(true)'); await tick();
+  const mine = c.store.pl_public;
+  assert.equal(mine['2026-11'].F01.sales, 200); assert.equal(mine['2026-11'].F01.sv, 2000003);
+  const other = { '2026-11': { F01: { sales: 200, cogs: 60, payroll: 60, _at: 5, sv: 2000003 } }, _at: 5 };
+  const old = { '2026-11': { F01: { sales: 100, cogs: 1, payroll: 1, _at: 99999999999999 } }, _at: 99999999999999 };
+  for (const [a, b] of [[mine, other], [other, mine], [old, mine], [mine, old]]) assert.equal(J(c.mergePlPublic(J(a), J(b)))['2026-11'].F01.sales, 200);
 });
 
 test('Codex P2-4 (app): the plan import sets until only for 2026 (the first half); a 2027 plan uses only submitted budgets', () => {
@@ -415,8 +435,10 @@ test('Codex P2-4 (app): the plan import sets until only for 2026 (the first half
   wb.SheetNames[wb.SheetNames.indexOf('2026数値及びKGI（結果）')] = name; wb.Sheets[name] = ws; delete wb.Sheets['2026数値及びKGI（結果）'];
   const r = J(run(c, 'parsePlanWorkbook')(wb, { fileName: 'plan2027.xlsx' }));
   assert.equal(r.year, 2027); assert.equal(r.data.until, null);
-  const h = run(c, 'parsePlanWorkbook') && run(c, 'planPreviewHtml')(r);
-  assert.ok(h.includes('<option value="" selected>使わない'));
+  const h = run(c, 'planPreviewHtml')(r);
+  assert.ok(!h.includes('plan-until') && h.includes('2027 年からは提出した予算だけ'), 'no KGI-month choice from 2027');
+  const h26 = run(c, 'planPreviewHtml')({ ...r, year: 2026, data: { ...r.data, until: '2026-06' } });
+  assert.ok(h26.includes('plan-until'));
   // 2027 の計画で until が無い：予算は KGI ではない
   const plan27 = J(PLAN); plan27.until = null;
   const c2 = load({ budgets: {}, stores: STORES, ss: p => (p.action === 'pl_year' ? { ok: true, j: { ...serverData(), year: 2027, months: [], confirms: [], plan: { data: plan27, ver: 1 } } } : { ok: true, j: {} }) });
@@ -506,4 +528,124 @@ test('Codex (app): loading uses only the latest answer; after an error the scree
   assert.equal(c2.calls.filter(x => x.action === 'pl_year').length, 1, 'no reload on each render after an error');
   run(c2, 'plaLoad(true)'); await tick();
   assert.equal(c2.calls.filter(x => x.action === 'pl_year').length, 2, 'the reload button still reads again');
+});
+
+// ===================== Codex #287（head 2d5fec6）の直し =====================
+const IMP = (c, rows, zero = []) => { run(c, "todayJP = () => '12/16'"); c._plImport = { file: 'PL.xlsx', sha: '', cloudPub: {}, zero, rows }; run(c, 'plImportSave()'); };
+const ROW = (store, ym, sales) => ({ ok: true, storeKey: store, ym, prov: false, v: { sales, cogs: 1, payroll: 1, opex: 1, netop: sales - 3, netinc: sales - 3 }, c: { sales, cogs: 1, gp: sales - 1, payroll: 1, opex: 1, netop: sales - 3, netinc: sales - 3 }, lines: [], sheet: 'S', col: 'B' });
+const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
+
+test('Codex 2d5fec6 P1 (app): imports of the same store-month are sent one after another; a later failed import stays pending (its own id) with the version the earlier one wrote, survives a reload and is sent with that base', async () => {
+  let n = 0; const verOf = {}; const sent = []; const ev = [];
+  // 答えは遅れて着く（1 回目は 2 回目より遅い）。サーバーが受け取る順＝送った順になるよう、前の答えを待ってから次を送る
+  const c = srvWorld({ put: p => { const i = ++n; sent.push(J(p.rows)); ev.push('send' + i);
+    const ans = i === 2 ? { ok: false, status: 500, error: 'server' }
+      : { ok: true, j: { ok: true, counts: {}, rows: p.rows.map(r => { const k = r.store + '|' + r.ym; verOf[k] = (verOf[k] || 1) + 1; return { store: r.store, ym: r.ym, kind: 'finChg', ver: verOf[k] }; }) } };
+    return new Promise(res => setTimeout(() => { ev.push('answer' + i); res(ans); }, i === 1 ? 30 : 1)); } });
+  run(c, 'plaLoad(true)'); await tick();
+  IMP(c, [ROW('F01', '2026-04', 100)]); IMP(c, [ROW('F01', '2026-04', 200)]);   // 続けて 2 回（1 回目の答えを待たずに）
+  await new Promise(r => setTimeout(r, 80)); await settle();
+  assert.deepEqual(sent.map(x => x[0].rec.c.sales), [100, 200], 'sent in order');
+  assert.deepEqual(ev, ['send1', 'answer1', 'send2', 'answer2'], 'the second waits for the first answer');
+  const r = c.store.pl_actual['2026-04'].F01;
+  assert.equal(r.sales, 200, 'the later import stays on this device'); assert.match(String(r.pend), /^i/); assert.equal(r.after, undefined);
+  assert.equal(r.bver, 2, 'it replaces the version the first import wrote');
+  run(c, 'plaLoad(true)'); await tick(); assert.equal(c.store.pl_actual['2026-04'].F01.sales, 200, 'a reload does not replace it');
+  run(c, 'plaUploadDevice()'); await new Promise(r => setTimeout(r, 30)); await settle();
+  assert.deepEqual(sent[2].map(x => [x.store, x.ym, x.base, x.rec.c.sales]), [['F01', '2026-04', 2, 200]]);
+  assert.equal(c.store.pl_actual['2026-04'].F01.pend, undefined, 'cleared by its own send');
+});
+
+test('Codex 2d5fec6 P1 (app): a send’s answer clears only the rows it sent (same import id), never a newer import of the same store-month', () => {
+  const c = load({ stores: STORES, store: { pl_actual: { '2026-04': { F01: { sales: 200, pend: 'iB', after: 'iA', bver: 1 } } } } });
+  run(c, 'plaSettle')({ ok: true, rows: [{ store: 'F01', ym: '2026-04', kind: 'finChg', ver: 2 }] }, 'iA', [{ store: 'F01', ym: '2026-04' }]);
+  assert.deepEqual(J(c.store.pl_actual['2026-04'].F01), { sales: 200, pend: 'iB', bver: 2 }, 'iA’s success moves iB’s base, keeps iB pending');
+  run(c, 'plaSettle')({ fail: true }, 'iB', [{ store: 'F01', ym: '2026-04' }]);
+  assert.equal(c.store.pl_actual['2026-04'].F01.pend, 'iB', 'a failed send keeps it pending');
+  run(c, 'plaSettle')({ ok: true, rows: [{ store: 'F01', ym: '2026-04', kind: 'finChg', ver: 3 }] }, 'iA', [{ store: 'F01', ym: '2026-04' }]);
+  assert.equal(c.store.pl_actual['2026-04'].F01.pend, 'iB', 'a late answer for iA does not clear iB');
+  // 失敗した前の取り込みを待っていた行：書いていないので版はそのまま
+  const c2 = load({ stores: STORES, store: { pl_actual: { '2026-04': { F01: { sales: 200, pend: 'iB', after: 'iA', bver: 1 } } } } });
+  run(c2, 'plaSettle')({ fail: true }, 'iA', [{ store: 'F01', ym: '2026-04' }]);
+  assert.deepEqual(J(c2.store.pl_actual['2026-04'].F01), { sales: 200, pend: 'iB', bver: 1 });
+});
+
+test('Codex 2d5fec6 P1 (app): an import with amounts and zero months that fails keeps both on this device (zero as 0, pending); after a restart “send this device’s PL” sends both', async () => {
+  const c = srvWorld({ put: () => ({ ok: false, status: 500, error: 'server' }) });
+  run(c, 'plaLoad(true)'); await tick();
+  IMP(c, [ROW('F01', '2026-04', 500)], [{ storeKey: 'F02', ym: '2026-04', prov: false, sheet: 'S', col: 'C' }]);
+  await settle();
+  const z = c.store.pl_actual['2026-04'].F02;
+  assert.equal(z.zero, true); assert.equal(z.sales, 0); assert.match(String(z.pend), /^i/);
+  assert.equal(c.store.pl_actual['2026-04'].F01.pend, z.pend, 'the same import id');
+  assert.equal(c.store.pl_public['2026-04'].F02, undefined, 'zero months are not shared (as before)');
+  // 再起動：同じ端末の保存から新しい画面
+  let sent = null;
+  const c2 = srvWorld({ store: J(c.store), put: p => { sent = J(p.rows); return { ok: true, j: { ok: true, counts: {}, rows: p.rows.map(r => ({ store: r.store, ym: r.ym, kind: 'new', ver: 1 })) } }; } });
+  run(c2, 'plaLoad(true)'); await tick();
+  assert.equal(c2.store.pl_actual['2026-04'].F02.zero, true, 'kept after the restart and reload');
+  run(c2, 'plaUploadDevice()'); await settle();
+  const zr = sent.find(x => x.store === 'F02');
+  assert.ok(zr && zr.rec.zero === true && zr.rec.c.sales === 0, 'the zero month is sent'); assert.ok(sent.find(x => x.store === 'F01' && x.rec.c.sales === 500));
+  assert.equal(c2.store.pl_actual['2026-04'].F02.pend, undefined); assert.equal(c2.store.pl_actual['2026-04'].F01.pend, undefined);
+});
+
+test('Codex 2d5fec6 P2 (app): stores with a monthly budget stay in the list, so importing one store’s PL does not lower the all-store budget (2027 Jan, no plan: 100 + 300 = 400)', async () => {
+  const months = { '2027-01': { status: '承認済み' } };
+  const extra = { getBudgets: () => [{ storeId: 'F01', months }, { storeId: 'F02', months }], bq27IsSub: m => !!(m && m.status === '承認済み') };
+  const budgets = { 'F01|2027-01': [100, '承認済み'], 'F02|2027-01': [300, '承認済み'] };
+  const tot = c => run(c, '(function(){ var M = plaModel(2027); return M.rows.reduce(function(s, r){ return s + ((r.cells[0].code==="F"||r.cells[0].code==="M") ? r.cells[0].bud : 0); }, 0); })()');
+  const none = load({ budgets, stores: STORES, extra, ss: p => (p.action === 'pl_year' ? { ok: true, j: { year: 2027, months: [], confirms: [], plan: null, v: 2 } } : { ok: true, j: {} }) });
+  run(none, '_plaYear=2027; plaLoad(true)'); await tick();
+  assert.equal(tot(none), 400);
+  const one = load({ budgets, stores: STORES, extra, ss: p => (p.action === 'pl_year' ? { ok: true, j: { year: 2027, months: [{ store: 'F01', ym: '2027-01', rec: { c: { sales: 90, cogs: 1, gp: 89, payroll: 1, opex: 1, netop: 87, netinc: 87 }, ln: [] }, prov: false, ver: 1, at: '2027-02-01T00:00:00Z' }], confirms: [], plan: null, v: 2 } } : { ok: true, j: {} }) });
+  run(one, '_plaYear=2027; plaLoad(true)'); await tick();
+  assert.equal(tot(one), 400, 'F02 stays');
+  assert.ok(run(one, 'plaModel(2027)').rows.some(r => r.key === 'F02'));
+});
+
+test('Codex 2d5fec6 P2 (app): from 2027 a saved plan’s until is not used (submitted budgets stay); the plan save forces until null', async () => {
+  const months = { '2027-01': { status: '承認済み' } };
+  const extra = { getBudgets: () => [{ storeId: 'F01', months }], bq27IsSub: m => !!(m && m.status === '承認済み') };
+  const plan = { until: '2027-06', stores: { F01: { kgi: Array(12).fill(100), fc: Array(12).fill(0.3), lab: Array(12).fill(0.3) } } };
+  let saved = null;
+  const c = load({ budgets: { 'F01|2027-01': [150, '承認済み'] }, stores: STORES, extra, ss: p => (p.action === 'pl_year' ? { ok: true, j: { year: 2027, months: [], confirms: [], plan: { data: plan, ver: 4 }, v: 2 } } : p.action === 'pl_plan_put2' ? (saved = J(p), { ok: true, j: { ok: true, ver: 5 } }) : { ok: true, j: {} }) });
+  run(c, '_plaYear=2027; plaLoad(true)'); await tick();
+  const cell = run(c, 'plaModel(2027)').rows.find(r => r.key === 'F01').cells[0];
+  assert.deepEqual([cell.code, cell.bud], ['F', 150], 'the submitted budget, not the KGI 100');
+  c._planImport = { year: 2027, file: 'p.xlsx', sha: '', data: J(plan) };
+  run(c, 'planImportSave()'); await settle();
+  assert.equal(saved.data.until, null); assert.equal(saved.base, 4, 'the version the screen showed');
+});
+
+test('Codex 2d5fec6 P2 (app): a plan save carries the shown version; a 409 reloads and says so; a year not on screen is read first and asks before replacing', async () => {
+  const plan = v => ({ until: '2026-06', stores: { F01: { kgi: Array(12).fill(v) } } });
+  let n409 = 0;
+  const c = load({ budgets: BUD, stores: STORES, ss: p => (p.action === 'pl_year' ? { ok: true, j: { ...serverData(), plan: { data: plan(100), ver: 1 } } } : p.action === 'pl_plan_put2' ? (n409++, { ok: false, status: 409, error: 'conflict' }) : { ok: true, j: {} }) });
+  run(c, 'plaLoad(true)'); await tick();
+  c._planImport = { year: 2026, file: 'p.xlsx', sha: '', data: plan(150) };
+  const n0 = c.calls.filter(x => x.action === 'pl_year').length;
+  run(c, 'planImportSave()'); await settle();
+  assert.equal(c.calls.find(x => x.action === 'pl_plan_put2').base, 1);
+  assert.ok(c.toasts.some(([k, m]) => k === 'error' && m.includes('ほかの人が先に')));
+  assert.equal(c.calls.filter(x => x.action === 'pl_year').length, n0 + 1, 'reloaded');
+  // 表示していない年：読んでから、置き換えてよいかを聞く（いいえ＝送らない）
+  const asked = [];
+  const c2 = load({ budgets: BUD, stores: STORES, extra: { confirm: m => { asked.push(m); return false; } }, ss: p => (p.action === 'pl_year' ? { ok: true, j: { ...serverData(), year: p.year, plan: p.year === 2025 ? { data: plan(1), ver: 7 } : null } } : { ok: true, j: { ok: true } }) });
+  run(c2, 'plaLoad(true)'); await tick();
+  c2._planImport = { year: 2025, file: 'p.xlsx', sha: '', data: plan(2) };
+  run(c2, 'planImportSave()'); await settle();
+  assert.ok(asked.some(m => m.includes('版 7'))); assert.equal(c2.calls.filter(x => x.action === 'pl_plan_put2').length, 0);
+});
+
+test('Codex 2d5fec6 P2 (app): with negative sales (returns) the three parts still add up to the profit gap (−100 sales, 30 cost, 20 labor, budget 100 at 30%/20% → −200)', () => {
+  const c = load({ stores: STORES });
+  const cell = (sales, cogs, labor) => ({ st: 'f', code: 'F', bud: 100, fr: 0.3, lr: 0.2, a: { sales: sales * 100, cogs: cogs * 100, labor: labor * 100 } });
+  for (const [sa, ca, la] of [[-100, 30, 20], [0, 30, 20], [250, 70, 40], [-0.01, 0, 0]]) {
+    const e = J(run(c, 'plaEffects')([cell(sa, ca, la)], 'fp'));
+    const gap = sa - ca - la - 100 * (1 - 0.3 - 0.2);
+    assert.ok(Math.abs(e.vol + e.cogs + e.labor - gap) < 1e-9, `${sa}: ${e.vol + e.cogs + e.labor} vs ${gap}`);
+  }
+  const e = J(run(c, 'plaEffects')([cell(-100, 30, 20)], 'fp'));
+  assert.ok(Math.abs(e.vol + e.cogs + e.labor + 200) < 1e-9);
 });

@@ -2,8 +2,8 @@
 // 合成データだけ。PostgREST と同じく、名前つきの引数・22023 は 400・無い関数は 404。
 import { plWorld } from '../pl-vault-world-v1269.mjs';
 
-const TYPES = { p_year: 'integer', p_rows: 'jsonb', p_items: 'jsonb', p_data: 'jsonb' };
-const FNS = new Set(['pl_year', 'pl_put', 'pl_confirm', 'pl_plan_put']);
+const TYPES = { p_year: 'integer', p_rows: 'jsonb', p_items: 'jsonb', p_data: 'jsonb', p_base: 'integer' };
+const FNS = new Set(['pl_year', 'pl_put', 'pl_confirm', 'pl_plan_put', 'pl_put2', 'pl_confirm2', 'pl_plan_put2']);
 export async function createPlDb() {
   const W = await plWorld();
   const stats = { calls: 0, byFn: {} };

@@ -39,7 +39,7 @@ const varLine = name => { const m = new RegExp('^var ' + name + ' = [^\\n]+', 'm
 // 本物の合流の決まりの行（OP_MERGE の pl_public）
 const DEF = (() => { const m = /^\s*pl_public:\s*(\{[^\n]*\}),?\s*$/m.exec(SRC); assert.ok(m, 'OP_MERGE pl_public'); return m[1]; })();
 
-const PURE = ['_cjson', '_mapPick', 'mergeMapByKey', '_coversMapByKey', '_plIsObj', '_plIsNumPos', '_plRecRank', '_plAt', '_plDc', '_plDcPick', '_plRecPick', '_plMergeMonth', 'mergePlPublic', '_coversPlPublic'];
+const PURE = ['_cjson', '_mapPick', 'mergeMapByKey', '_coversMapByKey', '_plIsObj', '_plIsNumPos', '_plRecRank', '_plAt', '_plSv', '_plRecPick', '_plMergeMonth', 'mergePlPublic', '_coversPlPublic'];
 const DEVICE = ['_fetchOpValue', '_opWriteBack', 'opMergePush', '_opUpsertRow', '_opCloudVal', 'pullSettingKey',
   '_plKeepsFinal', '_plReadCloudPub', '_plDiffPair', '_plImportDiff', '_plImportDiffHtml', '_plPreviewHtml', '_plStoreLabel', 'plImportSave', 'plFilePicked'];
 

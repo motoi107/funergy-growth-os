@@ -9,5 +9,8 @@ drop function if exists public.pl_plan_put(integer, jsonb, text, text, text, tex
 drop function if exists public.pl_amounts(jsonb);
 drop function if exists public.pl_by_ok(text, text, text);
 drop function if exists public.pl_rec_ok(jsonb);   -- v1269 の直し（20270104090000）から
+drop function if exists public.pl_put2(jsonb, text, text, text, text, text);
+drop function if exists public.pl_confirm2(jsonb, text, text, text, text);
+drop function if exists public.pl_plan_put2(integer, jsonb, integer, text, text, text, text, text);
 -- drop table if exists public.pl_month_hist, public.pl_months, public.pl_confirms, public.pl_imports, public.pl_plan_hist, public.pl_plans;
 -- （順番：履歴 → 本体）

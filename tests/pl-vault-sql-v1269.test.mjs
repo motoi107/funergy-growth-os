@@ -59,7 +59,7 @@ test('provisional then final: p2f with history; a later provisional file does no
   const w = await plWorld();
   await w.put([row('S1', '2026-11', 1000000, true), row('S1', '2026-10', 900000, false)], 'PL Nov 暫定.xlsx');
   const a = await w.put([row('S1', '2026-11', 1010000, false)], 'PL Nov.xlsx');
-  assert.deepEqual(a.rows, [{ store: 'S1', ym: '2026-11', kind: 'p2f' }]);
+  assert.deepEqual(a.rows, [{ store: 'S1', ym: '2026-11', kind: 'p2f', ver: 2 }], 'the row carries its version after the save');
   const b = await w.put([row('S1', '2026-11', 1, true), row('S1', '2026-10', 1, true)], 'PL Dec 暫定.xlsx');
   assert.deepEqual(b.rows.map(x => x.kind), ['kept', 'kept'], 'final months are not overwritten by provisional ones');
   const c = await w.put([row('S1', '2026-10', 905000, false)], 'PL Oct revised.xlsx');
@@ -157,7 +157,7 @@ test('Codex P2-4: a month marked provisional on the screen takes a provisional f
   const a = await w.put([row('S1', '2026-09', 120, true), row('S2', '2026-09', 120, true)]);   // 暫定 120
   assert.deepEqual(a.rows.map(x => [x.store, x.kind]), [['S1', 'provChg'], ['S2', 'kept']]);
   const b = await w.put([row('S1', '2026-09', 125, false)]);   // 確定のファイル
-  assert.deepEqual(b.rows, [{ store: 'S1', ym: '2026-09', kind: 'p2f', cleared: true }]);
+  assert.deepEqual(b.rows.map(({ ver, ...x }) => x), [{ store: 'S1', ym: '2026-09', kind: 'p2f', cleared: true }]);
   const y = await w.year(2026);
   assert.deepEqual(y.confirms, [], 'the provisional mark is cleared: the file’s final applies');
   assert.deepEqual(y.months.map(x => [x.store, x.rec.c.sales, x.prov]), [['S1', 125, false], ['S2', 100, false]]);
@@ -216,4 +216,28 @@ test('reads: only that year; imports newest first (50 at most)', async () => {
   assert.ok(y6.months.every(m => m.ym.startsWith('2026-')));
   assert.equal(y6.imports.length, 50); assert.ok(y6.imports[0].id > y6.imports[49].id);
   assert.deepEqual(y6.years, [2026, 2027]);
+});
+
+test('Codex 2d5fec6 P1: the old write names refuse (pl_old_protocol) and write nothing; the new names return the row version; a plan save checks the version and refuses an empty plan; 2027 plans take no until', async () => {
+  const w = await plWorld();
+  await w.put([{ store: 'S1', ym: '2026-10', prov: true, rec: rec(100) }]);
+  const snap = async () => JSON.stringify(await w.q(`select (select jsonb_agg(to_jsonb(m)) from pl_months m) a, (select count(*) from pl_imports) i, (select count(*) from pl_month_hist) h, (select count(*) from pl_confirms) c, (select count(*) from pl_plans) p`));
+  const before = await snap();
+  await assert.rejects(w.call('select public.pl_put($1::jsonb, $2, $3, $4, $5, $6) r', [JSON.stringify([{ store: 'S1', ym: '2026-10', prov: false, rec: rec(300) }]), 'x', '', 'E2', 'Gabe GM', 'gm']), /pl_old_protocol/);
+  await assert.rejects(w.call('select public.pl_confirm($1::jsonb, $2, $3, $4, $5) r', [JSON.stringify([{ store: 'S1', ym: '2026-10', final: true }]), '', 'E1', 'Cora CEO', 'ceo']), /pl_old_protocol/);
+  await assert.rejects(w.call('select public.pl_plan_put($1, $2::jsonb, $3, $4, $5, $6, $7) r', [2026, JSON.stringify({ stores: { S1: { kgi: Array(12).fill(1) } } }), 'p', '', 'E2', 'Gabe GM', 'gm']), /pl_old_protocol/);
+  assert.equal(await snap(), before);
+  assert.deepEqual((await w.put([{ store: 'S1', ym: '2026-10', prov: true, rec: rec(200) }])).rows, [{ store: 'S1', ym: '2026-10', kind: 'provChg', ver: 2 }]);
+  assert.deepEqual((await w.put([{ store: 'S1', ym: '2026-10', prov: true, rec: rec(200) }])).rows, [{ store: 'S1', ym: '2026-10', kind: 'same', ver: 2 }]);
+  const plan = v => ({ until: '2026-06', stores: { S1: { kgi: Array(12).fill(v) } } });
+  assert.equal((await w.planPut(2026, plan(100), 'p', '', undefined, 0)).ver, 1);
+  assert.equal((await w.planPut(2026, plan(200), 'p', '', undefined, 1)).ver, 2);
+  const stale = await w.planPut(2026, plan(150), 'p', '', undefined, 1);
+  assert.deepEqual(stale, { ok: false, error: 'stale', ver: 2 });
+  assert.equal((await w.year(2026)).plan.data.stores.S1.kgi[0], 200, 'the newer plan stays');
+  for (const data of [{ stores: { S1: {} } }, { stores: { S1: { kgi: Array(12).fill(null) } } }, { stores: { S1: { fc: Array(12).fill(0.3) } } }])
+    await assert.rejects(w.planPut(2026, data, 'p', '', undefined, 2), /pl_plan_store_empty/);
+  await assert.rejects(w.planPut(2027, { until: '2027-06', stores: { S1: { kgi: Array(12).fill(1) } } }, 'p', '', undefined, 0), /pl_bad_until/);
+  assert.equal((await w.planPut(2027, { until: null, stores: { S1: { kgi: Array(12).fill(1) } } }, 'p', '', undefined, 0)).ver, 1);
+  await assert.rejects(w.call('select public.pl_plan_put2($1, $2::jsonb, $3, $4, $5, $6, $7, $8) r', [2026, JSON.stringify(plan(1)), null, 'p', '', 'E2', 'Gabe GM', 'gm']), /pl_bad_base/);
 });

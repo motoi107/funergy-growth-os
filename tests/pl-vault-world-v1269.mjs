@@ -15,11 +15,17 @@ export async function plWorld({ fix = true } = {}) {
   const q = async (sql, params) => (await pg.query(sql, params)).rows;
   // 関数 secure-state と同じに service_role で呼ぶ
   const call = async (sql, params) => { await pg.exec('set role service_role'); try { return (await pg.query(sql, params)).rows[0].r; } finally { await pg.exec('reset role'); } };
+  // 直しのあとは書く関数の名前が pl_put2・pl_confirm2・pl_plan_put2（前の名前は断る）
+  const P = fix ? '2' : '';
   const put = (rows, file = 'PL.xlsx', sha = '', by = ['E2', 'Gabe GM', 'gm']) =>
-    call('select public.pl_put($1::jsonb, $2, $3, $4, $5, $6) r', [JSON.stringify(rows), file, sha, ...by]);
-  const confirm = (items, reason = '', by = ['E1', 'Cora CEO', 'ceo']) => call('select public.pl_confirm($1::jsonb, $2, $3, $4, $5) r', [JSON.stringify(items), reason, ...by]);
-  const planPut = (year, data, file = 'plan.xlsx', sha = '', by = ['E2', 'Gabe GM', 'gm']) =>
-    call('select public.pl_plan_put($1, $2::jsonb, $3, $4, $5, $6, $7) r', [year, JSON.stringify(data), file, sha, ...by]);
+    call(`select public.pl_put${P}($1::jsonb, $2, $3, $4, $5, $6) r`, [JSON.stringify(rows), file, sha, ...by]);
+  const confirm = (items, reason = '', by = ['E1', 'Cora CEO', 'ceo']) => call(`select public.pl_confirm${P}($1::jsonb, $2, $3, $4, $5) r`, [JSON.stringify(items), reason, ...by]);
+  // base（直しのあと）：画面が読んだ計画の版。省くと今の版（版の照合を試すときは数を渡す）
+  const planPut = async (year, data, file = 'plan.xlsx', sha = '', by = ['E2', 'Gabe GM', 'gm'], base) => {
+    if (!fix) return call('select public.pl_plan_put($1, $2::jsonb, $3, $4, $5, $6, $7) r', [year, JSON.stringify(data), file, sha, ...by]);
+    const b = base !== undefined ? base : ((await q('select ver from public.pl_plans where year = $1', [year]))[0] || { ver: 0 }).ver;
+    return call('select public.pl_plan_put2($1, $2::jsonb, $3, $4, $5, $6, $7, $8) r', [year, JSON.stringify(data), b, file, sha, ...by]);
+  };
   const year = y => call('select public.pl_year($1) r', [y]);
   return { pg, q, call, put, confirm, planPut, year };
 }

@@ -17942,7 +17942,7 @@ async function ssCall(payload, retried){
   if(j.csset!==1 && typeof payload.action==='string' && payload.action.indexOf('cs_set_')===0) return { legacy:true };   /* v1246：キャリア設定を扱わない前の版の関数 */
   if(j.invul!==1 && payload.action==='inv_unlock') return { legacy:true };   /* v1260：棚卸しの前倒しを扱わない前の版の関数（何も書かない） */
   if(j.plfn!==1 && typeof payload.action==='string' && payload.action.indexOf('pl_')===0) return { legacy:true };   /* v1269：会計 PL の置き場所を扱わない前の版の関数（PL はこの端末だけ・今までどおり） */
-  if(j.plfn2!==1 && (payload.action==='pl_confirm' || payload.action==='pl_put')) return { legacy:true, plOld:true };   /* v1269 の直し（Codex #287）：版を確かめずに確定・上書きする前の関数には確定・PL の保存を頼まない（読むのは今までどおり） */
+  if(j.plfn2!==1 && (payload.action==='pl_confirm2' || payload.action==='pl_put2' || payload.action==='pl_plan_put2')) return { legacy:true, plOld:true };   /* 前の関数はこの名前を知らない（unknown_action・何も書いていない） */   /* v1269 の直し（Codex #287）：版を確かめずに確定・上書きする前の関数には確定・PL の保存を頼まない（読むのは今までどおり） */
   /* v1248：Career Score のタブの対象区分（cs_tab_cfg）を書ける関数か（cstab:1）。表示設定の画面は、これを見てから保存する（前の関数は「知らないキー」と断る） */
   try{ if(typeof _ss!=='undefined') _ss.cstab = (j.cstab===1) ? { id:S.id, at:Date.now() } : null; }catch(e){}
   if(!r.ok){
@@ -20332,20 +20332,15 @@ function _plAt(r){
   if(typeof v==='string' && /^\s*[0-9]+(\.[0-9]+)?\s*$/.test(v)) return Number(v);
   return 0;
 }
-/* v1269 の直し（Codex #287 P2-4）：画面で「確定」「暫定に戻す」を選んだ時刻（dc）。選んだあとに無い取り込みより、選んだ方を勝たせる。
-   これが無いと、「暫定に戻す」がほかの端末の古い「確定」に負けて（確定が暫定より上のため）元に戻っていた。
-   両方に dc があれば新しい方。片方だけなら、その dc がもう片方の時刻（_at）以降のときだけ（あとから取り込んだ PL は今までどおり）。
-   リポジトリの見張り fp_pl_public_keep_final（20261202090000）は dc を知らない（本番には入っていない・12/16 に確かめた）。入れるなら dc を足してから */
-function _plDc(r){ var v=r && r.dc; return (typeof v==='number' && isFinite(v) && v>0) ? v : 0; }
-function _plDcPick(cv, lv){
-  var dc=_plDc(cv), dl=_plDc(lv);
-  if(!dc && !dl) return null;
-  if(dc && dl) return (dc===dl) ? null : (dl>dc ? lv : cv);
-  if(dl) return (dl >= _plAt(cv)) ? lv : null;
-  return (dc >= _plAt(lv)) ? cv : null;
-}
+/* v1269 の直し（Codex #287）：サーバーの PL の版（sv）。年間業績推移（PL）の画面がサーバーから読んだ店月の状態から作る
+   （PL の版 × 1,000,000 ＋ 確定の印の版。PL が変わっても、確定・暫定を選び直しても大きくなる）。
+   sv の大きい方が勝つ。sv のある記録は無い記録に勝つ（サーバーが正）。どちらにも無ければ今までどおり（確定 > 暫定・時刻・中身）。
+   決まりが 1 つの並べ方なので、どの順で合わせても同じ答え（Codex 2d5fec6 の P1：時刻 dc は順で答えが変わった）。端末の金額に新しい時刻を付けて勝たせることはしない。
+   見張り fp_pl_public_join・fp_pl_public_keep_final（リポジトリ・本番には無い・12/16 に確かめた）は sv を知らない。入れるなら sv を足してから */
+function _plSv(r){ var v=r && r.sv; return (typeof v==='number' && isFinite(v) && v>0 && Math.floor(v)===v) ? v : 0; }
 function _plRecPick(cv, lv){
-  var dp=_plDcPick(cv, lv); if(dp) return dp;
+  var sc=_plSv(cv), sl=_plSv(lv);
+  if(sc!==sl) return (sl>sc) ? lv : cv;
   var rc=_plRecRank(cv), rl=_plRecRank(lv);
   if(rc!==rl) return (rl>rc) ? lv : cv;
   var ca=_plAt(cv), la=_plAt(lv);
@@ -20393,8 +20388,8 @@ function _coversPlPublic(check, want){
         if(ws==null) continue;
         if(hs==null) return false;
         if(_plIsObj(ws) && _plIsObj(hs)){
-          var dpk=_plDcPick(hs, ws);
-          if(dpk){ if(dpk===ws && String(_cjson(ws))!==String(_cjson(hs))) return false; continue; }
+          var svw=_plSv(ws), svh=_plSv(hs);
+          if(svw!==svh){ if(svw>svh) return false; continue; }
           var rw=_plRecRank(ws), rh=_plRecRank(hs);
           if(rh<rw) return false;
           if(rh===rw && _plAt(hs)<_plAt(ws)) return false;
@@ -21165,7 +21160,7 @@ function plaLoad(force){
   var done = function(r){
     if(typeof _ssGen!=='undefined' && gen!==_ssGen) return;   /* ログインが変わった：前の人の答えは置かない */
     if(seq!==_plaSeq) return;   /* あとから頼んだ読み込みがある：古い答え（同じ年でも）は使わない（Codex #287） */
-    if(r && r.ok){ _plaSrv.st='ok'; _plaSrv.data=r.j; _plaSrv.at=Date.now(); try{ plaHydrate(r.j); }catch(e){} }
+    if(r && r.ok){ _plaSrv.st='ok'; _plaSrv.data=r.j; _plaSrv.at=Date.now(); try{ plaHydrate(r.j); }catch(e){} try{ plaSyncPublic(r.j); }catch(e){} }
     else if(r && (r.legacy || r.none || (r.status===503 && r.error==='not_installed'))){ _plaSrv.st='device'; _plaSrv.data=null; _plaSrv.at=Date.now(); }
     else { _plaSrv.st='err'; _plaSrv.err=(r && (r.error || (r.net ? 'net' : ''))) || 'error'; _plaSrv.at=Date.now(); }
     if(window._secTab==='pla') _secRerender();
@@ -21188,6 +21183,33 @@ function plaAmt(r){
   var gross = (cogs==null) ? null : sales-cogs;
   return { sales:sales, cogs:cogs, gross:gross, labor:labor, opex:opex, noi:noi, hq:(hqKnown?hq:null), ni:ni,
     other:(ni!=null && noi!=null && hqKnown) ? ni-noi+hq : null, fl:(cogs!=null && labor!=null) ? sales-cogs-labor : null };
+}
+/* サーバーの店月の状態 → 会議タブなどが読む共有の値（pl_public：売上・原価・人件費・暫定の印。利益は入れない）。
+   sv＝PL の版 × 1,000,000 ＋ 確定の印の版。同じか新しい sv が手元にあれば変えない。時刻は、サーバーの時刻と手元の記録の時刻の後（前の版のアプリにも新しい方に見える）。
+   計上なしの月は入れない（取り込みと同じ） */
+function plaPubEntry(m, c){
+  var v = (m.rec && m.rec.v) || {}, cc = (m.rec && m.rec.c) || {};
+  var num = function(k){ var x = v[k]; if(typeof x==='number' && isFinite(x)) return x; x = cc[k]; return (typeof x==='number' && isFinite(x)) ? x : 0; };
+  var fin = c ? !!c.final : !m.prov;
+  var e = { sales:num('sales'), cogs:num('cogs'), payroll:num('payroll'), sv:Number(m.ver)*1000000 + (c ? (Number(c.ver)||1) : 0) };
+  if(!fin) e.prov = 1;
+  return e;
+}
+function plaSyncPublic(d){
+  if(!d || !Array.isArray(d.months)) return 0;
+  var pub = ls('pl_public', {}); if(!_plIsObj(pub)) pub = {};
+  var conf = {}; (d.confirms||[]).forEach(function(c){ if(c) conf[c.store+'|'+c.ym] = c; });
+  var n = 0;
+  d.months.forEach(function(m){
+    if(!m || !m.rec || m.rec.zero || !(Number(m.ver)>=1) || !/^\d{4}-\d{2}$/.test(m.ym)) return;
+    var c = conf[m.store+'|'+m.ym], e = plaPubEntry(m, c), cur = pub[m.ym] && pub[m.ym][m.store];
+    if(cur && _plSv(cur) >= e.sv) return;
+    e._at = Math.max(Date.parse(m.at)||0, c ? (Date.parse(c.at)||0) : 0, _plAt(cur)+1);
+    if(!_plIsObj(pub[m.ym])) pub[m.ym] = {};
+    pub[m.ym][m.store] = e; n++;
+  });
+  if(n){ pub._at = Math.max(Date.now(), _plAt(pub)+1); lsSet('pl_public', pub); }
+  return n;
 }
 /* サーバーの記録 → この端末の pl_actual の形（今の PL分析・本部予算がそのまま読める）。計上なし（zero）の月も 0 で入れる */
 function plaRecLocal(rec, prov){
@@ -21249,9 +21271,12 @@ function plaModel(year){
   var keys = {};
   Object.keys(recs).forEach(function(k){ keys[k.split('|')[0]] = 1; });
   if(plan && plan.stores) Object.keys(plan.stores).forEach(function(k){ keys[k] = 1; });
+  /* 月の予算のある店も入れる（PL・計画書の無い店を落とすと、ほかの店の PL を取り込んだだけで全店の予算が減った・Codex 2d5fec6 の P2） */
+  PLA_ORDER.forEach(function(k){ if(keys[k]) return;
+    for(var i=0;i<12;i++){ var ym = year+'-'+String(i+1).padStart(2,'0'); if(k.split('+').some(function(id){ return !!plaF2Budget(id, ym); })){ keys[k] = 1; return; } } });
   if(!Object.keys(keys).length) PLA_ORDER.forEach(function(k){ keys[k]=1; });
   var list = Object.keys(keys).sort(function(a,b){ var ia=PLA_ORDER.indexOf(a), ib=PLA_ORDER.indexOf(b); return (ia<0?99:ia)-(ib<0?99:ib) || (a<b?-1:a>b?1:0); });
-  var until = (plan && typeof plan.until==='string') ? plan.until : null;
+  var until = (year < 2027 && plan && typeof plan.until==='string') ? plan.until : null;   /* 2027 年からは提出した予算だけ（前に保存した until も使わない） */
   var rows = list.map(function(key){
     var ps = plan && plan.stores ? plan.stores[key] : null;
     var cells = [];
@@ -21322,9 +21347,9 @@ function plaRate(cells, k, mode){
 function plaEffects(cells, mode){
   var V=[], C=[], L=[], n=0;
   cells.forEach(function(c){ if(!plaOk(c, mode)) return; var sb=plaBud(c,'sales'); if(sb==null || c.fr==null || c.lr==null || !c.a || c.a.cogs==null || c.a.labor==null) return;
+    /* 売上が 0 や負（返品など）でも、3 つの和＝利益の差（sa−ca−la − sb×(1−fr−lr)）。割り算をしない形（Codex 2d5fec6 の P2） */
     var sa=c.a.sales/100, ca=c.a.cogs/100, la=c.a.labor/100;
-    if(sa>0){ V.push((sa-sb)*(1-c.fr-c.lr)); C.push(-sa*(ca/sa-c.fr)); L.push(-sa*(la/sa-c.lr)); }
-    else { V.push(-sb*(1-c.fr-c.lr)); C.push(-ca); L.push(-la); }
+    V.push((sa-sb)*(1-c.fr-c.lr)); C.push(-(ca-sa*c.fr)); L.push(-(la-sa*c.lr));
     n++; });
   if(!n) return null;
   return { vol:plaNsum(V), cogs:plaNsum(C), labor:plaNsum(L), n:n };
@@ -21681,21 +21706,14 @@ function plaConfirmOne(key, ym, toFinal){
   return plaConfirm([{ store:key, ym:ym, final:!!toFinal, mver:seen.mver, cver:seen.cver }], toFinal ? t('画面から確定','marked final') : t('画面から暫定に','marked preliminary'));
 }
 function plaConfirm(items, reason){
-  return Promise.resolve(ssCall({ action:'pl_confirm', items:items, reason:reason||'' })).then(function(r){
+  return Promise.resolve(ssCall({ action:'pl_confirm2', items:items, reason:reason||'' })).then(function(r){
     if(r && r.status===409 && r.error==='conflict'){
       showToast(t('ほかの人が PL か確定の印を変えました。読み直したので、数を見てからもう一度選んでください','Someone else changed this PL or its mark. Reloaded — check the numbers and try again'), 'error');
       plaLoad(true); return false;
     }
     if(r && r.plOld){ showToast(t('サーバーの関数を新しくするまで確定・暫定は変えられません','The server must be updated before marks can change'), 'error'); return false; }
     if(!(r && r.ok)){ showToast(t('保存できませんでした','Could not save')+(r && r.error ? '（'+r.error+'）' : ''), 'error'); return false; }
-    try {
-      var pub = ls('pl_public', {}) || {}, changed = false;
-      items.forEach(function(x){ var p = pub[x.ym] && pub[x.ym][x.store]; if(!p) return;
-        var at = Math.max(Date.now(), (Number(p._at)||0)+1, _plDc(p)+1);
-        if(x.final && p.prov){ delete p.prov; p._at = at; p.dc = at; changed = true; }
-        else if(!x.final && !p.prov){ p.prov = 1; p._at = at; p.dc = at; changed = true; } });
-      if(changed){ pub._at = Math.max(Date.now(), (Number(pub._at)||0)+1); lsSet('pl_public', pub); }
-    } catch(e){}
+    /* 会議タブの共有の値（pl_public）は、読み直したサーバーの状態から作る（plaSyncPublic・この端末の古い金額に新しい時刻を付けない・Codex 2d5fec6 の P1） */
     showToast(t('確定の印を保存しました','Saved'), 'success');
     plaLoad(true); return true;
   });
@@ -21712,22 +21730,42 @@ function plaServerRows(r, good){
 /* 答え：保存できた＝サーバーの答え（counts・rows）／前の版のサーバー＝{ legacy:true }／失敗＝{ fail:true }。opt.noLoad で読み直さない（まとめて送るとき） */
 function plaServerPut(rows, file, sha, opt){
   if(!rows.length) return Promise.resolve(null);
-  return Promise.resolve(ssCall({ action:'pl_put', rows:rows, file:String(file||'').slice(0,200), sha:sha||'' })).then(function(res){
+  return Promise.resolve(ssCall({ action:'pl_put2', rows:rows, file:String(file||'').slice(0,200), sha:sha||'' })).then(function(res){
     if(res && res.ok){ var c = res.j.counts || {};
       showToast(t('サーバーに保存しました','Saved to the server')+'（'+t('新しく ','new ')+(c['new']||0)+'・'+t('暫定→確定 ','prelim.→final ')+(c.p2f||0)+'・'+t('変わった ','changed ')+((c.finChg||0)+(c.provChg||0))+'・'+t('確定を守った ','kept ')+(c.kept||0)+'・'+t('同じ ','same ')+(c.same||0)
         +((c.stale||0) ? '・'+t('サーバーの方が新しい ','server newer ')+c.stale : '')+'）', 'success');
       if(!(opt && opt.noLoad)) plaLoad(true); return res.j; }
-    if(res && (res.legacy || (res.status===503 && res.error==='not_installed'))) return { legacy:true };   /* 前の版のサーバー：今までどおりこの端末だけ（サーバーに無い印 pend は残す） */
+    if(res && (res.legacy || (res.status===503 && res.error==='not_installed'))) return { legacy:true };   /* 前の版のサーバー（関数か SQL）：何も書いていない。今までどおりこの端末だけ（送っていない印 pend は残す） */
     showToast(t('サーバーに保存できませんでした（この端末には保存済み）','Could not save to the server (saved on this device)')+(res && res.error ? '（'+res.error+'）' : ''), 'error');
     return { fail:true, error:(res && res.error) || '' };
   });
 }
-/* サーバーに届いた店月の「送っていない」の印（pend）を外す。stale（サーバーの方が新しい）もサーバーの値にする（読み直しで入る） */
-function plaClearPend(j){
-  if(!j || !Array.isArray(j.rows)) return;
+/* サーバーへの送りは 1 つずつ（同じ端末の取り込みが、送った順と違う順にサーバーに着かない・Codex 2d5fec6 の P1） */
+var _plaPutQ = Promise.resolve();
+function plaQueue(fn){ var p = _plaPutQ.then(fn, fn); _plaPutQ = p.then(function(){}, function(){}); return p; }
+/* 取り込み（iid）の店月に「送っていない」の印。前の取り込みが送り待ちなら、その結果を待つ（after）。bver＝この取り込みが置き換えるサーバーの版 */
+function plaMarkPend(o, prev, iid){
+  o.pend = iid;
+  if(prev && prev.pend){ if(Number(prev.bver)>=1) o.bver = Number(prev.bver); o.after = prev.pend; }
+  else if(prev && Number(prev.sver)>=1) o.bver = Number(prev.sver);
+}
+/* 送った結果で印を直す。sent＝取り込みの iid（全部の行）か、店|月 → 送ったときの pend（端末の PL を送るとき）。
+   印を外すのは、その送りで送った中身（同じ pend）のときだけ。あとの取り込みがこの送りを待っていた（after）なら、置き換える版をこの送りの結果の版に。
+   送れなかったときは印を残す（あとで「この端末の PL を送る」で送る）。サーバーの方が新しかった（stale）行はサーバーの値にする（読み直しで入る） */
+function plaSettle(j, sent, rows){
   try {
-    var act = ls('pl_actual', null) || {}, ch = false;
-    j.rows.forEach(function(x){ var o = x && act[x.ym] && act[x.ym][x.store]; if(o && o.pend){ delete o.pend; delete o.bver; ch = true; } });
+    var act = ls('pl_actual', null) || {}, ch = false, ok = !!(j && !j.legacy && !j.fail && Array.isArray(j.rows)), res = {};
+    if(ok) j.rows.forEach(function(x){ if(x) res[x.store+'|'+x.ym] = x; });
+    (rows||[]).forEach(function(rw){
+      var k = rw.store+'|'+rw.ym, o = act[rw.ym] && act[rw.ym][rw.store]; if(!o || typeof o!=='object') return;
+      var mine = (typeof sent==='string') ? sent : (sent ? sent[k] : null), x = res[k], v = x ? Number(x.ver) : 0;
+      if(mine && o.pend === mine){
+        if(ok && x){ delete o.pend; delete o.bver; delete o.after; ch = true; }
+      } else if(mine && o.pend && o.after === mine){
+        if(ok && x && x.kind!=='stale' && v>=1) o.bver = v;
+        delete o.after; ch = true;
+      } else if(!mine && !o.pend && ok && x && x.kind!=='stale' && v>=1 && !(Number(o.sver)>=1)){ o.sver = v; ch = true; }
+    });
     if(ch) lsSet('pl_actual', act);
   } catch(e){}
 }
@@ -21735,21 +21773,21 @@ function plaClearPend(j){
    直し（Codex #287 P1-3）：送るのは「サーバーに無い店月」（base 0＝無いときだけ書く）と、この端末で取り込んでサーバーに送れていない店月（pend・base＝そのとき見ていた版）だけ。
    サーバーにある店月を古い端末の値で上書きしない（計上なし・確定のゼロも）。サーバーの方が新しければ何も書かず stale */
 function plaUploadDevice(){
-  var act = ls('pl_actual', null) || {}, rows = [], skipped = 0, onSrv = 0, seen = {};
+  var act = ls('pl_actual', null) || {}, rows = [], skipped = 0, onSrv = 0, seen = {}, sentMap = {};
   if(_plaSrv.st==='ok' && _plaSrv.data) (_plaSrv.data.months||[]).forEach(function(m){ seen[m.store+'|'+m.ym] = 1; });
   Object.keys(act).forEach(function(ym){ if(!/^\d{4}-\d{2}$/.test(ym)) return;
     Object.keys(act[ym]||{}).forEach(function(k){ var x = act[ym][k]; if(!x || typeof x!=='object') return;
       if(!x.pend && (seen[k+'|'+ym] || x.sver)){ onSrv++; return; }   /* サーバーにある（読んだ）店月は送らない */
       if(!x.c || (!x.zero && !Array.isArray(x.ln))){ skipped++; return; }
-      var base = x.pend ? (Number(x.bver)||0) : 0;
+      var base = x.pend ? (Number(x.bver)||0) : 0; sentMap[k+'|'+ym] = x.pend || null;
       var rec = x.zero ? { c:x.c, zero:true, at:x.at||'', file:x.file||'' }
         : { c:x.c, v:{ sales:x.sales, cogs:x.cogs, payroll:x.payroll, opex:x.opex, netop:x.netop, netinc:x.netinc }, ln:x.ln, at:x.at||'', file:x.file||'', imp:x.imp||0 };
       rows.push({ store:k, ym:ym, prov:!!x.prov, base:base, rec:rec }); }); });
   if(!rows.length){ showToast(t('サーバーに無い PL がこの端末にありません','This device has no PL missing from the server')+(onSrv?t('（サーバーにある ','(on the server: ')+onSrv+t(' 店月は送りません）',')'):'')+(skipped?t('（古い形 ','(old format ')+skipped+t(' 件は取り込み直しが必要）',' need re-import)'):''), 'info'); return; }
   if(!confirm(t('この端末にあってサーバーに無い PL（','Send the PL this device has and the server lacks (')+rows.length+t(' 店月）をサーバーに保存しますか？サーバーにある店月は変えません。',' store-months)? Store-months already on the server are not changed.'))) return;
   var chunks = []; for(var i=0;i<rows.length;i+=200) chunks.push(rows.slice(i, i+200));
-  chunks.reduce(function(p, ch){ return p.then(function(){ return plaServerPut(ch, t('この端末の PL','This device’s PL'), '', { noLoad:true }).then(function(j){ if(j && !j.legacy && !j.fail) plaClearPend(j); }); }); }, Promise.resolve())
-    .then(function(){ plaLoad(true); });
+  chunks.forEach(function(ch){ plaQueue(function(){ return plaServerPut(ch, t('この端末の PL','This device’s PL'), '', { noLoad:true }).then(function(j){ plaSettle(j, sentMap, ch); }); }); });
+  plaQueue(function(){ plaLoad(true); });
 }
 /* ---------- 経営数値計画書の取り込み ---------- */
 var _planImport = null;
@@ -21841,18 +21879,35 @@ function planPreviewHtml(r){
       return '<tr style="border-top:1px solid var(--border)"><th scope="row" style="text-align:left;font-weight:600">'+escapeHtml(plaName(k))+'<div style="font-size:10px;color:var(--muted);font-weight:400">'+escapeHtml(s.name)+'</div></th><td style="text-align:right">'+plaMoney(plaNsum(s.kgi.slice(0,6)))+'</td><td style="text-align:right">'+plaMoney(s.annual)+'</td><td style="text-align:right">'+rng(s.fc)+'</td><td style="text-align:right">'+rng(s.lab)+'</td><td>'+(d==null?t('見つからない','not found'):d.length?t('違う月 ','differs: ')+d.join(','):t('一致','match'))+'</td></tr>'; }).join('')
     + '</tbody></table><div style="font-size:11.5px;margin-top:6px;font-variant-numeric:tabular-nums">'+t('上期の合計 ','H1 total ')+plaMoney(D.total.h1)+' · '+t('年間 KGI ','annual KGI ')+plaMoney(D.total.annual)+(D.ref.f5!=null?' · '+t('参考指標（F5・予算にはしない） ','reference (F5, not a budget) ')+plaMoney(D.ref.f5):'')+'</div>'
     + (r.issues.length ? '<div style="color:var(--red);font-size:11.5px;margin-top:6px">'+r.issues.map(escapeHtml).join('<br>')+'</div>' : '')
-    + '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px"><label for="plan-until">'+t('KGI を予算にする月','Use KGI as the budget through')+'</label><select id="plan-until" style="font-size:12px">'
-    + '<option value=""'+(D.until?'':' selected')+'>'+t('使わない（提出した予算だけ）','None (submitted budgets only)')+'</option>'
-    + PLA_MN.map(function(_, i){ var v = r.year+'-'+String(i+1).padStart(2,'0'); return '<option value="'+v+'"'+(v===D.until?' selected':'')+'>'+t('〜','through ')+plaMon(i)+'</option>'; }).join('') + '</select></div>'
+    + (r.year >= 2027 ? '<div style="margin-top:10px;font-size:12px;color:var(--muted)">'+t('2027 年からは提出した予算だけを予算にします（KGI は並べて見るだけ）','From 2027 only submitted budgets are budgets (the KGI is shown for reference)')+'</div>'
+      : '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px"><label for="plan-until">'+t('KGI を予算にする月','Use KGI as the budget through')+'</label><select id="plan-until" style="font-size:12px">'
+      + '<option value=""'+(D.until?'':' selected')+'>'+t('使わない（提出した予算だけ）','None (submitted budgets only)')+'</option>'
+      + PLA_MN.map(function(_, i){ var v = r.year+'-'+String(i+1).padStart(2,'0'); return '<option value="'+v+'"'+(v===D.until?' selected':'')+'>'+t('〜','through ')+plaMon(i)+'</option>'; }).join('') + '</select></div>')
     + '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="closeModalDirect()">'+t('やめる','Cancel')+'</button><button class="btn btn-primary btn-sm" onclick="planImportSave()">'+t('サーバーに保存','Save to server')+'</button></div>';
   return h;
 }
+/* 計画の保存。画面が読んだその年の計画の版（base・無ければ 0）を送る。ほかの端末が先に変えていれば 409（何も書かない）→ 読み直す（Codex 2d5fec6 の P2）。
+   表示していない年なら、保存の前にその年の版を読んで、置き換えてよいかを聞く。2027 年からは KGI を予算にしない（until は null） */
 function planImportSave(){
   var r = _planImport; if(!r) return;
   var u = document.getElementById('plan-until'); if(u){ if(/^\d{4}-\d{2}$/.test(u.value)) r.data.until = u.value; else if(u.value==='') r.data.until = null; }
-  Promise.resolve(ssCall({ action:'pl_plan_put', year:r.year, data:r.data, file:String(r.file||'').slice(0,200), sha:r.sha||'' })).then(function(res){
-    if(res && res.ok){ showToast(res.j.same ? t('同じ計画が保存済みです','The same plan is already saved') : t('計画を保存しました','Plan saved'), 'success'); _planImport = null; try{ closeModalDirect(); }catch(e){} _plaYear = r.year; plaLoad(true); return; }
-    showToast((res && (res.legacy || res.error==='not_installed')) ? t('サーバーが v1269 になるまで保存できません','Needs the v1269 server') : t('保存できませんでした','Could not save')+(res && res.error ? '（'+res.error+'）' : ''), 'error');
+  if(r.year >= 2027) r.data.until = null;
+  var shown = (_plaSrv.st==='ok' && _plaSrv.year===r.year && _plaSrv.data) ? _plaSrv.data : null;
+  var getBase = shown ? Promise.resolve({ base:(shown.plan && Number(shown.plan.ver)) || 0, asked:false })
+    : Promise.resolve(ssCall({ action:'pl_year', year:r.year })).then(function(y){
+        if(!(y && y.ok)) return null;
+        var b = (y.j.plan && Number(y.j.plan.ver)) || 0;
+        if(b && !confirm(r.year+t(' 年の計画（版 ',' plan (version ')+b+t('）がサーバーにあります。この計画で置き換えますか？',') is on the server. Replace it with this plan?'))) return { cancel:true };
+        return { base:b, asked:true };
+      });
+  getBase.then(function(g){
+    if(g && g.cancel) return;
+    if(!g){ showToast(t('サーバーの計画を読めませんでした','Could not read the server plan'), 'error'); return; }
+    return Promise.resolve(ssCall({ action:'pl_plan_put2', year:r.year, base:g.base, data:r.data, file:String(r.file||'').slice(0,200), sha:r.sha||'' })).then(function(res){
+      if(res && res.ok){ showToast(res.j.same ? t('同じ計画が保存済みです','The same plan is already saved') : t('計画を保存しました','Plan saved'), 'success'); _planImport = null; try{ closeModalDirect(); }catch(e){} _plaYear = r.year; plaLoad(true); return; }
+      if(res && res.status===409 && res.error==='conflict'){ showToast(t('ほかの人が先にこの年の計画を変えました。読み直したので、確かめてからもう一度取り込んでください','Someone else changed this year’s plan first. Reloaded — check it and import again'), 'error'); _plaYear = r.year; plaLoad(true); return; }
+      showToast((res && (res.legacy || res.error==='not_installed')) ? t('サーバーの関数・SQL を新しくするまで保存できません','The server must be updated before saving') : t('保存できませんでした','Could not save')+(res && res.error ? '（'+res.error+'）' : ''), 'error');
+    });
   });
 }
 /* セキュアページの中身（タブ: 成長カルテ｜簡易PL） */
@@ -36957,6 +37012,8 @@ function plImportSave(){
   var _pubCloud = _plIsObj(r.cloudPub) ? r.cloudPub : {};
   var pub = JSON.parse(JSON.stringify(mergePlPublic(_pubCloud, _pubLocal)));   /* 写し（読んだ値は変えない） */
   var now = Date.now(), n = 0;
+  /* v1269 の直し（Codex #287 2d5fec6 の P1）：この取り込みの印（iid）。送った結果は、同じ印の行にだけ効かせる */
+  var iid = 'i' + now.toString(36) + Math.random().toString(36).slice(2, 7);
   var _recAt = function(ym, sk){
     var a = _pubCloud[ym] && _pubCloud[ym][sk], b = _pubLocal[ym] && _pubLocal[ym][sk];
     return Math.max(now, _plAt(a) + 1, _plAt(b) + 1);
@@ -36967,9 +37024,8 @@ function plImportSave(){
     /* v1020: netinc（Net Income）。無いブックなら null。★pl_public には入れない（netop と同じ） */
     var _prev = act[x.ym][x.storeKey];
     act[x.ym][x.storeKey] = { sales:x.v.sales, cogs:x.v.cogs, payroll:x.v.payroll, opex:x.v.opex, netop:x.v.netop, netinc:(x.v.netinc==null?null:x.v.netinc) };
-    /* v1269 の直し（Codex #287）：サーバーに届くまで「送っていない」（pend）。読み直しでサーバーの値に置き換えない・あとで「この端末の PL を送る」で送る（そのとき見ていた版 bver） */
-    act[x.ym][x.storeKey].pend = 1;
-    var _bv = _prev && (_prev.pend ? _prev.bver : _prev.sver); if (Number(_bv) >= 1) act[x.ym][x.storeKey].bver = Number(_bv);
+    /* v1269 の直し（Codex #287）：サーバーに届くまで「送っていない」（pend＝この取り込みの印）。読み直しでサーバーの値に置き換えない・あとで「この端末の PL を送る」で送る */
+    if (typeof plaMarkPend === 'function') plaMarkPend(act[x.ym][x.storeKey], _prev, iid);
     /* v1162: セント単位の主要な数（c）、科目の行（ln：[区分, 科目番号, 名前, 小計の名前, 金額, 行]）、元のセルの列（at）、暫定（prov）。
        同じ店舗×月は丸ごと置き換える（足し込まない＝取り込み直しても重ならない）。 */
     if (x.c){
@@ -36995,6 +37051,13 @@ function plImportSave(){
     if (x.prov) pub[x.ym][x.storeKey].prov = 1;
     n++;
   });
+  /* v1269 の直し（Codex #287 2d5fec6 の P1）：計上なしの月もこの端末に 0 で置き、送っていない印を付ける（送れなかったら「この端末の PL を送る」で送れる）。共有の値には入れない（今までどおり） */
+  if (typeof plaRecLocal === 'function') (r.zero || []).forEach(function(z){
+    if (!act[z.ym]) act[z.ym] = {};
+    var _p0 = act[z.ym][z.storeKey];
+    var o0 = plaRecLocal({ c:{ sales:0, cogs:0, gp:0, payroll:0, exp:0, opex:0, netop:0, othInc:0, othExp:0, netOther:0, netinc:0 }, zero:true, at:(z.sheet||'')+'!'+(z.col||''), file:String(r.file||'').slice(0,120) }, !!z.prov);
+    o0.imp = now; act[z.ym][z.storeKey] = o0; plaMarkPend(o0, _p0, iid);
+  });
   if (!act._src) act._src = {};
   /* v1162: 取り込んだ月だけ。暫定の月は（暫定）と書く。 */
   var _gm = {}; good.forEach(function(x){ _gm[x.ym] = _gm[x.ym] || !!x.prov; });
@@ -37004,9 +37067,10 @@ function plImportSave(){
   lsSet('pl_public', pub);
   /* v1269（UI案117）：CEO・GM だけのサーバーの表にも置く（確定は暫定で上書きしない・同じ店 × 月は置き換え・履歴を残すのはサーバー）。計上なしの月も。
      サーバーが前の版なら今までどおりこの端末だけ。保存の結果はあとから知らせる（この端末の保存は済んでいる） */
-  try { if (typeof plaServerPut === 'function') Promise.resolve(plaServerPut(plaServerRows(r, r.rows.filter(function(x){ return x.ok; })), r.file, r.sha || '', { noLoad:true })).then(function(j){
-    if (j && !j.legacy && !j.fail) plaClearPend(j);
-    if (j && !j.legacy && typeof plaLoad === 'function') plaLoad(true); }); } catch(e){}
+  try { if (typeof plaServerPut === 'function'){ var _srows = plaServerRows(r, r.rows.filter(function(x){ return x.ok; }));
+    if (_srows.length) plaQueue(function(){ return plaServerPut(_srows, r.file, r.sha || '', { noLoad:true }).then(function(j){
+      plaSettle(j, iid, _srows);
+      if (j && !j.legacy && typeof plaLoad === 'function') plaLoad(true); }); }); } } catch(e){}
   _plImport = null;
   try { closeModalDirect(); } catch(e){}
   showToast(n + t('件を取り込みました','rows imported') + (keepF.length ? t('（確定済みの '+keepF.length+' 件は暫定で上書きしていません）',' ('+keepF.length+' final months kept)') : ''), 'success');

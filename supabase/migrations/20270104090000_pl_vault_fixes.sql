@@ -9,6 +9,11 @@
 --    確定のファイルで書いたら、暫定に戻した印（false）は外す（ファイルの確定に従う）。外したことは行の cleared に残る。
 -- 5. 計画の形の確かめも、欠けたキーで通らないように。
 -- 6. 読むとき、確定の印の版（ver）も返す。
+-- 7. 書く関数の名前を変える（pl_put2・pl_confirm2・pl_plan_put2）。前の名前（pl_put・pl_confirm・pl_plan_put）は何も書かずに断る（pl_old_protocol）。
+--    前の関数 secure-state（v22）に戻しても、版を確かめない書き込みは通らない。新しい関数を前の SQL につないでも、新しい名前が無いので何も書かない（404）（Codex #287 2d5fec6 の P1）。
+-- 8. 取り込みの行の答えに、その店月の今の版（ver）を返す（端末が続けて取り込んだときの base に使う）。
+-- 9. 計画は画面が読んだ版（base・無ければ 0）と照らす（違えば何も書かずに stale）。どの店にも KGI の数が 1 つ以上要る（空の計画で前の計画を置き換えない）。
+--    2027 年からは until を受け取らない（予算は提出した予算だけ）。
 
 alter table public.pl_confirms add column if not exists ver integer not null default 1;
 grant delete on table public.pl_confirms to service_role;
@@ -46,7 +51,7 @@ end $$;
 -- 取り込み。p_rows：[{ store, ym, prov, rec, base? }]（1〜400）。1 つでも形が違えば何も書かない。
 -- 種類：new・same（金額も暫定の印も同じ）・kept（確定の月に暫定が来た＝書かない）・stale（base が今の版と違う＝書かない）・
 --       p2f（暫定 → 確定）・finChg（確定のまま額が変わる）・provChg（暫定のまま変わる）
-create or replace function public.pl_put(p_rows jsonb, p_file text, p_sha text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
+create or replace function public.pl_put2(p_rows jsonb, p_file text, p_sha text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp
 as $$
 declare
@@ -116,7 +121,9 @@ begin
       end if;
     end if;
     cnt := jsonb_set(cnt, array[k], to_jsonb((cnt->>k)::integer + 1));
-    out := out || (jsonb_build_object('store', s, 'ym', m, 'kind', k) || case when clr then jsonb_build_object('cleared', true) else '{}'::jsonb end);
+    out := out || (jsonb_build_object('store', s, 'ym', m, 'kind', k,
+                     'ver', case when k = 'new' then 1 when k in ('p2f', 'finChg', 'provChg') then cur.ver + 1 when had then cur.ver else 0 end)
+                   || case when clr then jsonb_build_object('cleared', true) else '{}'::jsonb end);
   end loop;
   update public.pl_imports set summary = jsonb_build_object('counts', cnt, 'rows', out) where id = iid;
   return jsonb_build_object('ok', true, 'import_id', iid, 'at', t, 'counts', cnt, 'rows', out);
@@ -124,7 +131,7 @@ end $$;
 
 -- 確定の印。p_items：[{ store, ym, final, mver, cver, note? }]（1〜200）。mver＝画面が読んだ PL の版、cver＝確定の印の版（無ければ 0）。
 -- 1 つでも今の版と違えば何も書かない（{ ok:false, error:'stale', rows }）。同じなら書かない（same）。記録は pl_imports（kind confirm）
-create or replace function public.pl_confirm(p_items jsonb, p_reason text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
+create or replace function public.pl_confirm2(p_items jsonb, p_reason text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp
 as $$
 declare
@@ -191,8 +198,9 @@ begin
   return jsonb_build_object('ok', true, 'import_id', iid, 'at', t, 'rows', out, 'same', nsame);
 end $$;
 
--- 計画。形の確かめで欠けたキーを通さない（ほかは 20270103090000 と同じ）
-create or replace function public.pl_plan_put(p_year integer, p_data jsonb, p_file text, p_sha text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
+-- 計画。p_base＝画面が読んだその年の計画の版（無ければ 0）。違えば何も書かない（{ ok:false, error:'stale', ver }）。
+-- 形の確かめで欠けたキーを通さない。どの店にも KGI の数が 1 つ以上（店のキーだけの計画で前の計画を空にしない）。2027 年からは until は null だけ
+create or replace function public.pl_plan_put2(p_year integer, p_data jsonb, p_base integer, p_file text, p_sha text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp
 as $$
 declare
@@ -200,13 +208,14 @@ declare
   cur public.pl_plans%rowtype; had boolean; t timestamptz := now(); iid bigint; nst integer := 0;
 begin
   if p_year is null or p_year < 2020 or p_year > 2100 then raise exception 'pl_bad_year' using errcode = '22023'; end if;
+  if p_base is null or p_base < 0 then raise exception 'pl_bad_base' using errcode = '22023'; end if;
   if jsonb_typeof(p_data) is distinct from 'object' or jsonb_typeof(p_data->'stores') is distinct from 'object' then raise exception 'pl_bad_plan' using errcode = '22023'; end if;
   if octet_length(p_data::text) > 200000 then raise exception 'pl_plan_too_large' using errcode = '22023'; end if;
   if coalesce(char_length(p_file), 0) > 200 then raise exception 'pl_bad_file' using errcode = '22023'; end if;
   if coalesce(p_sha, '') !~ '^([0-9a-f]{64})?$' then raise exception 'pl_bad_sha' using errcode = '22023'; end if;
   if not public.pl_by_ok(p_by_emp, p_by_name, p_by_role) then raise exception 'pl_bad_by' using errcode = '22023'; end if;
   if p_data ? 'until' and jsonb_typeof(p_data->'until') is distinct from 'null'
-     and (jsonb_typeof(p_data->'until') is distinct from 'string' or (p_data->>'until') !~ ('^' || p_year::text || '-(0[1-9]|1[0-2])$')) then
+     and (p_year >= 2027 or jsonb_typeof(p_data->'until') is distinct from 'string' or (p_data->>'until') !~ ('^' || p_year::text || '-(0[1-9]|1[0-2])$')) then
     raise exception 'pl_bad_until' using errcode = '22023';
   end if;
   for st in select e.key k, e.value v from jsonb_each(p_data->'stores') e loop
@@ -224,6 +233,10 @@ begin
       end loop;
     end loop;
     if st.v ? 'annual' and jsonb_typeof(st.v->'annual') not in ('number', 'null') then raise exception 'pl_bad_plan_value' using errcode = '22023'; end if;
+    if jsonb_typeof(st.v->'kgi') is distinct from 'array'
+       or not exists (select 1 from jsonb_array_elements(st.v->'kgi') e where jsonb_typeof(e) = 'number') then
+      raise exception 'pl_plan_store_empty' using errcode = '22023';
+    end if;
   end loop;
   if nst < 1 or nst > 30 then raise exception 'pl_bad_plan' using errcode = '22023'; end if;
   perform pg_advisory_xact_lock(hashtext('funergy.pl_months'));
@@ -231,6 +244,9 @@ begin
   had := found;
   if had and cur.data = p_data then
     return jsonb_build_object('ok', true, 'same', true, 'ver', cur.ver, 'at', cur.at);
+  end if;
+  if p_base <> (case when had then cur.ver else 0 end) then
+    return jsonb_build_object('ok', false, 'error', 'stale', 'ver', case when had then cur.ver else 0 end);
   end if;
   insert into public.pl_imports (at, kind, file, sha, by_emp, by_name, by_role, summary)
     values (t, 'plan', coalesce(p_file, ''), coalesce(p_sha, ''), p_by_emp, p_by_name, p_by_role,
@@ -247,13 +263,30 @@ begin
   return jsonb_build_object('ok', true, 'import_id', iid, 'ver', case when had then cur.ver + 1 else 1 end, 'at', t);
 end $$;
 
+-- 前の名前は何も書かずに断る（前の関数 secure-state v22 から呼ばれても書かない）
+create or replace function public.pl_put(p_rows jsonb, p_file text, p_sha text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
+language plpgsql security invoker set search_path = public, pg_temp
+as $$ begin raise exception 'pl_old_protocol' using errcode = '22023'; end $$;
+create or replace function public.pl_confirm(p_items jsonb, p_reason text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
+language plpgsql security invoker set search_path = public, pg_temp
+as $$ begin raise exception 'pl_old_protocol' using errcode = '22023'; end $$;
+create or replace function public.pl_plan_put(p_year integer, p_data jsonb, p_file text, p_sha text, p_by_emp text, p_by_name text, p_by_role text) returns jsonb
+language plpgsql security invoker set search_path = public, pg_temp
+as $$ begin raise exception 'pl_old_protocol' using errcode = '22023'; end $$;
+
 revoke all on function public.pl_rec_ok(jsonb) from public, anon, authenticated;
 revoke all on function public.pl_year(integer) from public, anon, authenticated;
 revoke all on function public.pl_put(jsonb, text, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.pl_confirm(jsonb, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.pl_plan_put(integer, jsonb, text, text, text, text, text) from public, anon, authenticated;
+revoke all on function public.pl_put2(jsonb, text, text, text, text, text) from public, anon, authenticated;
+revoke all on function public.pl_confirm2(jsonb, text, text, text, text) from public, anon, authenticated;
+revoke all on function public.pl_plan_put2(integer, jsonb, integer, text, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.pl_rec_ok(jsonb) to service_role;
 grant execute on function public.pl_year(integer) to service_role;
 grant execute on function public.pl_put(jsonb, text, text, text, text, text) to service_role;
 grant execute on function public.pl_confirm(jsonb, text, text, text, text) to service_role;
 grant execute on function public.pl_plan_put(integer, jsonb, text, text, text, text, text) to service_role;
+grant execute on function public.pl_put2(jsonb, text, text, text, text, text) to service_role;
+grant execute on function public.pl_confirm2(jsonb, text, text, text, text) to service_role;
+grant execute on function public.pl_plan_put2(integer, jsonb, integer, text, text, text, text, text) to service_role;

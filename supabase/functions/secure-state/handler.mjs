@@ -3845,7 +3845,7 @@ export function createHandler(deps) {
     // base（v1269 の直し・Codex #287 の P1-3）：その店月の今の版（無ければ 0）。付けた行は版が違えば書かない（端末の PL をサーバーへ送るとき）
     const plBase = v => v === undefined || (Number.isSafeInteger(v) && v >= 0 && v <= 999999999);
     for (const x of rows) if (!obj(x) || typeof x.store !== 'string' || !PL_KEY_RE.test(x.store) || typeof x.ym !== 'string' || !PL_YM_RE.test(x.ym) || typeof x.prov !== 'boolean' || !obj(x.rec) || !plBase(x.base)) throw bad();
-    return plOk(await cs4Rpc(a, 'pl_put', { p_rows: rows.map(x => ({ store: x.store, ym: x.ym, prov: x.prov, rec: x.rec, ...(x.base !== undefined ? { base: x.base } : {}) })), ...plFile(b), ...cs4By(a) }));
+    return plOk(await cs4Rpc(a, 'pl_put2', { p_rows: rows.map(x => ({ store: x.store, ym: x.ym, prov: x.prov, rec: x.rec, ...(x.base !== undefined ? { base: x.base } : {}) })), ...plFile(b), ...cs4By(a) }));
   }
   async function plConfirm(a, b) {
     plTop(a);
@@ -3856,14 +3856,17 @@ export function createHandler(deps) {
     for (const x of items) if (!obj(x) || typeof x.store !== 'string' || !PL_KEY_RE.test(x.store) || typeof x.ym !== 'string' || !PL_YM_RE.test(x.ym) || typeof x.final !== 'boolean'
       || !ver(x.mver, 1) || !ver(x.cver, 0)
       || (x.note !== undefined && x.note !== null && (typeof x.note !== 'string' || x.note.length > 300))) throw bad();
-    const r = await cs4Rpc(a, 'pl_confirm', { p_items: items.map(x => ({ store: x.store, ym: x.ym, final: x.final, mver: x.mver, cver: x.cver, ...(typeof x.note === 'string' ? { note: x.note } : {}) })), p_reason: reason, ...cs4By(a) });
+    const r = await cs4Rpc(a, 'pl_confirm2', { p_items: items.map(x => ({ store: x.store, ym: x.ym, final: x.final, mver: x.mver, cver: x.cver, ...(typeof x.note === 'string' ? { note: x.note } : {}) })), p_reason: reason, ...cs4By(a) });
     if (r.ok === false && r.error === 'stale') { const e = err('conflict', 409); e.ids = (Array.isArray(r.rows) ? r.rows : []).filter(obj).map(x => String(x.store) + '|' + String(x.ym)); throw e; }
     return plOk(r);
   }
   async function plPlanPut(a, b) {
     plTop(a);
-    if (!obj(b.data) || !obj(b.data.stores)) throw bad();
-    return plOk(await cs4Rpc(a, 'pl_plan_put', { p_year: plYearOf(b.year), p_data: b.data, ...plFile(b), ...cs4By(a) }));
+    // base（Codex #287 2d5fec6 の P2）：画面が読んだその年の計画の版（無ければ 0）。違えば SQL は何も書かない → 409 conflict
+    if (!obj(b.data) || !obj(b.data.stores) || !Number.isSafeInteger(b.base) || b.base < 0 || b.base > 999999999) throw bad();
+    const r = await cs4Rpc(a, 'pl_plan_put2', { p_year: plYearOf(b.year), p_data: b.data, p_base: b.base, ...plFile(b), ...cs4By(a) });
+    if (r && r.ok === false && r.error === 'stale') { const e = err('conflict', 409); e.ids = [String(b.year)]; throw e; }
+    return plOk(r);
   }
 
   const ACTIONS = { pull, get, put, hist: csHist, pin_check: pinCheck, pin_set: pinSet, hr_get: hrGet, hr_op: hrOp, hr_match: hrMatch, pii_get: piiGet, pii_op: piiOp, card_match: cardMatch, tcf_status: tcfStatus, change_log: clGet, labor: ltGet, pv_get: pvGet, pv_full: pvFull, pv_save: pvSave, pv_log: pvLog, aff_get: affGet, aff_full: affFull, aff_save: affSave,
@@ -3875,7 +3878,7 @@ export function createHandler(deps) {
     gp_me: gpMe, gp_roster: gpRoster, gp_get: gpGet, gp_plan_save: gpPlanSave, gp_close: gpClose, gp_task_save: gpTaskSave, gp_task_act: gpTaskAct,
     gp_note: gpNote, gp_legacy: gpLegacy, gp_copy: gpCopy,   // キャリア・育成 A-2（gpfn:1）
     inv_unlock: invUnlock,   // v1260：棚卸しの前倒し（invul:1・GM だけ）
-    pl_year: plYear, pl_put: plPut, pl_confirm: plConfirm, pl_plan_put: plPlanPut };   // v1269：会計 PL の置き場所（plfn:1・CEO・GM だけ）
+    pl_year: plYear, pl_put2: plPut, pl_confirm2: plConfirm, pl_plan_put2: plPlanPut };   // v1269：会計 PL の置き場所（plfn:1・CEO・GM だけ）。書くのは新しい名前だけ（plfn2:1・前の名前 pl_put などは unknown_action）
   const CODES = { forbidden: 403, bad_value: 400, conflict: 409, locked: 429, gone: 410, not_found: 404, not_installed: 503,
     no_emp: 403, state: 409, not_complete: 409, open_requests: 409, reason_required: 400, no_assign: 409, published: 409, open: 409, too_many: 409, checker_cannot_confirm: 400,
     self_missing: 409, self_done: 409, not_target: 409, overlap: 409 };   // v1246：本人評価・キャリア設定   // no_emp 以降は Career Score Q4（段階 3-1）
@@ -3906,7 +3909,8 @@ export function createHandler(deps) {
     // cstab:1＝v1248（Career Score のタブの対象区分 cs_tab_cfg を GM・CEO だけが書ける）。アプリはこれの無い答えのあいだは保存しない
     // invul:1＝v1260（棚卸しの前倒し inv_unlock を GM だけが書く）。アプリはこれの無い答えを前の版とみなし、前倒しを送らない
     // plfn:1＝v1269（会計 PL の置き場所・pl_year・pl_put・pl_confirm・pl_plan_put を CEO・GM だけが使う）。アプリはこれの無い答えを前の版とみなし、PL をこの端末だけに持つ（今までどおり）
-    // plfn2:1＝v1269 の直し（Codex #287）：確定・暫定の切り替えは画面が読んだ版（mver・cver）と照らす・取り込みの行に base。アプリはこれの無い答えでは確定・暫定の切り替えを送らない
+    // plfn2:1＝v1269 の直し（Codex #287）：書く操作は pl_put2・pl_confirm2・pl_plan_put2（SQL も同じ名前）。確定・暫定は画面が読んだ版（mver・cver）、計画は版（base）と照らす・取り込みの行に base。
+    //   前の関数（v22）はこの名前を知らない（unknown_action・何も書かない）。前の SQL には新しい名前が無い（not_installed・何も書かない）
     // csset2:1＝v1247（保存の前の確かめ cs_set_preview・外れるグレード履歴の記録を replaced に残す・1 人だけ写す）。アプリはそれの無い答えを前の版とみなし、確かめずに保存する（v1246 と同じ）
     const json = (v, s = 200) => new Response(JSON.stringify({ ...v, fn: 1, csfn: 1, swfn: 1, hrfn: 1, sw2: 1, piifn: 1, ghfn: 1, tpfn: 1, scfn: 1, gbfn: 1, clfn: 1, ntfn: 1, ltfn: 1, pvfn: 1, affn: 1, cs4fn: 1, gpfn: 1, cs4self: 1, csset: 1, csset2: 1, cstab: 1, invul: 1, plfn: 1, plfn2: 1 }), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
