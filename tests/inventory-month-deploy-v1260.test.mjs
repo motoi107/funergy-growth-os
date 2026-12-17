@@ -4,15 +4,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { build, OUT, syntaxCheck } from '../scripts/build-secure-state-one.mjs';
+import crypto from 'node:crypto';
+import { syntaxCheck } from '../scripts/build-secure-state-one.mjs';
 
 const rd = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const D = 'deploy/inventory-month-v1260/';
 
 test('the v1260 deploy folder: SQL, the one-file function (built from the current parts), a read-only check and the steps with the way back', () => {
-  assert.equal(OUT, D + '2_関数_secure-state_index.ts');
-  const one = rd(OUT);
-  assert.equal(one, build(), 'the one file is up to date (node scripts/build-secure-state-one.mjs)');
+  // v1269 から build() は deploy/pl-annual-v1269/ に書く。v1260 の 1 ファイルは作ったときのまま（sha256 で固定）
+  const one = rd(D + '2_関数_secure-state_index.ts');
+  assert.equal(crypto.createHash('sha256').update(one).digest('hex'), 'bd2cca027b35bd6de5eaa46c2511e26451df4ef47b7600f01e6191cc6ab056d4', 'the v1260 one file is as built');
   syntaxCheck(one);
   for (const a of ["IU_KEY = 'inv_unlock'", "INV_UNLOCK_ROLES = ['gm']", 'inv_unlock: invUnlock', 'invul: 1', 'cstab: 1', "CT_KEYS = ['cs_tab_cfg']"]) assert.ok(one.includes(a), a);
   assert.ok(!/INV_UNLOCK_ROLES = \[[^\]]*ceo/.test(one), 'CEO cannot open early (UI案113 の 1＝A)');

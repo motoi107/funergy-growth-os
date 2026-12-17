@@ -1,5 +1,70 @@
 # Claude / Codex 共通記録
 
+## 2026-12-16 21:1x HST　残っていた PR の扱い（Claude・Moto さん 20:27 HST「それ以外に残ってるものは問題なければ全てマージ」）
+
+- マージした：#287（上の節）・#285（12/13〜14 の記録だけ・main を 2 回取り込み、記録は両方残した）。
+- マージしなかった（理由）：
+  - #281（アプリのレシート → QuickBooks・v1266）：Codex の `aa3781cc` は blocked、直し `a561d664` の Codex の再レビューはまだ。SQL・invoice-intake・スイッチ ON は Moto さんの OK が要る。main と衝突。
+  - #277（pg_cron の実行記録を 7 日）：Codex `cf21dc21` は manual／blocked（本番での権限・負荷・保持期間の確認が残る）。SQL を本番に入れてからマージする順。main と衝突。
+  - #279・#275：Codex の下書き（記録）。向け先がマージ済みの古い Claude のブランチ（main ではない）。
+  - #268：Codex の下書き。#286 に移植済み（「#268 を重ねて取り込まない」）。
+  - #266：Codex の下書き。本部 LINE に知らせる（Moto さん 12/13「今後はLINEに流しません、全てFTMに流します」と違う）。版が古い。
+  - #223：Cursor の PR。Codex が 12/9 に blocked。
+  - #170：下書き。Moto さん 11/15 に止めたまま。
+- 次：#281・#277 は Codex の再レビュー → Moto さんの OK で本番 → マージ。#279・#275・#268・#266・#170 は閉じるか（Moto さん・Codex）。
+
+## 2026-12-16 20:2x〜 HST　#287 の直しを本番に入れてマージ（v1271）（Claude・Moto さんの OK・Codex の再レビューの前）
+
+- 依頼：Moto さん 12/16 20:27 HST「２８７もマージしてください　それ以外に残ってるものは問題なければ全てマージしてください」。**`ca5f940` への Codex の再レビューは無いまま**（Moto さんの判断でマージ）。
+- ⓪ 読むだけ（入れる前）：2026 年 88 店月・ファイルの暫定 8・計上なし 10・確定の印 88・計画の版 1・取り込みの記録 4・新しい関数 0。本番の secure-state は v22（Supabase の画面で読んで sha256 `292e9470…af84`＝`deploy/pl-annual-v1269/` の 1 ファイル）。
+- ① SQL：Moto さんが SQL Editor で `deploy/pl-vault-fix-v1269/1_SQL_20270104090000_pl_vault_fixes.sql`（sha256 `91713ed9…9143`）を流した（20:29 HST「入れました」・migration の履歴には残らない）。apply_migration は確認の画面が届かないので使わなかった。
+- ③ 1〜5 true（確定の印の版の列・10 関数の本体の md5・service_role だけ・表は anon／authenticated 不可・今の行は新しい形の確かめを通る）。数は ⓪ と同じ。
+- ② 20:31:55 HST secure-state **v23**（Supabase の画面で、GitHub の `ca5f940` の `deploy/pl-vault-fix-v1269/2_関数_secure-state_index.ts` を取り sha256 `616872bc…f79f7f` を確かめて貼り Deploy。読み戻して同じ sha256・Verify JWT OFF）。funergy-plus.com から GET は 405・ログインなしの pl_year は 401、どちらも答えに `plfn:1`・`plfn2:1`。
+- ブランチに main `f3d182a`（v1270 FTM連携管理）を取り込み、版を **1271**（1270 の端末が更新するように・`APP_VERSION`／`SW_BUILD`）。衝突は版と記録の先頭だけ（記録は両方残した）。`tests/pl-annual-app-v1269.test.mjs` の版の決め打ちを「1269 以上・アプリと SW が同じ」に。
+- CI（`f1e14ca`）：18 成功（review は skipped）。手元：static pass／1271・PL の 7 ファイル 102/102・FTM連携管理の 3 ファイル 26/26・版を見る 91 ファイルで失敗 7（cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・perf-v1098 の 2・toast-alias＝main でも同じ）。21:1x HST に #287 をマージ（main `ded299f`・アプリ 1271）。
+- 次：CEO・GM がセキュアページ › 年間業績推移（PL）を PC とスマホで開いて数を確かめる。Codex のレビュー（マージした中身）。
+
+## 2026-12-16 13:0x〜 HST　#287 の Codex の再レビュー（`2d5fec6`・blocked）の直し（Claude・ブランチ `claude/pl-annual-ui117`・本番の直しはまだ）
+
+- 依頼：Moto さん 12/16 12:55 HST（「要修正です。まだマージしないでください」）。対象：[7788417549](https://github.com/motoi107/funergy-growth-os/pull/287#issuecomment-7788417549)（P1 3：前の関数 v22 に戻すと「変更できない」と出しても金額が書き換わる／確定で会議タブが古い 100 に戻る／通信の失敗で新しい取り込みが消える・計上なしの行が再送されない。P2 3：1 店の取り込みで全店の予算が減る・2027 年の KGI の月／売上が負の月の内訳／計画の同時保存と空の計画。配布：確認の SQL の数を分ける）。
+- 直し（仕様 `docs/PL_ANNUAL_UI117_JA.md` の 15）：書く操作を新しい名前に（アプリ → 関数 → SQL とも `pl_put2`・`pl_confirm2`・`pl_plan_put2`。直した SQL では前の名前が何も書かずに断る）。共有の値（`pl_public`）は確定のあとに読み直したサーバーの状態から作る（版 `sv`・合流は 1 つの並べ方）。取り込みごとの印（`pend`）と送りの順番待ち・計上なしの月も端末に 0。年の店の一覧に予算の店・2027 年は KGI の月なし。内訳は割り算をしない形。計画の保存に読んだ版（`base`・違えば 409）・空の計画を断る。`deploy/pl-vault-fix-v1269/0_数_読むだけ.sql` を足した。
+- 試験（合成データ）：SQL 12・関数 10（v22 の 1 ファイルとの組み合わせを含む）・アプリ 30・入れる一式 5＋前の 4。CI の 7 ファイル 102/102。本物のブラウザ 37/37。わざと壊す 44/44。全部の試験を 1 ファイルずつ（391）：4,343 成功・失敗 43 は main `b380007` と同じ。static pass／1269。
+- 本番は 12/16 09:50 HST のまま（SQL `20261216194148 pl_vault`・secure-state v22・アプリ 1268）。この記録は修正の報告で、最新の head へのレビューではない。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ⓪ → ① 直しの SQL → ② 関数 → ③ 確認 → マージ（1269）→ PC とスマホで数を確かめる。
+
+## 2026-12-16 10:0x〜 HST　#287 の Codex のレビュー（`8793541`・blocked）の直し（Claude・ブランチ `claude/pl-annual-ui117`・本番の直しはまだ）
+
+- 依頼：Moto さん 12/16 10:01 HST（Codex の結果を貼る）。対象：[7783895295](https://github.com/motoi107/funergy-growth-os/pull/287#issuecomment-7783895295)（P1 3：古い画面から見ていない額を確定・`rec:{}` で確定の PL が空・古い端末の 100 で計上なしの確定 0 を上書き／P2：暫定に戻すが続かない／ほか：全店の原価率・計画の until・2027 年の予算・Waikiki の片方・予算の無い月の表示・粗利の予算の線・読み込みの順番と失敗のあと）。
+- 直し（仕様 `docs/PL_ANNUAL_UI117_JA.md` の 14）：SQL `20270104090000_pl_vault_fixes`（確定は `mver`・`cver` を照らし違えば何も書かず `stale`・確定の印に `ver`・`pl_rec_ok`・行の `base`・確定かどうかは確定の印を先に・確定のファイルで暫定に戻した印を外す）、関数 secure-state（`stale` → 409 `conflict`・`plfn2:1`）、アプリ 1269（版を送る・409 で読み直す・サーバーの PL が勝つ・計上なしも 0・`pend`・端末の PL はサーバーに無い月だけ・`pl_public` の `dc`・率・until・2027 年・Waikiki・表示・グラフ・読み込みの番号）。入れる一式 `deploy/pl-vault-fix-v1269/`（v1269 の 1 ファイル＝本番 v22 は sha256 で固定）。
+- 試験（合成データ）：SQL 11・関数（pl-vault-server）・アプリ 22・入れる一式 5＋前の 4・`pl_public` の合流の前からの試験・本物のブラウザ 37/37（`PL_DB=1` は直しまで入れる）。わざと壊す 28/28。static pass／1269。全部の試験を 1 ファイルずつ（391 ファイル）：4,330 成功・失敗 43 は main `b380007` でも同じ（approval-rules の 2・bot-database・chat-deploy-v1156・cooking-sake・cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・kpi-sysacct-noid-v1188・meeting-budget・meeting-sales・perf-v1098・specialist-career・toast-alias）。`pv-tab-server-v1197` は `plfn2` の印を外す決まりに足した。重い 2 つ（employee-resign-mutations・invoice-mutations・普段の一式に入れない）は 10 分で切れたので見ていない。
+- 本番は 12/16 09:50 HST のまま（SQL `20261216194148 pl_vault`・secure-state v22）。本番のアプリは 1268 で pl_* を使わないので、指摘の 4 件は今は使う人に起きない。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ① 直しの SQL → ② 関数 → ③ 確認（`deploy/pl-vault-fix-v1269/手順.md`）→ マージ（1269）→ PC とスマホで数を確かめる。
+
+## 2026-12-16 09:39〜09:5x HST　v1269 年間業績推移（PL）を本番に（Claude・Moto さんの OK・アプリのマージはまだ）
+
+- 依頼：Moto さん 12/16 09:39 HST「はい、入れて本番に反映してください」（① SQL・② 関数 secure-state・③ 2026 年のデータ）。Codex のレビューの前に入れた。
+- 入れる前（読むだけ）：main は `b380007` のまま。本番の secure-state v21 は v1260 の 1 ファイルと同じ（sha256 `bd2cca02…`）。pl_* は無し。**リポジトリの見張り `fp_pl_public_keep_final`（20261202090000）は本番に無い**（関数 `fp_pl_*` も無い）→ 確認の SQL の 5 を「pl_public がある」だけにした（見張りの有無は guard に出す）。
+- ① 09:41 HST SQL（本番の履歴 `20261216194148 pl_vault`・中身はリポジトリの `20270103090000_pl_vault.sql` と同じ）→ ③ 1〜5 true（6 関数の本体の md5 がファイルと一致・RLS・anon／authenticated は表も関数も不可）。
+- データ（Claude が手元のファイルから・金額はリポジトリに無い）：09:44 計画（添付 1・版 1・`md5(data::text)` が手元と一致）→ 09:46・09:48 PL（添付 2・44＋44 店月・すべて new。科目の名前を 1 つにまとめて送り SQL で元の形に戻した。88 店月の `md5(rec::text)` が手元の PGlite と一致・売上・営業利益・純利益の合計も添付と一致）→ 09:48 確定の印 88（1〜11 月・理由「Moto さん 12/16 01:47 HST：1〜11 月を確定として扱う」）→ `pl_public` の 11 月 8 店の暫定を外し `_at` を進めた（1〜10 月は 1 文字も変わっていない＝月ごとの md5 が前の写しと一致）。
+- ② 09:50 HST secure-state **v22**（Supabase の画面で、GitHub の `85cf16b` の 1 ファイルを sha256 を確かめて貼り Deploy。読み戻して sha256 `292e9470…af84` 一致・Verify JWT OFF）。funergy-plus.com から GET は 405・ログインなしの pl_year は 401、どちらも答えに `plfn:1`。アプリ（本番は 1268）は pl_* を使わないので動きは変わらない（会議タブなどの 11 月の「暫定」の表示だけが外れる）。
+- ③ 6・7：2026 年 88 店月・ファイルの暫定 8・計上なし 10・確定の印 88・計画の版 1・取り込みの記録 4・`pl_public` の暫定の残り 0。
+- 次：Codex のレビュー（#287 の最新の head）→ マージ（アプリ 1269・Moto さんの OK）→ CEO・GM がセキュアページ › 年間業績推移（PL）を PC とスマホで開いて数を確かめる。
+
+## 2026-12-16 01:5x〜03:1x HST　UI案117 → v1269 年間業績推移（PL）の実装（Claude・ブランチ `claude/pl-annual-ui117`・main `b380007` の上・本番未反映）
+
+- 依頼：Moto さん 12/16 01:47 HST の答え（1 1〜11 月を確定／2 添付 1 の目標率／3 原価率は PL の原価合計／4 予算の無い月は会議タブの予算／5 Waikiki 10 月は実績 0／6 経費・本部費・純利益の予算は未設定／7 PL をサーバーに保存／8 本部の PL はまだ無い／9 議事録タブは直さない）。A／B の答えは無く、推奨の案 A で作った。仕様：`docs/PL_ANNUAL_UI117_JA.md` の 7・11〜13。
+- 作った：アプリ 1269（セキュアページのタブを「年間業績推移（PL）」1 つに・中のタブ 4 つ）、SQL `20270103090000_pl_vault`（表 6・関数 6・CEO・GM だけ・取り込み直しは金額で比べる）、関数 secure-state に `pl_year`・`pl_put`・`pl_confirm`・`pl_plan_put`（`plfn:1`）、入れる一式 `deploy/pl-annual-v1269/`、戻す `db/pl-vault-rollback.sql`。1 ファイルの関数の書き出し先は v1269 に移した（v1260 の 1 ファイルは sha256 で固定）。
+- 試験（合成データ）：SQL 7・関数 4・アプリ 11・入れる一式 4（CI に足した）。本物のブラウザの通し（`tests/e2e-v1269/`・模擬サーバーの `PL_DB=1`）30/30。わざと壊す 8/8。関係する既存の試験 1,016 成功、失敗 25 は main `b380007` でも同じ（meeting-budget・meeting-sales・approval-rules-deploy-v1190・bot-database・chat-deploy-v1156）。static pass／1269。
+- 通しの試験で見つけて直した：同じ PL ブックを 2 回取り込むと、アプリが入れる取り込みの時刻のせいで全部「変わった」になっていた（二重には数えない）→ 金額だけで比べる（`pl_amounts`）。スマホの詳しくの表とグラフの字・履歴の時刻（UTC → ハワイ時間）も直した。
+- 実データ（添付 2 冊と本番の読むだけの写し）での照合は Claude の作業用フォルダで（金額はリポジトリに書いていない）：本物の SQL に入れて合計が添付と同じ・2 回目は全部「同じ」・`pl_public` のほかの月は変わらない。入れるための SQL（計画 1・PL 4・確定 1・`pl_public` の 11 月 1）も手元に作った。
+- PR #287（コードは `85cf16b`）。次：Codex のレビュー（最新の head）→ Moto さんの OK で ① SQL → ② 関数 → ③ 確認 → マージ（1269）→ 2026 年のデータ（画面からか、Claude が手元のファイルから）。本番はまだ何も変えていない。
+
+## 2026-12-16 01:1x〜 HST　UI案117 年間業績推移（PL）の提案（Claude・ブランチ `claude/pl-annual-ui117`・main `b380007` の上・提案だけ）
+
+- 依頼：Moto さん 12/16 01:14 HST の添付（セキュアページの「PL分析」と「本部予算」を 1 つのタブ「年間業績推移（PL）」に・まず提案、本番と既存の画面は変えない）。まとめ：`docs/PL_ANNUAL_UI117_JA.md`。UI案（Design・実データ・案 A 推奨／案 B、PC・スマホ、操作の流れ、取得元と照合、決めること、移行）：https://claude.ai/artifact/TArhzSAUZC2M1Tpn1qzw5V 。アプリ・関数・SQL・本番は変えていない。添付と本番の金額はリポジトリに書いていない。
+- 確かめた（本番は読むだけ）：利益の入った PL は取り込んだ端末だけ（`pl_actual`）、共有は売上・原価・人件費と暫定の印（`pl_public`）。本部予算（`hq_budget`）の差異の層は計画（本部費の前）と実績（Net Income・本部費の後）を比べている。7〜12 月の正式な予算＝`spl_budgets_v2_<店>` の `months[年月].status` が承認済みの月（無い・一部は Waikiki 7・9〜12 月、Piikoi 9〜11 月）。1〜10 月は Funergy＋ の確定値と添付 2 がドル単位で一致、11 月は暫定、月次締めの記録は空。KGI は議事録タブの写しと 4 か所違う。依頼の検算値（上期・年間・取込確認 3 つ）はすべて一致。
+- 次：Moto さんが案と決めること（文書の 7）に答える → 実装（新しいタブ・読むだけから）→ 試験 → Codex のレビュー。本番の変更（PL の保存先など）は別の OK。
+
 ## 2026-12-16 15:4x〜15:5x HST　v1270 FTM連携管理を本番に（Claude・Moto さんが SQL を入れた・PR #288 をマージ）
 
 - 依頼：Moto さん 12/16 12:55 HST の添付（本番反映まで）。apply_migration は 3 回（2・3 回目は Moto さんの 14:04・14:28 HST の合図のあと）とも Supabase の確認の画面に答えが届かず時間切れ（どれも本番が変わっていないことを読んで確かめた）→ Moto さんが SQL Editor で `deploy/ftm-link-v1270/1_SQL_20270105090000_ftm_link.sql`（sha256 `acaddfae…01fd8`＝migration と同じ）を流した（15:47 HST「入れました」・SQL の履歴には残らない）。
