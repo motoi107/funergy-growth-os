@@ -1,5 +1,18 @@
 # Claude / Codex 共通記録
 
+## 2026-12-16 21:1x HST　残っていた PR の扱い（Claude・Moto さん 20:27 HST「それ以外に残ってるものは問題なければ全てマージ」）
+
+- マージした：#287（上の節）・#285（12/13〜14 の記録だけ・main を 2 回取り込み、記録は両方残した）。
+- マージしなかった（理由）：
+  - #281（アプリのレシート → QuickBooks・v1266）：Codex の `aa3781cc` は blocked、直し `a561d664` の Codex の再レビューはまだ。SQL・invoice-intake・スイッチ ON は Moto さんの OK が要る。main と衝突。
+  - #277（pg_cron の実行記録を 7 日）：Codex `cf21dc21` は manual／blocked（本番での権限・負荷・保持期間の確認が残る）。SQL を本番に入れてからマージする順。main と衝突。
+  - #279・#275：Codex の下書き（記録）。向け先がマージ済みの古い Claude のブランチ（main ではない）。
+  - #268：Codex の下書き。#286 に移植済み（「#268 を重ねて取り込まない」）。
+  - #266：Codex の下書き。本部 LINE に知らせる（Moto さん 12/13「今後はLINEに流しません、全てFTMに流します」と違う）。版が古い。
+  - #223：Cursor の PR。Codex が 12/9 に blocked。
+  - #170：下書き。Moto さん 11/15 に止めたまま。
+- 次：#281・#277 は Codex の再レビュー → Moto さんの OK で本番 → マージ。#279・#275・#268・#266・#170 は閉じるか（Moto さん・Codex）。
+
 ## 2026-12-16 20:2x〜 HST　#287 の直しを本番に入れてマージ（v1271）（Claude・Moto さんの OK・Codex の再レビューの前）
 
 - 依頼：Moto さん 12/16 20:27 HST「２８７もマージしてください　それ以外に残ってるものは問題なければ全てマージしてください」。**`ca5f940` への Codex の再レビューは無いまま**（Moto さんの判断でマージ）。
@@ -8,6 +21,7 @@
 - ③ 1〜5 true（確定の印の版の列・10 関数の本体の md5・service_role だけ・表は anon／authenticated 不可・今の行は新しい形の確かめを通る）。数は ⓪ と同じ。
 - ② 20:31:55 HST secure-state **v23**（Supabase の画面で、GitHub の `ca5f940` の `deploy/pl-vault-fix-v1269/2_関数_secure-state_index.ts` を取り sha256 `616872bc…f79f7f` を確かめて貼り Deploy。読み戻して同じ sha256・Verify JWT OFF）。funergy-plus.com から GET は 405・ログインなしの pl_year は 401、どちらも答えに `plfn:1`・`plfn2:1`。
 - ブランチに main `f3d182a`（v1270 FTM連携管理）を取り込み、版を **1271**（1270 の端末が更新するように・`APP_VERSION`／`SW_BUILD`）。衝突は版と記録の先頭だけ（記録は両方残した）。`tests/pl-annual-app-v1269.test.mjs` の版の決め打ちを「1269 以上・アプリと SW が同じ」に。
+- CI（`f1e14ca`）：18 成功（review は skipped）。手元：static pass／1271・PL の 7 ファイル 102/102・FTM連携管理の 3 ファイル 26/26・版を見る 91 ファイルで失敗 7（cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・perf-v1098 の 2・toast-alias＝main でも同じ）。21:1x HST に #287 をマージ（main `ded299f`・アプリ 1271）。
 - 次：CEO・GM がセキュアページ › 年間業績推移（PL）を PC とスマホで開いて数を確かめる。Codex のレビュー（マージした中身）。
 
 ## 2026-12-16 13:0x〜 HST　#287 の Codex の再レビュー（`2d5fec6`・blocked）の直し（Claude・ブランチ `claude/pl-annual-ui117`・本番の直しはまだ）
@@ -75,6 +89,33 @@
 - Codex が main `b12912ea` に #268 の `0ab0526c` の休暇連携を移植。稼働版の予算申請番号の扱いを維持。従業員の確認済み名簿がない本部アカウントでは、既存の本人認証と社員IDの対応を照合する。名前の競合は要確認。
 - 休暇・ガソリン代・立替は保存後にGMへ。通常レシートはGM・経理へ受付状況を表示する。詳細と承認はFTM。経理精算への引き渡し後は既存の申請一覧を使用する。重複登録を防ぐため、通知データから精算や休暇の消化を作らない。
 - `python3 scripts/check-static-release.py` と合成データの休暇・等級・申請・ワークセンター計72件を確認。実機・本番配備は未確認。PIN検証を保持する手順は `deploy/ftm-benefits/README.md`。#268 を重ねて取り込まない。
+
+## 2026-12-14 20:2x HST　v1267 使われ方の記録：スイッチ ON（記録を始めた・Claude・Moto さんの OK）
+
+- 依頼：Moto さん 12/14 20:26 HST「はい、ONにしてください」（Claude の問い「利用者＝1 分以上か・スイッチを ON にしてよいか」への答え）。
+- 先に読んだ：OFF・periods 0・segs 0・cron `usage-nightly` は 12/14 03:07 HST に 1 回成功・`min_secs()`＝60・migration の最新は `20261214100950`・main の入れる一式は変わっていない。
+- した：20:26:59 HST に `select usage_private.set_enabled(true);`（`6_記録を始める_スイッチON.sql`）→ 読んで ON・記録していた期間 1（20:26:59 HST〜）・`usage_on()` は on・pid 1・③ の 9 OK。
+- 2 分半あとは、ON のあとの要求 0・明細 0（ON の前の 12/14 の要求は POST 27・OPTIONS 11 がすべて 200／204＝OFF の答え。OFF の答えを受けた端末は 6 時間後か、開き直した時に聞き直す）。
+- 「利用者＝1 分以上か」は答えが無いので `min_secs()`＝60 のまま。12/21 03:07 HST（最初の週 12/13〜12/19 の週の集計）より前に変えれば、日ごとの集計は夜中に明細から作り直すので何も失わない。
+- 次：翌日に ③ をもう一度（明細・日ごとが増える・8 が今週）・関数のログ（200）→ 1〜2 週の記録 → 数を確かめる → GM の画面（段階②・UI 案から）。Codex の `d6c38ac` の再レビューはまだ。
+
+## 2026-12-14 00:0x〜00:1x HST　v1267 使われ方の記録：受け取る側を本番に入れた（スイッチ OFF のまま・Claude・Moto さんの OK）
+
+- 依頼：Moto さん 12/14 00:07 HST「次お願いします」（Claude の問い「Codex のレビューを待たずに、受け取る側を本番に入れてよいですか？（スイッチは OFF のまま）」への答え）。Codex の `d6c38ac` の再レビューの前に入れた。
+- ① `1_最初に確認_読むだけ.sql`：1〜4 OK（PostgreSQL 17.6・pg_cron あり）・5〜6「まだ」。
+- ② SQL：apply_migration（履歴 `20261214100950 usage_beat`・main `b12912e` の `deploy/usage-v1267/2_SQL_使われ方の記録.sql`＝`supabase/migrations/20270102090000_usage_beat.sql`・sha256 `b43c7de1…`）。本番の 15 の関数の本体の md5 が、同じファイルを PGlite に入れたものと 15/15 一致。
+- ③ `3_確認_読むだけ.sql`：1〜5・9・10 OK・6 OFF（記録していた期間なし）・明細 0。
+- ④ 関数 `usage-beat` を新しく作った（v1・Verify JWT OFF・00:11:07 HST・中身は `4_関数_usage-beat_index.ts`）。⑤ cron `usage-nightly`（`7 13 * * *`・active）。
+- 確かめ：入れる前のアプリ 1267 の OPTIONS 13 件は 404（関数が無かった・1 分ごとに聞き直し）。入れたあと 00:13 HST に OPTIONS 204・POST 200（OFF の答え）。表は periods 0・segs 0・seen 0・salts 0（何も書いていない）。FTM の案件連携は ON のまま。
+- まだ：⑦ スイッチ ON（Moto さんの OK のあと・その前に「利用者＝1 分以上か」を決める）・Codex の `d6c38ac` の再レビュー・GM の画面（段階②・1〜2 週の記録のあと・UI 案から）。
+
+## 2026-12-13 23:5x HST　#283（FTM 案件連携）を ON に戻した（Claude・Moto さんの指示）・#284 のマージ
+
+- 依頼：Moto さん 12/13 23:53 HST「FTMの案件連携はONに戻してください」。
+- した：先に読んで、OFF にしたあとから何も変わっていないことを確かめた（OFF・試しの指定 8 件・送り箱 8・要求 1・FTM からの報告 0・tick を動かす cron なし・migration の最新は `20261213084118`）。23:54 HST に `select ftm_support_int.set_enabled(true);` → 読んで ON（`start_at`・`activated_at` は 12/12 19:41 UTC のまま・試しの指定 8 件はそのまま）。tick は呼んでいない・cron も作っていない。
+- 今の本番は 12/12 版（`20261212193900`）のまま。12/13 版（`revision`／`baseRevision`・Codex の再レビュー `84d385a9` の P1 の直し）は入っていない。FTM 側の `baseRevision` もまだ。
+- #284（使われ方の記録・アプリ 1267）：Moto さんが 12/13 23:49 HST にマージ（`b12912e`・head `d6c38ac` の CI 18 成功）。Codex の `d6c38ac` の再レビューは PR に無い。本番の SQL・関数 usage-beat・cron は入れていない（`usage_private` は本番に無い）→ アプリ 1267 は問い合わせで 404 を受けて 6 時間聞かない（数えない・送らない）。
+- 次：12/13 版の SQL（Moto さんの準備ができたら・確認の画面は 2 分以内）。#284 は Codex の再レビュー（`d6c38ac`）→ Moto さんの OK で `deploy/usage-v1267/` の ①〜⑤ → スイッチ ON は別の OK。
 
 ## 2026-12-13 17:2x〜 HST　#284 の Codex の 5 回目のレビュー（`1298b371`・blocked）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
 
