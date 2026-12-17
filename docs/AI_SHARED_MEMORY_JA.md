@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-16 15:4x〜15:5x HST　v1270 FTM連携管理を本番に（Claude・Moto さんが SQL を入れた・PR #288 をマージ）
+
+- 依頼：Moto さん 12/16 12:55 HST の添付（本番反映まで）。apply_migration は 3 回（2・3 回目は Moto さんの 14:04・14:28 HST の合図のあと）とも Supabase の確認の画面に答えが届かず時間切れ（どれも本番が変わっていないことを読んで確かめた）→ Moto さんが SQL Editor で `deploy/ftm-link-v1270/1_SQL_20270105090000_ftm_link.sql`（sha256 `acaddfae…01fd8`＝migration と同じ）を流した（15:47 HST「入れました」・SQL の履歴には残らない）。
+- 確認（読むだけ）：`2_確認_読むだけ.sql` の 1〜9 true。20 関数の本体の md5 がリポジトリのファイルと一致（SECURITY DEFINER は public の 5 つだけ）。
+- cron：15:4x HST に Claude が `select cron.schedule('ftm-link-tick', '*/5 * * * *', 'select ftm_link.tick()')`（jobid 65）→ 確認の 10 も true。15:50 HST の回は成功し、FTM へ要求を 1 つ送った。FTM の答えは **401**（「招待されたメールアドレスまたは電話番号でログインしてください。」＝FTM にまだ `/api/plus/link/sync` が無く、ふつうのログインの答えが返った）→ 記録は `ftm_refused`（画面は「FTM が受け付けない（準備待ちか鍵の違い）」）。何も書いていない（accounts 0・従業員 177 のまま）・GM への知らせなし。
+- PR #288 をマージ（`38f29e6`・CI 18 成功・review は skipped → main `ebc8d31`・Pages の公開は成功＝アプリ 1270）。Codex のレビューはまだ（マージのあと）。マージの前の 1 ファイルずつの全部の試験は 128／389 まで（main と同じ失敗だけ）で、そこから先は流していない。
+- 今の数（本番を読むだけ）：連携の状態は、名簿を一度も取れていないので全員「確認不能」（在籍 118・休職 1・退職 58）。連携済み・未連携・要確認は 0（数えていない）。申請（120 日）：ガソリン代 59（Funergy＋ だけ 55・FTM から受付 4）・休暇 10（8・2）・立替 24（Funergy＋ だけ）・FTM のレシート 0。FTM の一覧が届くまで「FTM で出したのに届いていない」は判定しない。
+- 次：Codex が FTM 側（`docs/FTM_LINK_CODEX_SPEC_JA.md`）→ 口ができると次の 5 分の回から自動（Funergy＋ 側の切り替えは要らない）→ 最初の名簿で数（連携済み・未連携・要確認）を確かめ、GM への最初の知らせ（件数と店だけ）を確かめる。止めるときは `deploy/ftm-link-v1270/戻す.sql` の 1 行目。
+
 ## 2026-12-16 13:3x〜 HST　UI案118 → v1270 FTM連携管理（Claude・ブランチ `claude/ftm-link-ui118`・main `b380007` の上・本番の SQL はまだ）
 
 - 依頼：Moto さん 12/16 12:55 HST の添付（採用オンボーディングを「FTM連携管理」に置き換え・新入社員の 4 段階を自動に・全従業員の連携状況と GM 通知・4 種の申請の状況。今の流れと推奨 UI 案を先に共有し、推奨案で実装・本番反映まで。テスト用の招待や架空の従業員登録はしない）。UI案118：https://claude.ai/artifact/QepMvZUADz4TV1zGAMdqEB 。設計と作ったもの：`docs/FTM_LINK_UI118_JA.md`（7 が実装）。FTM 側への頼み：`docs/FTM_LINK_CODEX_SPEC_JA.md`。
