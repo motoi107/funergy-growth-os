@@ -330,6 +330,12 @@ jobs:
           set -o pipefail
           node --test tests/usage-sql-v1267.test.mjs tests/usage-server-v1267.test.mjs tests/usage-app-v1267.test.mjs tests/usage-e2e-v1267.test.mjs tests/usage-deploy-v1267.test.mjs | tee /tmp/usage.txt
           grep -q '^# skipped 0$' /tmp/usage.txt
+      - name: Check v1269 annual PL (real SQL on PGlite, the real secure-state handler for CEO and GM only, the screen module in a VM, the plan workbook, the deploy files; re-importing the same PL is the same, not counted twice; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node scripts/build-secure-state-one.mjs --check
+          node --test --test-concurrency=1 tests/pl-vault-sql-v1269.test.mjs tests/pl-vault-server-v1269.test.mjs tests/pl-annual-app-v1269.test.mjs tests/pl-annual-deploy-v1269.test.mjs tests/pl-vault-fix-deploy-v1269.test.mjs tests/pl-keep-final-v1174.test.mjs tests/pl-import-v1162.test.mjs | tee /tmp/pl-annual.txt
+          grep -q '^# skipped 0$' /tmp/pl-annual.txt
       - name: Check v1267 usage recording with two real PostgreSQL connections (the same person's two sends never pass 6,000 segments a week; a temporary server; synthetic data; no skipped test)
         run: |
           set -o pipefail
