@@ -94,9 +94,11 @@ async function ready(o = {}) {
   return c;
 }
 
-test('release markers are 1269 and aligned; the secure page shows one PL tab and old tab values open the right inner tab', () => {
-  assert.match(html, /const APP_VERSION = '1269';/);
-  assert.match(sw, /const SW_BUILD = '1269';/);
+test('release markers are 1269 or later and aligned; the secure page shows one PL tab and old tab values open the right inner tab', () => {
+  // main の v1270 のあとにマージするので 1271（12/16 HST）。版は 1269 以上で、アプリと SW が同じ
+  const av = Number((html.match(/const APP_VERSION = '(\d+)';/) || [])[1]);
+  const sb = Number((sw.match(/const SW_BUILD = '(\d+)';/) || [])[1]);
+  assert.ok(av >= 1269 && av === sb, 'APP_VERSION ' + av + ' / SW_BUILD ' + sb);
   const body = fnSrc('renderSecureBody');
   assert.ok(body.includes("secTab(\\'pla\\')") && !body.includes("secTab(\\'pl\\')") && !body.includes("secTab(\\'hq\\')"), 'one tab');
   assert.ok(/_secTab==='pl'\)\{ window\._secTab='pla'; _plaSub='table'; \}/.test(body) && /_secTab==='hq'\)\{ window\._secTab='pla'; _plaSub='budget'; \}/.test(body));

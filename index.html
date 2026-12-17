@@ -8592,7 +8592,7 @@ const NAV_ITEMS = [
 {id:'lost_receipt',label:'レシート紛失届', icon:'ti-receipt-off',   roles:['ceo','gm','office','am','sl','g2','g4','crew','office_crew']},
   {id:'expense',     label:'事前経費申請',icon:'ti-cash',     roles:['ceo','gm','office','am','sl','crew','office_crew']},
   {id:'hr',          label:'HR・福利厚生', icon:'ti-heart-handshake',  roles:['ceo','gm','office','office_crew']},
-  {id:'hiring',      label:'採用・オンボーディング', icon:'ti-user-plus',  roles:['ceo','gm','office','am','sl','office_crew','chef']},
+  {id:'hiring',      label:'FTM連携管理', icon:'ti-user-plus',   /* v1270（UI案118）：採用・オンボーディングの置き換え */  roles:['ceo','gm','office','am','sl','office_crew','chef']},
   {id:'staff_master',label:'従業員マスター', icon:'ti-users',         roles:['ceo','gm','office','am','chef']},
   {id:'career_settings',label:'キャリア設定', icon:'ti-id-badge-2',     roles:['ceo','gm']},   /* v1246：だれが・いつからいつまで・どの評価か（本部＝CEO・GM だけ。関数 secure-state も CEO・GM だけ） */
   {id:'ingredient_master',label:'食材マスター', icon:'ti-carrot',     roles:['ceo','gm','office','am','sl','office_crew','chef']},
@@ -11861,7 +11861,7 @@ var NAV_LABEL_EN = {
   '業務ガイド':'Ops Guide','必須チェック':'Required Checks','目標':'Goals','人件費・勤怠':'Labor & Attendance',
   'チップ管理':'Tip Mgmt','勤怠データ':'Attendance Data','シフト作成':'Shift Builder','マイシフト':'My Shift',
   '休暇申請':'Vacation Request','ガソリン代':'Mileage','事前経費申請':'Expense Request','HR・福利厚生':'HR & Benefits',
-  '採用・オンボーディング':'Hiring & Onboarding','従業員マスター':'Employee Master','キャリア設定':'Career settings','食材マスター':'Ingredient Master',
+  '採用・オンボーディング':'Hiring & Onboarding','FTM連携管理':'FTM link','従業員マスター':'Employee Master','キャリア設定':'Career settings','食材マスター':'Ingredient Master',
   '食材移動':'Ingredient Transfer','業者マスター':'Vendor Master','スキルレベル':'Skill Level','チップ率':'Tip Rate',
   'OJTマップ':'OJT Map','お悩み相談室':'Support Room','成長管理':'Growth Mgmt','OJT管理':'OJT Admin','キャリア・育成':'Career & Development',
   '承認センター':'Approval Center','エラーセンター':'Error Center','通知':'Notifications','マイページ':'My Page',
@@ -25283,6 +25283,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   loginLocation = null; loginPerson = null;
   window._sessionPin = null; window._empPrivate = null; window._hwSession = null; if(typeof botResetShared==='function') botResetShared();   /* v1061: 印も消す */
   if(typeof invInReset==='function') invInReset();   /* v1063: 前の人の Invoice取込 の内容を残さない（覚えた認証はその人の分として残る） */
+  if(typeof ftmlReset==='function') ftmlReset();   /* v1270：FTM連携管理の読み込んだ内容も */
   window._pinCache = null; _secAuthAfter = null;   /* v1067: PIN 一覧の写しと、認証のあとに続ける操作も消す */
   if(typeof mrReset==='function') mrReset();   /* v1066: 前の人の中間レビューの内容を残さない */
   if(typeof bcForget==='function') bcForget();   /* v1109：ボーナスの締めの保存していない選び方も消す */
@@ -25316,6 +25317,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   loginLocation = null; loginPerson = null;
   window._sessionPin = null; window._empPrivate = null; window._hwSession = null; if(typeof botResetShared==='function') botResetShared();   /* v1061: 印も消す */
   if(typeof invInReset==='function') invInReset();   /* v1063: 前の人の Invoice取込 の内容を残さない（覚えた認証はその人の分として残る） */
+  if(typeof ftmlReset==='function') ftmlReset();   /* v1270：FTM連携管理の読み込んだ内容も */
   window._pinCache = null; _secAuthAfter = null;   /* v1067: PIN 一覧の写しと、認証のあとに続ける操作も消す */
   if(typeof mrReset==='function') mrReset();   /* v1066: 前の人の中間レビューの内容を残さない */
   if(typeof bcForget==='function') bcForget();   /* v1109：ボーナスの締めの保存していない選び方も消す */
@@ -53830,7 +53832,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1269';
+const APP_VERSION = '1271';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -60486,7 +60488,7 @@ async function invInLogin(){
 }
 /* ---- 読み込み：画面を開いたときに1回だけ。押したボタンのあとに読み直す ---- */
 function invInOnPage(){ return typeof curPage!=='undefined' && curPage==='acct_center' && (_acCat==='drive' || (_acCat==='master' && _acSub==='dsettings')); }   /* v1199：設定は ⑦ マスター・設定 */
-function invInRerender(){ if (invInOnPage()) renderPage('acct_center'); else if (typeof ilkOnPage==='function' && ilkOnPage()) renderPage('ingredient_master'); }   /* v1093：紐づけの画面も（認証し直したあと） */
+function invInRerender(){ if (invInOnPage()) renderPage('acct_center'); else if (typeof ilkOnPage==='function' && ilkOnPage()) renderPage('ingredient_master'); else if (typeof ftmlOnPage==='function' && ftmlOnPage()) { _ftml.at = 0; renderPage('hiring'); } }   /* v1270：FTM連携管理も（認証のあと） */   /* v1093：紐づけの画面も（認証し直したあと） */
 function invInRefresh(){ _invIn.loaded = {}; _invIn.error = ''; _invIn.cand = {}; _invIn.qbst = {}; _invIn.qbun = null; _invIn.qbGen = (_invIn.qbGen || 0) + 1; if (typeof ilkReset === 'function' && typeof _ilk !== 'undefined' && _ilk.loaded === 'err') ilkReset(); invInRerender(); }
 function invInLoad(key, fn){
   if (!invInSigned() || _invIn.loaded[key]) return;
@@ -66534,6 +66536,389 @@ function renderCareerExplainShow(){
   return h;
 }
 
+/* ===== v1270（UI案118）：FTM連携管理（採用・オンボーディングの置き換え）。仕様：docs/FTM_LINK_UI118_JA.md =====
+   読むのはサーバー（public.ftm_link_view）だけ。メールで認証した CEO・GM・経理・事務Crew（Invoice取込・業務Bot と同じ認証）。
+   決める（要確認）・設定は CEO・GM（サーバーでも確かめる）。日時はハワイ時間。記録の無い日時は「—」。
+   金額・証憑・休暇の理由は出さない（元の画面で、今の権限のある人にだけ）。経理出力だけでは「支払済み」にしない。 */
+var FTML_ROLES = ['ceo','gm','office','office_crew'];
+var _ftml = { sub:'all', data:null, loading:false, error:'', at:0, gen:0, busy:false, sel:null, q:'', fStore:'', fStatus:'active', fLink:'', fKind:'', fSys:'', alertOnly:false, hist:{}, restoreTried:null };
+function ftmlCanUse(){ return FTML_ROLES.indexOf(curRole) >= 0; }
+function ftmlCanAdmin(){ return ['ceo','gm'].indexOf(curRole) >= 0; }
+function ftmlOnPage(){ return typeof curPage !== 'undefined' && curPage === 'hiring' && hiringTab === 'ftm'; }
+function ftmlRerender(){ if (ftmlOnPage()) renderPage('hiring'); }
+function ftmlReset(){ _ftml.data = null; _ftml.error = ''; _ftml.at = 0; _ftml.gen++; _ftml.loading = false; _ftml.busy = false; _ftml.sel = null; _ftml.hist = {}; _ftml.alertOnly = false; _ftml.restoreTried = null; }
+/* 通知を押したとき：FTM連携管理の全体を、対応が要る人に絞って開く */
+function ftmlApplyNotifFocus(n){
+  try { if (n && n.page === 'hiring' && n.ftmTab) { hiringTab = 'ftm'; _ftml.sub = 'all'; _ftml.alertOnly = n.ftmTab === 'alert'; _ftml.at = 0; } } catch(e) {}
+}
+var FTML_ERR = {
+  signin:['メールで認証してください','Sign in with your email'], network:['サーバーにつながりません','Cannot reach the server'],
+  not_installed:['サーバーの準備がまだです（SQL）','The server part is not installed yet'], ftm_link_forbidden:['このアカウントでは開けません（CEO・GM・経理・事務Crew のメール認証）','This account cannot open it (CEO, GM, accounting or office crew email sign-in)'],
+  ftm_link_bad_emp:['その社員は選べません（退職・見つからない）','That employee cannot be chosen (resigned or not found)'], ftm_link_emp_taken:['その社員はほかの FTM アカウントと連携済みです','That employee is already linked to another FTM account'],
+  ftm_link_state:['この状態では決められません（もう一度読み込んでください）','Cannot decide in this state (reload)'], ftm_link_has_emp:['社員がもう決まっています。社員を選んで確定してください','An employee is already set. Choose the employee instead'],
+  ftm_link_not_registered:['本人の登録がまだです','The person has not registered yet'], ftm_link_bad_value:['値を確かめてください','Check the values']
+};
+function ftmlErr(c){ var m = FTML_ERR[c]; return m ? t(m[0], m[1]) : t('うまくいきませんでした','Something went wrong') + (c ? '（' + c + '）' : ''); }
+async function ftmlRpc(name, args, retried){
+  var s = (typeof invInSession === 'function') ? invInSession() : (window._authSession || null);
+  if (!s || !s.access_token) { var e0 = new Error('signin'); e0.code = 'signin'; throw e0; }
+  var r;
+  try { r = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, { method:'POST', headers:supaHeaders({ Authorization:'Bearer ' + s.access_token }), body:JSON.stringify(args || {}), cache:'no-store' }); }
+  catch(e) { var ne = new Error('network'); ne.code = 'network'; throw ne; }
+  if (r.status === 401 && !retried && s.refresh_token && typeof invInSessionRefresh === 'function') {
+    var ns = await invInSessionRefresh(s);
+    if (ns && invInSession() === ns) return ftmlRpc(name, args, true);
+  }
+  var j = null; try { j = await r.json(); } catch(e) { j = null; }
+  if (!r.ok) {
+    var m = String((j && j.message) || ''), c = /ftm_link_[a-z_]+/.exec(m);
+    var er = new Error(c ? c[0] : 'http_' + r.status);
+    er.code = c ? c[0] : (r.status === 404 && j && j.code === 'PGRST202') ? 'not_installed' : (r.status === 401 ? 'signin' : 'http_' + r.status);
+    throw er;
+  }
+  return j;
+}
+function ftmlLoad(force){
+  if (!ftmlCanUse() || _ftml.loading) return;
+  if (!force && _ftml.data && Date.now() - _ftml.at < 60000) return;
+  var s = (typeof invInSession === 'function') ? invInSession() : null;
+  if (!s || !s.access_token) {
+    /* この端末で覚えたメール認証があれば、まず使う（Invoice取込と同じ） */
+    var who = (typeof invInKeepWho === 'function') ? invInKeepWho() : '';
+    if (who && typeof invInKept === 'function' && invInKept() && _ftml.restoreTried !== who && typeof invInRestore === 'function') {
+      _ftml.restoreTried = who; _ftml.loading = true;
+      Promise.resolve(invInRestore()).then(function(ok){ _ftml.loading = false; if (ok) ftmlLoad(true); else ftmlRerender(); }, function(){ _ftml.loading = false; ftmlRerender(); });
+    }
+    return;
+  }
+  var g = ++_ftml.gen; _ftml.loading = true; _ftml.error = '';
+  ftmlRpc('ftm_link_view', {}).then(function(d){ if (g !== _ftml.gen) return; _ftml.data = d; _ftml.at = Date.now(); },
+    function(e){ if (g !== _ftml.gen) return; _ftml.error = e.code || 'error'; if (e.code === 'signin' || e.code === 'ftm_link_forbidden') _ftml.data = null; })
+    .then(function(){ if (g === _ftml.gen) { _ftml.loading = false; ftmlRerender(); } });
+}
+function ftmlSignIn(){ if (typeof invInLoginModal === 'function') invInLoginModal(); }
+async function ftmlSyncNow(){
+  if (_ftml.busy) return; _ftml.busy = true; ftmlRerender();
+  try {
+    await ftmlRpc('ftm_link_sync_now', { p_read_only:false });
+    await new Promise(function(r){ setTimeout(r, 4000); });
+    await ftmlRpc('ftm_link_sync_now', { p_read_only:true });
+    showToast(t('FTM に照合を頼みました','Asked FTM to check'), 'success');
+  } catch(e) { showToast(ftmlErr(e.code), 'warning'); }
+  finally { _ftml.busy = false; _ftml.at = 0; ftmlLoad(true); }
+}
+async function ftmlResolve(key, action){
+  if (!ftmlCanAdmin() || _ftml.busy) return;
+  var emp = null;
+  if (action === 'link') { var el = document.getElementById('ftml-pick'); emp = el && el.value; if (!emp) { showToast(t('社員を選んでください','Choose the employee'), 'warning'); return; } }
+  var msg = action === 'new' ? t('新しい社員として従業員マスターに登録します（crew・在籍・招待の店。等級・給与・権限は入れません）。よろしいですか？','Register as a new employee (crew, active, the invite store; no grade, pay or permissions). Continue?')
+    : action === 'ignore' ? t('この FTM アカウントを対象外にします（社員と結びません・知らせません）。よろしいですか？','Mark this FTM account as not an employee (no link, no alerts). Continue?')
+    : action === 'link' ? t('選んだ社員に結び、社員 ID を FTM に返します。よろしいですか？','Link to the chosen employee and return the ID to FTM. Continue?')
+    : t('もう一度自動で決めます。よろしいですか？','Try deciding automatically again. Continue?');
+  if (!confirm(msg)) return;
+  _ftml.busy = true; ftmlRerender();
+  try { await ftmlRpc('ftm_link_resolve', { p_key:key, p_action:action, p_emp:emp }); showToast(t('決めました。次の照合で FTM に返します（5 分ごと）','Done. It is returned to FTM at the next check (every 5 minutes)'), 'success'); _ftml.hist = {}; }
+  catch(e) { showToast(ftmlErr(e.code), 'warning'); }
+  finally { _ftml.busy = false; _ftml.at = 0; ftmlLoad(true); }
+}
+async function ftmlSaveSettings(){
+  if (!ftmlCanAdmin() || _ftml.busy) return;
+  var a = document.getElementById('ftml-auto'), n = document.getElementById('ftml-notify'), d = document.getElementById('ftml-days');
+  var days = parseInt(d && d.value, 10);
+  if (!(days >= 1 && days <= 60)) { showToast(t('招待の期限は 1〜60 日','Invite days must be 1–60'), 'warning'); return; }
+  _ftml.busy = true;
+  try { await ftmlRpc('ftm_link_settings_save', { p_auto_create:!!(a && a.checked), p_notify:!!(n && n.checked), p_invite_days:days }); showToast(t('保存しました','Saved'), 'success'); }
+  catch(e) { showToast(ftmlErr(e.code), 'warning'); }
+  finally { _ftml.busy = false; _ftml.at = 0; ftmlLoad(true); }
+}
+function ftmlSet(k, v){ _ftml[k] = v; ftmlRerender(); }
+function ftmlSearch(v){ _ftml.q = v; clearTimeout(_ftml.qt); _ftml.qt = setTimeout(function(){ var el = document.getElementById('ftml-q'); var pos = el ? el.selectionStart : null; ftmlRerender(); var e2 = document.getElementById('ftml-q'); if (e2) { e2.focus(); try { if (pos != null) e2.setSelectionRange(pos, pos); } catch(e) {} } }, 250); }
+function ftmlPick(id){ _ftml.sel = id; _ftml.sub = 'emp'; ftmlRerender(); ftmlLoadHist(id); }
+function ftmlLoadHist(id){
+  var d = _ftml.data; if (!d || _ftml.hist[id]) return;
+  var p = ftmlFind(id); if (!p) return;
+  _ftml.hist[id] = 'loading';
+  ftmlRpc('ftm_link_history', { p_emp:p.empId || null, p_key:p.key || null }).then(function(h){ _ftml.hist[id] = Array.isArray(h) ? h : []; }, function(){ _ftml.hist[id] = 'err'; }).then(ftmlRerender);
+}
+/* ---- 表示の部品 ---- */
+function ftmlT(iso){
+  if (!iso) return '—';
+  var d = new Date(iso); if (isNaN(d.getTime())) return '—';
+  try { return d.toLocaleString(curLang === 'en' ? 'en-US' : 'ja-JP', { timeZone:'Pacific/Honolulu', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false }); } catch(e) { return '—'; }
+}
+var FTML_LINK = {
+  linked:['連携完了','Linked','#15A66A'], link_wait:['FTM紐付け待ち','Waiting for FTM to save','#B7791F'], undetected:['FTM登録済み・＋で処理中','Registered in FTM, processing','#B7791F'],
+  invited:['招待済み・本人登録待ち','Invited, waiting for sign-up','#0E78C4'], not_invited:['未招待','Not invited','#7a7a72'], unlinked:['連携解除','Unlinked','#D64545'],
+  review:['要確認','Needs review','#D64545'], unknown:['確認不能','Unknown','#7a7a72'], registered:['FTM登録済み・ID 待ち','Registered, waiting for ID','#B7791F'],
+  returned:['FTM紐付け待ち','Waiting for FTM to save','#B7791F'], revoked:['招待の取消し・期限切れ','Invite cancelled or expired','#7a7a72'], ignored:['対象外','Not an employee','#7a7a72']
+};
+var FTML_REASON = {
+  same_name_active:['同じ名前の社員がいる','An employee with the same name exists'], same_name_resigned:['同じ名前の退職者がいる','A resigned employee has the same name'],
+  invite_emp_missing:['招待の社員 ID がマスターに無い','The invite employee ID is not in the master'], invite_emp_resigned:['招待の社員が退職','The invited employee has resigned'],
+  emp_linked_other:['その社員はほかの FTM アカウントと連携済み','The employee is linked to another FTM account'], missing_required:['名前か店が無い','Name or store is missing'],
+  unknown_store:['招待の店が店舗マスターに無い','The invite store is not in the store master'], auto_off:['自動登録が OFF','Automatic registration is off'],
+  master_refused:['従業員マスターが登録を断った（止めた ID など）','The employee master refused it (a blocked ID, etc.)'], link_mismatch:['FTM が別の社員 ID を保存した','FTM saved a different employee ID'],
+  ftm_emp_unknown:['FTM の社員 ID がマスターに無い','FTM’s employee ID is not in the master']
+};
+function ftmlLinkChip(k){ var m = FTML_LINK[k] || [k, k, '#7a7a72']; return '<span class="ivx-chip" style="color:' + m[2] + ';background:' + m[2] + '1f;white-space:nowrap">' + escapeHtml(t(m[0], m[1])) + '</span>'; }
+function ftmlReason(r){ var m = FTML_REASON[r]; return m ? t(m[0], m[1]) : (r || ''); }
+function ftmlStoreName(id){ var s = (typeof STORES !== 'undefined' ? STORES : []).find(function(x){ return x.id === id; }); return s ? s.name : (id || '—'); }
+function ftmlNext(p){
+  var k = p.link || p.state;
+  if (k === 'not_invited') return t('店長：FTM で招待','Store manager: invite in FTM');
+  if (k === 'invited') return p.overdue ? t('店長：本人に声かけ・期限切れなら招待し直し','Store manager: remind; re-invite if expired') : t('本人の登録待ち','Waiting for the person');
+  if (k === 'link_wait' || k === 'returned') return t('自動：FTM に社員 ID を送り直し（5 分ごと）','Automatic: resend the ID to FTM (every 5 min)');
+  if (k === 'undetected' || k === 'registered') return t('自動：次の照合で処理','Automatic: next check');
+  if (k === 'review') return t('本部：社員を選んで確定','HQ: choose the employee');
+  if (k === 'unlinked') return t('本部：FTM で付け直すか確認','HQ: check whether to re-link in FTM');
+  if (k === 'unknown') return t('FTM の名簿待ち','Waiting for the FTM roster');
+  return '—';
+}
+function ftmlStopAt(p){
+  var k = p.link || p.state;
+  return k === 'review' ? (p.detectedAt || p.registeredAt) : (k === 'link_wait' || k === 'returned') ? p.returnedAt : k === 'invited' ? p.invitedAt
+    : k === 'unlinked' ? p.unlinkedAt : (k === 'undetected' || k === 'registered') ? (p.detectedAt || p.registeredAt) : null;
+}
+var FTML_NEED = ['review','link_wait','undetected','invited','not_invited','unlinked'];
+function ftmlRows(d){
+  var L = d.link || {}, rows = [];
+  (L.people || []).forEach(function(p){ rows.push(Object.assign({ id:'e:' + p.empId, kind:'emp' }, p)); });
+  (L.ftmOnly || []).forEach(function(a){ rows.push(Object.assign({ id:'f:' + a.key, kind:'ftm', link:a.state, empStatus:'' }, a)); });
+  return rows;
+}
+function ftmlFind(id){ var d = _ftml.data; if (!d) return null; return ftmlRows(d).find(function(r){ return r.id === id; }) || null; }
+function ftmlIsActive(p){ return p.empStatus === '在籍' || p.empStatus === '休職'; }
+var FTML_KIND = { reimburse:['経費（立替）','Expense (reimbursement)'], gas:['ガソリン代','Mileage'], receipt:['レシート','Receipt'], leave:['休暇','Leave'] };
+var FTML_SYS = { synced:['同期済み','In sync','#15A66A'], received:['受信済み（FTM の一覧待ち）','Received (waiting for FTM list)','#0E78C4'], plus:['＋で提出','Submitted in Funergy+','#7a7a72'],
+  missing:['FTMで提出済み・＋未着','Submitted in FTM, not in Funergy+','#D64545'], sending:['送信中（15 分以内）','Sending (within 15 min)','#B7791F'], error:['受信エラー','Receive error','#D64545'], unknown:['確認不能','Unknown','#7a7a72'] };
+function ftmlSysChip(k){ var m = FTML_SYS[k] || [k, k, '#7a7a72']; return '<span class="ivx-chip" style="color:' + m[2] + ';background:' + m[2] + '1f;white-space:nowrap">' + escapeHtml(t(m[0], m[1])) + '</span>'; }
+/* 業務の処理（申請・承認・経理・支払）。支払済みは支払の記録があるときだけ */
+function ftmlSteps(q){
+  var s = q.steps || {}, ok = '✓', no = '…';
+  if (!q.plusId) return '—';
+  if (q.kind === 'receipt') return t('提出','Submitted') + ' ✓ → Drive ' + (s.drive ? ok : no) + ' → ' + t('取込','Import') + ' ' + (s.imported ? ok : no) + (s.error ? ' · ' + t('エラー','error') : '');
+  if (String(q.plusId).indexOf('bn:') === 0) return t('受付','Received') + ' ✓ → ' + t('承認','Approval') + ' ' + (s.approved ? ok : no) + (q.kind === 'leave' ? ' → ' + t('記帳','Recorded') + ' ' + (s.reflected ? ok : no) : '');
+  if (s.returned) return t('差し戻し','Returned');
+  if (s.withdrawn) return t('取り下げ','Withdrawn');
+  if (q.kind === 'leave') return t('申請','Request') + ' ✓ → ' + t('承認','Approval') + ' ' + (s.approved || /acct|applied|done/.test(q.status || '') ? ok : no) + ' → ' + t('反映','Applied') + ' ' + (/applied|done/.test(q.status || '') ? ok : no);
+  return t('申請','Request') + ' ✓ → ' + t('上長承認','Approval') + ' ' + (s.approved ? ok : no) + ' → ' + t('経理確認','Accounting') + ' ' + (s.checked ? ok : no) + ' → ' + t('支払','Paid') + ' ' + (s.paid ? ok : no);
+}
+function ftmlReqOpen(q){
+  if (q.sys === 'missing' || q.sys === 'sending' || q.sys === 'unknown') return false;
+  var s = q.steps || {};
+  if (q.kind === 'receipt') return !(s.drive && s.imported);
+  if (String(q.plusId || '').indexOf('bn:') === 0) return !(s.approved && (q.kind !== 'leave' || s.reflected));
+  if (s.returned || s.withdrawn) return false;
+  if (q.kind === 'leave') return !/applied|done/.test(q.status || '');
+  return !s.paid;
+}
+function ftmlWhere(q){ return q.kind === 'receipt' ? t('経理レビュー','Accounting review') : String(q.plusId || '').indexOf('wr:') === 0 ? t('ワークセンター','Work center') : String(q.plusId || '').indexOf('bn:') === 0 ? t('ワークセンター（受付）','Work center (intake)') : 'FTM'; }
+/* ---- 画面 ---- */
+function ftmlHtml(){
+  var e = escapeHtml, d = _ftml.data;
+  var h = '<style>.ftml-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}.ftml-k{background:var(--surface2);border-radius:10px;padding:10px 12px}'
+    + '.ftml-k b{display:block;font-size:22px;line-height:1.2}.ftml-k span{font-size:11px;color:var(--muted)}.ftml-tbl{width:100%;border-collapse:collapse;font-size:12.5px}.ftml-tbl th{text-align:left;font-size:11px;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap}'
+    + '.ftml-tbl td{padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}.ftml-tbl tr.ftml-click{cursor:pointer}.ftml-tbl tr.ftml-click:hover td{background:var(--surface2)}.ftml-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}'
+    + '.ftml-split{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}@media(min-width:1024px){.ftml-split{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}.ftml-stage{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}'
+    + '.ftml-st{border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:12px}.ftml-st b{display:block;font-size:12.5px;margin-bottom:2px}.ftml-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.ftml-filters select,.ftml-filters input{max-width:100%}@media(max-width:640px){.ftml-wide{min-width:640px}}</style>';
+  h += '<div class="section-header" style="flex-wrap:wrap;gap:8px"><div><div class="section-title">' + t('FTM連携管理','FTM link') + '</div><div class="section-sub">'
+    + t('① 本人が FTM で登録 → ② Funergy＋が検知 → ③ 従業員マスターに登録 → ④ 社員 ID を FTM へ（FTM が保存して連携完了）','① Signs up in FTM → ② Funergy+ detects → ③ employee master → ④ ID returned to FTM (linked when FTM saves it)') + '</div></div>';
+  if (d) h += '<button class="btn btn-secondary btn-sm" onclick="ftmlSyncNow()"' + (_ftml.busy ? ' disabled' : '') + '><i class="ti ti-refresh"></i> ' + (_ftml.busy ? t('照合中…','Checking…') : t('今すぐ照合','Check now')) + '</button>';
+  h += '</div>';
+  if (!ftmlCanUse()) return h + '<div class="card" style="color:var(--muted);font-size:13px;line-height:1.7">' + t('FTM連携管理は CEO・GM・経理・事務Crew が開けます。前の採用・オンボーディングの記録は「入社履歴」タブにあります。','FTM link is for the CEO, GM, accounting and office crew. The previous hiring records are on the “Hiring history” tab.') + '</div>';
+  var s = (typeof invInSession === 'function') ? invInSession() : null;
+  if (!s || !s.access_token || _ftml.error === 'signin') {
+    ftmlLoad();
+    return h + '<div class="card" style="text-align:center;padding:24px"><div style="font-size:13px;line-height:1.7;margin-bottom:12px">' + t('本部に登録したメールで認証すると開けます（Invoice取込・業務Bot と同じ。この端末で覚えることもできます）。','Sign in with your registered email to open it (same as invoice intake and the Operations Bot; this device can remember it).')
+      + '</div><button class="btn btn-primary" onclick="ftmlSignIn()"><i class="ti ti-mail"></i> ' + t('メールで認証','Sign in with email') + '</button></div>';
+  }
+  ftmlLoad();
+  if (!d) {
+    if (_ftml.error && !_ftml.loading) return h + '<div class="card"><div style="color:var(--red);font-size:13px;margin-bottom:8px">' + e(ftmlErr(_ftml.error)) + '</div><button class="btn btn-secondary btn-sm" onclick="ftmlLoad(true)">' + t('もう一度','Retry') + '</button></div>';
+    return h + '<div class="card" style="color:var(--muted);font-size:13px">' + t('読み込み中…','Loading…') + '</div>';
+  }
+  var subs = [['all', t('全体','Overview')], ['emp', t('従業員','Employees')], ['req', t('申請','Requests')], ['set', t('設定','Settings')]];
+  h += '<div class="phase-tabs" style="margin-bottom:10px">' + subs.map(function(x){ return '<button class="phase-tab' + (_ftml.sub === x[0] ? ' active' : '') + '" onclick="ftmlSet(\'sub\',\'' + x[0] + '\')">' + e(x[1]) + '</button>'; }).join('') + '</div>';
+  h += ftmlStatusHtml(d);
+  if (_ftml.sub === 'emp') return h + ftmlEmpHtml(d);
+  if (_ftml.sub === 'req') return h + ftmlReqHtml(d);
+  if (_ftml.sub === 'set') return h + ftmlSetHtml(d);
+  return h + ftmlAllHtml(d);
+}
+function ftmlStatusHtml(d){
+  var L = d.link || {}, run = d.lastRun || null;
+  var why = !run ? t('まだ照合していません','Not checked yet') : run.ok ? '' : ({ ftm_not_ready:t('FTM 側の準備待ち','FTM side not ready yet'), ftm_refused:t('FTM が受け付けない（準備待ちか鍵の違い）','FTM refused (not ready or key mismatch)'), no_answer:t('FTM の応答なし','No answer from FTM'), no_key:t('鍵が見つからない','Key not found') })[run.error] || String(run.error || '').slice(0, 60);
+  if (!L.fresh) return '<div class="alert alert-warning" style="padding:9px 12px;margin-bottom:10px;font-size:12.5px;line-height:1.6"><b>' + t('確認不能','Unknown') + '</b>：' + t('FTM の名簿をまだ取れていません（最後に取れた：','The FTM roster has not been read (last read: ') + escapeHtml(ftmlT(L.rosterAt)) + '）。' + (why ? escapeHtml(why) + '。' : '')
+    + t('全員を未連携とは数えず、GM にも知らせません。','No one is counted as unlinked and the GM is not notified.') + '<br><span style="color:var(--muted)">' + t('最終照合','Last check') + '：' + escapeHtml(ftmlT(run && run.at)) + '（' + t('ハワイ時間','HST') + '）</span></div>';
+  return '<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">' + t('最終照合','Last check') + '：' + escapeHtml(ftmlT(run && run.at)) + ' · ' + t('FTM の名簿','FTM roster') + ' ' + escapeHtml(ftmlT(L.rosterAt)) + ' · ' + t('ハワイ時間','HST') + (run && !run.ok ? ' · <span style="color:var(--red)">' + escapeHtml(why) + '</span>' : '') + '</div>';
+}
+function ftmlAllHtml(d){
+  var e = escapeHtml, L = d.link || {}, rows = ftmlRows(d);
+  var act = rows.filter(function(r){ return r.kind === 'emp' && ftmlIsActive(r); });
+  var cnt = function(f){ return act.filter(f).length; };
+  var nLinked = cnt(function(r){ return r.link === 'linked'; }), nReview = cnt(function(r){ return r.link === 'review'; }), nUnknown = cnt(function(r){ return r.link === 'unknown'; });
+  var nNot = cnt(function(r){ return r.link === 'not_invited'; }), nInv = cnt(function(r){ return r.link === 'invited'; }), nMid = cnt(function(r){ return r.link === 'link_wait' || r.link === 'undetected'; }), nUn = cnt(function(r){ return r.link === 'unlinked'; });
+  var ftmOnly = rows.filter(function(r){ return r.kind === 'ftm' && ['invited','registered','returned','review'].indexOf(r.link) >= 0; });
+  var h = '<div class="ftml-kpi">'
+    + '<div class="ftml-k"><b>' + act.length + '</b><span>' + t('在籍・休職（兼務は 1 人）','Active and on leave (one each)') + '</span></div>'
+    + '<div class="ftml-k"><b style="color:#15A66A">' + (L.fresh ? nLinked : '—') + '</b><span>' + t('連携完了（FTM が同じ ID を保存）','Linked (FTM saved the same ID)') + '</span></div>'
+    + '<div class="ftml-k"><b style="color:#B7791F">' + (L.fresh ? nNot + nInv + nMid + nUn : '—') + '</b><span>' + (L.fresh ? t('未連携：未招待 ' + nNot + '・登録待ち ' + nInv + '・途中 ' + nMid + '・解除 ' + nUn, 'Not linked: not invited ' + nNot + ', waiting ' + nInv + ', in progress ' + nMid + ', unlinked ' + nUn) : t('未連携（確認不能）','Not linked (unknown)')) + '</span></div>'
+    + '<div class="ftml-k"><b style="color:#D64545">' + (nReview + ftmOnly.filter(function(r){ return r.link === 'review'; }).length) + '</b><span>' + t('要確認（自動で決められない）','Needs review') + '</span></div>'
+    + '<div class="ftml-k"><b>' + ftmOnly.length + '</b><span>' + t('FTM だけの記録（マスターにいない）','FTM only (not in the master)') + '</span></div>'
+    + (nUnknown ? '<div class="ftml-k"><b style="color:var(--muted)">' + nUnknown + '</b><span>' + t('確認不能','Unknown') + '</span></div>' : '')
+    + '</div>';
+  /* 対応が要る人 */
+  var akeys = {}; (d.alerts || []).forEach(function(a){ akeys[a.key] = a; });
+  var need = rows.filter(function(r){
+    if (r.kind === 'emp') { if (!ftmlIsActive(r) || FTML_NEED.indexOf(r.link) < 0) return false; if (r.empStatus === '休職' && (r.link === 'not_invited' || r.link === 'invited')) return false; if (_ftml.alertOnly) return !!akeys['p:' + r.empId + ':' + r.link]; return true; }
+    if (['review','registered','returned','invited'].indexOf(r.link) < 0) return false;
+    if (_ftml.alertOnly) return !!akeys['f:' + r.key + ':' + r.link];
+    return r.link !== 'invited' || r.overdue;
+  });
+  if (_ftml.fStore) need = need.filter(function(r){ return r.store === _ftml.fStore; });
+  var order = { review:0, unlinked:1, link_wait:2, returned:2, undetected:3, registered:3, invited:4, not_invited:5 };
+  need.sort(function(a, b){ return (order[a.link] - order[b.link]) || String(a.store || '').localeCompare(String(b.store || '')) || String(a.name || '').localeCompare(String(b.name || '')); });
+  h += '<div class="card"><div class="card-title" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><span><i class="ti ti-alert-circle" style="color:var(--accent)"></i> ' + t('対応が要る人','Needs action') + '（' + need.length + '）</span>'
+    + '<span style="display:flex;gap:6px;align-items:center">' + ftmlStoreSelect() + '</span></div>';
+  if (_ftml.alertOnly) h += '<div class="alert alert-info" style="padding:7px 10px;font-size:12px;margin-bottom:8px">' + t('通知から開きました。いま未解決の知らせの分に絞っています。','Opened from a notification. Showing only the open alerts.') + ' <a href="#" onclick="ftmlSet(\'alertOnly\',false);return false">' + t('絞り込みを外す','Show all') + '</a></div>';
+  if (!L.fresh && !_ftml.alertOnly) h += '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">' + t('FTM の名簿を取れるまで、未招待・登録待ちは出しません（確認不能）。','Not invited / waiting are not shown until the FTM roster is read.') + '</div>';
+  if (!need.length) h += '<div style="font-size:12.5px;color:var(--muted);padding:6px 0">' + t('いま対応が要る人はいません','No one needs action now') + '</div>';
+  else {
+    h += '<div class="ftml-scroll"><table class="ftml-tbl ftml-wide"><thead><tr><th>' + t('氏名','Name') + '</th><th>' + t('店','Store') + '</th><th>' + t('在籍','Status') + '</th><th>' + t('連携の状態','Link') + '</th><th>' + t('止まった日時','Since') + '</th><th>' + t('次の対応','Next') + '</th></tr></thead><tbody>';
+    need.slice(0, 200).forEach(function(r){
+      h += '<tr class="ftml-click" onclick="ftmlPick(\'' + e(r.id).replace(/'/g, '&#39;') + '\')"><td>' + e(r.name || '—') + (r.kind === 'ftm' ? ' <span style="font-size:10.5px;color:var(--muted)">FTM</span>' : '') + '</td><td>' + e(ftmlStoreName(r.store)) + '</td><td>' + e(r.empStatus || '—') + '</td><td>' + ftmlLinkChip(r.link) + (r.reason ? '<div style="font-size:11px;color:var(--muted)">' + e(ftmlReason(r.reason)) + '</div>' : '') + '</td><td style="white-space:nowrap">' + e(ftmlT(ftmlStopAt(r))) + '</td><td style="font-size:12px">' + e(ftmlNext(r)) + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    if (need.length > 200) h += '<div style="font-size:11px;color:var(--muted);margin-top:6px">' + t('ほか ' + (need.length - 200) + ' 人（従業員タブで絞り込み）','and ' + (need.length - 200) + ' more (filter on the Employees tab)') + '</div>';
+  }
+  h += '<div style="font-size:11px;color:var(--muted);margin-top:6px">' + t('日時はハワイ時間。記録の無い日時は「—」。','Times are HST. “—” when there is no record.') + '</div></div>';
+  /* 店ごと */
+  var stores = {}; act.forEach(function(r){ var k = r.store || ''; (stores[k] = stores[k] || { ok:0, no:0, rv:0, un:0 }); if (r.link === 'linked') stores[k].ok++; else if (r.link === 'review') stores[k].rv++; else if (r.link === 'unknown') stores[k].un++; else stores[k].no++; });
+  h += '<div class="card"><div class="card-title"><i class="ti ti-building-store" style="color:var(--accent)"></i> ' + t('店ごとの連携（所属の店）','By store (primary store)') + '</div><div class="ftml-scroll"><table class="ftml-tbl ftml-wide"><thead><tr><th>' + t('店','Store') + '</th><th>' + t('完了','Linked') + '</th><th>' + t('未連携','Not linked') + '</th><th>' + t('要確認','Review') + '</th>' + (L.fresh ? '' : '<th>' + t('確認不能','Unknown') + '</th>') + '</tr></thead><tbody>';
+  Object.keys(stores).sort(function(a, b){ return ftmlStoreName(a).localeCompare(ftmlStoreName(b)); }).forEach(function(k){ var x = stores[k]; h += '<tr><td>' + e(ftmlStoreName(k)) + '</td><td>' + x.ok + '</td><td>' + x.no + '</td><td>' + x.rv + '</td>' + (L.fresh ? '' : '<td>' + x.un + '</td>') + '</tr>'; });
+  h += '</tbody></table></div></div>';
+  /* 申請 */
+  var Q = (d.requests || {}).items || [];
+  h += '<div class="card"><div class="card-title"><i class="ti ti-file-invoice" style="color:var(--accent)"></i> ' + t('申請（全店・未完了）','Requests (all stores, open)') + '</div><div class="ftml-kpi" style="margin-bottom:0">';
+  ['reimburse','gas','receipt','leave'].forEach(function(k){
+    var open = Q.filter(function(q){ return q.kind === k && ftmlReqOpen(q); }).length, miss = Q.filter(function(q){ return q.kind === k && q.sys === 'missing'; }).length;
+    h += '<div class="ftml-k" style="cursor:pointer" onclick="_ftml.fKind=\'' + k + '\';_ftml.fSys=\'' + (miss ? 'missing' : '') + '\';ftmlSet(\'sub\',\'req\')"><b>' + open + '</b><span>' + e(t(FTML_KIND[k][0], FTML_KIND[k][1])) + (miss ? ' · <span style="color:#D64545">' + t('＋未着 ' + miss, 'not in Funergy+ ' + miss) + '</span>' : '') + '</span></div>';
+  });
+  h += '</div>' + (((d.requests || {}).fresh) ? '' : '<div style="font-size:11.5px;color:var(--muted);margin-top:6px">' + t('FTM の提出の一覧をまだ取れていないので、「＋未着」は数えていません（確認不能）。','The FTM list has not been read, so “not in Funergy+” is not counted (unknown).') + '</div>') + '</div>';
+  /* GM への知らせ */
+  var st = d.settings || {};
+  h += '<div class="card"><div class="card-title"><i class="ti ti-bell" style="color:var(--accent)"></i> ' + t('GM への知らせ','Alerts to the GM') + '</div><div style="font-size:12.5px;line-height:1.7">'
+    + t('経路：Funergy＋ の通知（宛先 GM）。','Route: Funergy+ notification (to the GM).') + (st.notify ? '' : ' <b style="color:var(--red)">' + t('いまは止めています（設定）','Currently off (settings)') + '</b>') + '<br>'
+    + t('知らせる：未招待（登録から 3 日）・招待の期限切れ・登録から 30 分たっても未連携・要確認・連携解除・FTM で提出済みで 30 分たっても＋未着。','Sent for: not invited (3 days after creation), expired invites, not linked 30 minutes after sign-up, needs review, unlinked, requests in FTM not in Funergy+ after 30 minutes.') + '<br>'
+    + t('知らせない：同じ未解決のくり返し・休職と退職の人・ふつうの承認待ち・FTM の名簿を取れないあいだ。本文は件数と店だけ（名前・金額・証憑・理由は入れない）。','Not sent: repeats of the same open item, people on leave or resigned, normal approval waits, while the roster cannot be read. The text has only counts and stores.') + '</div>';
+  var ns = d.notices || [];
+  if (ns.length) h += '<div style="font-size:12px;color:var(--muted);margin-top:6px">' + ns.slice(0, 5).map(function(x){ return e(ftmlT(x.at)) + '：' + t((x.detail && x.detail.count) + ' 件', (x.detail && x.detail.count) + ' items'); }).join(' · ') + '</div>';
+  h += '</div>';
+  return h;
+}
+function ftmlStoreSelect(){
+  var list = (typeof STORES !== 'undefined' ? STORES : []).filter(function(s){ return s && s.active !== false; });
+  return '<select class="form-input" style="width:auto;padding:4px 8px;font-size:12px" onchange="ftmlSet(\'fStore\',this.value)"><option value="">' + t('店：すべて','Store: all') + '</option>'
+    + list.map(function(s){ return '<option value="' + escapeHtml(s.id) + '"' + (_ftml.fStore === s.id ? ' selected' : '') + '>' + escapeHtml(s.name) + '</option>'; }).join('') + '</select>';
+}
+function ftmlEmpHtml(d){
+  var e = escapeHtml, rows = ftmlRows(d), q = ftmlNorm(_ftml.q);
+  var list = rows.filter(function(r){
+    if (_ftml.fStatus === 'active' && r.kind === 'emp' && !ftmlIsActive(r)) return false;
+    if (_ftml.fStatus === 'gone' && (r.kind !== 'emp' || r.empStatus !== '退職')) return false;
+    if (_ftml.fStatus === 'ftm' && r.kind !== 'ftm') return false;
+    if (_ftml.fStore && r.store !== _ftml.fStore) return false;
+    if (_ftml.fLink && r.link !== _ftml.fLink) return false;
+    if (q && ftmlNorm(r.name).indexOf(q) < 0 && String(r.empId || '').indexOf(_ftml.q) < 0) return false;
+    return true;
+  }).sort(function(a, b){ return String(a.name || '').localeCompare(String(b.name || '')); });
+  var h = '<div class="ftml-split"><div class="card"><div class="ftml-filters">'
+    + '<input id="ftml-q" class="form-input" style="flex:1;min-width:140px;padding:5px 9px;font-size:12.5px" placeholder="' + t('名前で探す','Search by name') + '" value="' + e(_ftml.q) + '" oninput="ftmlSearch(this.value)">'
+    + ftmlStoreSelect()
+    + '<select class="form-input" style="width:auto;padding:4px 8px;font-size:12px" onchange="ftmlSet(\'fStatus\',this.value)">' + [['active', t('在籍・休職','Active, on leave')], ['all', t('全員','Everyone')], ['gone', t('退職','Resigned')], ['ftm', t('FTM だけの記録','FTM only')]].map(function(o){ return '<option value="' + o[0] + '"' + (_ftml.fStatus === o[0] ? ' selected' : '') + '>' + e(o[1]) + '</option>'; }).join('') + '</select>'
+    + '<select class="form-input" style="width:auto;padding:4px 8px;font-size:12px" onchange="ftmlSet(\'fLink\',this.value)"><option value="">' + t('連携：すべて','Link: all') + '</option>' + ['linked','link_wait','invited','not_invited','review','unlinked','unknown','registered','revoked','ignored'].map(function(k){ return '<option value="' + k + '"' + (_ftml.fLink === k ? ' selected' : '') + '>' + e(t(FTML_LINK[k][0], FTML_LINK[k][1])) + '</option>'; }).join('') + '</select>'
+    + '</div><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">' + list.length + t(' 人',' people') + '</div><div class="ftml-scroll" style="max-height:62vh;overflow-y:auto"><table class="ftml-tbl"><tbody>';
+  list.slice(0, 400).forEach(function(r){
+    h += '<tr class="ftml-click"' + (_ftml.sel === r.id ? ' style="background:var(--surface2)"' : '') + ' onclick="ftmlPick(\'' + e(r.id).replace(/'/g, '&#39;') + '\')"><td><b>' + e(r.name || '—') + '</b><div style="font-size:11px;color:var(--muted)">' + e(ftmlStoreName(r.store)) + (r.support && r.support.length ? t(' · 兼務 ',' · also ') + e(r.support.map(ftmlStoreName).join('・')) : '') + (r.empStatus && r.empStatus !== '在籍' ? ' · ' + e(r.empStatus) : '') + '</div></td><td style="text-align:right">' + ftmlLinkChip(r.link) + '</td></tr>';
+  });
+  h += '</tbody></table></div></div>';
+  var p = _ftml.sel ? ftmlFind(_ftml.sel) : null;
+  h += '<div class="card">' + (p ? ftmlDetailHtml(d, p) : '<div style="color:var(--muted);font-size:13px">' + t('左の一覧から選ぶと、4 段階と 4 種の申請が出ます。','Choose someone to see the 4 stages and the 4 request types.') + '</div>') + '</div></div>';
+  return h;
+}
+function ftmlNorm(s){ return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+function ftmlDetailHtml(d, p){
+  var e = escapeHtml;
+  if (!_ftml.hist[p.id]) setTimeout(function(){ ftmlLoadHist(p.id); }, 0);
+  var h = '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div><div style="font-size:16px;font-weight:700">' + e(p.name || '—') + '</div><div style="font-size:11.5px;color:var(--muted)">'
+    + (p.empId ? t('社員 ID ','ID ') + e(p.empId) + ' · ' : t('マスターにいない（FTM だけ）','Not in the master (FTM only)') + ' · ') + e(ftmlStoreName(p.store)) + (p.empStatus ? ' · ' + e(p.empStatus) : '') + (p.inviter ? ' · ' + t('招待した人：','Invited by: ') + e(p.inviter) : '') + (p.invitedAt ? ' · ' + t('招待 ','Invited ') + e(ftmlT(p.invitedAt)) : '') + '</div></div><div>' + ftmlLinkChip(p.link) + '</div></div>';
+  var st = [
+    [t('① FTM で本人登録','① Signed up in FTM'), p.registeredAt, t('FTM の記録','FTM record')],
+    [t('② ＋が検知','② Detected'), p.detectedAt, t('照合で受信（5 分ごと）','Read at the check (every 5 min)')],
+    [t('③ マスター登録','③ Employee master'), p.masterAt, p.createdEmp ? t('新規 1 件（crew・給与は未設定）','New (crew, no pay set)') : (p.masterAt ? t('今いる社員に結んだ','Matched an existing employee') : '')],
+    [t('④ FTM に返却・紐付け','④ Returned and linked'), p.linkedAt || p.returnedAt, p.linkedAt ? t('FTM が同じ ID を保存','FTM saved the same ID') : p.returnedAt ? t('返却 ','Returned ') + ftmlT(p.returnedAt) + t('・保存の返事待ち',' · waiting for the save') + (p.attempts > 1 ? t('（送り直し ' + p.attempts + ' 回目）',' (attempt ' + p.attempts + ')') : '') : '']
+  ];
+  h += '<div class="ftml-stage">' + st.map(function(x){ return '<div class="ftml-st"><b>' + e(x[0]) + '</b>' + e(ftmlT(x[1])) + (x[2] ? '<div style="color:var(--muted);font-size:11px;margin-top:2px">' + e(x[2]) + '</div>' : '') + '</div>'; }).join('') + '</div>';
+  if (p.reason || p.error) h += '<div style="font-size:12.5px;margin-top:8px"><b>' + t('理由','Reason') + '</b>：' + e(p.reason ? ftmlReason(p.reason) : String(p.error)) + '</div>';
+  h += '<div style="font-size:12.5px;margin-top:4px"><b>' + t('次の対応','Next') + '</b>：' + e(ftmlNext(p)) + '</div>';
+  if (p.lastSeen) h += '<div style="font-size:11.5px;color:var(--muted);margin-top:2px">' + t('最終照合 ','Last seen ') + e(ftmlT(p.lastSeen)) + '</div>';
+  /* 要確認を決める（CEO・GM） */
+  if (ftmlCanAdmin() && p.key && (p.link === 'review' || p.link === 'registered' || p.link === 'unlinked')) {
+    var emps = ftmlRows(d).filter(function(r){ return r.kind === 'emp' && ftmlIsActive(r) && r.link !== 'linked' && r.link !== 'link_wait'; }).sort(function(a, b){ return String(a.name || '').localeCompare(String(b.name || '')); });
+    var nm = ftmlNorm(p.name);
+    h += '<div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px"><div style="font-size:12.5px;font-weight:700;margin-bottom:6px">' + t('本部で決める（CEO・GM）','Decide (CEO, GM)') + '</div>'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><select id="ftml-pick" class="form-input" style="flex:1;min-width:180px;font-size:12.5px"><option value="">' + t('結ぶ社員を選ぶ','Choose the employee') + '</option>'
+      + emps.map(function(r){ var same = nm && ftmlNorm(r.name) === nm; return '<option value="' + e(r.empId) + '"' + (same ? ' style="font-weight:700"' : '') + '>' + e((same ? '★ ' : '') + r.name + ' · ' + ftmlStoreName(r.store) + ' · ' + r.empId) + '</option>'; }).join('')
+      + '</select><button class="btn btn-primary btn-sm" onclick="ftmlResolve(\'' + e(p.key).replace(/'/g, '&#39;') + '\',\'link\')"' + (_ftml.busy ? ' disabled' : '') + '>' + t('この社員に結ぶ','Link') + '</button></div>';
+    if (p.kind === 'ftm' && p.link !== 'unlinked') h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn btn-secondary btn-sm" onclick="ftmlResolve(\'' + e(p.key).replace(/'/g, '&#39;') + '\',\'new\')"' + (_ftml.busy ? ' disabled' : '') + '>' + t('新しい社員として登録','Register as new') + '</button>'
+      + '<button class="btn btn-secondary btn-sm" onclick="ftmlResolve(\'' + e(p.key).replace(/'/g, '&#39;') + '\',\'retry\')"' + (_ftml.busy ? ' disabled' : '') + '>' + t('もう一度自動で','Retry automatically') + '</button>'
+      + '<button class="btn btn-secondary btn-sm" onclick="ftmlResolve(\'' + e(p.key).replace(/'/g, '&#39;') + '\',\'ignore\')"' + (_ftml.busy ? ' disabled' : '') + '>' + t('対象外（社員ではない）','Not an employee') + '</button></div>';
+    h += '<div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.6">' + t('名前だけでは結びません。★ は同じ名前の人です。新しく登録するときも、等級・給与・権限は入れません（従業員マスターで本部が入れます）。','Names alone never link. ★ marks the same name. New registrations get no grade, pay or permissions (HQ sets them in the employee master).') + '</div></div>';
+  }
+  /* 4 種の申請 */
+  var Q = ((d.requests || {}).items || []).filter(function(q){ return p.empId ? q.empId === p.empId : (p.key && q.ftmUser === p.key); });
+  h += '<div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px"><div style="font-size:12.5px;font-weight:700;margin-bottom:6px">' + t('申請（4 種・120 日）','Requests (4 types, 120 days)') + '</div>';
+  h += '<div class="ftml-scroll"><table class="ftml-tbl ftml-wide"><thead><tr><th>' + t('種別','Type') + '</th><th>' + t('提出','Submitted') + '</th><th>' + t('システム間','Between systems') + '</th><th>' + t('業務の処理','Processing') + '</th><th>' + t('元の画面','Where') + '</th></tr></thead><tbody>';
+  ['gas','reimburse','receipt','leave'].forEach(function(k){
+    var items = Q.filter(function(q){ return q.kind === k; });
+    if (!items.length) { h += '<tr><td>' + e(t(FTML_KIND[k][0], FTML_KIND[k][1])) + '</td><td>—</td><td style="color:var(--muted)">' + t('申請なし','None') + '</td><td>—</td><td>—</td></tr>'; return; }
+    items.slice(0, 5).forEach(function(q){ h += '<tr><td>' + e(t(FTML_KIND[k][0], FTML_KIND[k][1])) + (q.dup ? ' <span style="color:#D64545;font-size:11px">' + t('同じ証憑が立替とレシートに','same evidence twice') + '</span>' : '') + '</td><td style="white-space:nowrap">' + e(ftmlT(q.submittedAt)) + '</td><td>' + ftmlSysChip(q.sys) + '</td><td style="font-size:12px">' + e(ftmlSteps(q)) + '</td><td style="font-size:12px">' + e(ftmlWhere(q)) + '</td></tr>'; });
+  });
+  h += '</tbody></table></div><div style="font-size:11px;color:var(--muted);margin-top:6px">' + t('金額・証憑・休暇の理由は、今の権限のある人にだけ元の画面で出します。経理出力だけでは「支払済み」にしません。','Amounts, evidence and leave reasons are shown only on the original screens to people with access. Exporting alone never counts as paid.') + '</div></div>';
+  var hist = _ftml.hist[p.id];
+  if (Array.isArray(hist) && hist.length) h += '<div style="border-top:1px solid var(--border);margin-top:10px;padding-top:8px;font-size:11.5px;color:var(--muted);line-height:1.7"><b style="color:var(--text)">' + t('記録','History') + '</b><br>' + hist.slice(0, 12).map(function(x){ return e(ftmlT(x.at)) + ' ' + e(({ detected:t('検知','detected'), master_created:t('マスターに新規','created in master'), master_matched:t('今いる社員に結んだ','matched'), linked:t('連携完了','linked'), review:t('要確認','review'), unlinked:t('連携解除','unlinked'), adopted:t('前からの連携を取り込み','existing link adopted'), resolved_link:t('本部が社員を選んだ','HQ chose the employee'), ignored:t('対象外','not an employee') })[x.what] || x.what) + (x.reason ? '（' + e(ftmlReason(x.reason)) + '）' : '') + (x.by && x.by !== 'システム' ? ' · ' + e(x.by) : ''); }).join('<br>') + '</div>';
+  return h;
+}
+function ftmlReqHtml(d){
+  var e = escapeHtml, R = d.requests || {}, Q = (R.items || []).slice();
+  var names = {}; ftmlRows(d).forEach(function(r){ if (r.empId) names[r.empId] = r.name; });
+  if (_ftml.fKind) Q = Q.filter(function(q){ return q.kind === _ftml.fKind; });
+  if (_ftml.fSys) Q = Q.filter(function(q){ return q.sys === _ftml.fSys; });
+  if (_ftml.fStore) Q = Q.filter(function(q){ return q.store === _ftml.fStore; });
+  var h = '<div class="card"><div class="ftml-filters">'
+    + '<select class="form-input" style="width:auto;padding:4px 8px;font-size:12px" onchange="ftmlSet(\'fKind\',this.value)"><option value="">' + t('種別：すべて','Type: all') + '</option>' + Object.keys(FTML_KIND).map(function(k){ return '<option value="' + k + '"' + (_ftml.fKind === k ? ' selected' : '') + '>' + e(t(FTML_KIND[k][0], FTML_KIND[k][1])) + '</option>'; }).join('') + '</select>'
+    + '<select class="form-input" style="width:auto;padding:4px 8px;font-size:12px" onchange="ftmlSet(\'fSys\',this.value)"><option value="">' + t('システム間：すべて','Between systems: all') + '</option>' + Object.keys(FTML_SYS).map(function(k){ return '<option value="' + k + '"' + (_ftml.fSys === k ? ' selected' : '') + '>' + e(t(FTML_SYS[k][0], FTML_SYS[k][1])) + '</option>'; }).join('') + '</select>'
+    + ftmlStoreSelect() + '</div>';
+  if (!R.fresh) h += '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">' + t('FTM の提出の一覧をまだ取れていません。いまは Funergy＋ に届いた分だけです（「＋未着」は確認不能）。','The FTM list has not been read yet; only what reached Funergy+ is shown (“not in Funergy+” is unknown).') + '</div>';
+  if (!Q.length) return h + '<div style="font-size:12.5px;color:var(--muted)">' + t('該当なし','None') + '</div></div>';
+  h += '<div class="ftml-scroll"><table class="ftml-tbl ftml-wide"><thead><tr><th>' + t('種別','Type') + '</th><th>' + t('提出','Submitted') + '</th><th>' + t('社員','Employee') + '</th><th>' + t('店','Store') + '</th><th>' + t('システム間','Between systems') + '</th><th>' + t('業務の処理','Processing') + '</th><th>' + t('元の画面','Where') + '</th></tr></thead><tbody>';
+  Q.slice(0, 300).forEach(function(q){
+    h += '<tr><td>' + e(t(FTML_KIND[q.kind][0], FTML_KIND[q.kind][1])) + (q.dup ? '<div style="color:#D64545;font-size:11px">' + t('同じ証憑が立替とレシートに','same evidence twice') + '</div>' : '') + '</td><td style="white-space:nowrap">' + e(ftmlT(q.submittedAt)) + '</td><td>' + e(names[q.empId] || q.empId || '—') + '</td><td>' + e(ftmlStoreName(q.store)) + '</td><td>' + ftmlSysChip(q.sys) + '</td><td style="font-size:12px">' + e(ftmlSteps(q)) + '</td><td style="font-size:12px">' + e(ftmlWhere(q)) + '</td></tr>';
+  });
+  h += '</tbody></table></div><div style="font-size:11px;color:var(--muted);margin-top:6px">' + t('「FTMで提出済み・＋未着」は、FTM の一覧にあって Funergy＋ に 15 分たっても届いていないもの（30 分で GM に知らせます）。経理出力だけでは「支払済み」にしません。','“Submitted in FTM, not in Funergy+” means FTM lists it but it has not reached Funergy+ after 15 minutes (the GM is alerted at 30). Exporting alone never counts as paid.') + '</div></div>';
+  return h;
+}
+function ftmlSetHtml(d){
+  var e = escapeHtml, s = d.settings || {}, can = ftmlCanAdmin(), dis = can ? '' : ' disabled';
+  return '<div class="card"><div class="card-title"><i class="ti ti-settings" style="color:var(--accent)"></i> ' + t('設定','Settings') + (can ? '' : ' <span style="font-size:11px;color:var(--muted)">' + t('（CEO・GM が変えられます）','(CEO and GM can change)') + '</span>') + '</div>'
+    + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:10px"><input id="ftml-auto" type="checkbox"' + (s.autoCreate ? ' checked' : '') + dis + '><span>' + t('新入社員を自動で従業員マスターに登録する','Automatically add new hires to the employee master') + '<br><span style="font-size:11.5px;color:var(--muted)">' + t('crew・在籍・招待の店だけ。等級・給与・権限・入社日は入れません。OFF のときは「要確認」で止めます。','Only crew, active and the invite store; no grade, pay, permissions or hire date. When off, they stop at “needs review”.') + '</span></span></label>'
+    + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:10px"><input id="ftml-notify" type="checkbox"' + (s.notify ? ' checked' : '') + dis + '><span>' + t('GM に知らせる（Funergy＋ の通知）','Notify the GM (Funergy+ notification)') + '</span></label>'
+    + '<div style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:12px"><span>' + t('招待の期限の目安（FTM が期限を送らないとき）','Invite expiry when FTM sends none') + '</span><input id="ftml-days" type="number" min="1" max="60" class="form-input" style="width:80px" value="' + e(String(s.inviteDays || 7)) + '"' + dis + '><span>' + t('日','days') + '</span></div>'
+    + (can ? '<button class="btn btn-primary btn-sm" onclick="ftmlSaveSettings()"' + (_ftml.busy ? ' disabled' : '') + '>' + t('保存','Save') + '</button>' : '')
+    + '<div style="font-size:11.5px;color:var(--muted);margin-top:12px;line-height:1.7">' + t('照合：5 分ごとに Funergy＋ から FTM に聞きます（社員マスターの同期と同じ鍵）。FTM の名簿を 2 時間取れないあいだは「確認不能」。','Check: Funergy+ asks FTM every 5 minutes (same key as the employee master sync). “Unknown” while the roster cannot be read for 2 hours.') + '</div></div>';
+}
+/* ===== /v1270 FTM連携管理 ===== */
+
 function renderHiring() {
   if (curRole==='crew') return '<div class="card" style="text-align:center;padding:30px;color:var(--muted)">採用管理の閲覧権限がありません</div>';
   maybePullOnboardings();
@@ -66544,14 +66929,20 @@ function renderHiring() {
   var obsP = ls('onboardings', []);
   var obPending = pendingOnboardOffice();
 
-  var html = `<div class="section-header">
-    <div><div class="section-title">採用・オンボーディング</div><div class="section-sub">応募 → 採用 → 本人入力 → 経理 → Payroll → 登録完了</div></div>
-  </div>`;
-  html += `<div class="phase-tabs" style="margin-bottom:12px">
-    <button class="phase-tab${hiringTab!=='career'&&hiringTab!=='offboard'?' active':''}" onclick="setHiringTab('main')">採用・オンボーディング</button>
+  /* v1270（UI案118）：採用・オンボーディングは「FTM連携管理」に置き換え。前の流れ（応募・本人入力・経理・Payroll）は「入社履歴」タブに残す（記録・書類・進行中の案件はそのまま） */
+  if (hiringTab==='recruit' && typeof ftmlCanUse==='function' && ftmlCanUse()) hiringTab='ftm';
+  var _ftmTabs = `<div class="phase-tabs" style="margin-bottom:12px">
+    <button class="phase-tab${hiringTab==='ftm'?' active':''}" onclick="setHiringTab('ftm')">${t('FTM連携管理','FTM link')}</button>
+    <button class="phase-tab${hiringTab!=='career'&&hiringTab!=='offboard'&&hiringTab!=='ftm'?' active':''}" onclick="setHiringTab('main')">${t('入社履歴（前の採用・オンボーディング）','Hiring history (previous onboarding)')}</button>
     <button class="phase-tab${hiringTab==='career'?' active':''}" onclick="setHiringTab('career')">キャリア説明</button>
     <button class="phase-tab${hiringTab==='offboard'?' active':''}" onclick="setHiringTab('offboard')">退職手続き</button>
   </div>`;
+  if (hiringTab==='ftm') return _ftmTabs + ftmlHtml();
+  var html = `<div class="section-header">
+    <div><div class="section-title">${t('入社履歴（前の採用・オンボーディング）','Hiring history (previous onboarding)')}</div><div class="section-sub">応募 → 採用 → 本人入力 → 経理 → Payroll → 登録完了</div></div>
+  </div>`;
+  html += _ftmTabs;
+  if (hiringTab!=='career' && hiringTab!=='offboard') html += `<div class="alert alert-info" style="padding:8px 12px;margin-bottom:10px;font-size:12px;line-height:1.6"><i class="ti ti-info-circle"></i> ${t('新しい入社は FTM の招待から（本人の登録で従業員マスターに自動で入ります）。ここは前の採用の記録・書類と、進行中の手続きの続きです（消していません）。','New hires now start from an FTM invite (sign-up adds them to the employee master). This tab keeps previous hiring records, documents and in-progress cases (nothing was removed).')}</div>`;
   if (hiringTab==='career') return html + renderCareerExplain();
   if (hiringTab==='offboard') return html + renderOffboardingCard();
   if (obPending) html += `<div class="alert alert-warning" style="padding:9px 12px;margin-bottom:10px;display:flex;align-items:center;gap:8px"><i class="ti ti-file-text"></i><div style="font-size:12px;flex:1"><b>採用書類の確認待ち ${obPending}件</b> · 提出された書類・署名を確認してください</div><button class="btn btn-primary btn-sm" onclick="if(typeof u11HrTab==='function'){u11HrTab('ob');}else{document.getElementById('ob-section')&&document.getElementById('ob-section').scrollIntoView({behavior:'smooth'})}">確認する</button></div>`;
@@ -102326,6 +102717,7 @@ function onNotifClickPage(id){
   if(n && n.page==='approval'){ try{ _apTab=n.apTab||'pending'; }catch(e){} }   /* v1087: 「承認済み（処理してください）」は経理の確認のタブで、承認待ちの知らせは承認待ちのタブで開く */
   rbApplyNotifFocus(n);   /* v1090 */
   invQbApplyNotifFocus(n);   /* v1094 */
+  try{ if(typeof ftmlApplyNotifFocus==='function') ftmlApplyNotifFocus(n); }catch(e){}   /* v1270：FTM連携管理の知らせ */
   try{ if(typeof wrApplyNotifFocus==='function') wrApplyNotifFocus(n); }catch(e){}   /* v1131 */
   if(n && n.page){ go(n.page); } else { renderPage('notifications'); }
 }
@@ -102579,6 +102971,7 @@ function onNotifClick(id){
   if(n && n.page==='approval'){ try{ _apTab=n.apTab||'pending'; }catch(e){} }   /* v1087 */
   rbApplyNotifFocus(n);   /* v1090 */
   invQbApplyNotifFocus(n);   /* v1094 */
+  try{ if(typeof ftmlApplyNotifFocus==='function') ftmlApplyNotifFocus(n); }catch(e){}   /* v1270：FTM連携管理の知らせ */
   try{ if(typeof wrApplyNotifFocus==='function') wrApplyNotifFocus(n); }catch(e){}   /* v1131 */
   if(n && n.page){ go(n.page); }
 }

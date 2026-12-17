@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-16 20:2x〜 HST　#287 の直しを本番に入れてマージ（v1271）（Claude・Moto さんの OK・Codex の再レビューの前）
+
+- 依頼：Moto さん 12/16 20:27 HST「２８７もマージしてください　それ以外に残ってるものは問題なければ全てマージしてください」。**`ca5f940` への Codex の再レビューは無いまま**（Moto さんの判断でマージ）。
+- ⓪ 読むだけ（入れる前）：2026 年 88 店月・ファイルの暫定 8・計上なし 10・確定の印 88・計画の版 1・取り込みの記録 4・新しい関数 0。本番の secure-state は v22（Supabase の画面で読んで sha256 `292e9470…af84`＝`deploy/pl-annual-v1269/` の 1 ファイル）。
+- ① SQL：Moto さんが SQL Editor で `deploy/pl-vault-fix-v1269/1_SQL_20270104090000_pl_vault_fixes.sql`（sha256 `91713ed9…9143`）を流した（20:29 HST「入れました」・migration の履歴には残らない）。apply_migration は確認の画面が届かないので使わなかった。
+- ③ 1〜5 true（確定の印の版の列・10 関数の本体の md5・service_role だけ・表は anon／authenticated 不可・今の行は新しい形の確かめを通る）。数は ⓪ と同じ。
+- ② 20:31:55 HST secure-state **v23**（Supabase の画面で、GitHub の `ca5f940` の `deploy/pl-vault-fix-v1269/2_関数_secure-state_index.ts` を取り sha256 `616872bc…f79f7f` を確かめて貼り Deploy。読み戻して同じ sha256・Verify JWT OFF）。funergy-plus.com から GET は 405・ログインなしの pl_year は 401、どちらも答えに `plfn:1`・`plfn2:1`。
+- ブランチに main `f3d182a`（v1270 FTM連携管理）を取り込み、版を **1271**（1270 の端末が更新するように・`APP_VERSION`／`SW_BUILD`）。衝突は版と記録の先頭だけ（記録は両方残した）。`tests/pl-annual-app-v1269.test.mjs` の版の決め打ちを「1269 以上・アプリと SW が同じ」に。
+- 次：CEO・GM がセキュアページ › 年間業績推移（PL）を PC とスマホで開いて数を確かめる。Codex のレビュー（マージした中身）。
+
 ## 2026-12-16 13:0x〜 HST　#287 の Codex の再レビュー（`2d5fec6`・blocked）の直し（Claude・ブランチ `claude/pl-annual-ui117`・本番の直しはまだ）
 
 - 依頼：Moto さん 12/16 12:55 HST（「要修正です。まだマージしないでください」）。対象：[7788417549](https://github.com/motoi107/funergy-growth-os/pull/287#issuecomment-7788417549)（P1 3：前の関数 v22 に戻すと「変更できない」と出しても金額が書き換わる／確定で会議タブが古い 100 に戻る／通信の失敗で新しい取り込みが消える・計上なしの行が再送されない。P2 3：1 店の取り込みで全店の予算が減る・2027 年の KGI の月／売上が負の月の内訳／計画の同時保存と空の計画。配布：確認の SQL の数を分ける）。
@@ -40,6 +50,25 @@
 - 依頼：Moto さん 12/16 01:14 HST の添付（セキュアページの「PL分析」と「本部予算」を 1 つのタブ「年間業績推移（PL）」に・まず提案、本番と既存の画面は変えない）。まとめ：`docs/PL_ANNUAL_UI117_JA.md`。UI案（Design・実データ・案 A 推奨／案 B、PC・スマホ、操作の流れ、取得元と照合、決めること、移行）：https://claude.ai/artifact/TArhzSAUZC2M1Tpn1qzw5V 。アプリ・関数・SQL・本番は変えていない。添付と本番の金額はリポジトリに書いていない。
 - 確かめた（本番は読むだけ）：利益の入った PL は取り込んだ端末だけ（`pl_actual`）、共有は売上・原価・人件費と暫定の印（`pl_public`）。本部予算（`hq_budget`）の差異の層は計画（本部費の前）と実績（Net Income・本部費の後）を比べている。7〜12 月の正式な予算＝`spl_budgets_v2_<店>` の `months[年月].status` が承認済みの月（無い・一部は Waikiki 7・9〜12 月、Piikoi 9〜11 月）。1〜10 月は Funergy＋ の確定値と添付 2 がドル単位で一致、11 月は暫定、月次締めの記録は空。KGI は議事録タブの写しと 4 か所違う。依頼の検算値（上期・年間・取込確認 3 つ）はすべて一致。
 - 次：Moto さんが案と決めること（文書の 7）に答える → 実装（新しいタブ・読むだけから）→ 試験 → Codex のレビュー。本番の変更（PL の保存先など）は別の OK。
+
+## 2026-12-16 15:4x〜15:5x HST　v1270 FTM連携管理を本番に（Claude・Moto さんが SQL を入れた・PR #288 をマージ）
+
+- 依頼：Moto さん 12/16 12:55 HST の添付（本番反映まで）。apply_migration は 3 回（2・3 回目は Moto さんの 14:04・14:28 HST の合図のあと）とも Supabase の確認の画面に答えが届かず時間切れ（どれも本番が変わっていないことを読んで確かめた）→ Moto さんが SQL Editor で `deploy/ftm-link-v1270/1_SQL_20270105090000_ftm_link.sql`（sha256 `acaddfae…01fd8`＝migration と同じ）を流した（15:47 HST「入れました」・SQL の履歴には残らない）。
+- 確認（読むだけ）：`2_確認_読むだけ.sql` の 1〜9 true。20 関数の本体の md5 がリポジトリのファイルと一致（SECURITY DEFINER は public の 5 つだけ）。
+- cron：15:4x HST に Claude が `select cron.schedule('ftm-link-tick', '*/5 * * * *', 'select ftm_link.tick()')`（jobid 65）→ 確認の 10 も true。15:50 HST の回は成功し、FTM へ要求を 1 つ送った。FTM の答えは **401**（「招待されたメールアドレスまたは電話番号でログインしてください。」＝FTM にまだ `/api/plus/link/sync` が無く、ふつうのログインの答えが返った）→ 記録は `ftm_refused`（画面は「FTM が受け付けない（準備待ちか鍵の違い）」）。何も書いていない（accounts 0・従業員 177 のまま）・GM への知らせなし。
+- PR #288 をマージ（`38f29e6`・CI 18 成功・review は skipped → main `ebc8d31`・Pages の公開は成功＝アプリ 1270）。Codex のレビューはまだ（マージのあと）。マージの前の 1 ファイルずつの全部の試験は 128／389 まで（main と同じ失敗だけ）で、そこから先は流していない。
+- 今の数（本番を読むだけ）：連携の状態は、名簿を一度も取れていないので全員「確認不能」（在籍 118・休職 1・退職 58）。連携済み・未連携・要確認は 0（数えていない）。申請（120 日）：ガソリン代 59（Funergy＋ だけ 55・FTM から受付 4）・休暇 10（8・2）・立替 24（Funergy＋ だけ）・FTM のレシート 0。FTM の一覧が届くまで「FTM で出したのに届いていない」は判定しない。
+- 次：Codex が FTM 側（`docs/FTM_LINK_CODEX_SPEC_JA.md`）→ 口ができると次の 5 分の回から自動（Funergy＋ 側の切り替えは要らない）→ 最初の名簿で数（連携済み・未連携・要確認）を確かめ、GM への最初の知らせ（件数と店だけ）を確かめる。止めるときは `deploy/ftm-link-v1270/戻す.sql` の 1 行目。
+
+## 2026-12-16 13:3x〜 HST　UI案118 → v1270 FTM連携管理（Claude・ブランチ `claude/ftm-link-ui118`・main `b380007` の上・本番の SQL はまだ）
+
+- 依頼：Moto さん 12/16 12:55 HST の添付（採用オンボーディングを「FTM連携管理」に置き換え・新入社員の 4 段階を自動に・全従業員の連携状況と GM 通知・4 種の申請の状況。今の流れと推奨 UI 案を先に共有し、推奨案で実装・本番反映まで。テスト用の招待や架空の従業員登録はしない）。UI案118：https://claude.ai/artifact/QepMvZUADz4TV1zGAMdqEB 。設計と作ったもの：`docs/FTM_LINK_UI118_JA.md`（7 が実装）。FTM 側への頼み：`docs/FTM_LINK_CODEX_SPEC_JA.md`。
+- 確かめた（本番は読むだけ・数だけ）：従業員 177（在籍 118・休職 1・退職 58）。前の採用・オンボーディングの記録 43（キャンセル 30・本人入力待ち 13）。Funergy＋ にはだれが FTM に招待・登録・紐付け済みかの記録が無い。社員マスターは 5 分ごとに FTM へ送っている（`ftm_private.push_employee_roles`・Vault `ftm_master_sync_v1`）。
+- 作った：SQL `20270105090000_ftm_link`（スキーマ `ftm_link`・表 7・関数 20）。Funergy＋ が 5 分ごとに FTM の `POST /api/plus/link/sync` に聞く（社員マスターの同期と同じ鍵・新しい鍵なし・FTM からは呼ばない）。新入社員は crew・在籍・招待の店だけ（等級・給与・権限・入社日なし）。名前だけでは結ばない（同じ名前は要確認）。連携完了は FTM が同じ社員 ID を保存したときだけ。GM への知らせは Funergy＋ の通知（件数と店だけ・同じ未解決は 1 回・FTM の名簿を取れないあいだは「確認不能」で知らせない）。アプリ 1270：ナビ「FTM連携管理」（全体・従業員・申請・設定）・前の流れは「入社履歴」タブにそのまま（記録・書類・進行中の 13 件）。見られるのはメールで認証した CEO・GM・経理・事務Crew、要確認と設定は CEO・GM。
+- 試験（合成データ）：SQL 15/15（PGlite・FTM は偽物）・画面 9/9（VM）・入れる一式 2/2・本物のブラウザ 17/17（PC 1440・スマホ 390・pageerror 0）。static pass／1270。
+- 本番：12/16 14:4x HST に SQL を apply_migration で入れようとしたが、Supabase の確認の画面に 2 分で答えが無く入っていない（入っていないことを読んで確かめた）。cron もまだ。
+- 未確認：本物の FTM との往復（FTM の口はまだ無い）・GM の端末への通知の届き方・本番の employees の見張りを通した新しい社員の作成。
+- 次：Moto さんが確認の画面を許可して SQL（`deploy/ftm-link-v1270/手順.md` の 1）→ cron（3）→ 確認（2）→ PR をマージ（アプリ 1270）→ Codex が FTM 側（`docs/FTM_LINK_CODEX_SPEC_JA.md`）。版：#287 が 1269、この PR が 1270（#287 が先でもあとでもマージできる。あとの方の版が大きいこと）。
 
 ## 2026-12-15 FTM 申請とワークセンター（v1268、配備前）
 
