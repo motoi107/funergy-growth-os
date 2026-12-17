@@ -3,7 +3,7 @@
 ## 2026-12-16 FTM連携管理（UI案118 → v1270）
 
 1. 済（Claude）：今の流れの確認・UI案118（https://claude.ai/artifact/QepMvZUADz4TV1zGAMdqEB ）・実装（SQL `20270105090000_ftm_link`・アプリ 1270・`docs/FTM_LINK_UI118_JA.md` の 7）・試験（SQL 15・画面 9・一式 2・ブラウザ 17）。
-2. 待ち（Moto さん）：SQL を本番へ（apply_migration の確認の画面を 2 分以内に許可）→ cron → 確認 → マージ（`deploy/ftm-link-v1270/手順.md`）。
+2. 済（12/16 15:4x〜15:5x HST）：Moto さんが SQL Editor で SQL → Claude が確認（1〜9 true・20 関数の md5 一致）→ cron（jobid 65・確認の 10 true）→ PR #288 をマージ（main `ebc8d31`・アプリ 1270）。15:50 HST の回の FTM の答えは 401（口がまだ無い）＝全員「確認不能」・何も書かない・知らせなし。Codex のレビューはまだ（マージのあと）。
 3. 次（Codex・FTM 側）：`POST /api/plus/link/sync`（社員マスターの同期と同じ鍵・名簿・保存の結果・4 種の提出の一覧）。`docs/FTM_LINK_CODEX_SPEC_JA.md`。口ができると次の 5 分の回から自動で動く。
 4. あとで（UI 案から）：店長・AM に自分の店の連携の状態を見せる・FTM の Talk／タスクにも GM への知らせ・前の流れの「採用者を招待」を閉じる時期。
 
