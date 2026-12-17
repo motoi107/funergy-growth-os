@@ -1,5 +1,17 @@
 # 改修・自動化の作業記録
 
+## 2026-12-16 FTM連携管理（UI案118 → v1270）
+
+1. 済（Claude）：今の流れの確認・UI案118（https://claude.ai/artifact/QepMvZUADz4TV1zGAMdqEB ）・実装（SQL `20270105090000_ftm_link`・アプリ 1270・`docs/FTM_LINK_UI118_JA.md` の 7）・試験（SQL 15・画面 9・一式 2・ブラウザ 17）。
+2. 済（12/16 15:4x〜15:5x HST）：Moto さんが SQL Editor で SQL → Claude が確認（1〜9 true・20 関数の md5 一致）→ cron（jobid 65・確認の 10 true）→ PR #288 をマージ（main `ebc8d31`・アプリ 1270）。15:50 HST の回の FTM の答えは 401（口がまだ無い）＝全員「確認不能」・何も書かない・知らせなし。Codex のレビューはまだ（マージのあと）。
+3. 次（Codex・FTM 側）：`POST /api/plus/link/sync`（社員マスターの同期と同じ鍵・名簿・保存の結果・4 種の提出の一覧）。`docs/FTM_LINK_CODEX_SPEC_JA.md`。口ができると次の 5 分の回から自動で動く。
+4. あとで（UI 案から）：店長・AM に自分の店の連携の状態を見せる・FTM の Talk／タスクにも GM への知らせ・前の流れの「採用者を招待」を閉じる時期。
+
+## 2026-12-15 FTM 申請の連携（v1268、配備前）
+
+- 済（Codex） 休暇の事前照合と承認記帳、ワークセンターの受付表示と役割ごとの取得、既存精算との切り替え。合成データで検証。
+- 残り　休暇台帳と受付用SQL、受信関数、既存の本人検証を保った work-requests、Web と FTM 送信版の配備。両方の設定と実機での受付・重複なしを確認するまでは利用開始扱いにしない。
+
 ## 2026-12-12 GM のマイページ › アクセス解析（UI案116・提案だけ）
 
 1. 済（Claude・ブランチ `claude/access-analytics-ui116`）：今の記録とログイン・画面の切り替えの確認・計測の方法と画面の案（https://claude.ai/artifact/Hz9zZJ5fjtkP2aMiWmyr1E ・`docs/ACCESS_ANALYTICS_UI116_JA.md`）。

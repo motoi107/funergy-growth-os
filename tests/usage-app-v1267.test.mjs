@@ -547,7 +547,7 @@ test('Codex #284 の 5 回目の P1（アプリ）：答えが来た時に、ま
   assert.equal(t.st.anc.off, -5 * MIN);
 });
 
-test('アプリに組み込んだ所：ログアウトの最初（印を消す前・ほかのログインを閉じる前）・go・同期しない端末の置き場・版 1267', () => {
+test('アプリに組み込んだ所：ログアウトの最初（印を消す前・ほかのログインを閉じる前）・go・同期しない端末の置き場・1267 以降の版の一致', () => {
   const lo = [...html.matchAll(/function doLogout\(\) \{[\s\S]*?\}\)\.apply\(this,arguments\)/g)][0][0];
   const hook = 'FUNERGY_USAGE.logout()';
   const parts = html.split('FUNERGY_USAGE.logout();');
@@ -559,7 +559,8 @@ test('アプリに組み込んだ所：ログアウトの最初（印を消す�
   }
   assert.match(html, /function go\(page\) \{\n  if \(page === 'chat'[^\n]*\n  try\{ if\(window\.FUNERGY_USAGE\) FUNERGY_USAGE\.soon\(\); \}catch\(e\)\{\}/);
   assert.match(html, /function isLocalOnlyKey\(key\)\{[^\n]*k\.indexOf\('_usage_q_v1\/'\)===0/);
-  assert.match(html, /const APP_VERSION = '1267';/);
-  assert.match(sw, /const SW_BUILD = '1267';/);
+  const version = /^const APP_VERSION = '(\d+)';/m.exec(html)?.[1];
+  assert.ok(Number(version) >= 1267, 'APP_VERSION must be at least 1267');
+  assert.equal(/^const SW_BUILD = '(\d+)';/m.exec(sw)?.[1], version, 'SW_BUILD must match APP_VERSION');
   assert.ok(!/userAgent[^\n]*segs|navigator\.userAgent[^;]*body/.test(code), 'ユーザーエージェントは送らない');
 });
