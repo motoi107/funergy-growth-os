@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-19 01:1x〜 HST　OFFICE と店舗の指定なしのレシートも QuickBooks へ（Claude・ブランチ `claude/app-receipt-office`・本番未反映）
+
+- 依頼：Moto さん 12/19 01:15 HST「オフィスのレシートもお願いします」（下の節の気づきへの答え）。仕様：`docs/APP_RECEIPT_QB_V1266_JA.md` の 0d。入れる一式：`deploy/invoice-app-receipt-office/`。
+- 本番を読むだけ（12/19 01:2x HST・数だけ）：OFFICE は取り込みにあり（label `Office`）、店舗マスターに行が無い → アプリは写真を `OFFICE/…`（店の ID）に置く → 今の SQL は `other_store_upload` で止める（直近 60 日で 3 件・今月 1 件・どれも ON の前）。**もう 1 つ**：店舗の欄が空のまま保存されたレシート（一覧 `spl_invoices_`・写真 `store/…`・按分の店 `splitStores` は 20 件とも入っている・8 月から 20 件・直近 60 日で 4 件・最後は 12/18 14:15 HST＝ON の前・主に AM と Store Leader）は、SQL が店の空欄を `bad_value` で断るので、処理のたびにエラー・送らない・記録も知らせもない。ON のあとに登録されたものはまだ 0（台帳 0）。`OFFICE`・`store` のフォルダを持つほかの店は 0。
+- 直し（SQL `20270106090000_invoice_app_receipt_office`・2 つの関数だけ）：`invoice_app_receipt_put`（店舗マスターに行の無い店は店の ID をアプリと同じ決まりで変えたフォルダも受ける・ほかの店が同じフォルダを持っていないときだけ／店の空欄を受け、原本は按分の最初の店（取り込みにある店）に置く・知らせは按分の店を全部「（店舗の指定なし）」／どれも取り込みに無ければ `store_unknown`）と `invoice_app_receipt_sent_notice`（訂正の知らせも按分の店）。前の版（md5 `9910e483…`・`295e64d8…`）でなければ何も変えずに止まる。戻す：`db/invoice-app-receipt-office-rollback.sql`。関数 invoice-intake・アプリ・スイッチは変えない。
+- 試験（合成データ・PGlite・本物の invoice-intake）：`invoice-app-receipt-qb` 29/29（足した 3 つは直す前の SQL で 3 つとも落ちる）・新しい `invoice-app-receipt-office-deploy` 2/2（CI に足した）・invoice の 35 ファイル 464/464。書き換え 7 ケースを足し、7 つとも意図した試験の assertion で気づく。後ろに新しい migration が来たので、migration の並びを見る試験（migrations・rules・vendor-register・vendor-merge・item-link・complete-known-deploy・ftm-receipts-deploy・app-receipt-qb-deploy）を直した。
+- 本番で確認の SQL（読むだけ・入れる前）：1 false（今は 20261231110000 の版）・スイッチ true・4（新しい決まりで今月の写真の置き場所）は全店「合わない 0」（店舗の指定なし 2・OFFICE 1 を含む）・台帳 0。
+- 次：Codex のレビュー → Moto さんの OK で SQL（`deploy/invoice-app-receipt-office/手順.md`）→ マージ。アプリが店舗の欄を空のまま保存する原因は分かっていない（アプリは変えていない）。
+
 ## 2026-12-19 00:4x〜00:5x HST　#281（アプリのレシート → QuickBooks）を本番に（Claude・Moto さん 12/19 00:38 HST「はい進めてください」）
 
 - 依頼：Claude の問い「#281 を本番（SQL → invoice-intake → スイッチ ON）に入れてよいですか？」への答え。**Codex の `a561d664` 以降の再レビューは無いまま**（マージも本番も Moto さんの判断）。

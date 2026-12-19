@@ -24,7 +24,8 @@ export const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-pre
   'supabase/migrations/20261229090000_invoice_ftm_receipts.sql', 'db/invoice-ftm-receipts-rollback.sql', 'supabase/functions/ftm-expense', 'tests/invoice-ftm-receipts.test.mjs',
   'supabase/migrations/20261023090000_employee_resign_guard.sql',
   'tests/invoice-ftm-transactions.test.mjs', 'tests/invoice-ftm-receipts-ui.test.mjs',
-  'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'db/invoice-app-receipt-qb-rollback.sql', 'tests/invoice-app-receipt-qb.test.mjs', 'deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql'];
+  'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'db/invoice-app-receipt-qb-rollback.sql', 'tests/invoice-app-receipt-qb.test.mjs', 'deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql',
+  'supabase/migrations/20270106090000_invoice_app_receipt_office.sql', 'db/invoice-app-receipt-office-rollback.sql'];
 
 export const E2E = 'tests/invoice-intake.test.mjs', UNIT = 'tests/invoice-rules.test.mjs';
 export const AD = 'tests/invoice-adapters.test.mjs';   // the Google Drive / AI / database adapters
@@ -970,4 +971,12 @@ export const CASES = [
   ["app receipts: a few per run again", AR, [["supabase/functions/invoice-intake/handler.mjs", "export const APP_RECEIPT_PER_RUN = 10;", "export const APP_RECEIPT_PER_RUN = 3;"]], { expect: /four receipts registered before one run/ }],
   ["app receipts: the run's bytes are not limited", AR, [["supabase/functions/invoice-intake/handler.mjs", "if (run.read > 0 && run.read + 2 * size > APP_RECEIPT_BYTES_PER_RUN) return 'over_budget';", "if (false) return 'over_budget';"]], { expect: /four receipts registered before one run/ }],
   ["app receipts: the version of a picture is not recorded", AR, [["db/invoice-intake.sql", " select coalesce(max(e.gen), 0) + 1 into v_gen from public.invoice_app_receipts e where e.store_id = v_store and e.entry_id = v_entry;", " v_gen := 1;"]], { expect: /A → B → C sent in order/ }],
+  // OFFICE と店舗の指定なしのレシートも送る（20270106090000・Moto 2026-12-19「オフィスのレシートもお願いします」）
+  ["app receipts: a store without a row in the store master has no folder of its own", AR, [["db/invoice-intake.sql", " if not coalesce(v_master, false) then\n", " if false then\n"]], { expect: /オフィスのレシートもお願いします/ }],
+  ["app receipts: a folder another store's label has is taken by a store's id", AR, [["db/invoice-intake.sql", "  if exists(select 1 from public.invoice_stores i where i.store_id <> v_store and i.label = v_sfolder) then v_sfolder := null; end if;\n", ""]], { expect: /a folder named after a store's id is not taken/ }],
+  ["app receipts: a folder another store's master name has is taken by a store's id", AR, [["db/invoice-intake.sql", "   if exists(select 1 from public.stores st where st.id is distinct from v_store and coalesce(", "   if false and exists(select 1 from public.stores st where st.id is distinct from v_store and coalesce("]], { expect: /a folder named after a store's id is not taken/ }],
+  ["app receipts: a receipt saved without a store is refused", AR, [["db/invoice-intake.sql", " or v_store is null then raise exception 'bad_value'; end if;", " or coalesce(v_store, '') = '' then raise exception 'bad_value'; end if;"]], { expect: /オフィスのレシートもお願いします/ }],
+  ["app receipts: a receipt saved without a store is filed under no store", AR, [["db/invoice-intake.sql", " v_fstore := case when v_store <> '' then v_store else (select", " v_fstore := case when true then v_store else (select"]], { expect: /オフィスのレシートもお願いします/ }],
+  ["app receipts: a receipt saved without a store is told without its stores", AR, [["db/invoice-intake.sql", "'store_label', v_slabel, 'entry'", "'store_label', coalesce(v_label, v_store), 'entry'"]], { expect: /told with the stores it is shared between/ }],
+  ["app receipts: the correction of a receipt saved without a store is told without its stores", AR, [["db/invoice-intake.sql", "case when r.store_id = '' then coalesce(r.note->>'store_label', '（店舗の指定なし）')", "case when false then coalesce(r.note->>'store_label', '（店舗の指定なし）')"]], { expect: /told with the stores it is shared between/ }],
 ];
