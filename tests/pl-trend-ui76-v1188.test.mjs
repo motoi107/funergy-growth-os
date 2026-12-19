@@ -245,7 +245,7 @@ test('1A・4A：上の 3 つ（暫定の印・店の数の違い・最終利益�
   const rows = c.plTrendMonths('ALL');
   assert.equal(c.plTrendSel(rows), '2026-10', '初めは数のある最後の月');
   const h = c.plTilesHtml(rows, '2026-10');
-  assert.match(h, /営業利益（Net Operating Income）/);
+  assert.match(h, /店舗利益（Net Operating Income）/);   /* v1272：表示名を店舗利益に（Moto さん 12/18） */
   assert.match(h, /最終利益（Net Income）/);
   assert.match(h, /暫定/);
   assert.match(h, /店の数が違います/);   /* 9 月 F01・F02 → 10 月 F01・F06 */
