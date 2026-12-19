@@ -478,23 +478,27 @@ test('Codex P2: two stores registering in the same millisecond — both go (a re
 
 test('Codex 18:18Z P2: Drive failing for 35 tries and more does not stop the next receipt; each one goes once when Drive is back', async () => {
   const E = await setup();
+  // a whole run of ones that keep failing (Codex 2026-12-18: one run takes up to APP_RECEIPT_PER_RUN), and one new receipt after them
+  const N = APP_RECEIPT_PER_RUN, id = i => 'DRV-00000007' + String(i).padStart(2, '0');
   const r = [];
-  for (let i = 0; i < 3; i++) r.push(await E.receipt('F06', '2026-12-10T07:1' + i + ':00Z', 'DRV-000000070' + i, 'L' + i));
-  for (let i = 0; i < 3; i++) E.drive.failing.add('DRV-000000070' + i);
+  for (let i = 0; i < N; i++) r.push(await E.receipt('F06', '2026-12-10T07:' + String(10 + i) + ':00Z', id(i), 'L' + i));
+  for (let i = 0; i < N; i++) E.drive.failing.add(id(i));
   await E.app('F06', r);
   await E.worker();
   // a long outage: 40 tries already, due again
   await E.asOwner(() => E.pg.query(`update invoice_app_receipts set tries = 40, next_at = now() - interval '1 second'`));
-  r.push(await E.receipt('F06', '2026-12-10T07:20:00Z', 'DRV-0000000703', 'L3'));
+  r.push(await E.receipt('F06', '2026-12-10T07:30:00Z', id(N), 'L' + N));
   await E.app('F06', r, { updated: '2026-12-10T07:59:10Z' });
   for (let i = 0; i < 3; i++) { const w = await E.worker(); assert.equal(w.status, 200); assert.ok(!w.body.stats.app_receipt_errors, JSON.stringify(w.body.stats)); await due(E); }
-  assert.deepEqual(sentIds(E), ['DRV-0000000703'], 'the new one goes while the old ones keep failing');
+  assert.deepEqual(sentIds(E), [id(N)], 'the new one goes while the old ones keep failing (new ones first, even when a full run of old ones is due)');
   const t = await E.q(`select tries, next_at - now() < interval '61 minutes' capped from invoice_app_receipts where state = 'retry' order by drive_file_id`);
+  assert.equal(t.length, N);
   assert.ok(t.every(x => x.tries > 40 && x.capped), JSON.stringify(t));
   E.drive.failing.clear();
   await due(E);
   await E.worker();
-  assert.deepEqual(sentIds(E), ['DRV-0000000703', 'DRV-0000000700', 'DRV-0000000701', 'DRV-0000000702'], 'each one once');
+  assert.deepEqual(sentIds(E).slice(1).sort(), r.slice(0, N).map(x => x.driveFileId).sort(), 'each one once, in one run');
+  assert.equal(E.sent.length, N + 1);
   // a person was told once about the ones that waited long (six tries and more)
   assert.equal((await E.q(`select count(*)::int n from invoice_qb_alerts where kind = 'app_receipt_not_sent'`))[0].n, 0, 'the tries jumped past six in this test');
 });
