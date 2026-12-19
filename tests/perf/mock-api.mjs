@@ -245,6 +245,7 @@ export function createMock(data) {
     return { emp: String(e.id), name: e.name, role: WR_ROLE[role] || 'staff', grade: Math.min(grade, 6), stores: [store, ...(d.support || [])].filter(Boolean), am_stores: am, confirmed: true };
   }
   let ssHandler = null;
+  let plDb = null;   // v1269：PL_DB=1 のとき、初めて使うときに作る
   let csq4 = null;   // v1208：CSQ4_DB=1 のとき、初めて使うときに作る
   function secureState(body) {
     if (!ssHandler) ssHandler = createSecureState({ now: () => (ss.now != null ? ss.now : Date.now()),   // v1260：/__ss_now で関数の時計を合わせる（棚卸しの前倒しは関数がハワイの今日で決める）
@@ -256,6 +257,8 @@ export function createMock(data) {
         else if (u.pathname === '/auth/v1/user') r = json(401, { msg: 'no email login in the mock' });
         // v1208：CSQ4_DB=1 は Career Score 2026 Q4 の表と関数（csq4_*）を本物の SQL（PGlite）で答える（サーバーの鍵だけ）。v1246：キャリア設定（career_*）も
         else if (opts.csq4 && (process.env.GP_DB === '1' ? /^\/rest\/v1\/(rpc\/)?(csq4|gp|career)_/ : /^\/rest\/v1\/(rpc\/)?(csq4|career)_/).test(u.pathname) && h['apikey'] === SS_SERVICE) { if (!csq4) csq4 = createCsq4Db(); r = await (await csq4).handle((opt.method || 'GET').toUpperCase(), u, opt.body || ''); }
+        // v1269：PL_DB=1 は会計 PL の置き場所（pl_*）を本物の SQL（PGlite）で答える（サーバーの鍵だけ）
+        else if (process.env.PL_DB === '1' && /^\/rest\/v1\/rpc\/pl_/.test(u.pathname) && h['apikey'] === SS_SERVICE) { if (!plDb) plDb = import('./pl-db.mjs').then(m => m.createPlDb()); r = await (await plDb).handle(u.pathname, opt.body || ''); }
         else r = handle((opt.method || 'GET').toUpperCase(), u, h, opt.body || '');
         const st = r.status, nob = st === 204 || st === 205 || st === 304 || r.body === '' || r.body == null;
         return new Response(nob ? null : r.body, { status: st === 204 && !nob ? 200 : st, headers: r.headers || {} });
@@ -323,5 +326,5 @@ export function createMock(data) {
       const f = u.pathname.match(/^\/functions\/v1\/([\w-]+)$/); if (f) return fn(f[1], body, headers);
       return json(404, { error: 'nf' });
   }
-  return { T, fin, ss, handle, mtStats, csq4Stats: async () => (csq4 ? (await csq4).stats : null) };
+  return { T, fin, ss, handle, mtStats, csq4Stats: async () => (csq4 ? (await csq4).stats : null), plStats: async () => (plDb ? (await plDb).stats : null) };
 }

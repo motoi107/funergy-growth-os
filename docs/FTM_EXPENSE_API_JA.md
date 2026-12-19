@@ -2,8 +2,8 @@
 
 UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-08 10:39 HST）に合わせた、FTM と Funergy＋ のあいだの約束です。
 
-- **通常レシート（段階 2・v1262）**：Funergy＋ 側は作った（`supabase/functions/ftm-expense/`・`deploy/invoice-ftm-receipts-v1262/`・試験 `tests/invoice-ftm-receipts.test.mjs`）。下の「通常レシート」はその実際の約束です。本番には未反映（Moto さんの OK 待ち）。
-- **立替・ガソリン代（段階 3・v1264）**：Funergy＋ 側は作った（同じ `ftm-expense` に操作を足した・`deploy/ftm-reimburse-v1264/`・試験 `tests/ftm-reimburse.test.mjs`）。下の「立替・ガソリン代」がその約束です。本番には未反映（Moto さんの OK 待ち）。FTM のソースはこの環境から見られないので、**今の FTM の申請・承認・添付の保管と、承認する人が Funergy＋ の承認ルールの人と合うかを Codex に確かめてもらい、合わない所は Funergy＋ 側を直します。**
+- **通常レシート（段階 2・v1262）**：Funergy＋ 側は作った（`supabase/functions/ftm-expense/`・`deploy/invoice-ftm-receipts-v1262/`・試験 `tests/invoice-ftm-receipts.test.mjs`）。下の「通常レシート」はその実際の約束です。本番には 12/9 13:2x HST に入れ、18:3x HST に受付を ON にした（当時は「本番には未反映」と書いていた）。
+- **立替・ガソリン代（段階 3・v1264）**：Funergy＋ 側は作った（同じ `ftm-expense` に操作を足した・`deploy/ftm-reimburse-v1264/`・試験 `tests/ftm-reimburse.test.mjs`）。下の「立替・ガソリン代」がその約束です。本番には 12/9 13:2x HST に入れ、18:3x HST に受付を ON にした。12/9〜12/10 の直し（原本の ID の先決め・断られた版の次の版・古い版）は本番未反映（`deploy/ftm-reimburse-v1264/手順.md`）。FTM のソースはこの環境から見られないので、**今の FTM の申請・承認・添付の保管と、承認する人が Funergy＋ の承認ルールの人と合うかを Codex に確かめてもらい、合わない所は Funergy＋ 側を直します。**
 
 ## 答えから決まっていること
 
@@ -98,7 +98,7 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 
 - 承認の時刻 `at` は秒までの同じ時刻なら書き方（`Z`・`+00:00`・ミリ秒）が違っても同じ。ほかの項目は前と同じ文字で送り直す（前後の空白の違いも別の本文になる）。
 - 同じ `request_id`・同じ `version`・同じ本文（上の項目と原本の sha256・mime。ファイル名は含まない）なら同じ版：何度送っても Funergy＋ の申請 1 つ・Drive の原本は 1 回で、今の状態を返す（`replay: true`）。同じ版で本文が違えば 409 `version_conflict`。前に受け取った版より古い版は 409 `stale_version`。
-- 版は **1 から 1 つずつ**：初めて送る申請 ID は `version: 1`。差戻しのあとは前に受け取った版＋1。飛ばすと 409 `version_gap`、受け取った版以下で本文が違えば `stale_version`／`version_conflict`（12/9 の Codex のレビュー）。
+- 版は **1 から 1 つずつ**：初めて送る申請 ID は `version: 1`。差戻しのあとは前に受け取った版＋1。保存中に断られた（`refused`）あとに FTM で直して承認し直したときは、断られた版＋1（断られた版を直した本文で送ると `version_conflict`・2026-12-09）。飛ばすと 409 `version_gap`、受け取った版以下で本文が違えば `stale_version`／`version_conflict`（12/9 の Codex のレビュー）。まだ受け取っていない申請でも、今の版（保存中か、保存中に断られた版）より古い版は 409 `stale_version`（古い画面からの送り直しで版が戻らないように・2026-12-10・#278 のルーティンのレビュー P2）。FTM は今の版を送り直す。
 - 新しい版を受け取るのは**経理が差し戻したあとだけ**。経理の確認待ちのあいだは 409 `in_review`、確認済み・支払済みのあとは 409 `already_checked`、取り下げ・却下のあとは 409 `closed`。
 - 原本：Drive の Reimbursements のフォルダ（`ftm_reimburse.folder_id`）の `<申請者>/<YYYY-MM>/` に `<申請者>_<利用日>_<店>_<金額>_<request_id>(_n).<拡張子>`（今の画面の立替と同じ並び＋ FTM の申請 ID）。`appProperties` に `ftm_request`・`ftm_version`・`ftm_sha256`・`qb: excluded`。取込（Invoice）はこのフォルダを読まず、QuickBooks の台帳にも入らない。新しい版の原本は、同じ写真でもその版の名前（金額・`_v<版>`）で足す（前の版の原本は消さない・同じ版の送り直しは同じ原本）。
 - 送り直し・`retry: true`・`busy`・`saving` は通常レシートと同じ（**同じ本文で**少し待って送り直す。1 つの申請 ID は 1 度に 1 つだけ保存・10 分のリース）。
@@ -111,7 +111,7 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 | `saving` | 保存が済んでいない（`retry: true`）。同じ本文で送り直す | `version` |
 | `refused` | 原本の保存のあいだに Funergy＋ の決まりが変わって断った（`retry: false`・送り直さない）。`reason` は下の失敗の答えの `error` と同じ（`category_not_usable` など）。Funergy＋ で直れば同じ本文で受け取る（保存した原本を使う）。FTM で直すなら次の版で（12/9 に決めた） | `version`・`reason` |
 | `accounting` | 経理の確認待ち | `code`（Funergy＋ の申請番号）・`version`・`amount_cents`・`used_on`・`store_id`・`drive_file_ids`・`dup_wait`（同じ店・日・金額の申請があり、支払の前に経理が確かめる） |
-| `returned` | 経理が差し戻した（FTM で直して上長がまた承認 → `version` を上げて送る） | `note`（理由）・`returned_at` |
+| `returned` | 経理が差し戻した（FTM で直して上長がまた承認 → `version` を上げて送る） | `note`（理由）・`returned_at`。差戻しのあとに送った版が保存中に断られたときは `refused_version`・`reason`・`retry: false` も付く（FTM で直すなら `refused_version`＋1）。 |
 | `checked_unpaid` | 確認済み・未払い（経理出力に載る） | `checked_at` |
 | `paid` | 支払済み | `paid_at`・`pay_date` |
 | `withdrawn` | 取り下げた | `note` |
@@ -145,8 +145,10 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 - 同じ写真の再承認：版ごとに原本を 1 つ（`_v<版>`・前の版も残す）。Drive の中の名前で版が分かる。
 - 原本の保存期限：Funergy＋ は Drive の原本を消さない（ごみ箱にも入れない）。いつ消すかは会社の書類の保存の決まりで、人がする。
 - 距離：Funergy＋ は距離（往復なら片道の 2 倍）を**小数 1 桁に四捨五入**してから単価を掛け、セントに四捨五入する（今の画面のガソリン代と同じ・片道 1.05 マイル → 1.1・$0.70 → 77 セント）。FTM も同じ丸めで金額を出す（違えば `amount_differs`）。
-- 立替の原本の重複：今は同じ申請・版・sha256 で Drive を探して使う（10 分のリース）。通常レシートと同じ「Drive の ID を先に決める」は次の改修で入れる（受付を入れる前に）。
+- 立替の原本の重複：通常レシートと同じく、原本ごとに Drive の ID を上げる前に決めて記録する（2026-12-09 に入れた）。止まった試し・リースが切れて重なった試し・人がフォルダを動かしたあとも、その 1 つを ID で見つける。
 - 精算のあとの QuickBooks（答え 5）は経理の答え待ち。この約束には入っていない。
+- **2026-12-09 の本番前の確認で分かって直したこと**：`refused` のあと「FTM で直すなら次の版で」を受信側が `version_gap` で断っていた → 断られた版の次の版を受け取るように直した（`tests/ftm-expense-acceptance.test.mjs` の 7・8）。詳しく：`docs/FTM_EXPENSE_SETUP_CHECK_JA.md`。
+- **2026-12-10 の直し**：上の直しで、断られた版が続いたあとに古い版の同じ本文を送ると受け取られる道ができていた → 今の版より古い版は `stale_version`（試験 7b）。送る側の通常の動き（今の版を送り直す・次の版で直す）は変わらない。
 
 ## Codex に確かめてほしいこと
 

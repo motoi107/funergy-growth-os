@@ -1,5 +1,380 @@
 # Claude / Codex 共通記録
 
+## 2026-12-16 21:1x HST　残っていた PR の扱い（Claude・Moto さん 20:27 HST「それ以外に残ってるものは問題なければ全てマージ」）
+
+- マージした：#287（上の節）・#285（12/13〜14 の記録だけ・main を 2 回取り込み、記録は両方残した）。
+- マージしなかった（理由）：
+  - #281（アプリのレシート → QuickBooks・v1266）：Codex の `aa3781cc` は blocked、直し `a561d664` の Codex の再レビューはまだ。SQL・invoice-intake・スイッチ ON は Moto さんの OK が要る。main と衝突。
+  - #277（pg_cron の実行記録を 7 日）：Codex `cf21dc21` は manual／blocked（本番での権限・負荷・保持期間の確認が残る）。SQL を本番に入れてからマージする順。main と衝突。
+  - #279・#275：Codex の下書き（記録）。向け先がマージ済みの古い Claude のブランチ（main ではない）。
+  - #268：Codex の下書き。#286 に移植済み（「#268 を重ねて取り込まない」）。
+  - #266：Codex の下書き。本部 LINE に知らせる（Moto さん 12/13「今後はLINEに流しません、全てFTMに流します」と違う）。版が古い。
+  - #223：Cursor の PR。Codex が 12/9 に blocked。
+  - #170：下書き。Moto さん 11/15 に止めたまま。
+- 次：#281・#277 は Codex の再レビュー → Moto さんの OK で本番 → マージ。#279・#275・#268・#266・#170 は閉じるか（Moto さん・Codex）。
+
+## 2026-12-16 20:2x〜 HST　#287 の直しを本番に入れてマージ（v1271）（Claude・Moto さんの OK・Codex の再レビューの前）
+
+- 依頼：Moto さん 12/16 20:27 HST「２８７もマージしてください　それ以外に残ってるものは問題なければ全てマージしてください」。**`ca5f940` への Codex の再レビューは無いまま**（Moto さんの判断でマージ）。
+- ⓪ 読むだけ（入れる前）：2026 年 88 店月・ファイルの暫定 8・計上なし 10・確定の印 88・計画の版 1・取り込みの記録 4・新しい関数 0。本番の secure-state は v22（Supabase の画面で読んで sha256 `292e9470…af84`＝`deploy/pl-annual-v1269/` の 1 ファイル）。
+- ① SQL：Moto さんが SQL Editor で `deploy/pl-vault-fix-v1269/1_SQL_20270104090000_pl_vault_fixes.sql`（sha256 `91713ed9…9143`）を流した（20:29 HST「入れました」・migration の履歴には残らない）。apply_migration は確認の画面が届かないので使わなかった。
+- ③ 1〜5 true（確定の印の版の列・10 関数の本体の md5・service_role だけ・表は anon／authenticated 不可・今の行は新しい形の確かめを通る）。数は ⓪ と同じ。
+- ② 20:31:55 HST secure-state **v23**（Supabase の画面で、GitHub の `ca5f940` の `deploy/pl-vault-fix-v1269/2_関数_secure-state_index.ts` を取り sha256 `616872bc…f79f7f` を確かめて貼り Deploy。読み戻して同じ sha256・Verify JWT OFF）。funergy-plus.com から GET は 405・ログインなしの pl_year は 401、どちらも答えに `plfn:1`・`plfn2:1`。
+- ブランチに main `f3d182a`（v1270 FTM連携管理）を取り込み、版を **1271**（1270 の端末が更新するように・`APP_VERSION`／`SW_BUILD`）。衝突は版と記録の先頭だけ（記録は両方残した）。`tests/pl-annual-app-v1269.test.mjs` の版の決め打ちを「1269 以上・アプリと SW が同じ」に。
+- CI（`f1e14ca`）：18 成功（review は skipped）。手元：static pass／1271・PL の 7 ファイル 102/102・FTM連携管理の 3 ファイル 26/26・版を見る 91 ファイルで失敗 7（cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・perf-v1098 の 2・toast-alias＝main でも同じ）。21:1x HST に #287 をマージ（main `ded299f`・アプリ 1271）。
+- 次：CEO・GM がセキュアページ › 年間業績推移（PL）を PC とスマホで開いて数を確かめる。Codex のレビュー（マージした中身）。
+
+## 2026-12-16 13:0x〜 HST　#287 の Codex の再レビュー（`2d5fec6`・blocked）の直し（Claude・ブランチ `claude/pl-annual-ui117`・本番の直しはまだ）
+
+- 依頼：Moto さん 12/16 12:55 HST（「要修正です。まだマージしないでください」）。対象：[7788417549](https://github.com/motoi107/funergy-growth-os/pull/287#issuecomment-7788417549)（P1 3：前の関数 v22 に戻すと「変更できない」と出しても金額が書き換わる／確定で会議タブが古い 100 に戻る／通信の失敗で新しい取り込みが消える・計上なしの行が再送されない。P2 3：1 店の取り込みで全店の予算が減る・2027 年の KGI の月／売上が負の月の内訳／計画の同時保存と空の計画。配布：確認の SQL の数を分ける）。
+- 直し（仕様 `docs/PL_ANNUAL_UI117_JA.md` の 15）：書く操作を新しい名前に（アプリ → 関数 → SQL とも `pl_put2`・`pl_confirm2`・`pl_plan_put2`。直した SQL では前の名前が何も書かずに断る）。共有の値（`pl_public`）は確定のあとに読み直したサーバーの状態から作る（版 `sv`・合流は 1 つの並べ方）。取り込みごとの印（`pend`）と送りの順番待ち・計上なしの月も端末に 0。年の店の一覧に予算の店・2027 年は KGI の月なし。内訳は割り算をしない形。計画の保存に読んだ版（`base`・違えば 409）・空の計画を断る。`deploy/pl-vault-fix-v1269/0_数_読むだけ.sql` を足した。
+- 試験（合成データ）：SQL 12・関数 10（v22 の 1 ファイルとの組み合わせを含む）・アプリ 30・入れる一式 5＋前の 4。CI の 7 ファイル 102/102。本物のブラウザ 37/37。わざと壊す 44/44。全部の試験を 1 ファイルずつ（391）：4,343 成功・失敗 43 は main `b380007` と同じ。static pass／1269。
+- 本番は 12/16 09:50 HST のまま（SQL `20261216194148 pl_vault`・secure-state v22・アプリ 1268）。この記録は修正の報告で、最新の head へのレビューではない。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ⓪ → ① 直しの SQL → ② 関数 → ③ 確認 → マージ（1269）→ PC とスマホで数を確かめる。
+
+## 2026-12-16 10:0x〜 HST　#287 の Codex のレビュー（`8793541`・blocked）の直し（Claude・ブランチ `claude/pl-annual-ui117`・本番の直しはまだ）
+
+- 依頼：Moto さん 12/16 10:01 HST（Codex の結果を貼る）。対象：[7783895295](https://github.com/motoi107/funergy-growth-os/pull/287#issuecomment-7783895295)（P1 3：古い画面から見ていない額を確定・`rec:{}` で確定の PL が空・古い端末の 100 で計上なしの確定 0 を上書き／P2：暫定に戻すが続かない／ほか：全店の原価率・計画の until・2027 年の予算・Waikiki の片方・予算の無い月の表示・粗利の予算の線・読み込みの順番と失敗のあと）。
+- 直し（仕様 `docs/PL_ANNUAL_UI117_JA.md` の 14）：SQL `20270104090000_pl_vault_fixes`（確定は `mver`・`cver` を照らし違えば何も書かず `stale`・確定の印に `ver`・`pl_rec_ok`・行の `base`・確定かどうかは確定の印を先に・確定のファイルで暫定に戻した印を外す）、関数 secure-state（`stale` → 409 `conflict`・`plfn2:1`）、アプリ 1269（版を送る・409 で読み直す・サーバーの PL が勝つ・計上なしも 0・`pend`・端末の PL はサーバーに無い月だけ・`pl_public` の `dc`・率・until・2027 年・Waikiki・表示・グラフ・読み込みの番号）。入れる一式 `deploy/pl-vault-fix-v1269/`（v1269 の 1 ファイル＝本番 v22 は sha256 で固定）。
+- 試験（合成データ）：SQL 11・関数（pl-vault-server）・アプリ 22・入れる一式 5＋前の 4・`pl_public` の合流の前からの試験・本物のブラウザ 37/37（`PL_DB=1` は直しまで入れる）。わざと壊す 28/28。static pass／1269。全部の試験を 1 ファイルずつ（391 ファイル）：4,330 成功・失敗 43 は main `b380007` でも同じ（approval-rules の 2・bot-database・chat-deploy-v1156・cooking-sake・cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・kpi-sysacct-noid-v1188・meeting-budget・meeting-sales・perf-v1098・specialist-career・toast-alias）。`pv-tab-server-v1197` は `plfn2` の印を外す決まりに足した。重い 2 つ（employee-resign-mutations・invoice-mutations・普段の一式に入れない）は 10 分で切れたので見ていない。
+- 本番は 12/16 09:50 HST のまま（SQL `20261216194148 pl_vault`・secure-state v22）。本番のアプリは 1268 で pl_* を使わないので、指摘の 4 件は今は使う人に起きない。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ① 直しの SQL → ② 関数 → ③ 確認（`deploy/pl-vault-fix-v1269/手順.md`）→ マージ（1269）→ PC とスマホで数を確かめる。
+
+## 2026-12-16 09:39〜09:5x HST　v1269 年間業績推移（PL）を本番に（Claude・Moto さんの OK・アプリのマージはまだ）
+
+- 依頼：Moto さん 12/16 09:39 HST「はい、入れて本番に反映してください」（① SQL・② 関数 secure-state・③ 2026 年のデータ）。Codex のレビューの前に入れた。
+- 入れる前（読むだけ）：main は `b380007` のまま。本番の secure-state v21 は v1260 の 1 ファイルと同じ（sha256 `bd2cca02…`）。pl_* は無し。**リポジトリの見張り `fp_pl_public_keep_final`（20261202090000）は本番に無い**（関数 `fp_pl_*` も無い）→ 確認の SQL の 5 を「pl_public がある」だけにした（見張りの有無は guard に出す）。
+- ① 09:41 HST SQL（本番の履歴 `20261216194148 pl_vault`・中身はリポジトリの `20270103090000_pl_vault.sql` と同じ）→ ③ 1〜5 true（6 関数の本体の md5 がファイルと一致・RLS・anon／authenticated は表も関数も不可）。
+- データ（Claude が手元のファイルから・金額はリポジトリに無い）：09:44 計画（添付 1・版 1・`md5(data::text)` が手元と一致）→ 09:46・09:48 PL（添付 2・44＋44 店月・すべて new。科目の名前を 1 つにまとめて送り SQL で元の形に戻した。88 店月の `md5(rec::text)` が手元の PGlite と一致・売上・営業利益・純利益の合計も添付と一致）→ 09:48 確定の印 88（1〜11 月・理由「Moto さん 12/16 01:47 HST：1〜11 月を確定として扱う」）→ `pl_public` の 11 月 8 店の暫定を外し `_at` を進めた（1〜10 月は 1 文字も変わっていない＝月ごとの md5 が前の写しと一致）。
+- ② 09:50 HST secure-state **v22**（Supabase の画面で、GitHub の `85cf16b` の 1 ファイルを sha256 を確かめて貼り Deploy。読み戻して sha256 `292e9470…af84` 一致・Verify JWT OFF）。funergy-plus.com から GET は 405・ログインなしの pl_year は 401、どちらも答えに `plfn:1`。アプリ（本番は 1268）は pl_* を使わないので動きは変わらない（会議タブなどの 11 月の「暫定」の表示だけが外れる）。
+- ③ 6・7：2026 年 88 店月・ファイルの暫定 8・計上なし 10・確定の印 88・計画の版 1・取り込みの記録 4・`pl_public` の暫定の残り 0。
+- 次：Codex のレビュー（#287 の最新の head）→ マージ（アプリ 1269・Moto さんの OK）→ CEO・GM がセキュアページ › 年間業績推移（PL）を PC とスマホで開いて数を確かめる。
+
+## 2026-12-16 01:5x〜03:1x HST　UI案117 → v1269 年間業績推移（PL）の実装（Claude・ブランチ `claude/pl-annual-ui117`・main `b380007` の上・本番未反映）
+
+- 依頼：Moto さん 12/16 01:47 HST の答え（1 1〜11 月を確定／2 添付 1 の目標率／3 原価率は PL の原価合計／4 予算の無い月は会議タブの予算／5 Waikiki 10 月は実績 0／6 経費・本部費・純利益の予算は未設定／7 PL をサーバーに保存／8 本部の PL はまだ無い／9 議事録タブは直さない）。A／B の答えは無く、推奨の案 A で作った。仕様：`docs/PL_ANNUAL_UI117_JA.md` の 7・11〜13。
+- 作った：アプリ 1269（セキュアページのタブを「年間業績推移（PL）」1 つに・中のタブ 4 つ）、SQL `20270103090000_pl_vault`（表 6・関数 6・CEO・GM だけ・取り込み直しは金額で比べる）、関数 secure-state に `pl_year`・`pl_put`・`pl_confirm`・`pl_plan_put`（`plfn:1`）、入れる一式 `deploy/pl-annual-v1269/`、戻す `db/pl-vault-rollback.sql`。1 ファイルの関数の書き出し先は v1269 に移した（v1260 の 1 ファイルは sha256 で固定）。
+- 試験（合成データ）：SQL 7・関数 4・アプリ 11・入れる一式 4（CI に足した）。本物のブラウザの通し（`tests/e2e-v1269/`・模擬サーバーの `PL_DB=1`）30/30。わざと壊す 8/8。関係する既存の試験 1,016 成功、失敗 25 は main `b380007` でも同じ（meeting-budget・meeting-sales・approval-rules-deploy-v1190・bot-database・chat-deploy-v1156）。static pass／1269。
+- 通しの試験で見つけて直した：同じ PL ブックを 2 回取り込むと、アプリが入れる取り込みの時刻のせいで全部「変わった」になっていた（二重には数えない）→ 金額だけで比べる（`pl_amounts`）。スマホの詳しくの表とグラフの字・履歴の時刻（UTC → ハワイ時間）も直した。
+- 実データ（添付 2 冊と本番の読むだけの写し）での照合は Claude の作業用フォルダで（金額はリポジトリに書いていない）：本物の SQL に入れて合計が添付と同じ・2 回目は全部「同じ」・`pl_public` のほかの月は変わらない。入れるための SQL（計画 1・PL 4・確定 1・`pl_public` の 11 月 1）も手元に作った。
+- PR #287（コードは `85cf16b`）。次：Codex のレビュー（最新の head）→ Moto さんの OK で ① SQL → ② 関数 → ③ 確認 → マージ（1269）→ 2026 年のデータ（画面からか、Claude が手元のファイルから）。本番はまだ何も変えていない。
+
+## 2026-12-16 01:1x〜 HST　UI案117 年間業績推移（PL）の提案（Claude・ブランチ `claude/pl-annual-ui117`・main `b380007` の上・提案だけ）
+
+- 依頼：Moto さん 12/16 01:14 HST の添付（セキュアページの「PL分析」と「本部予算」を 1 つのタブ「年間業績推移（PL）」に・まず提案、本番と既存の画面は変えない）。まとめ：`docs/PL_ANNUAL_UI117_JA.md`。UI案（Design・実データ・案 A 推奨／案 B、PC・スマホ、操作の流れ、取得元と照合、決めること、移行）：https://claude.ai/artifact/TArhzSAUZC2M1Tpn1qzw5V 。アプリ・関数・SQL・本番は変えていない。添付と本番の金額はリポジトリに書いていない。
+- 確かめた（本番は読むだけ）：利益の入った PL は取り込んだ端末だけ（`pl_actual`）、共有は売上・原価・人件費と暫定の印（`pl_public`）。本部予算（`hq_budget`）の差異の層は計画（本部費の前）と実績（Net Income・本部費の後）を比べている。7〜12 月の正式な予算＝`spl_budgets_v2_<店>` の `months[年月].status` が承認済みの月（無い・一部は Waikiki 7・9〜12 月、Piikoi 9〜11 月）。1〜10 月は Funergy＋ の確定値と添付 2 がドル単位で一致、11 月は暫定、月次締めの記録は空。KGI は議事録タブの写しと 4 か所違う。依頼の検算値（上期・年間・取込確認 3 つ）はすべて一致。
+- 次：Moto さんが案と決めること（文書の 7）に答える → 実装（新しいタブ・読むだけから）→ 試験 → Codex のレビュー。本番の変更（PL の保存先など）は別の OK。
+
+## 2026-12-16 15:4x〜15:5x HST　v1270 FTM連携管理を本番に（Claude・Moto さんが SQL を入れた・PR #288 をマージ）
+
+- 依頼：Moto さん 12/16 12:55 HST の添付（本番反映まで）。apply_migration は 3 回（2・3 回目は Moto さんの 14:04・14:28 HST の合図のあと）とも Supabase の確認の画面に答えが届かず時間切れ（どれも本番が変わっていないことを読んで確かめた）→ Moto さんが SQL Editor で `deploy/ftm-link-v1270/1_SQL_20270105090000_ftm_link.sql`（sha256 `acaddfae…01fd8`＝migration と同じ）を流した（15:47 HST「入れました」・SQL の履歴には残らない）。
+- 確認（読むだけ）：`2_確認_読むだけ.sql` の 1〜9 true。20 関数の本体の md5 がリポジトリのファイルと一致（SECURITY DEFINER は public の 5 つだけ）。
+- cron：15:4x HST に Claude が `select cron.schedule('ftm-link-tick', '*/5 * * * *', 'select ftm_link.tick()')`（jobid 65）→ 確認の 10 も true。15:50 HST の回は成功し、FTM へ要求を 1 つ送った。FTM の答えは **401**（「招待されたメールアドレスまたは電話番号でログインしてください。」＝FTM にまだ `/api/plus/link/sync` が無く、ふつうのログインの答えが返った）→ 記録は `ftm_refused`（画面は「FTM が受け付けない（準備待ちか鍵の違い）」）。何も書いていない（accounts 0・従業員 177 のまま）・GM への知らせなし。
+- PR #288 をマージ（`38f29e6`・CI 18 成功・review は skipped → main `ebc8d31`・Pages の公開は成功＝アプリ 1270）。Codex のレビューはまだ（マージのあと）。マージの前の 1 ファイルずつの全部の試験は 128／389 まで（main と同じ失敗だけ）で、そこから先は流していない。
+- 今の数（本番を読むだけ）：連携の状態は、名簿を一度も取れていないので全員「確認不能」（在籍 118・休職 1・退職 58）。連携済み・未連携・要確認は 0（数えていない）。申請（120 日）：ガソリン代 59（Funergy＋ だけ 55・FTM から受付 4）・休暇 10（8・2）・立替 24（Funergy＋ だけ）・FTM のレシート 0。FTM の一覧が届くまで「FTM で出したのに届いていない」は判定しない。
+- 次：Codex が FTM 側（`docs/FTM_LINK_CODEX_SPEC_JA.md`）→ 口ができると次の 5 分の回から自動（Funergy＋ 側の切り替えは要らない）→ 最初の名簿で数（連携済み・未連携・要確認）を確かめ、GM への最初の知らせ（件数と店だけ）を確かめる。止めるときは `deploy/ftm-link-v1270/戻す.sql` の 1 行目。
+
+## 2026-12-16 13:3x〜 HST　UI案118 → v1270 FTM連携管理（Claude・ブランチ `claude/ftm-link-ui118`・main `b380007` の上・本番の SQL はまだ）
+
+- 依頼：Moto さん 12/16 12:55 HST の添付（採用オンボーディングを「FTM連携管理」に置き換え・新入社員の 4 段階を自動に・全従業員の連携状況と GM 通知・4 種の申請の状況。今の流れと推奨 UI 案を先に共有し、推奨案で実装・本番反映まで。テスト用の招待や架空の従業員登録はしない）。UI案118：https://claude.ai/artifact/QepMvZUADz4TV1zGAMdqEB 。設計と作ったもの：`docs/FTM_LINK_UI118_JA.md`（7 が実装）。FTM 側への頼み：`docs/FTM_LINK_CODEX_SPEC_JA.md`。
+- 確かめた（本番は読むだけ・数だけ）：従業員 177（在籍 118・休職 1・退職 58）。前の採用・オンボーディングの記録 43（キャンセル 30・本人入力待ち 13）。Funergy＋ にはだれが FTM に招待・登録・紐付け済みかの記録が無い。社員マスターは 5 分ごとに FTM へ送っている（`ftm_private.push_employee_roles`・Vault `ftm_master_sync_v1`）。
+- 作った：SQL `20270105090000_ftm_link`（スキーマ `ftm_link`・表 7・関数 20）。Funergy＋ が 5 分ごとに FTM の `POST /api/plus/link/sync` に聞く（社員マスターの同期と同じ鍵・新しい鍵なし・FTM からは呼ばない）。新入社員は crew・在籍・招待の店だけ（等級・給与・権限・入社日なし）。名前だけでは結ばない（同じ名前は要確認）。連携完了は FTM が同じ社員 ID を保存したときだけ。GM への知らせは Funergy＋ の通知（件数と店だけ・同じ未解決は 1 回・FTM の名簿を取れないあいだは「確認不能」で知らせない）。アプリ 1270：ナビ「FTM連携管理」（全体・従業員・申請・設定）・前の流れは「入社履歴」タブにそのまま（記録・書類・進行中の 13 件）。見られるのはメールで認証した CEO・GM・経理・事務Crew、要確認と設定は CEO・GM。
+- 試験（合成データ）：SQL 15/15（PGlite・FTM は偽物）・画面 9/9（VM）・入れる一式 2/2・本物のブラウザ 17/17（PC 1440・スマホ 390・pageerror 0）。static pass／1270。
+- 本番：12/16 14:4x HST に SQL を apply_migration で入れようとしたが、Supabase の確認の画面に 2 分で答えが無く入っていない（入っていないことを読んで確かめた）。cron もまだ。
+- 未確認：本物の FTM との往復（FTM の口はまだ無い）・GM の端末への通知の届き方・本番の employees の見張りを通した新しい社員の作成。
+- 次：Moto さんが確認の画面を許可して SQL（`deploy/ftm-link-v1270/手順.md` の 1）→ cron（3）→ 確認（2）→ PR をマージ（アプリ 1270）→ Codex が FTM 側（`docs/FTM_LINK_CODEX_SPEC_JA.md`）。版：#287 が 1269、この PR が 1270（#287 が先でもあとでもマージできる。あとの方の版が大きいこと）。
+
+## 2026-12-15 FTM 申請とワークセンター（v1268、配備前）
+
+- Codex が main `b12912ea` に #268 の `0ab0526c` の休暇連携を移植。稼働版の予算申請番号の扱いを維持。従業員の確認済み名簿がない本部アカウントでは、既存の本人認証と社員IDの対応を照合する。名前の競合は要確認。
+- 休暇・ガソリン代・立替は保存後にGMへ。通常レシートはGM・経理へ受付状況を表示する。詳細と承認はFTM。経理精算への引き渡し後は既存の申請一覧を使用する。重複登録を防ぐため、通知データから精算や休暇の消化を作らない。
+- `python3 scripts/check-static-release.py` と合成データの休暇・等級・申請・ワークセンター計72件を確認。実機・本番配備は未確認。PIN検証を保持する手順は `deploy/ftm-benefits/README.md`。#268 を重ねて取り込まない。
+
+## 2026-12-14 20:2x HST　v1267 使われ方の記録：スイッチ ON（記録を始めた・Claude・Moto さんの OK）
+
+- 依頼：Moto さん 12/14 20:26 HST「はい、ONにしてください」（Claude の問い「利用者＝1 分以上か・スイッチを ON にしてよいか」への答え）。
+- 先に読んだ：OFF・periods 0・segs 0・cron `usage-nightly` は 12/14 03:07 HST に 1 回成功・`min_secs()`＝60・migration の最新は `20261214100950`・main の入れる一式は変わっていない。
+- した：20:26:59 HST に `select usage_private.set_enabled(true);`（`6_記録を始める_スイッチON.sql`）→ 読んで ON・記録していた期間 1（20:26:59 HST〜）・`usage_on()` は on・pid 1・③ の 9 OK。
+- 2 分半あとは、ON のあとの要求 0・明細 0（ON の前の 12/14 の要求は POST 27・OPTIONS 11 がすべて 200／204＝OFF の答え。OFF の答えを受けた端末は 6 時間後か、開き直した時に聞き直す）。
+- 「利用者＝1 分以上か」は答えが無いので `min_secs()`＝60 のまま。12/21 03:07 HST（最初の週 12/13〜12/19 の週の集計）より前に変えれば、日ごとの集計は夜中に明細から作り直すので何も失わない。
+- 次：翌日に ③ をもう一度（明細・日ごとが増える・8 が今週）・関数のログ（200）→ 1〜2 週の記録 → 数を確かめる → GM の画面（段階②・UI 案から）。Codex の `d6c38ac` の再レビューはまだ。
+
+## 2026-12-14 00:0x〜00:1x HST　v1267 使われ方の記録：受け取る側を本番に入れた（スイッチ OFF のまま・Claude・Moto さんの OK）
+
+- 依頼：Moto さん 12/14 00:07 HST「次お願いします」（Claude の問い「Codex のレビューを待たずに、受け取る側を本番に入れてよいですか？（スイッチは OFF のまま）」への答え）。Codex の `d6c38ac` の再レビューの前に入れた。
+- ① `1_最初に確認_読むだけ.sql`：1〜4 OK（PostgreSQL 17.6・pg_cron あり）・5〜6「まだ」。
+- ② SQL：apply_migration（履歴 `20261214100950 usage_beat`・main `b12912e` の `deploy/usage-v1267/2_SQL_使われ方の記録.sql`＝`supabase/migrations/20270102090000_usage_beat.sql`・sha256 `b43c7de1…`）。本番の 15 の関数の本体の md5 が、同じファイルを PGlite に入れたものと 15/15 一致。
+- ③ `3_確認_読むだけ.sql`：1〜5・9・10 OK・6 OFF（記録していた期間なし）・明細 0。
+- ④ 関数 `usage-beat` を新しく作った（v1・Verify JWT OFF・00:11:07 HST・中身は `4_関数_usage-beat_index.ts`）。⑤ cron `usage-nightly`（`7 13 * * *`・active）。
+- 確かめ：入れる前のアプリ 1267 の OPTIONS 13 件は 404（関数が無かった・1 分ごとに聞き直し）。入れたあと 00:13 HST に OPTIONS 204・POST 200（OFF の答え）。表は periods 0・segs 0・seen 0・salts 0（何も書いていない）。FTM の案件連携は ON のまま。
+- まだ：⑦ スイッチ ON（Moto さんの OK のあと・その前に「利用者＝1 分以上か」を決める）・Codex の `d6c38ac` の再レビュー・GM の画面（段階②・1〜2 週の記録のあと・UI 案から）。
+
+## 2026-12-13 23:5x HST　#283（FTM 案件連携）を ON に戻した（Claude・Moto さんの指示）・#284 のマージ
+
+- 依頼：Moto さん 12/13 23:53 HST「FTMの案件連携はONに戻してください」。
+- した：先に読んで、OFF にしたあとから何も変わっていないことを確かめた（OFF・試しの指定 8 件・送り箱 8・要求 1・FTM からの報告 0・tick を動かす cron なし・migration の最新は `20261213084118`）。23:54 HST に `select ftm_support_int.set_enabled(true);` → 読んで ON（`start_at`・`activated_at` は 12/12 19:41 UTC のまま・試しの指定 8 件はそのまま）。tick は呼んでいない・cron も作っていない。
+- 今の本番は 12/12 版（`20261212193900`）のまま。12/13 版（`revision`／`baseRevision`・Codex の再レビュー `84d385a9` の P1 の直し）は入っていない。FTM 側の `baseRevision` もまだ。
+- #284（使われ方の記録・アプリ 1267）：Moto さんが 12/13 23:49 HST にマージ（`b12912e`・head `d6c38ac` の CI 18 成功）。Codex の `d6c38ac` の再レビューは PR に無い。本番の SQL・関数 usage-beat・cron は入れていない（`usage_private` は本番に無い）→ アプリ 1267 は問い合わせで 404 を受けて 6 時間聞かない（数えない・送らない）。
+- 次：12/13 版の SQL（Moto さんの準備ができたら・確認の画面は 2 分以内）。#284 は Codex の再レビュー（`d6c38ac`）→ Moto さんの OK で `deploy/usage-v1267/` の ①〜⑤ → スイッチ ON は別の OK。
+
+## 2026-12-13 17:2x〜 HST　#284 の Codex の 5 回目のレビュー（`1298b371`・blocked）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
+
+- 依頼：Moto さん 12/13（Codex の結果を貼って「はい直してください」・17:2x「まず２８４がマージできない」）。対象：[7682725488](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7682725488)（P1：62 秒の遅れで日曜が 2 → 3 人・同じ補正で記録 OFF 中の利用が残る／P2：週の途中の異動で利用者 3 人・1 日利用 4 人）。
+- マージできなかった原因：#283（12/13 17:03 HST マージ）との衝突（共通記録とバックログの先頭だけ）。main を取り込んで両方残した（`101f76f`）。
+- 直し（仕様 `docs/USAGE_RECORD_V1267_JA.md` の 5h）：区間の時刻はアプリがサーバーの時計に直して送る（答えの DB の時刻 `now` と往復から、ずれと不確かさ `u`＝往復の半分＋0.3 秒。10 秒より長い往復は使わない。区間を閉じた時の測りで直す）。端末の時計が飛んだら（時計の直し・スリープで `performance.now` が止まる）開いている区間を前に見た時刻で止め、測り直すまで数えない。サーバーは届くまでの時間を足さない（`ct`・`rt` をやめた）。期間の確かめは `u` を含める。人数は「その行で確かに使った時間」（両端から `u` 縮めた時間・`facts` の `cs`）が `min_secs()` 以上の人。`days`・`nonusers` は行の範囲（会社全体・区分・所属店舗）ごとに同じ人たちで数える。
+- 試験（合成データ）：usage 63/63（sql 22・server 10・app 24・e2e 3・deploy 3・pg 1）。新しい通しの試験 `tests/usage-e2e-v1267.test.mjs`（アプリ VM → 本物の関数 → 本物の SQL：3 秒／62 秒／本当に 3 人・端末の時計 ±10 分・Codex の OFF の手順・乱数で 312 行）を CI に足した。直す前のコード（`101f76f`）では 3 つとも落ちる。わざと壊す 13/13。static pass／1267。速さ：5,676 区間で日ごと 8 日 1.0 秒・週 0.8 秒（前は 0.55・0.48 秒）。
+- 業務の確認（Moto さん）：「利用者」を 1 分以上にするか（`min_secs()`・今は 60）。時刻の不確かさは `cs` が受け持つので、1 秒にしても 3 人未満の決まりは守れる（試験は 60 と 1 の両方で通る）。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ①〜⑤（スイッチ OFF のまま）→ マージ → Moto さんの OK でスイッチ ON。
+
+## 2026-12-13 HST　#283（FTM 案件連携）の本番の状態（Claude・読むだけ＋ Moto さんの OK のスイッチ OFF）
+
+- 見つけたこと（読むだけ）：`ftm_support_int` は 12/12 19:41 UTC に ON になっていた（誰の操作かは記録から分からない）。試しの案件 8 件（勤怠 3・Payment Void 4・Unpaid 1）を送信済み・FTM からの報告 0・tick を動かす cron なし。本番の直しの migration は 12/12 版（履歴 `20261212193900`・中身は `d4ce7871` の `20261212230000_ftm_support_bridge_fixes.sql` と同じ）で、12/13 版（`revision`／`baseRevision`）は入っていない。ほかに本番の履歴 `20261213084118 ftm_owner_daily_sales`（リポジトリに無い・cron `ftm-sales-owner-daily` が毎日成功）。
+- した（Moto さんの「はい直してください」のあと・12/13 午後）：`select ftm_support_int.set_enabled(false);`。17:58 HST に読んで OFF・試しの指定 8 件はそのまま。12/13 版の SQL は apply_migration の確認が 2 分で切れて入っていない（本番は変わっていないことを確かめた）。
+- 次：Moto さんの準備ができたら 12/13 版を入れ直す（確認の画面は 2 分以内に許可）→ 確認の 1〜8（7 番は `collate "C"` で比べると期待値と合う）。確認 SQL の並べ方と migration のファイル名を本番の履歴に合わせる記録用の PR は別に。FTM の案件は全部 FTM へ（Moto さん 12/13「今後はLINEに流しません、全てFTMに流します」）。86 件の開いている案件の扱いは Moto さんの答え待ち。
+
+## 2026-12-13 12:0x〜 HST　#284 の Codex の 4 回目のレビュー（`93a0e83d`・マージ保留）の直しと見直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
+
+- 依頼：Moto さん 12/13 11:52 HST（Codex の結果を貼って「ちゃんと直してください、何回やるの？」）。対象：[7681021452](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7681021452)（P1：最初の送信の 3 秒の遅れで日曜が 2 → 3 人・店ごとの行／P2：1 人・1 週 6,000 区間がまとめて送ると効かない）。
+- 直し（仕様 `docs/USAGE_RECORD_V1267_JA.md` の 5g）：集計の人数＝その行で 1 分（`min_secs()`）以上使った人。3 人未満の行を残さない決まりもこの人数（日・時間・画面・店・週、`days`・`nonusers` も）。秒・閲覧・利用は全部を足す。時計のずれは関数が本文を受け取った時刻 `rt` で直す（SQL にも渡す）。上限は受け取るたびに足して比べ、同じ人の受け取りは 1 つずつ（`pg_advisory_xact_lock(hashtext('usage_private:emp'), hashtext(emp))`）。
+- 同じ種類の問題の見直し：乱数の試験（届くまで 0〜30 秒・時計のずれ ±10 分・境の近く・半分は 1 分未満）で「残した行には本当にその行にいた人が 3 人以上・人数は本当の人数をこえない」を日・週の全部の行で確かめる。本物の PostgreSQL の 2 つのつなぎで、重なった受け取りが 6,000 をこえない（`tests/usage-pg-v1267.test.mjs`・CI に足した）。
+- 試験（合成データ）：usage 52/52（sql 19・server 10・app 19・deploy 3・pg 1）。わざと壊す 8/8（前の回の分も成功のまま）。static pass／1267。速さ：5,760 区間で日ごと 8 日 0.55 秒・週 0.48 秒。
+- 限界（仕様の 7）：届くまでに 1 分以上かかった送信・送るまでに端末の時計が 1 分以上直された区間は、隣の枠の人数に入りうる。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ①〜⑤（スイッチ OFF のまま）→ マージ → Moto さんの OK でスイッチ ON。
+
+## 2026-12-13 11:1x〜 HST　#284 の Codex の 3 回目のレビュー（`23d2c3ac`・マージ保留）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
+
+- 依頼：Moto さん 12/13 11:05 HST（Codex の結果を貼って「このコメントを確認して修正」）。対象：[7680322877](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7680322877)（P1：時計の直しが数秒違う送り直しで日曜が 2 → 3 人・店ごとの行／P2：古いログインのタブの 401 で別のタブの未送信の 300 区間まで消える）。
+- 直し（仕様 `docs/USAGE_RECORD_V1267_JA.md` の 5f）：`usage_private.seen`（届いた区間の ID・3 日）で、区間は最初に届いた時の扱いで決める（送り直しは何もしない・前の週を消したあとも）。401／403 ではためた区間を消さない（断られたタブはその印で送らない・数えない）。確認の SQL の 1（表 8 つ）・5（seen の権限）。
+- 試験（合成データ）：usage の 4 ファイル 45/45（sql 14・server 9・app 19・deploy 3）。Codex の 2 つの手順の再現（401 と 403 の両方）。わざと壊す 6/6（前の回の 17/17 も成功のまま）。static pass／1267。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ①〜⑤（スイッチ OFF のまま）→ マージ → Moto さんの OK でスイッチ ON。
+
+## 2026-12-13 10:1x〜 HST　#284 の Codex の再レビュー（`2d67d29f`・マージ保留）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
+
+- 依頼：Moto さん 12/13 10:05 HST（Codex の結果を貼って「#284 は修正後の再レビューを推奨」）。対象：[7679408295](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7679408295)（P1：時計が 5 分進んだ端末の止めていたあいだの利用が、また始めたあとに残る／P2：端末の 300 区間がタブごとで 401 残る）。
+- 直し（仕様 `docs/USAGE_RECORD_V1267_JA.md` の 5e）：答えに記録の期間の番号 `pid`（`usage_on`・`beat_at`・`set_enabled`）→ アプリは区間を開いた時の番号を `pd` に（送り直しても付け替えない・番号が変わったら開いている区間を捨てる・番号の無い答えでは始めない）→ SQL は `pd` の期間の中の区間だけ。本文の `ct`（送った時の端末の時計）でずれを直してから比べる（関数と SQL・先の余裕 2 分・`ct` が無ければ 400／bad_value）。スイッチ ON でも開いている期間が無ければ `{off:true}`。端末にためる 1 日・300 は端末全体で数え、送る前に読み直す（ほかのタブが消した区間は送らない）。
+- 試験（合成データ）：usage の 4 ファイル 43/43（sql 13・server 9・app 18・deploy 3）。Codex の手順の再現（5 分進んだ時計・番号 1／2 のどちらでも残らない・遅れた時計・止める側）・本物の SQL を通した関数の試験・2 タブ 402 回で端末 300・ほかのタブが消した区間を送らない。わざと壊す 17/17。`isLocalOnlyKey` などの既存の試験 15 ファイル成功・static pass／1267。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ①〜⑤（スイッチ OFF のまま）→ マージ → Moto さんの OK でスイッチ ON。
+
+## 2026-12-13 09:0x〜 HST　#284 の Codex のレビュー（`7bd5b566`・マージ保留）の直し（Claude・ブランチ `claude/access-usage-1267`・本番未反映）
+
+- 依頼：Moto さん 12/13 08:57 HST（Codex の結果を貼って「両PRのCodexコメントを確認して修正」）。対象：[7678266413](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7678266413)（P1 2・P2 1）と Claude のルーティンのレビュー [7678111988](https://github.com/motoi107/funergy-growth-os/pull/284#issuecomment-7678111988) の P3（古い印への 401）。
+- 直し（仕様 `docs/USAGE_RECORD_V1267_JA.md` の 5c・5d）：① 日曜 0 時（HST）をまたぐ区間を受け取るときに週ごとに分ける（後の半分は ID `md5(ID+':w2')`・閲覧／利用の印なし・`sp`）・利用の始まりは「その週の最初の区間で `ns`」に。② 記録の期間 `usage_private.periods`＋`usage_private.set_enabled(on)`（スイッチはこれでだけ変える・期間の外と境をまたぐ区間は受け取らない・表を直接 ON にしても受け取らない）・アプリはサーバーが「記録している」と答えるまで数えない（`segs:[]` の問い合わせ・500 は 1 分あけて）。③ 端末にためる区間を 1 区間 1 キー（`_usage_q_v1/<ID>`・`isLocalOnlyKey`）。④ 401／403 で止めるのは送った時の印が今の印と同じときだけ。
+- 試験（合成データ）：usage の 4 ファイル 39/39（sql 12・server 8・app 16・deploy 3）。Codex の手順（土曜 23:58〜日曜 00:05 の 2 人）の再現は直す前 4 人 → 2 人・前の週を消したあとも同じ。わざと壊す：直しの 14 通りのうち 13 が落ちる（残り 1 つは同じ働きの書き換え）。`isLocalOnlyKey`・ログアウトを見る既存の試験 15 ファイル成功。`perf-v1098` の 2 つは main と同じ失敗。static pass/1267。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で ①〜⑤（スイッチ OFF のまま）→ マージ → Moto さんの OK で `6_記録を始める_スイッチON.sql`。
+
+## 2026-12-13 07:3x〜 HST　UI案116 の段階①：使われ方の記録（名前を残さない形）（Claude・ブランチ `claude/access-usage-1267`・main `113a8a0f`＋提案 `272b62c9` の上・本番未反映）
+
+- 依頼：Moto さん 12/13 07:36 HST「はい、実装進めてください」（記録の部分から・本番は改めて OK のあと）。仕様：`docs/USAGE_RECORD_V1267_JA.md`。入れる一式：`deploy/usage-v1267/`（① 確認 → ② SQL → ③ 確認 → ④ 新しい関数 usage-beat（Verify JWT OFF）→ ⑤ cron → ⑥ マージ → ⑦ スイッチ ON は別の OK）。
+- アプリ 1267：`FUNERGY_USAGE`（区間・操作なし 5 分（読む画面 10 分）・見えなくなる・スリープ・2 つのタブ・ログアウト・5 分ごとに送る・端末に 1 日 300 まで）。組み込みは `doLogout` の 2 か所（印を消す前）・`go()`・`LS_LOCAL_ONLY` の `_usage_q_v1`。名前・社員 ID・端末の印は送らない。店の共有ログイン・審査用は記録しない。
+- 関数 usage-beat：whoami で社員 ID だけ → SQL。スイッチ OFF なら whoami の前に `{off:true}`。SQL `20270102090000`：`usage_private`（settings（false で入る）・salts・segs・daily・weekly・weeks_done）・週の番号＝sha256(週の乱数＋社員 ID)・重なりはあとから始まった区間に・3 人未満の行は集計に残さない（会社全体の合計だけ残す）・店 × 区分の行は作らない・夜中 3:07 HST に集計して翌週の日曜が終わった週の明細と乱数を消す・13 か月。
+- 試験（合成データ）：usage の 4 ファイル 33/33（skipped 0）・わざと壊す 22/22・ログアウト・go・LS_LOCAL_ONLY を見る既存の試験（30 ファイル）・`drive-reconnect-v1266` の版（1266 以上）と一覧の決め打ちを直した・static pass/1267。実機・本番は未確認。
+- Claude が決めたこと（仕様の 6）：集計に 3 人未満を残さない・店 × 区分を保存しない・人件費と採用もタブまで・`access` を一覧に先に・1 秒未満は捨てる・OFF は 6 時間送らない・集計した週の遅れた区間は受け取らない・区分の決め方。
+- PR #284（`32bb822`）：CI 18 成功・Claude のルーティンのレビュー（7677684288）は P1・P2 なし・P3 3 → P3-1（印が変われば止めを外す）・P3-2（重なりを同じ人どうしの join に・合成 5,760 区間で 7.8 → 0.8 秒）を直した。P3-3 は記録（仕様の 5b）。
+- 本番（読むだけ・12/13）：`1_最初に確認_読むだけ.sql` は 1〜4 OK（PostgreSQL 17.6・pg_cron あり）・5〜6 は「まだ」。
+- 次：Codex のレビュー（#284 の最新の head）→ Moto さんの OK で ①〜⑤ → マージ（アプリ 1267）→ Moto さんの OK でスイッチ ON → 1〜2 週の記録 → 数を確かめて段階②（GM の画面）。
+
+## 2026-12-12 22:4x〜23:5x HST　UI案116 GM のマイページ › アクセス解析（Claude・ブランチ `claude/access-analytics-ui116`・main `113a8a0f` の上・提案だけ）
+
+- 依頼：Moto さん 12/12 22:37 HST の添付（GM のマイページにアクセス解析・計測の方法と UI をセットで・今回は提案まで）。まとめ：`docs/ACCESS_ANALYTICS_UI116_JA.md`。提案（Design・名前と数字はすべてサンプル）：https://claude.ai/artifact/Hz9zZJ5fjtkP2aMiWmyr1E 。アプリ・関数・SQL・本番の設定は変えていない。
+- 確かめた（コードと本番を読むだけ・数と列の名前だけ）：画面を開いた記録は無い（`pv_log` は画面の表示設定の記録）。PIN のログインの成功の記録も無い（`auth_pin_guard` は失敗の回数だけ）。過去の手がかりは `change_log`（保存・2026-11-13 から・31 人）・`dl_events`（メール・パスキーのログイン・11/16 から・7 人）・`auth.sessions`（4 人）・関数のログ（Pro で 7 日）だけ → 過去は「保存した日」を利用日数の下限の目安にできるだけ。画面の切り替えはすべて `go()`・中のタブは画面ごとの値（`budgetTab` など）・自動の描き直し（`renderPage`）が多い・アプリ全体のロックは無い（チャットだけ・共有 PC 5 分）。
+- 案：区間（1 人 × 1 端末 × 1 画面）を端末で作り 5 分ごとにまとめて送る・専用の関数と表（同期・Realtime と別）・見えなくなったら止める・操作なし 5 分（読む画面 10 分）で区切る・30 分で利用を区切る・同じ端末のタブは 1 つだけ数える・2 台の重なりはあとから始まった方に・店の共有ログインは「店舗端末」・所属店舗と見ている店の両方・明細 90 日／集計 13 か月・GM（と CEO）だけ。画面は マイページ ③ のカード → 全体（ヒートマップ・店 × 機能）／人別（1 日の流れ・ロックは点線の行で時間に入れない）／ページ別。
+- GM の答え（Moto さん 12/12 23:44 HST）：1 GM のみ・5 いらない・7「周知の必要なし、いるなら個人の名前はいらない　周知がいらない方法にしてください」・ほかは任せる。→ **名前を残さない形**に作り直した（Claude 12/12 23:5x HST・文書と Design を更新・コードの変更なし）：名前・社員 ID・端末の印を保存しない／区分（スタッフ・店長・マネージャー／本部）と所属店舗だけ／同じ人の重なりと人数は週だけの番号（週の乱数から作り、月曜 3:00 HST の週の集計のあと明細と乱数を消す・明細は最長 8 日）／GM の画面は集計だけ・3 人未満は「—」・店 × 区分は出さない／人別のタブ・1 人の 1 日・「この時間に使った人」は作らない（場面 ② はページ別に）／店の共有ログインは記録しない／見るのは GM だけ（CEO も見ない）／⑥ の説明・周知は作らない。限界は文書の 6（週のあいだは DB と乱数に触れれば結び付けられる・引き算で隠したマスが分かることがある・法律の判断ではない）。
+- 次：Moto さんがこの形で実装に進めてよいか → 段階 ① 記録だけ（アプリ・関数・SQL・試験）→ ② GM の画面 → ③ タブまで分ける画面を広げる。本番は Moto さんの OK のあと。
+
+## 2026-12-13 09:3x〜 HST　UI案115・Codex の再レビュー（#283・`84d385a9`・マージ保留）の直し（Claude・ブランチ `claude/ftm-support-sql`・本番未反映）
+
+- 依頼：Moto さん 12/13 08:57 HST（Codex の結果を貼って「両PRのCodexコメントを確認して修正」）。対象：[7678261305](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7678261305)（P1：FTM の答えの中で待っていた古い報告が、そのあとの本部の差戻しを消す・勤怠でも新しい証拠で戻した案件を進める）。
+- 直し（まだ本番に入れていない `20261212230000_ftm_support_bridge_fixes.sql` を直した・`docs/FTM_SUPPORT_BRIDGE_JA.md` の 7）：案件の知らせに `revision`（状態・証拠・回答が変わるたび。状態が同じままの証拠の変化も。LINE の下書きは除く）。報告の `baseRevision` を、案件をロックしてから最後に送った版とその時の中身（`case_basis`）に照合し、違えば何も変えず `invalid`＋`reason: stale_revision`。`baseRevision` の無い報告は保留（返事なし・`rejected` に `revision_missing`）。版を受け取らない古い `complete_report`（7・9 引数）を消した。確認の SQL の 1・7・8 を更新。
+- 試験（合成データ・PGlite・FTM は偽物）：`tests/ftm-support-bridge.test.mjs` 32/32（Codex の Payment Void と勤怠の手順の再現・正しい再回答・同じ状態の証拠の変化・下書き／担当／Toast の確認では版が変わらない・版の無い報告の保留・確認の SQL が古い形を見つける）。`bot-closure`・`bot-report-routes` 33/33。直しを 1 つずつ戻して 10/10 が落ちる。
+- FTM 側に要ること（Codex）：報告に `baseRevision`（報告を作った時に見せていた案件の `revision`・出し直しても同じ値）。`stale_revision` は最新の版を見せてから再報告（新しい報告キー）。**これが入るまで試しを始めない**（版の無い報告は全部保留）。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で直しを本番に（止めたまま）→ 確認の 1〜8 → FTM 側の `baseRevision`・隔離・40 件 → 試しの案件（Moto さんが選ぶ）。
+
+## 2026-12-12 09:1x〜 HST　UI案115・Codex のレビュー（#283）の直し（Claude・ブランチ `claude/ftm-support-sql`・Codex の `0329540f` の上・本番は読むだけ）
+
+- 依頼：Moto さん 12/12 09:05 HST（Codex の結果を貼って「Claudeには今回のPRコメントを確認して修正を進めてもらってください」）。対象は [7657711453](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657711453)・[7657908004](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657908004)・`docs/FTM_UI115_RECEIPTS_JA.md` の 2。
+- 本番（読むだけ）：`bot_queue_case_notice` の知らせは `lifecycle:<案件>:<version>`・state `pending`（リポジトリと同じ）。
+- 作った（`d4ce7871`）：入れた版を `20261212184110_ftm_support_bridge.sql` に改名（`aff_people` との番号の重なり）。直しは別の migration `20261212230000_ftm_support_bridge_fixes.sql`（入れた版の上に足す・入れても動くものは変えない）：題は店名・営業日・種類・案件番号だけ／試しの指定は足すだけいつでも・外す・入れ替え・解除は送ったものが届き結果待ちが無く送った案件が閉じて届いたあと（`trial_busy`）／送る直前と報告の受付でも範囲を確かめる（外は `rejected` に数える）／解除した時から全部の側（試しの案件・試しの間の案件は送らない）／報告がつくった回答の印が変われば `invalid`／返事は案件の知らせより先（送る順は番号）／報告は JSON の型で確かめる／結果が出たものを先に選んで 100 件／ON の間、試しの案件と FTM の報告で動いた案件の LINE の状態の知らせは作るときに `skipped`（OFF で LINE に戻る）／最初の ON は試しが必要・Payment Void が本部確認にならない設定なら ON にしない・FTM の報告では Payment Void はいつも本部確認待ち。
+- 確認の SQL：関数を型まで 1 つずつ・全部の関数の本体の md5（試験がファイルから計算して照合）・仕掛けと列。直す前の版・1 つ欠けた版は false。
+- 試験（合成データ・PGlite・FTM は偽物）：`tests/ftm-support-bridge.test.mjs` 28/28。直しを 1 つずつ戻して 22 通りのうち 20 が落ちる（残り 2 つはほかの確かめと同じ働き）。`bot-closure`・`bot-report-routes` 33/33。31 件以上の分割・遅れた返事・出し直しも試した。実 PostgreSQL の複数接続・実 FTM との往復は未検証。
+- 気をつけること：ops-bot（本番 v37・リポジトリに無い）の送る直前の除外は v37 を取り込んでから（今は作るときに `skipped` なので ops-bot は拾わない）。試しの勤怠の案件も LINE の勤怠レポートに今どおり出る。全部に広げたあとの LINE の状態の知らせは未決。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で直しを本番に（止めたまま・`deploy/ftm-support-bridge/手順.md` の 1）→ 確認の 1〜8 → FTM 側の隔離と 40 件の対策（Codex）→ 試しの案件（Moto さんが選ぶ）。
+
+## 2026-12-12 HST　UI案115・PR #283 と FTM の報告待ち（Codex）
+
+**判定は修正までマージと本番試行を保留。** ＋ [d8d793f4](https://github.com/motoi107/funergy-growth-os/commit/d8d793f4e9f2b580c86fc4017ba884b5923fa335)、FTM main `a1fd97270466c790d3b33be85762d46440551919`（保存版62）。[検証結果・限定試行と項目の提案](FTM_UI115_RECEIPTS_JA.md) と [再現手順](../integrations/ftm-plus/check-delayed-receipts.mjs) を `codex/ftm-receipt-review` に記録。既存の[Codex指摘4件](https://github.com/motoi107/funergy-growth-os/pull/283#issuecomment-7657711453) をすべて再現した。
+
+- Node 24 / PGlite 0.3.14 とSQLite。＋既存12件・関係33件とFTM既存配信試験が通過。FTMの現行動作18件と追加9件は問題の再現を含む。報告は14日後もpending、他の参加者も上書き不可。退出・無効化時は次の回に消える。rowid順の40件で滞留。新版caseはpendingを保ち即時投稿なし。done同士は両順で一致。実測は案件doneが先。後着invalidで完了を戻し得る。invalidは元のまとめで再報告可。receivedは未対応。
+- 試しのグループは人間1人＋業務Botを想定。担当指定だけでは隔離不可。実ルームの既存配信、参加者の増加、試行後の持ち越し、＋のLINE状態通知を両側で遮断する。承認前はWorker・本部・＋のスイッチ、ルーム、鍵、時計を変更しない。会計管理レポートはLINEへ戻さない。
+- 次は＋側の修正とFTM側の試行隔離・版管理、両側の再試験。試す案件・内容・通知先は本人の承認後に限定。今回の作業はコードと合成データのみ。本番には接続・送信していない。先行の配備と503は＋側の報告による。
+
+## 2026-12-12 08:3x HST　UI案115・FTM 案件連携の Funergy＋ 側を直した版（Claude・ブランチ `claude/ftm-support-sql`・Codex の `cb4d0ed3` の上・本番は読むだけ）
+
+- 依頼：Moto さん 12/12 08:16 HST「`codex/ftm-support-sql` の共通記録と連携SQLを確認して進めてください」。
+- 本番（読むだけ）：`ftm_support_int` も案件連携・通知時計の cron も無い・Vault に `ftm_support_transport_v1`（名前だけ）・`bot_cases` の列と営業中の店は SQL の想定どおり・`closure_rules` は勤怠の「直した」→確認待ち／会計→本部確認待ち。
+- 作った：`supabase/migrations/20261212090000_ftm_support_bridge.sql`（もとの写しとの違いは `docs/FTM_SUPPORT_BRIDGE_JA.md` の 2）。完了報告で閉じない（LINE の「直した」と同じ決まりで確認待ち／本部確認待ち）・返事は結果が出るまで待つ（閉じたら `done`・店に戻ったら `invalid`・新しい値は使わない）・`else 'done'` をやめた・形の悪い報告は `invalid` で他を止めない・`set_trial_cases` で選んだ案件だけ（最大 20）。入れる一式 `deploy/ftm-support-bridge/`（止めたまま入れる・確認・空の events で鍵だけ・戻す）。
+- 試験（合成データ・PGlite・FTM は偽物）：`tests/ftm-support-bridge.test.mjs` 12/12（CI に追加）。直しを戻すと落ちる（5 通り）。既存の Bot の試験 33/33。deploy の SQL も PGlite で流した。
+- 気をつけること：FTM は 1 回に未確認の報告を最大 40 件出す → 結果待ちが 40 を超えると新しい報告が届かないおそれ（試しでは起きない）。広げる前に FTM の「受付済み」か出す順を Codex に確かめる。
+- PR #283（base main・コードは `95c59042`）。
+- **本番に入れた（Moto さんの OK 12/12 08:32・08:40 HST・Codex のレビューの前）**：① 08:41 HST SQL（migration 履歴 `20261212184110 ftm_support_bridge`・リポジトリのファイル sha256 `11994ed3…`・6 関数の本体の md5 がリポジトリのファイルを PGlite に入れたものと一致）→ `2_確認_読むだけ.sql` の 1〜6 true（スイッチ OFF・ON にしたことなし・試しの指定なし・cron なし・外の役割から見えない・表は空）。1 回目は Supabase の接続の確認の画面に答えが届かず入らなかった（本番を読んで入っていないことを確かめてから入れ直した）。
+- ② 08:41 HST 鍵だけ 1 回（`3_鍵だけ確かめる.sql`・pg_net の要求 1 つ・空の events）→ **503「案件連携の開始待ちです。」**＝鍵は FTM の照合値と合っている・FTM 側の案件連携は止まっている。そのあとも settings は OFF・outbox／requests 0・cron 0。案件は送っていない。
+- Moto さん 12/12 08:44 HST「２と３　全部FTMで流します」：会計管理レポートは LINE に戻さない・FTM 側の準備と試しへ。Codex への頼み（#283 のレビュー・遅らせた返事で FTM がどう振る舞うか・試しのルームと配信・UI案115 の残りの約束）を Moto さんに渡した。
+- 次：Codex のレビュー（#283）→ FTM 側の準備（`FTM_CASE_SYNC_ENABLED`・試しのルームと配信設定・Moto さんが「案件連携を開始」）→ Moto さんが試す案件を選ぶ → `set_trial_cases` → `set_enabled(true)` → `tick()`（手で、か予定）。通知時計（`clock.sql`）は入れていない。
+
+## 2026-12-12 HST　UI案115・FTMの通知時計、報告の受付、鍵の照合（Codex）
+
+**Claudeへの引き継ぎ**　[前回の回答](https://github.com/motoi107/funergy-growth-os/commit/410f9e6f99f95fe297d04a4c834e256672eafa5d)を含む `claude/ftm-bot-tasks-ui115` の `000345100048e4e5ef74246a62e04963082aab26` から `codex/ftm-support-sql` を作成。[UI案115 §12](FTM_BOT_TASKS_UI115_JA.md) のため、FTM `a1fd97270466c790d3b33be85762d46440551919` の `integrations/funergy-plus/` から次の3点を原文のまま転記。鍵・照合値の実値は含めていない。今回の確認は保存済みのコード、履歴、合成データによるもの。本番への接続・変更・送信、SQL・cronの適用は行っていない。
+
+- [README.md](../integrations/ftm-plus/README.md) は現行仕様。以下の「受付のみ」は両側の改修案。
+- [support.sql](../integrations/ftm-plus/support.sql) は案件の転送・報告の回収。初回導入時は停止状態で、cron は作らない。**現行版は報告を受けると未完了の案件を閉じる。試験・改修用の原本。**
+- [clock.sql](../integrations/ftm-plus/clock.sql) は実行すると毎分の通知処理を登録する。**案件連携が停止中でも実際の投稿・通知が起こり得る。** 鍵だけの確認には使わない。
+
+### 通知時計と前日の知らせ
+
+`clock=0` は FTM の `bot_bridge` に `delivery-clock` の最終処理時刻が記録されていない状態（`server/organization.mjs:91`）。Funergy＋側のスキーマと cron がないという確認結果からは、＋からこの経路で起動されていないと判断できる。時計全体の停止や原因までは特定できない。
+
+- `worker/index.ts:21` の `scheduled` も同じ `notificationClock()` を起動する。FTMの `vite.config.ts:20` と手元のビルド出力に毎分の設定がある。本番のスケジューラ登録・発火実績は未確認。時刻の書き込みは処理の最後なので、一部の投稿後に失敗しても 0 のままになり得る。端末への到着を示す値でもない。
+- 定期通知は時計に依存する。タスクの前日通知には別経路があり、`/api/work-master-sync` の正常な社員マスタ受信時にも `remindTasks()` を呼ぶ（`server/work-master.mjs:178`）。この経路は時計を更新しない。したがって前日通知は 0 でも届き得る。
+- `clock.sql` は `ftm-notification-clock` を毎分起動し、Vault の既存鍵で FTM に `POST /api/support/tick`（本文 `{}`）を送る。認証に成功すると次を処理する（`server/support.mjs:406–442`）。
+
+| 対象 | 起動すると起こり得ること |
+| --- | --- |
+| 定期通知 | 有効で時刻を過ぎた予定は初回から投稿対象。1回に最大50予定。停止中に複数回分が過ぎた繰り返しは予定ごとに1回投稿して次の未来時刻へ進む。単発は投稿後に停止。 |
+| タスク | HST の設定時刻（既定 09:00）以降、翌日期限の未完了・未通知タスクについて対象の担当者へ個別に通知。過去の期限を一括でさかのぼる処理はない。 |
+| トークのフォーム | 対象の未回答者へ期限前の催促、作成者へ全員回答または締切時の集計。 |
+| カレンダー | 連携設定がそろっている場合に Google カレンダーのタスク同期等をバックグラウンドで実行。 |
+| 案件のまとめ | FTM の `FTM_CASE_SYNC_ENABLED` が文字列 `"true"` かつ本部設定も ON の場合だけ、FTMに届いている案件を配信ルールに従って処理。 |
+
+`/api/support/tick` は＋の案件収集や完了報告の回収を開始しない。こちらは＋の `ftm_support_int.tick()` → FTM の `/api/support/bridge` が担当し、最後の同期時刻は `heartbeat`。時計の追加を判断する前に、Worker の起動実績と失敗箇所、期限を過ぎた予定・宛先を確認する。
+
+### 完了報告を「受付のみ」にする場合
+
+| 現行の receipt.result | 同じ案件・系列・reportKey への処理（`server/support.mjs:277–395`） |
+| --- | --- |
+| `done` / `already_closed` | 完了として返信し、状態を `done` にする。 |
+| `not_found` / `not_open` / `invalid` | 理由を返信し、`open` に戻す。 |
+| `received` / `accepted` / `pending` 等の未定義値 | 反映失敗と返信し、`open` に戻す。受付成功を表す値は現状ない。 |
+
+いずれも一致した報告の再送情報を消す。応答の `accepted[]` はイベントの受領確認で、案件の業務上の完了を示さない。古い `reportKey` の receipt も状態を変更せずに受領扱いになり得る。
+
+**提案（両側未実装）**　`kind="receipt", result="received"` を「報告受付済み・案件未完了」とする。＋では `complete_report()` の受信記録・同一キーの重複防止を残し、勤怠・Unpaid は再照合待ち、Payment Void は本部承認待ちにする。**同じSQLの `tick()` 内の `mapped:=case … else 'done'` も必ず直す。** 未知の結果を完了に変換しない。FTMは一致した報告の再送だけを止め、受付済み表示と再報告の抑止を維持する。最終確定後は＋が新しい版の `kind="done"` で閉じ、差し戻しなら再報告できる状態にする。両側対応まで新しい値を本番に流さない。重複・遅延した受付が確定済み案件を再び開かないことも試験する。
+
+### 鍵の照合と11月30日の記録
+
+判定対象は FTM の `POST /api/support/bridge`、本文 `{"events":[]}`。FTM側の案件連携を OFF にした場合の仕様。＋側の送信スイッチだけを OFF にしても FTM の判定は変わらない。＋の `ftm_support_int.tick()` は OFF なら通信前に戻る。
+
+- **503 ＋ JSON の error が「案件連携の開始待ちです。」** なら、認証は成功しており、FTM側の案件連携は停止中。本文を読む前に返る。DB・バケットを利用できない場合も別の文言で 503 になるため、番号だけでは判定しない。
+- **403** は照合不一致のほか、照合値の未設定・形式不正、Bearer の欠落・形式不正、メソッドや送信元の制限でも返る。既存の Bearer 文字列そのものを SHA-256 にかけ、小文字の16進表記で照合する。403だけを理由に鍵を変更しない。
+- **200** は案件連携が有効な経路。空配列でも保留報告の返却、無効な報告元の整理、`heartbeat` 更新があり得る。根拠は `server/api.mjs:131–169` と `server/support.mjs:419–467`。
+- 2026-11-30 HST の FTM コミット `95dab8a` に `FTM_BOT_BRIDGE_HASH` を参照するコードがある。Vault の鍵の存在は＋側の確認情報。**同日にFTMへ照合値を登録したことを示す記録は確認できず、設定の有無は未確定。** 後日の照合成功でも登録日は確定しない。
+
+**隔離試験（Codex）**　`node scripts/test-case-routing.mjs` と `node scripts/test-talk-form-reminders.mjs` が成功。別途、メモリ上のSQLite・合成データ・外部通信を遮断したFTMルーターで確認。社員同期のみで時計0のまま前日通知が1件、案件OFFで時計を2回起動して遅延予定が1件・前日通知の重複0件。未定義の受付結果3種が失敗扱いになること、403と503の別要因、ONで空配列でも保留報告が返ることを再現した。実送信や端末到達は試験範囲外。
+
+## 2026-12-10 HST　UI案115・勤怠／会計案件のFTM側の回答（Codex、仕様確認のみ）
+
+対象はFTMソース main `257f8c0179d5513ed14c193820785cc3bdcce9e0`、経費送信側の開発版 `3a4a9a79880be0e54ae5bfeacd16ae011d12f94f`、本ブランチの[UI案115・第8／10／12節](https://github.com/motoi107/funergy-growth-os/blob/57b64ac5387f385c6220d43cb0c7f5b5feb287bf/docs/FTM_BOT_TASKS_UI115_JA.md#L109)。以下は保存済みのコード・SQLの仕様。12/10の `caseReady=false, caseEnabled=false` はMotoの観測として記録。本番の設定、鍵・照合値、SQL適用、cron稼働、実データにはアクセスしていない。今回の変更はこの文書だけ。
+
+**1．現行の送受信。** 通信を開始するのはFunergy＋。FTM同梱の `integrations/funergy-plus/support.sql` では、Funergy＋の `ftm_support_int.tick()` が `POST https://ftm-crew.m-kubota1984.chatgpt.site/api/support/bridge` に `Content-Type: application/json` とHTTPS Bearerを付けて送る。本文は `{"events":[...]}`。送る案件がなくても空配列で報告を回収する。送信SQLは1回最大30イベント、FTM入口は最大60。主なフィールドは次のとおり。
+
+| フィールド | 現在の意味 |
+| --- | --- |
+| `key, id, code, legacy, time` | イベントキー・Funergy＋案件ID・案件番号・旧番号・元の更新日時。通常の発行キーは `case:<案件ID>:<status_version>`。 |
+| `kind, lane, caseType` | 操作は `case / done / receipt`。系列は `labor / finance`、案件種別は `labor / unpaid / void`。送信SQLのvoidはPayment Voidに限定。 |
+| `storeRoom, storeName, title` | 店舗ルームID・店名・要約。営業日はタイトルに入り、専用の営業日・役目別担当社員ID・期限・明示的な版番号フィールドは現行本文にない。 |
+| `reportKey, result` | `receipt` のときの完了報告キーと処理結果を照合する。 |
+
+FTMの成功応答はHTTP 200 `{"accepted":[イベントキー…],"reports":[未確認の報告…]}`。既処理イベントも受領扱いにできる。`accepted` はタスク作成・本部投稿の確認ではない。現行は役目別タスクID、本部投稿ID、未登録の判定を返さない。認証不一致は403、認証が通って案件連携が停止中なら503。
+
+**2．開始条件。** `caseReady` の条件はFTM Workerの `FTM_CASE_SYNC_ENABLED` が文字列 `"true"`。鍵や接続のテストではない。`caseEnabled` はこれに加え、Motoが本部設定で「案件連携を開始」し、FTMの `case_integration` の `id=1, enabled=1` が保存されていること。実通信には `FTM_BOT_BRIDGE_HASH` の一致と、Funergy＋側の送信処理の有効化・起動も必要。提供SQLは導入だけでは開始せず、初回開始より古い案件は自動送信しない。FTMの通知時計の更新と案件の同期時刻は別の指標。
+
+**3．完了報告。** ログインした本人が個々の案件について `POST /api/rooms/{room}/case-report` に `{id,text}` を出す。FTMはその投稿を閲覧できる本人を確認し、報告をUUIDで保存して `pending` とする。次のbridge応答の `reports[]`（最大40）には `id, room, reportedRoom, storeRoom, report, reporter, actor_name, key`。現行の `reporter` はFTMの人物ID。＋の専用HTTP URLへ直接送る実装はない。Funergy＋の受信箇所は上記SQLの `ftm_support_int.tick() → ftm_support_int.complete_report()`。同じキーと本文なら二重処理せず、送信箱に `receipt` を積み、同じ `reportKey` でFTMへ返す。通信断・応答消失では未確認の報告を同じキーで再掲する。報告者が無効化／対象ルームを退出した場合は未受領報告を取り消す。成功・`already_closed` は完了、`not_found` 等の業務エラーはFTMでもう一度報告できる状態に戻る。
+**切替時に重要**：既存 `complete_report()` は対象の未完了案件を、報告を受けた時点で `public.bot_cases.status='done'` にする。この流れをUI案115にそのまま使うとToastで確認する前に閉じる。提案ではFTMの操作を「受付」として記録し、＋が勤怠・Unpaidの読み直し／必要な承認を行う。Payment Voidは理由を本部経理が承認する。最終状態は＋からFTMへ反映する。
+
+**4．新しい連携鍵を発行しない構成。**
+
+| 向き | 使う既存鍵と必要な対応 |
+| --- | --- |
+| Funergy＋ → FTM | 案件・通知用の `ftm_support_transport_v1` を使うのが現行と一致。原文は＋のVault、FTMは `FTM_BOT_BRIDGE_HASH` にBearer文字列のSHA-256（小文字hex）を持つ。社員同期の `ftm_master_sync_v1` は `/api/work-master-sync` と `FTM_MASTER_KEY_HASH` 用。そこへの登録だけでは案件は認証されない。案件用照合値の置換は通知時計にも影響する。 |
+| FTM → Funergy＋ | 今の応答回収方式には逆向きの鍵は不要。UI案115の直接送信には、FTMサーバーだけが持つ既存の経費用 `FTM_EXPENSE_TOKEN` と、＋に12/9登録との申し送りがある `invoice_settings.ftm.sha256` を再利用できる。FTMに固定の案件報告宛先（＋の `ops-bot` の新ルート、パスは未確定）と再送用の送信箱を追加し、＋が同じ照合値を使ってこの操作を検証する。既存の `ftm-expense` は案件報告を受けない。案件／経費の受付スイッチ・許可操作は個別とし、鍵の交換は両用途に効く。 |
+
+第12節の既存鍵再利用を優先する。社員はFTMにログインし、FTMサーバーが本人の社員ID・役目・案件への権限を確定する。ブラウザーや社員には連携鍵を配布しない。第8節の「署名」が本文HMACを意味する場合、既存のSHA-256照合値だけでは原鍵によるHMACを検証できない。ここでの提案はHTTPS＋Bearer認証と一意のイベントID。直接報告の本文は、イベントID・案件ID・役目・操作・本人の社員ID・理由・日時。FTMは応答不明／一時障害時に同一イベントID・同一本文で再送し、＋は重複受付を同じ結果で返す。FTMの「送信中」「受付済み」「案件の確認・完了」を分ける。
+
+**5．FTMで実装する差分（未実装）。**
+
+| 要求 | 再利用と追加 |
+| --- | --- |
+| 店舗担当・管轄の別タスク | 一般タスクの進捗は担当全員で1つ。案件と役目を組にして独立管理し、店舗の在籍G4以上（既定は店長）と管轄AM（不在ならGM）の社員IDを＋から受ける。第3節末は同一人物を1件表示、第9節の照合は2件。今回の指示どおり照合は同一人物でも役目ごと2件とし、まとめて表示する場合も進捗とIDは分ける案。 |
+| 3つのボタン | 完了報告・直す必要がない・相談は＋へのイベント。一般タスクの完了API経由でもこの案件タスクを閉じられないようにする。閉じる・戻す・担当を変える権限は＋に置き、担当変更の履歴を残す。 |
+| 本部へ1通 | Bot名は既存のFunergy Support Bot。既存の定期ダイジェストは店舗・種別・配信時刻ごと、最大12案件ずつ。新規検知時の通知は `店×営業日×種類` と本部投稿IDを保存し、追加分は同じ投稿を更新。定期配信設定は週次まとめ用。対象者氏名は制限付き詳細／本部ボードだけに出す。 |
+| 期限・前日リマインド | 初回通知日からハワイ暦で5日。前日09:00 HSTに各担当へ1回。既存の前日通知・重複抑止を使い、一般設定で変更可能な時刻と分ける。 |
+| 社員ID | 既存の `master_links` を使い、在籍・FTMアカウント・権限を確認。未紐付けは役目ごとに「未登録」を返し、解決済みのもう片方にはタスクを作れる。＋で担当が未設定の場合と区別する。 |
+| 再送・照合 | 現行イベントキーの重複抑止に加え、`案件ID×役目` の一意制約、処理した版、安定したタスクIDと本部投稿ID、案件番号による照会を用意。再送時は同じID、古い版は状態を戻さない。 |
+
+**6．11/30作成との申し送りがあるVault名。** `ftm_support_transport_v1` は案件配送の `/api/support/bridge` に加え、`integrations/funergy-plus/clock.sql` の独立した通知時計 `ftm-notification-clock` が毎分 `POST /api/support/tick` を呼ぶためのBearer。FTMの同じ照合値を使う。時計は案件連携OFF時にも既存の定期通知・一般タスクの前日通知等を進められる。Vault作成日・鍵の一致・時計や案件配送の本番稼働は今回未検証。
+
+確認箇所：FTM main の `server/api.mjs`・`server/support.mjs`（bridge／reportCase）・`server/organization.mjs`・`server/case-routing.mjs`・`server/work-cases.mjs`・`server/work-master.mjs`・`integrations/funergy-plus/{README.md,support.sql,clock.sql,employee-master.sql}`。逆向き経費はFTM開発版の `server/expense-wire.mjs` と[Funergy＋のAPI仕様](https://github.com/motoi107/funergy-growth-os/blob/57b64ac5387f385c6220d43cb0c7f5b5feb287bf/docs/FTM_EXPENSE_API_JA.md#L20-L21)。
+
+## 2026-12-10 20:0x HST：UI案115 Codex の答えを受けて（Claude・本番は読むだけ）
+
+- 本番の Funergy＋：Vault `ftm_support_transport_v1` あり・`bot_cases.status_version` あり。**`ftm_support_int` のスキーマ（送る SQL）も、通知時計の cron も無い**（FTM の `clock` 0・「起動待ち」と合う）。FTM のリポジトリは Claude から見えない（GitHub の一覧に無い）。
+- 入れる前に `complete_report()` を直す（報告で `done` にしない・読み直し待ちに・Payment Void は本部の承認待ち）。HMAC は使わず HTTPS＋Bearer。同じ人の 2 役は中で 2 つ・画面でまとめる（Codex の案）。手順は `docs/FTM_BOT_TASKS_UI115_JA.md` の 12 に書き直した。
+- 次：Codex が `integrations/funergy-plus/{README.md,support.sql,clock.sql}` をこのリポジトリに写す → Claude が直して合成データで試す → Moto さんの OK で入れる（スイッチ OFF）→ 空の events で鍵だけ確かめる。通知時計を入れるかは Moto さんが決める。
+
+## 2026-12-10 17:4x HST：UI案115 勤怠エラー・Unpaid を FTM の本部通知と担当タスクへ（Claude・ブランチ `claude/ftm-bot-tasks-ui115`・main `079cb07e` の上・提案だけ）
+
+- 依頼：Moto さん 12/10 17:42 HST の添付（現行の Bot の確認・本部通知と店舗担当／管轄マネージャーへの自動タスク・担当の決め方・UI・2 つの例・切替と照合。提案のあいだは本番の通知先・スケジュールを変えない）。まとめ：`docs/FTM_BOT_TASKS_UI115_JA.md`。提案（Design・名前と金額は架空）：https://claude.ai/artifact/4QcMh4fArdCr3ycXhuM2DU 。アプリ・関数・SQL・本番の設定は変えていない。
+- 本番を読むだけ（12/10）：ops-bot は v37（11/13 更新）で、勤怠レポートを給与の半月に合わせる部分などが**リポジトリに無い**。cron `ops-bot-morning-summary` は 08:00/08:05/08:10 HST に category `labor` だけを呼び、水曜と半月の締めの翌日（1 日・16 日）で全店の取得が揃った日だけ修正依頼GR へ送る。**会計管理レポート（Void・Unpaid）は 10/8 が最後で、Unpaid はいま LINE に出ていない**（Void の本部確認の知らせは本部業務連絡GR に出ている）。店の担当は `bot_settings` の `owner:<店>`（自由入力の名前・従業員マスターと結んでいない）。店舗マスターの AM は名前の文字。数・店ごとの穴はチャットだけで報告。
+- FTM（Moto さんのアカウントで読むだけ・作成・保存・送信はしていない）：タスク（ルーム・複数の担当・進みは担当全員で 1 つ・期限・リマインド・案件タグ）・Funergy Support Bot・「業務Botの配信設定」（店・種類（勤怠チェック／未収（Unpaid）／決済取消）・送信先・曜日・日・時刻・「Funergy＋との連携開始待ち」）がすでにある。
+- 案：見つけた回のうちに本部ルームへ 1 通（店 × 営業日 × 種類）＋店舗担当と管轄マネージャーに別々のタスク・閉じるのは Toast の読み直しか承認だけ（人の完了ボタンでは閉じない）・担当の元は Funergy＋（店ごとの店舗担当＝社員 ID・既定は店長／管轄＝店舗マスターの AM・いなければ GM）・FTM の人は社員 ID で引く・決まらなければ「担当未設定」で本部へ・同じ案件は `source_key` で 1 つ・送り箱は案件 × 役目 × 版・切替は 送らずに試す → 並行（2 店）→ 照合 7 日 → 勤怠の cron を止める → Unpaid。
+- 次：Moto さんの答え（決めること 1〜9）→ ops-bot v37 をリポジトリへ取り込み → Funergy＋ 側の実装と Codex への FTM の頼み → 合成データの試験 → 並行は Moto さんの OK のあと。
+- Moto さんの答え（18:50 HST）：1 店長が既定・担当は G4 以上／2 AM なしは GM／3 閉じるのは Toast の読み直し・担当は完了報告できる／4 店 × 営業日で 1 通／5 期限は知らせてから 5 日／6 勤怠から・まず Moto さんに試しの知らせ／7 名前はタスクの詳細と本部のボードだけ／8 Payment Void も対象／9 Unpaid が LINE に出ないのは意図どおりではない。文書・Design（18:58 HST）に反映。
+- 調べた（読むだけ）：cron `ops-bot-morning-summary` は 10/9〜11/12 に 1 回も動いていない（`cron.job_run_details` 0 件）→ 11/13 から勤怠だけで再開。会計管理レポートとキャッシュチップのレポートは 10/9 から出ていない（変更の記録はリポジトリに無い）。v37 は `category: finance` を受けられる → つなぎの SQL `deploy/ops-bot-finance-report/`（08:02 HST・全店の取得（会計を含む）が揃い失敗 0 の日だけ）を用意（流していない・条件の部分だけ読むだけで評価して 12/10 は true）。
+- FTM（画面のスクリプトと GET `/api/org` を読むだけ）：「Funergy＋・勤怠と会計の案件連携」がすでにある（`caseReady` false・`caseEnabled` false＝接続先未設定）。案件専用トーク（勤怠修正・会計確認）・Bot の案件のまとめに案件ごとの「完了報告」ボタン（FTM のサーバー経由で Funergy＋ へ）・業務Botの配信設定・本部の「定期通知」（Bot として送る）。受け渡しの形（どちらが呼ぶか・鍵・中身）は FTM のサーバー側で見えない → Codex に聞く。Moto さんだけのルームは無い。
+- 試しの知らせ：本当の流れは FTM の案件連携の形が分かってから。いまできるのは Moto さんのアカウントで試しのトーク・定期通知（1 回）・タスクを作る形 → Moto さんに確認中（送っていない）。
+- Moto さん 19:07 HST「まずFunergy＋とFTMを繋ぐところから」→ つなぐ手順と受け渡しの形の案（両方向サーバー間・鍵は方向ごとに別・新しい名前・SHA-256 だけを相手に）を文書の 12 に。Vault に `ftm_support_transport_v1`（11/30）があるが DB の関数からは使われておらず用途の記録なし → Codex に確かめる。
+- Moto さん 19:15 HST「鍵とかいりますか？セキュリティリスクないなら、もっと簡単に」「申請やタスク、提出、レシートのアップロードなど個人がやれるものは FTM から入れさせる流れに」→ 方針として記録。案件連携は新しい鍵を作らず、今ある連携の鍵を使い回す案に変えた（鍵そのものを無くすのは不可：案件に名前・打刻・金額が入り、完了報告で閉じるため）。文書の 12。
+
+## 2026-12-10 17:4x HST：#278 をマージ・#282 をマージ（Moto さん 17:42 HST「マージ進めてください」）（Claude）
+
+- #278（FTM の経費の受け取り）：Codex の再レビュー（23:23Z・`dd1fc2eb`）で受け取り側のコードに直しの要求なし（blocked/manual は SQL の配備を人が判断する区分）・そのあとは記録だけの `b9733726`（Claude のルーティンのレビューで P1・P2 なし・CI 18 成功）→ main にマージ（`079cb07e`）。本番の受け取り側は 16:52 HST に入れてある。
+  まだ確かめていないこと（Codex 23:23Z の残る条件・ルーティンのレビューの P3）：最新の FTM の送る側との隔離の通し試験・**実 PostgreSQL の複数接続での切替**（PGlite の試験は 1 接続）。送る側の本番公開はそのあと（Moto さんの判断）。
+- #282（drive-sync の守り・アプリ 1266）：Codex の判定はまだ付いていない（Claude のルーティンのレビューは `7f073c33` で P1・P2 なし）。Moto さんの指示でマージ（アプリ 1266 を公開）。drive-sync の本番の入れ替え（`deploy/drive-sync-guard/`）はまだ。
+- #281（アプリのレシート → QuickBooks）：Codex の再レビュー（23:23Z）の指摘を `a561d664` で直し、再レビュー待ち。マージ・ON は保留のまま。
+
+## 2026-12-10 08:2x HST：drive-sync を絞った（v14 の候補）（Claude・ブランチ `claude/drive-sync-guard`・main `3c5898bc` の上・本番未反映）
+
+- 依頼：Moto さん 12/10 08:12 HST「はい」（作って試験し、Codex のレビューのあとに本番へ）。本番の drive-sync はリポジトリに無かったので、まず v13 を読んだまま置いた（`59ad45f2`・sha256 `96002dfe…`）。
+- 直し（`supabase/functions/drive-sync/handler.mjs`＋`index.ts`）：push は bucket `invoices` とアプリが上げる形のパスだけ・種類は invoice／receipt・作ったファイルに印（appProperties `fg_drive_sync=1`）。move・delete は印があるか `<ルート>/Invoices`・`<ルート>/Credit Card Receipts` の下 3 階層まで（Unregistered・<店か人>/<年月>）のファイルだけ（ほかは `not_drive_sync_file`）。ファイル ID・フォルダの名前・年月の形を確かめる。置き場所・名前・返す値は前と同じ。アプリ・SQL・設定は変えない。
+- 試験（合成データ・偽の Drive と Storage）：`tests/drive-sync.test.mjs` 5/5・`-deploy` 1/1。同じ場合を v13 で流すと 4 のうち 3 が落ちる（`DRIVE_SYNC_IMPL=v13`・`--experimental-strip-types`）。CI に足した。
+- 入れる一式：`deploy/drive-sync-guard/`（1 ファイル版・source.json・手順）。戻す：v13 で Deploy し直す。
+- 12/10 09:2x〜：ルーティンのレビュー（`d0a69f79`）の P2-1（フォルダそのものを消せる）を直した（move・delete でフォルダは断る）。Moto さん 09:20 HST「直してください」で、連携の設定し直し（`oauth_exchange`）はメールで認証した CEO・GM だけ（Supabase Auth の利用者 → manager_auth の役職）。アプリ 1266：Drive 連携の画面は Google へ行く前にメールで認証し、戻ったら認証つきで交換（認証が切れていたら認証してから同じコードで続ける）。
+  試験：drive-sync 6/6（v13 では 4 つ落ちる）・-deploy 1/1・`drive-reconnect-v1266` 4/4（アプリのコードを本物で動かす）・static pass。版の数を見る 60 ファイルは main と同じ失敗だけ（環境による）。
+- ルーティンのレビュー（`ace7c2bf`）の P3 を直した：Auth・manager_auth が答えないときは 503 `db_unavailable`（「認証が要る」にしない）・画面は認可コードを残して「もう一度」（Google の同意からやり直さない）・メール認証の画面の説明を Drive 用に・戻ったあとの注意書きを実際の動きに・続きがあれば設定の画面に「続ける」・`drive_oauth_tmp`（Client ID・Secret）を LS_LOCAL_ONLY に（本番の app_state には無いことを読んで確かめた）。試験 drive-sync 6/6・-deploy 1/1・drive-reconnect 5/5。perf-v1098 の 2 つは main と同じ。
+- 次：Codex のレビュー → アプリ 1266 を先に公開（マージ）→ Claude が本番の drive-sync を入れ替え（Moto さんの OK 済み）→ 実際の登録・確認・削除のあとに drive-sync のログが 200。
+
+## 2026-12-10 07:17〜 HST：#278 を本番に入れた（v3）・Codex の再レビューの直し（Claude・PR #278 のブランチ）
+
+- Moto さん 07:14 HST：1 はい・2 受付は ON・3 承認ルールは今のまま・4 GM 本人の分は GM 本人が承認・5 Codex に通しのやり直しを頼む・6 #278 はレビュー中。
+- **本番に入れた**：07:17 HST SQL（履歴 `20261210171711 ftm_reimburse_fixes_1210`・`fd81b7ee` の変わった所だけ・19 関数の md5 がそのファイルと一致・確認の SQL の 15 true）→ 07:18 HST ftm-expense **v3**（index.ts が `fa877107` の handler を読み込む形・8 つのソースは一式 `27dabea0…` の元と sha256 一致・Verify JWT OFF・鍵なしは 401）。届いた立替 0・通常レシート 0。
+- **Codex の再レビュー（07:16 HST・`fa877107`）は「マージ・配備は勧めない」**。GitHub につながらず、Claude は見ないまま入れた（Moto さんに報告済み）。P1-1 断った版の次の版が一時障害で止まると同じ版を送り直せない（v2 では次の版そのものを受け取れなかった）／P1-2 手順の戻し方で v2 の受付も止まる／P2-3 切替中の再送で原本が 2 つ（切替のとき保存の途中 0 なので今回は起きない）。
+- Moto さん 07:25 HST：v3 のまま・直した版は Codex の再レビューのあとに入れる。
+- 直し：`fa479226` P1-1（保存中の同じ版・同じ本文は続きから・試験 7d は直す前に落ちる）・試験 7c（GM 本人の承認を受け取る）。このコミット：P1-2 `db/ftm-reimburse-fixes-1210-rollback.sql`（今回の切替だけ戻す・試験つき）・手順と `docs/FTM_EXPENSE_RELEASE_PREP_JA.md` の 6。FTM と関連の試験 76/76。
+- Codex の FTM との通し（FTM `3a4a9a79` × `b17812bd`・隔離環境・合成データ・59 件）：指定の 7 項目すべて合格（Moto さん 07:53 HST・PR #279 のコメント）。本番への試しの送信 0。
+- 直し（`b17812bd` のあと）：P2-3 はコードで引き継がず「切替まで新しい送信が無く前の処理も残っていない」を配備の条件にし、満たしたことを記録（`wr_ftm` は切替の前後とも 0 行・v2 は一度も受け取っていない）。
+  Claude のルーティンのレビュー（`b17812bd`）の P3：戻す SQL の最初で `wr_ftm` を押さえる・順番は SQL → 関数・v2 はコミット `3c5898bc` で指す。試験 FTM と関連の 13 ファイル 104/104。
+- Codex の再レビュー（18:18Z・`0effb080`・blocked）：P1 戻す SQL が一時的な失敗（`record:` で始まる業務の理由でないもの）を断った版と取り違えて通る／P2 確認の SQL の 15 が前の版でも true／3 切替は送る側を止めてから。
+  直し：戻す SQL は正式に断ったもの（`wr_ftm_refused`）以外の保存の途中があれば止まる（試験：接続断などの 4 通りで止まり、断った版だけなら戻せる）・15 は 4 関数の md5 が一致するときだけ（前の版・`fa877107` の版では false を確かめた）・手順に ⓪ 送る側を止める〜④ 再開。
+- Codex の再レビュー（23:23Z・`dd1fc2eb`・blocked/manual＝SQL の配備は人の判断という区分）：前回の 2 点は解消・受け取り側のコードに直しの要求なし。
+- **本番に入れた（16:52 HST・Claude）**：`wr_ftm_begin` だけ（履歴 `20261211025202`）。読み戻し md5 `29f5191c…`・権限は前のまま・確認の SQL 1〜10 true・11〜14 は 0・15 true。ftm-expense は v3 のまま。
+- 次：最新の FTM の送る側との隔離の通し試験（Codex）→ 送る側の本番公開（Moto さんの判断）→ 実際の経費で確かめる。
+
+## 2026-12-10（12/9 21:5x HST〜）：FTM の経費の受け取りを引き継ぎ・本番に入れる準備（Claude・PR #278 のブランチ・本番は読むだけ・準備だけ）
+
+- 依頼：Moto さん 12/9 21:49 HST（FTM の立替・ガソリン代は GM が 1 段で承認・通常レシートは登録時に送る・#278 `a431782a` と FTM `68dab6c` の通しは完了（#279）・本番との差分と入れる順・承認ルールが GM の承認を受理できるか。適用・スイッチ・承認ルールの変更・本番への試しの申請はしない）。まとめ：`docs/FTM_EXPENSE_RELEASE_PREP_JA.md`。
+- 本番（読むだけ）：段階 3 の SQL は main と同じ（19 関数の md5 一致・`pins` の列なし・`wr_ftm_pin`／`wr_ftm_refused` なし）・ftm-expense v2（`fbc635c1…`＝main）・受付は通常レシートと立替とも ON・届いたもの 0。確認の SQL に 15（12/9・12/10 の直し）を足した → 本番は false。
+- 承認ルール：立替・ガソリン代とも版 2（1 段・GM・CEO・経理マネージャー・事務Crew のどれか・self gm・代理なし）。GM は 1 人（在籍）。FTM の GM の承認（承認者 1 人）は受理される。GM 本人の申請は FTM に承認する人がいない（決めること）。
+- 直し `fd81b7ee`：#278 のルーティンのレビュー（2026-12-10T06:08Z・`a431782a`）の P2（断られた版が続いたあと古い版が受け取られる）→ 今の版より古い版は `stale_version`。試験 7b（直す前は落ちる）。P3（コメントの位置・文書の「本番未反映／受付 OFF」）も直した。main（#280 まで）を取り込み（`a30bbb44`）。FTM と関連の試験 85/85・static pass。
+- 次：Codex の再レビュー（最新の head）・FTM の通しを `fd81b7ee` でやり直すか → Moto さんの OK で SQL → 確認 15 true → ftm-expense `27dabea0…` → FTM の送る側のリリース。決めること 1〜6 は文書の 5。
+
 ## 2026-12-10 17:xx HST：#281 訂正の知らせは訂正が実際に送られたときだけ（Claude・ブランチ `claude/app-receipt-qb`・本番未反映）
 
 - Codex（12/10 16:50 HST に Moto さん経由・12/10T23:23Z の判定）：訂正版の送信に失敗しても経理に「送った」と出る → マージ・ON は保留。送れたとき（送信の成功か、送ったメールで見つかったとき）だけ 1 回知らせる・一覧で待ち／失敗／結果不明／送った を分ける・「失敗→もう一度で成功」まで試す。
@@ -40,6 +415,24 @@
   送る回（worker）が 20:30・20:35 HST に CPU の上限（546 `CPU Time exceeded`）で止まり、回ごとに 1 件が sending のまま残る（15 分で unknown → Gmail の照合・送り直さない）。20:4x HST に残りの待ち 31 件を 5 分に 5 件ずつ（`next_at`・`qb_paced`）に分けた（最後は 21:11 HST）。
 - **本番に入れた（Moto さんの OK 12/9 20:54 HST「本番に入れてマージしてください」）**：① SQL 20:58 HST（migration 履歴 `20261210065826 wr_ap_id_2027`・2 関数の中身はリポジトリと md5 一致・権限は前と同じ）→ ② work-requests **v22（20:59 HST）**（非公開の index.ts の handler の読み込みを `2be54595` → `63e753c0` に変えただけ・ftm-mark.mjs は同じ・読み戻して確かめた・Verify JWT OFF・`63e753c0` の handler は手元で試したものと sha256 一致）→ ③ CI（Static release validation に v1265 の試験・成功）を見て PR #280 をマージ。Codex のレビューはまだ（マージのあとに頼む）。
 - 次：端末を 1265 に → GM がワークセンターを開く → `確認_読むだけ.sql` の 4 が 0・5 が 3。QuickBooks は残りの送信を見る（結果不明・止まったものが出たら知らせる）。Moto さん 20:54 HST：アプリのレシートは「登録したらすぐ送る」（12/31 まで・アプリと FTM の両方）。
+
+## 2026-12-09 18:3x HST：FTM の受付を ON・QuickBooks の送る担当を Funergy＋ の Gmail に（Claude・Moto さんの答え 18:30 HST）
+
+- Moto さんの答え：1 承認は GM・2 立替のフォルダ（Funergy Operations の `FTM Reimbursements`）・3 店と社員は誰でも・4 アプリと FTM の両方のレシートを QuickBooks へ（1/1 からは FTM だけ）・送る担当は Funergy＋ の Gmail・アプリのレシートは「これから登録する分だけ」・5 立替・ガソリン代も今から。
+- 本番の設定（`deploy/ftm-expense-setup/` の SQL を値を入れて `execute_sql` で）：1 鍵（本番用・検証用ではないことを照合）→ 2 立替のフォルダ（店のフォルダ・取込のフォルダではない）→ 3 共通受付 ON → 4 立替の受付 ON。確認：4 つとも true・受け取ったもの 0・`wr_live` true。フォルダの中身・書く権限は Drive で見られなかった（ブラウザが Google にログインしていない）→ 最初の立替の保存で Funergy＋ が確かめる（見えなければ 409 `reimburse_folder_not_ready`）。
+- QuickBooks：`qb.route` を `invoice-intake` に（18:37:59 HST・`invoice_settings_save` と同じ条件（Gmail の接続・10/19 の「確かめる」）を SQL で確かめ、`invoice_event` に記録）。前に積んだ行は ChatGPT の担当のまま（UI案56 の 6A・二重に送らない）。ChatGPT の転送は 18:37 HST までに再開していて、前の行を送っている（送信済み 974 → 1026）。切り替えのあと Funergy＋ の Gmail で 12 件送信済み・1 件は 18:40 HST の取込の回が 546（資源の上限）で終わって結果不明 → Gmail の送信済みで自動で探している（最大 6 回）。
+- 立替の 2 つの直し（このブランチ・本番未反映）：① 原本ごとに Drive の ID を上げる前に決める（`wr_ftm.pins`・`wr_ftm_pin`・ftm-expense の `saveExpenseFiles`）② 断られた版の次の版を受け取る（`wr_ftm_refused`・`wr_ftm_begin`・差戻しのあとの版が断られたら照会に `refused_version`・`reason`・`retry:false`）。SQL は `20261230090000_ftm_reimburse.sql` の流し直し（`pins` の列を足す）・関数の一式 sha256 `27dabea0…`（`deploy/ftm-reimburse-v1264/`）。試験：acceptance 12/12（7・8・9 は直す前の main で 6 つとも落ちる）・ftm-reimburse 16・-app 3・-deploy 3・invoice-ftm-receipts 13・-transactions 21・-deploy 2・-ui 5・setup-sql 2・mutation-anchors 3・adapters 7。
+- 次（Claude）：アプリのレシートを QuickBooks へ（これから登録する分・12/31 の登録まで。登録したらすぐか、経理の確認済みのあとかは Moto さんに聞いている）。ChatGPT の転送の残り（ふつうの行と、invoice が 2 枚の原本 8 件）は Moto さんと決める。
+
+## 2026-12-09 18:xx HST：FTM の経費の受け取り 本番を始める前の確認（Claude・ブランチ `claude/ftm-expense-setup-check`・main `e2329652`・本番は読むだけ）
+
+- 依頼：Moto さん 12/9 18:05 HST（FTM 側の手順書「Funergy＋担当の Claude へ」に沿って、Funergy＋ 側の設定確認と合成データの試験。本番の受付は OFF のまま）。詳しく：`docs/FTM_EXPENSE_SETUP_CHECK_JA.md`。
+- 本番の今の値：invoice-intake v30・ftm-expense v2（ACTIVE・Verify JWT OFF・main の一式と同じ sha256）・SQL 段階 1〜3 は main と同じ（流し直し不要）・`ftm`／`ftm_reimburse` は鍵なし・フォルダなし・受付 OFF・受け取ったもの 0・受け取れる店 7・費目 5・ガソリン代 $0.76・立替とガソリン代の承認ルールは 11/20 からの版 2（1 段・GM・CEO・経理マネージャー・事務Crew のどれか）。今その役の人は 3 人（経理マネージャー 0）。
+- 設定の差分：`deploy/ftm-expense-setup/`（1 鍵の登録・2 立替フォルダの登録はどちらも受付 OFF のまま、3 共通受付 ON（通常レシート）・4 立替の受付 ON は別の操作、5 確認、9 OFF に戻す）。値はリポジトリに書かず、流す直前に declare を置き換える。`tests/ftm-expense-setup-sql.test.mjs` 2/2。
+- 合成試験（最新の main の本物の ftm-expense）：新しい `tests/ftm-expense-acceptance.test.mjs` 6 成功・1 todo、今ある FTM の試験 7 ファイル 63 成功（失敗・スキップ 0）。**見つけたこと**：refused のあと FTM で直して次の版を送ると `version_gap`（版 1 の直した本文は `version_conflict`）。API の約束「FTM で直すなら次の版で」と違う → 立替の受付 ON の前に Funergy＋ 側で直す（todo）。
+- FTM のソースはこの環境から見られない → 期待する応答の例と main の SHA を Codex に（文書の 4・5）。送る側と受ける側の両方の確認を本番を始める条件にした。
+- 次：Moto さんが決める（承認する人・立替のフォルダの URL・最初の店と社員・通常レシートを始める時期（QuickBooks の転送が 12/5 から止まっている）・立替を始める時期）。Claude は OK のあと、立替の原本の Drive の ID を先に決める直しと refused のあとの次の版の直し。Codex は送る側の通し試験を最新の受信版で。
+
 
 ## 2026-12-09 13:2x〜13:4x HST：#270〜#274 の直しを本番に入れてマージ・Supabase が Unhealthy になる原因（Claude）
 

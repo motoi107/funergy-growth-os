@@ -25,12 +25,19 @@ export class FakeDrive {
   async get(id) { const f = this.items.get(id); return f ? { status: 200, file: this.meta(f) } : { status: 404, file: null }; }
   async findFolders(parent, name) { return [...this.items.values()].filter(f => f.mimeType.includes('folder') && f.parents.includes(parent) && f.name === name && !f.trashed).map(f => ({ id: f.id, name: f.name })); }
   async createFolder(parent, name) { const id = 'd' + (++this.n); this.folder(id, name, parent); return { id, name }; }
-  async upload({ parentId, name, mime, bytes, appProperties }) {
+  // An ID made before the upload (2026-12-09・通常レシートと同じ); Drive refuses a second file with an ID that is in use.
+  async generateId() { this.generated = (this.generated || 0) + 1; return 'gen-id-' + String(this.generated).padStart(6, '0') + '-' + this.n; }
+  async upload({ parentId, name, mime, bytes, appProperties, id: want }) {
+    this.uploadCalls = (this.uploadCalls || 0) + 1;
     if (this.gate) await this.gate;
     if (this.failUpload > 0) { this.failUpload--; const e = new Error('drive_upload_500'); e.status = 500; throw e; }
+    if (want && this.items.has(want)) { const e = new Error('drive_upload_409'); e.status = 409; throw e; }
     this.uploads++;
-    const id = 'file' + (++this.n), b = Buffer.from(bytes);
+    const id = want || 'file' + (++this.n), b = Buffer.from(bytes);
+    if (want) this.n++;
     this.items.set(id, { id, name, mimeType: mime, parents: [parentId], trashed: false, bytes: b, size: String(b.length), appProperties: { ...appProperties } });
+    // The file is made, but the answer is lost (the next try finds it by its ID).
+    if (this.loseAnswer > 0) { this.loseAnswer--; const e = new Error('drive_upload_lost'); e.status = 502; throw e; }
     return this.meta(this.items.get(id));
   }
   async findByAppProperty(folderId, key, value) {
