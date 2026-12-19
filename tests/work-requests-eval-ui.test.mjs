@@ -10,8 +10,10 @@ import { createHandler } from '../supabase/functions/work-requests/handler.mjs';
 const { PGlite } = await import(process.env.BOT_PGLITE_MODULE || './runtime/node_modules/@electric-sql/pglite/dist/index.js');
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const MOD = html.slice(html.indexOf('/* ==== FUNERGY_WR（v1131'), html.indexOf('/* ==== FUNERGY_WR end ==== */'));
+// 試験の日付：Tip Rate の開始日の決まり（今日の 31 日前〜1 年先）は SQL の今日で見るので、シナリオの日（2026-11-02）に固定する（12/18 から 2026-11-16 が範囲の外になって落ちていた・中身は変えない）
+const pinWrToday = s => { const o = "v_today date := (timezone('Pacific/Honolulu', now()))::date;"; if (s.split(o).length !== 2) throw new Error('wr_eval today'); return s.replace(o, "v_today date := date '2026-11-02';"); };
 const MIG = fs.readFileSync(new URL('../supabase/migrations/20261104090000_work_requests.sql', import.meta.url), 'utf8') + '\n'
-  + fs.readFileSync(new URL('../supabase/migrations/20261105090000_work_requests_eval.sql', import.meta.url), 'utf8') + '\n'
+  + pinWrToday(fs.readFileSync(new URL('../supabase/migrations/20261105090000_work_requests_eval.sql', import.meta.url), 'utf8')) + '\n'
   + fs.readFileSync(new URL('../supabase/migrations/20261106090000_work_requests_apply_claim.sql', import.meta.url), 'utf8');
 // v1135：UI案68 の答えの SQL も重ねる（server({ mig4:false }) で前の段）
 const MIG4 = fs.readFileSync(new URL('../supabase/migrations/20261107090000_work_requests_ui68.sql', import.meta.url), 'utf8');

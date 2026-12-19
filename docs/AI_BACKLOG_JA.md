@@ -1,5 +1,11 @@
 # 改修・自動化の作業記録
 
+## 2026-12-18 年間業績推移（PL）の表示名（v1272）
+
+1. 済（Claude・ブランチ `claude/pl-label-rename`・本番未反映）：営業利益 → 店舗利益・純利益 → 経常利益（率も・英語も）を PL 画面の表示だけ・前後の比べ（256 の表示・日英）・試験（`docs/PL_LABELS_V1272_JA.md`）。
+2. 次：Codex のレビュー → Moto さんがマージ（アプリだけ）→ CEO・GM が PC とスマホで確かめる。
+3. 済（Moto さん 12/18 18:11 HST：1 揃えてください・2 はい）：PL表の最終利益と、本部予算の実績・実PL入力の Net Income の欄も経常利益に（同じ PR #290）。
+
 ## 2026-12-16 年間業績推移（PL）（UI案117 → v1269）
 
 1. 済（Claude・ブランチ `claude/pl-annual-ui117`）：今の 2 画面・保存先・権限・店舗マスター・予算の承認・添付 2 冊の確認と照合、取得元の対応表、UI 案（https://claude.ai/artifact/TArhzSAUZC2M1Tpn1qzw5V ・`docs/PL_ANNUAL_UI117_JA.md`）。
