@@ -1,5 +1,18 @@
 # Claude / Codex 共通記録
 
+## 2026-12-18 23:4x HST　#290 と #281 をマージ（Claude・Moto さん 23:47 HST「２８１も２９０もマージしてください」）
+
+- #290（PL の表示名・アプリ 1272）：head `58e7a89`（CI 18 成功）→ main `3be46b3`。SQL・関数なし。次：CEO・GM が PC とスマホで PL 画面の名前と数を確かめる。Codex のレビューはマージのあと。
+- #281（アプリのレシート → QuickBooks）：head `d273cf1`（CI 18 成功）に main `3be46b3` を取り込み（衝突は記録の先頭だけ・両方残した）→ マージ。**Codex の `a561d664` 以降の再レビューは無いまま**（Moto さんの判断）。アプリ（index.html）は変えていないので、マージだけでは何も動かない。本番の SQL・invoice-intake・スイッチ ON はまだ（`deploy/invoice-app-receipt-qb-v1266/手順.md`・Moto さんの OK のあと）。1/1 からアプリのレシートは期間の外。
+
+## 2026-12-18 18:2x〜 HST　#281（アプリのレシート → QuickBooks）の Codex の再レビュー（`a561d664`・blocked）の直し（Claude・ブランチ `claude/app-receipt-qb`・本番未反映）
+
+- 依頼：Moto さん 12/18 18:11 HST（Codex の結果を貼る）。対象：[7859874221](https://github.com/motoi107/funergy-growth-os/pull/281#issuecomment-7859874221)（P1：訂正が続くと最新の C を取り消し対象にする・遅れて照合した B の知らせが「B・$30・前は A・C」・3 件で切れる／P2：知らせの失敗で送れた訂正が「結果不明」・成功の数だけ増える／P2：4 件まとめて登録すると 4 件目が次の回）。
+- main `ebdc518` を取り込んだ（衝突は記録の先頭だけ・両方残した）。
+- 直し（仕様 `docs/APP_RECEIPT_QB_V1266_JA.md` の 0c）：写真ごとに待ちに入れたときの版 `gen`・金額など `note`・差し替える写真 `replaces`。「残す」＝QuickBooks に届いたいちばん新しい版（`invoice_app_receipt_chain`・知らせと一覧が同じ決まり）。古い版があとで届いたら「古い写真が届いていました」（その写真を取り消す・残すのは新しい版）。知らせの金額はその写真の `note`。取り消す写真は新しい版から 10 件＋「ほか N 件」。知らせは台帳の「送った」と切り離した（作れなければ行の `notices_due` に残し、毎回 `invoice_app_receipt_notice_flush` で作り直す）。台帳に書けなかった送信・照合は `sent`・`found_later` に数えない（`record_failed`）。1 回の取り込みで待っているものを全部（10 件・60 MB・残り 30 秒まで・超えた分は次の回に古い順）。関数 147 → 150（chain・sent_notice・notice_flush）。
+- 試験（合成データ・PGlite・本物の invoice-intake）：`invoice-app-receipt-qb` 26（足した 6：A→B→C・Codex の $10／$20／$30 の順・5 版・知らせの失敗・台帳に書けない送信・4 件／12 件／大きい写真）・`-deploy` 2・invoice の 34 ファイル＋ftm-reimburse は成功。書き換え試験に 12 ケースを足し、変えた目印 4 と合わせて 16 ケースで意図した試験が気づく。CI の 16 シャード（`ec29ae2`）で前からの 2 ケース（新しいものから先・送る前に知らせない）が気づかれなかった → 試験を 1 回分の数で埋める形にし、書き換えを 2 つの守りの両方に（手元で 2/2 noticed）。1 ファイル版は esbuild 0.28.2 で作り直した（前の版を同じ手順で作ると `d9b9b5d9…` に一致することを確かめた）。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で本番（SQL → 関数 → ON）→ マージ。
+
 ## 2026-12-18 15:3x〜 HST　v1272 年間業績推移（PL）の表示名（店舗利益・経常利益）（Claude・ブランチ `claude/pl-label-rename`・main `ebdc518` の上・本番未反映）
 
 - 依頼：Moto さん 12/18 15:28 HST（営業利益 → 店舗利益・純利益 → 経常利益・率も。全店・各店の表・カード・グラフ・凡例・詳しくに。PL 画面の表示名だけ・会計科目・取込の対応付け・計算・本部費・データは変えない。変更の前後で金額と率が同じ・旧名称が残らないことを確かめる）。仕様：`docs/PL_LABELS_V1272_JA.md`。
@@ -385,6 +398,32 @@ FTMの成功応答はHTTP 200 `{"accepted":[イベントキー…],"reports":[�
 - 承認ルール：立替・ガソリン代とも版 2（1 段・GM・CEO・経理マネージャー・事務Crew のどれか・self gm・代理なし）。GM は 1 人（在籍）。FTM の GM の承認（承認者 1 人）は受理される。GM 本人の申請は FTM に承認する人がいない（決めること）。
 - 直し `fd81b7ee`：#278 のルーティンのレビュー（2026-12-10T06:08Z・`a431782a`）の P2（断られた版が続いたあと古い版が受け取られる）→ 今の版より古い版は `stale_version`。試験 7b（直す前は落ちる）。P3（コメントの位置・文書の「本番未反映／受付 OFF」）も直した。main（#280 まで）を取り込み（`a30bbb44`）。FTM と関連の試験 85/85・static pass。
 - 次：Codex の再レビュー（最新の head）・FTM の通しを `fd81b7ee` でやり直すか → Moto さんの OK で SQL → 確認 15 true → ftm-expense `27dabea0…` → FTM の送る側のリリース。決めること 1〜6 は文書の 5。
+
+## 2026-12-10 17:xx HST：#281 訂正の知らせは訂正が実際に送られたときだけ（Claude・ブランチ `claude/app-receipt-qb`・本番未反映）
+
+- Codex（12/10 16:50 HST に Moto さん経由・12/10T23:23Z の判定）：訂正版の送信に失敗しても経理に「送った」と出る → マージ・ON は保留。送れたとき（送信の成功か、送ったメールで見つかったとき）だけ 1 回知らせる・一覧で待ち／失敗／結果不明／送った を分ける・「失敗→もう一度で成功」まで試す。
+- 直し（SQL `20261231110000` と `db/invoice-intake.sql`・関数 147）：待ちに入れるときの知らせを外し、QuickBooks の台帳の行が「送った」になったとき（`invoice_qb_outbox` の `state` の更新のトリガー `invoice_app_receipt_on_sent`・security definer・だれも直接は呼べない）に、その行が訂正の行なら 1 回だけ作る（キー `app_receipt_correction:<台帳の id>`・送った時刻つき）。一覧 `5_要確認の一覧_読むだけ.sql` の ① は台帳の状態で 5 つに分ける（送った＝前の写真の取り消しが要る・送る待ち・まだ送れていない・送ったか分からない・送らずに外した）。invoice-intake（worker）は変えていない。
+- 試験（合成データ）：新しい 1 段（最初の写真を送る → 差し替え → 訂正の送信が失敗＝知らせ 0・一覧「まだ送れていない」→ 結果不明 → 送る待ち → もう一度で成功＝知らせ 1 回・前の写真つき・一覧「送った」→ そのあとの回でも 1 回のまま・最初の写真の送信では訂正の知らせを作らない）。書き換え 2 つ（知らせを作らない・「送った」以外でも知らせる）を足した。`invoice-app-receipt-qb` 20/20（新しい段は直す前の `aa3781cc` で落ちる）・`-deploy` 2/2（確認の SQL の 1・2 にトリガーを足した）・書き換え 35/35 で気づく・invoice の試験 34 ファイル＋ftm-reimburse 475/475・static pass。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で本番（SQL → 関数 → ON）。
+
+## 2026-12-10 08:xx HST：#281 アプリのレシート → QuickBooks を Codex の再レビュー（要修正）どおりに直した（Claude・ブランチ `claude/app-receipt-qb`・本番未反映）
+
+- Codex（2026-12-10T17:16Z・`9b2beecd`・blocked）：P1 送る原本がその店のレシートだと確かめていない／P1 正しい画像への再提出が送られない・古い画像が送られる／P2 先頭 3 件の一時障害で 4 件目が止まる／P2 別の店で同じミリ秒。Claude のレビュー（同じ head）の P2・P3 も。
+- 直し（SQL `20261231110000` を書き直し・まだどこにも入れていない／invoice-intake）：① サーバーが確かめられる結び付けだけで送る：アプリの今の記録がその原本・取り込みにある店・写真のアップロードの記録（`storage.objects`・invoices）がその店のフォルダ（＝`invoice_stores.label`）でスイッチの 1 日前より新しい・アップロードも Drive の原本もほかの記録（レシート・Invoice・立替・チェック）が使っていない・worker が Drive の原本とアップロードを読んで中身が同じ。② 台帳は店・番号・Drive の原本ごと。古い原本の失敗は引き継がない・待ちに入れるときと送る直前に今の記録を確かめ、違えば外す（`app_superseded`／`app_entry_deleted`）・前の原本が送られていれば新しい原本は**訂正として自動で送る**（Moto さん 12/10 08:12「自動で送り直す」・名前の頭に「訂正_」・ledger の why `correction`・同じ写真は 2 回送らない）・同じ写真の差し替えは外した行を取り戻す。③ 原本ごとに「もう一度読む」（5・10・20・40・60 分）。④ 店と番号で区別。Drive が読めない（no access）も記録せずもう一度・大きさ不明は `size_unknown`。
+- 試験（合成データ）：`invoice-app-receipt-qb` 19/19（前の 16 のうち 12 は直す前の `9b2beecd` で落ちる）・`-deploy` 2/2・書き換え 34/34 で気づく・invoice の試験 34 ファイル＋ftm-reimburse 468/468・static pass。
+- 本番は読むだけ（12/10）：今月のアプリのレシートは写真の置き場所がすべて店の名前と合う・今月の Drive の原本のあるレシートは、取り込みに無い店の分のほかはデータベースの確かめを通る・探す SQL は 46 ms・service_role は `storage.objects` を読める。数はチャットだけ。
+- 本番の drive-sync（v13・リポジトリに無い）を読んだ：気づいたことは Moto さんにチャットで（このリポジトリは公開なので書かない）。
+- Codex の再レビュー（18:18Z・`6ba743f3`・blocked）：P2 35 回の障害で待ち時間の計算があふれ後ろも止まる／P2 空白のある店の名前で正しいレシートが「ほかの店」に／P2 送ったあとの差し替えを経理が見つけられない。
+  直し：待ち時間はべき乗の前に上限・新しいものが先／店のフォルダに店舗マスター（`public.stores`）の名前をアプリと同じ決まりで変えたものも受け、どちらとも違えば止めて 1 時間ごとに確かめ直す／知らせ 2 種（`app_receipt_correction`・`app_receipt_not_sent`・`invoice_qb_alerts` の kind を足した）と一覧 `5_要確認の一覧_読むだけ.sql`・経理の手順。本番の店舗マスターの名前は稼働中の 7 店とも今の label と同じ（読むだけ・12/10）。
+- Moto さん 12/10 09:20 HST「Gmail だけで良い・LINE は後から追加できるように」：アプリのレシートの知らせはメールだけ（`invoice_app_receipt_notice`・`app_receipt_qb.line` を true にすると LINE も）。確認の SQL の 10。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で SQL → invoice-intake → ON（手順は前のまま・確認の SQL に 9 を足した）。
+
+## 2026-12-09 21:xx HST：アプリのレシート → QuickBooks（v1266・関数と SQL だけ）（Claude・ブランチ `claude/app-receipt-qb`・main `3c5898bc` の上・本番未反映）
+
+- 依頼：Moto さん 12/9 18:30 HST の 4「両方転送できるように・1/1 以降は FTM に絞る」・5「今からできるように」＋確かめの答え（アプリと FTM の両方・Funergy＋ の Gmail から・これから登録する分だけ）・20:54 HST「登録したらすぐ送る」。仕様・試験：`docs/APP_RECEIPT_QB_V1266_JA.md`。入れる順：`deploy/invoice-app-receipt-qb-v1266/手順.md`。
+- 作り：invoice-intake の取り込み（5 分ごと）が `spl_invoices_<店>` のレシート（`inv<時刻>` がスイッチを入れたあと・2027-01-01 00:00 HST より前・Drive の原本あり・消していない）を 1 回 3 件まで探し、原本を読んで SHA-256 → `invoice_files`（source `app`・`archived`＝読まない・反映しない・名前を変えない・仕入に数えない）→ QuickBooks の台帳 → 同じ回に Gmail で 1 通。`invoice_qb_send_context` はアプリのレシートを archived のときだけ通す（開始日では止めない）。ほかは変えない。送らないもの（Drive に無い・ゴミ箱・種類・大きさ・同じ写真・取り込み済みの原本・知らない店・期間外）は `invoice_app_receipts` に記録。アプリ（index.html）は変えていない。
+- 試験（合成データ）：`invoice-app-receipt-qb` 9/9・`-deploy` 2/2・書き換え 12/12（新しい 11 ケース＋目印を直した「即時: the start is not read again」）・invoice の試験 33 ファイル＋ftm-reimburse はすべて成功（移行の一覧・関数 143・表 28 に合わせた）。入れる一式の 1 ファイル版は本番 v30（`07205da2…`）との差がこの段だけ（同じ esbuild で main を束ねると `07205da2…` に一致）。本番の Drive・Gmail・QuickBooks・実機は未確認。
+- 次：Codex → Moto さんの OK で ① SQL → ② invoice-intake → ③ `4_ONにする_いまから.sql` → 次の回の `2_確認のSQL_読むだけ.sql` の 7・8（`drive_no_access` が出たら Drive の接続を見る）。
 
 ## 2026-12-09 20:2x〜 HST：2027 年の予算の提出がワークセンターに出ない（v1265）・前の転送が送らない invoice を Funergy＋ の Gmail へ（Claude・ブランチ `claude/budget-2027-wc`・main `e2329652` の上）
 

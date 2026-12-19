@@ -27,7 +27,7 @@ test('deploy/invoice-receipt-flow-v1261: copies of the repository files; the one
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(),
     ['1_追加のSQL_分かれば完了と要確認の名前.sql', '2_確認のSQL_読むだけ.sql', '3_関数_invoice-intake_index.ts', 'source.json', '手順.md'].sort());
   assert.ok(rd(D + '1_追加のSQL_分かれば完了と要確認の名前.sql').equals(rd('supabase/migrations/' + MIG)));
-  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20261229090000_invoice_ftm_receipts.sql'], 'what came after it');
+  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20261229090000_invoice_ftm_receipts.sql', '20261231110000_invoice_app_receipt_qb.sql'], 'what came after it');
   // The sources moved on with FTM の通常レシート (deploy/invoice-ftm-receipts-v1262 is built from the current ones): this folder is
   // 段階 1 as PR #270 has it after the fixes of 2026-12-09 (Codex's re-review; v28 of 2026-12-08 was efe2c63d…), the function to go back
   // to from v1262.

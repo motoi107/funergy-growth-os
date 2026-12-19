@@ -10,7 +10,21 @@ const KIND_TITLE = {
   auth: 'Gmail の許可が切れました（QuickBooks への送信を止めています）',
   intake_error: 'Invoice取込：読み取れない原本があります',
   rename_error: 'Invoice取込：ファイル名を変えられません（QuickBooks へ送れません）',
+  app_receipt_correction: 'QuickBooks：アプリのレシートの訂正を送りました',
+  app_receipt_not_sent: 'QuickBooks：アプリのレシートを送れていません',
 };
+// Why an app receipt does not go (アプリのレシート → QuickBooks, 20261231110000).
+const APP_WHY = {
+  no_upload_record: '写真のアップロードの記録がありません', other_store_upload: '写真の置き場所がこの店の名前と違います（1 時間ごとに確かめ直します）',
+  upload_before_window: '写真のアップロードが送り始める前のものです', shared_original: '同じ写真をほかの記録も使っています',
+  original_mismatch: 'Drive の写真とアップロードの中身が違います', upload_missing: 'アップロードの写真が読めません（消えています）',
+  drive_missing: 'Drive に写真がありません', drive_trashed: 'Drive の写真がゴミ箱にあります', unsupported_type: '写真・PDF 以外の形式です',
+  too_large: '20 MB を超えています', size_unknown: '写真の大きさが分かりません', duplicate_entry: '同じ番号のレシートが一覧に 2 つあります',
+  drive_unavailable: 'Drive が答えません（あとでもう一度読みます）', drive_no_access: 'Drive の写真が読めません（接続を確かめてください・あとでもう一度読みます）',
+  upload_unavailable: 'Storage が答えません（あとでもう一度読みます）', error: '途中でエラーになりました（あとでもう一度読みます）',
+};
+const receiptOf = d => clip(d.store_label || d.store, 30) + '・' + clip(d.vendor || '—', 40) + (d.total ? ' $' + clip(d.total, 12) : '') + (d.emp ? '・' + clip(d.emp, 30) : '')
+  + '・登録 ' + hst(d.registered_at) + '（番号 ' + clip(d.entry, 20) + '）';
 
 // HH:MM (or MM/DD HH:MM) in Hawaii time; Hawaii has no daylight saving time.
 export function hst(iso, withDate = true) {
@@ -25,7 +39,8 @@ const where = d => clip(d.name, 120) + (d.store ? '（' + clip(d.store_label || 
 const NEXT = '次にすること：Funergy+ → Invoice取込 → 取込状況';
 
 export function noticeText(a) {
-  const d = a.data || {}, title = KIND_TITLE[a.kind] || 'QuickBooks の転送';
+  const d = a.data || {};
+  let title = KIND_TITLE[a.kind] || 'QuickBooks の転送';
   let body;
   switch (a.kind) {
     case 'first_sent':
@@ -63,6 +78,33 @@ export function noticeText(a) {
       break;
     case 'rename_error':
       body = [where(d) + '：ファイル名を 3 回変えられませんでした（' + clip(d.error, 80) + '）。名前を変えるまで QuickBooks へ送りません。', NEXT + 'の「エラー」で確かめてください。'];
+      break;
+    case 'app_receipt_correction': {
+      // Codex 2026-12-18 P1: which picture to keep is the newest one QuickBooks has (role keep); an older one found to have gone later is
+      // history (role old) — never "cancel the newest". Each picture's amount is the one it was queued with.
+      const prev = Array.isArray(d.previous) ? d.previous : [];
+      const pic = x => clip(x && x.name, 120) + '（' + (x && x.gen ? '版 ' + clip(x.gen, 4) + '・' : '') + (x && x.total ? '$' + clip(x.total, 12) + '・' : '')
+        + (x && x.state === 'sent' ? '送信済み ' + hst(x.sent_at) : x && x.state === 'unknown' ? '送ったか分からない（QuickBooks にあれば）' : '送信済み ' + hst(x && x.sent_at)) + '）';
+      const list = (label, xs) => [...xs.slice(0, 10).map(x => label + pic(x)), ...(xs.length > 10 ? ['・ほか ' + (xs.length - 10) + ' 件（一覧の SQL で確かめてください）'] : [])];
+      if (d.role === 'old') {
+        title = 'QuickBooks：アプリのレシートの古い写真が届いていました';
+        body = ['写真を差し替えたレシートの古い版の写真が、QuickBooks に届いていました（送ったか分からなかったものが、あとで送信済みと分かりました）。',
+          '・レシート：' + receiptOf(d), '・届いていた古い写真（取り消す）：' + pic({ name: d.name, gen: d.gen, total: d.total, state: 'sent', sent_at: d.sent_at }),
+          '・残す写真：' + pic(d.keep || {}),
+          '次にすること：QuickBooks でこの古い写真を取り消し、「残す写真」を使ってください（残す写真は取り消さないでください）。'];
+      } else {
+        body = ['アプリで写真を差し替えたレシートを、訂正として QuickBooks に送りました（送ったあとの差し替えは自動で送り直す決まり）。',
+          '・レシート：' + receiptOf(d), '・送った写真（残す）：' + pic({ name: d.name, gen: d.gen, total: d.total, state: 'sent', sent_at: d.sent_at }),
+          ...list('・取り消す写真：', prev),
+          ...(Number(d.newer) > 0 ? ['・このあと新しい版の写真も送ります（送ったら別に知らせます。そのときはその写真を残します）。'] : []),
+          '次にすること：QuickBooks で「取り消す写真」を取り消し、「残す」写真（訂正_…）を使ってください。'];
+      }
+      break;
+    }
+    case 'app_receipt_not_sent':
+      body = [d.held ? 'アプリのレシートを QuickBooks へ送るのを止めています。' : d.late ? 'アプリのレシートが 2 時間以上 QuickBooks へ送れていません。' : 'アプリのレシートを QuickBooks へ送りません（自動では送りません）。',
+        '・レシート：' + receiptOf(d), '・理由：' + (APP_WHY[d.why] || clip(d.why, 40)),
+        '次にすること：Funergy+ のレシート管理でこのレシートを確かめ、必要なら写真を QuickBooks に手で送ってください。' + (d.held ? '店の名前が直れば、自動で送ります。' : '')];
       break;
     default:
       body = [NEXT + 'を見てください。'];
