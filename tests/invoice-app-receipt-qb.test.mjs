@@ -696,6 +696,7 @@ test('Codex 2026-12-18 P1: A ($10) → B ($20, mail went, answer lost) → C ($3
   assert.deepEqual(al[0].data.previous.map(p => [p.gen, p.state, p.total]), [[2, 'unknown', '20'], [1, 'sent', '10']], 'C: cancel B (if QuickBooks has it) and A');
   assert.deepEqual([al[1].data.name, al[1].data.keep.name, al[1].data.keep.gen, al[1].data.keep.total],
     ['訂正_Crew_DRV-0000002102.jpg', '訂正_Crew_DRV-0000002103.jpg', 3, '30'], 'B: it is the old one, C is kept');
+  assert.deepEqual(al[1].data.previous.map(p => p.gen), [1], 'the pictures before B are only A (never C)');
   const tB = noticeText({ kind: 'app_receipt_correction', data: al[1].data });
   assert.equal(tB.title, 'QuickBooks：アプリのレシートの古い写真が届いていました');
   assert.match(tB.text, /・届いていた古い写真（取り消す）：訂正_Crew_DRV-0000002102\.jpg（版 2・\$20・送信済み /);
@@ -767,10 +768,15 @@ test('Codex 2026-12-18 P2: a mail that went but that the ledger did not take is 
   assert.equal(w.body.stats.qb_sent, undefined, 'not counted as sent');
   assert.equal(w.body.stats.qb_record_failed, 1);
   assert.deepEqual((await E.q(`select o.state from invoice_qb_outbox o order by o.created_at`)).map(r => r.state), ['sent', 'sending']);
-  failing = false;
   await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set reserved_at = now() - interval '20 minutes' where state = 'sending'`));
   await E.worker();                                                // swept to unknown, never sent again
   await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set updated_at = now() - interval '20 minutes' where state = 'unknown'`));
+  // found in the sent mail, but the ledger still does not take it: not counted as found, looked for again next time
+  const w1 = await E.worker();
+  assert.equal(w1.body.stats.qb_found_later, undefined);
+  assert.equal(w1.body.stats.qb_record_failed, 1);
+  assert.deepEqual((await E.q(`select o.state from invoice_qb_outbox o order by o.created_at`)).map(r => r.state), ['sent', 'unknown']);
+  failing = false;
   const w2 = await E.worker();
   assert.equal(w2.body.stats.qb_found_later, 1);
   assert.equal(E.sent.length, 2, 'never sent twice');
