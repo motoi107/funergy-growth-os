@@ -1,5 +1,12 @@
 # 改修・自動化の作業記録
 
+## 2026-12-19 FTM の棚卸し連携（Totoya Kaimuki・F04-K）
+
+1. 済（Claude・ブランチ `claude/ftm-stocktake-k`・本番未反映）：今のコードの確認・照合（本番は読むだけ）・SQL `20270107090000`・関数 `ftm-stocktake`・試験 26・わざと壊す 33/33・入れる一式（`docs/FTM_STOCKTAKE_JA.md`）。
+2. 次（Codex・FTM 側）：送る側（仕様の 12）。検証のあいだ店のトークと業者へのメールを止める。
+3. 次（Moto さんの OK）：`deploy/ftm-stocktake-k/手順.md` の 1〜3 → 4 窓口 ON → 本番の店 K で反映を確かめる → 5 確定 ON。
+4. 決める（Moto さん・任意）：Claude が決めたこと（仕様の 11）。
+
 ## 2026-12-18 年間業績推移（PL）の表示名（v1272）
 
 1. 済（Claude・ブランチ `claude/pl-label-rename`・本番未反映）：営業利益 → 店舗利益・純利益 → 経常利益（率も・英語も）を PL 画面の表示だけ・前後の比べ（256 の表示・日英）・試験（`docs/PL_LABELS_V1272_JA.md`）。
