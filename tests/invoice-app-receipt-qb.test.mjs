@@ -5,7 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { createHandler as intakeHandler, APP_RECEIPT_TYPES } from '../supabase/functions/invoice-intake/handler.mjs';
+import { createHandler as intakeHandler, APP_RECEIPT_TYPES, APP_RECEIPT_PER_RUN } from '../supabase/functions/invoice-intake/handler.mjs';
+import { noticeText } from '../invoice/notices.mjs';
 
 const { PGlite } = await import(process.env.BOT_PGLITE_MODULE || './runtime/node_modules/@electric-sql/pglite/dist/index.js');
 const SQL = fs.readFileSync(new URL('../db/invoice-intake.sql', import.meta.url), 'utf8');
@@ -82,14 +83,18 @@ async function setup({ enabled = true, route = 'invoice-intake' } = {}) {
   await pg.query(`update invoice_settings set value=value||jsonb_build_object('route',$1::text,'enabled',true,'from','sender@example.test') where key='qb'`, [route]);
   if (enabled) await pg.query(`update invoice_settings set value=value||jsonb_build_object('enabled',true,'since',$1::text) where key='app_receipt_qb'`, [SINCE]);
   await pg.exec('set role service_role');
-  const db = { async rpc(name, p) { const r = await pg.query(`select public.${name}($1::jsonb) as v`, [JSON.stringify(p ?? {})]); return r.rows[0].v; } };
+  // hooks.before(name, p): a stand-in for a database call that fails (Codex 2026-12-18 P2: the ledger not taking a result).
+  const hooks = { before: null };
+  const db = { async rpc(name, p) { if (hooks.before) await hooks.before(name, p); const r = await pg.query(`select public.${name}($1::jsonb) as v`, [JSON.stringify(p ?? {})]); return r.rows[0].v; } };
   const drive = new FakeDrive(), storage = new FakeStorage();
   const sent = [];
-  const mailer = { fail: false, async send(m) { if (this.fail) return { ok: false, error: 'send_failed' }; sent.push(m); return { ok: true, messageId: '<msg-' + sent.length + '@synthetic>' }; },
+  // lose: the mail goes but its answer never comes back (Codex 2026-12-18: B's result unknown, found later in the sent mail).
+  const mailer = { fail: false, lose: false, async send(m) { if (this.fail) return { ok: false, error: 'send_failed' }; sent.push(m);
+      if (this.lose) return { ok: false, unknown: true, error: 'send_unknown' }; return { ok: true, messageId: '<msg-' + sent.length + '@synthetic>' }; },
     async lookup(k) { return sent.find(x => x.idempotencyKey === k) ? { found: true, messageId: 'found' } : { found: false }; } };
   const fetch = async url => { throw new Error('unexpected network call ' + url); };
   const env = k => ({ SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'service', SUPABASE_ANON_KEY: 'anon-key' })[k];
-  const intake = intakeHandler({ env, fetch, db, drive, storage, ai: async () => { throw new Error('nothing is read'); }, mailer, now: () => NOW });
+  const intake = intakeHandler({ env, fetch, db, drive, storage, ai: async () => { throw new Error('nothing is read'); }, mailer, now: () => NOW, sleep: async () => {} });
   const call = async (body, headers = {}) => { const r = await intake(new Request('https://fn.test', { method: 'POST', headers, body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
   const q = async (sql, p = []) => (await pg.query(sql, p)).rows;
   const asOwner = async fn => { await pg.query('reset role'); try { return await fn(); } finally { await pg.query('set role service_role'); } };
@@ -114,7 +119,7 @@ async function setup({ enabled = true, route = 'invoice-intake' } = {}) {
   };
   const setting = async (key, v) => asOwner(() => pg.query(`update invoice_settings set value=value||$1::jsonb where key=$2`, [JSON.stringify(v), key]));
   const ledger = async () => q(`select store_id, entry_id, drive_file_id, state, why, tries from invoice_app_receipts order by registered_at, store_id, drive_file_id`);
-  return { pg, db, drive, storage, sent, mailer, q, asOwner, app, upload, receipt, setting, ledger, worker: () => call({ action: 'worker' }, { 'x-invoice-worker-key': WORKER_KEY }) };
+  return { pg, db, hooks, drive, storage, sent, mailer, q, asOwner, app, upload, receipt, setting, ledger, worker: () => call({ action: 'worker' }, { 'x-invoice-worker-key': WORKER_KEY }) };
 }
 
 const rcpt = (id, store, drive, extra = {}) => ({ id, storeId: store, docType: 'Receipt', vendor: 'Synthetic Mart', total: 12.34, empName: 'Test Crew A', driveFileId: drive, ...extra });
@@ -192,14 +197,15 @@ test('only what waits inside the window: before since, from 1/1, deleted, withou
   assert.equal(E.sent.length, 1);
 });
 
-test('the same picture registered twice goes once; a second store and a wrapped list are read; a few per run', async () => {
+test('the same picture registered twice goes once; a second store and a wrapped list are read; all that wait go in one run (Codex 2026-12-18 P2)', async () => {
   const E = await setup();
   await E.app('F06', [await E.receipt('F06', '2026-12-10T07:10:00Z', 'DRV-0000000020', 'SAME'), await E.receipt('F06', '2026-12-10T07:11:00Z', 'DRV-0000000021', 'SAME')]);
   const k = [];
   for (let i = 0; i < 4; i++) k.push(await E.receipt('F04-K', '2026-12-10T07:2' + i + ':00Z', 'DRV-000000003' + i, 'K' + i));
   await E.app('F04-K', k, { wrap: true });
   const w1 = await E.worker();
-  assert.equal(w1.body.stats.app_receipt_queued + (w1.body.stats.app_receipt_skipped || 0), 3, 'three per run');
+  assert.equal(w1.body.stats.app_receipt_queued + (w1.body.stats.app_receipt_skipped || 0), 6, 'all six in the first run');
+  assert.equal(E.sent.length, 5, 'and sent in the same run');
   await E.worker(); await E.worker();
   const rows = await E.q(`select drive_file_id, state, why from invoice_app_receipts order by registered_at`);
   assert.deepEqual(rows.map(r => [r.drive_file_id, r.state, r.why]), [['DRV-0000000020', 'queued', null], ['DRV-0000000021', 'skipped', 'same_content'],
@@ -380,7 +386,9 @@ test('Codex P1 / Moto 2026-12-10「自動で送り直す」: a picture sent agai
   // The list accounting reads (deploy/…/5_要確認の一覧_読むだけ.sql) shows it with the earlier picture.
   const list = (await E.pg.query(fs.readFileSync(new URL('../deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql', import.meta.url), 'utf8'))).rows;
   assert.deepEqual(list.map(x => [x['区分'], x['番号'], x['写真（Drive）'], x['業者'], x['送る状態']]), [['① 訂正を送った（前の写真の取り消しが要る）', a.id, '訂正_Crew_DRV-0000000402.jpg', 'Synthetic Mart', 'sent']]);
-  assert.match(list[0]['前に送った写真'], /^Crew_DRV-0000000401\.jpg（sent /);
+  assert.match(list[0]['前に送った写真'], /^Crew_DRV-0000000401\.jpg（版 1・sent /);
+  assert.equal(list[0]['版'], 2);
+  assert.match(list[0]['残す写真'], /^訂正_Crew_DRV-0000000402\.jpg（版 2・\$12\.34）$/);
   assert.equal(E.sent[1].attachment.name, '訂正_Crew_DRV-0000000402.jpg');
   assert.equal(Buffer.from(E.sent[1].attachment.bytes).toString('latin1'), jpg('CORRECTED').toString('latin1'));
   assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.state, r.why]), [['DRV-0000000401', 'queued', null], ['DRV-0000000402', 'queued', 'correction']],
@@ -628,8 +636,175 @@ test('the browser keys cannot call the new functions or read the table', async (
   const fn = (await E.pg.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'
     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`)).rows;
   assert.deepEqual(fn, []);
-  assert.equal((await E.pg.query(`select count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'`)).rows[0].n, 6);
+  assert.equal((await E.pg.query(`select count(*)::int n from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'invoice\\_app\\_receipt\\_%'`)).rows[0].n, 9);
   const t = (await E.pg.query(`select relrowsecurity, has_table_privilege('anon', 'public.invoice_app_receipts', 'select') anon,
     has_table_privilege('authenticated', 'public.invoice_app_receipts', 'select') auth from pg_class where relname='invoice_app_receipts'`)).rows[0];
   assert.deepEqual(t, { relrowsecurity: true, anon: false, auth: false });
+});
+
+// ---------------------------------------------------------------- Codex 2026-12-18 (#281, a561d664)
+const LIST_SQL = fs.readFileSync(new URL('../deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql', import.meta.url), 'utf8');
+const corrections = E => E.q(`select key, data from invoice_qb_alerts where kind = 'app_receipt_correction' order by created_at, key`);
+const corrList = async E => (await E.pg.query(LIST_SQL)).rows.filter(x => String(x['区分']).startsWith('①'));
+const sendAt = (E, iso, id, tag, total, updated) => E.receipt('F06', iso, id, tag, { total }).then(r => E.app('F06', [r], { updated }).then(() => r));
+
+test('Codex 2026-12-18 P1: A → B → C sent in order — keep C and cancel B and A, in the mails and in the list; B is history and never says "cancel C"', async () => {
+  const E = await setup();
+  const iso = '2026-12-10T07:30:00Z';
+  const a = await sendAt(E, iso, 'DRV-0000002001', 'A', 10, '2026-12-10T07:59:00Z'); await E.worker();
+  await sendAt(E, iso, 'DRV-0000002002', 'B', 20, '2026-12-10T07:59:10Z'); await E.worker();
+  await sendAt(E, iso, 'DRV-0000002003', 'C', 30, '2026-12-10T07:59:20Z'); await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000002001', 'DRV-0000002002', 'DRV-0000002003']);
+  // each picture keeps its version, the amount it was queued with and what it replaces (recorded when it was queued)
+  assert.deepEqual((await E.q(`select drive_file_id, gen, note->>'total' total, replaces from invoice_app_receipts order by gen`)).map(r =>
+    [r.drive_file_id, r.gen, r.total, r.replaces.map(x => x.gen + ':' + x.state)]),
+    [['DRV-0000002001', 1, '10', []], ['DRV-0000002002', 2, '20', ['1:sent']], ['DRV-0000002003', 3, '30', ['1:sent', '2:sent']]]);
+  const al = await corrections(E);
+  assert.deepEqual(al.map(x => [x.data.role, x.data.name, x.data.gen, x.data.total, x.data.previous.map(p => p.gen)]), [
+    ['keep', '訂正_Crew_DRV-0000002002.jpg', 2, '20', [1]],
+    ['keep', '訂正_Crew_DRV-0000002003.jpg', 3, '30', [2, 1]]], 'each mail: the picture it sent is kept, only older ones are cancelled');
+  for (const x of al) assert.ok(!x.data.previous.some(p => /2003/.test(p.name)), 'no mail asks to cancel C');
+  const tC = noticeText({ kind: 'app_receipt_correction', data: al[1].data }).text;
+  assert.match(tC, /・送った写真（残す）：訂正_Crew_DRV-0000002003\.jpg（版 3・\$30・/);
+  assert.match(tC, /・取り消す写真：訂正_Crew_DRV-0000002002\.jpg（版 2・\$20・送信済み [^\n]*\n・取り消す写真：Crew_DRV-0000002001\.jpg（版 1・\$10・/);
+  // the list says the same: B is the old version (C is kept), C is kept and B, A are cancelled
+  const list = await corrList(E);
+  assert.deepEqual(list.map(x => [x['版'], x['区分'], x['金額']]), [[3, '① 訂正を送った（前の写真の取り消しが要る）', '30'], [2, '① 訂正の古い版（QuickBooks では取り消す・残すのは版 3）', '20']]);
+  for (const x of list) assert.match(x['残す写真'], /^訂正_Crew_DRV-0000002003\.jpg（版 3・\$30）$/);
+  assert.match(list[0]['前に送った写真'], /^訂正_Crew_DRV-0000002002\.jpg（版 2・sent [^）]*）・Crew_DRV-0000002001\.jpg（版 1・sent /);
+  assert.match(list[1]['前に送った写真'], /^Crew_DRV-0000002001\.jpg（版 1・sent [^）]*）$/, 'B lists only A, never C');
+  assert.equal(a.total, 10);
+});
+
+test('Codex 2026-12-18 P1: A ($10) → B ($20, mail went, answer lost) → C ($30) → B found in the sent mail — B is told as history with its own $20; C stays the one to keep', async () => {
+  const E = await setup();
+  const iso = '2026-12-10T07:30:00Z';
+  await sendAt(E, iso, 'DRV-0000002101', 'A', 10, '2026-12-10T07:59:00Z'); await E.worker();
+  E.mailer.lose = true;
+  await sendAt(E, iso, 'DRV-0000002102', 'B', 20, '2026-12-10T07:59:10Z'); await E.worker();
+  E.mailer.lose = false;
+  assert.deepEqual((await E.q(`select o.state from invoice_qb_outbox o order by o.created_at`)).map(r => r.state), ['sent', 'unknown']);
+  await sendAt(E, iso, 'DRV-0000002103', 'C', 30, '2026-12-10T07:59:20Z'); await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000002101', 'DRV-0000002102', 'DRV-0000002103'], 'three mails, none sent twice');
+  // B's sending is found later (its unknown row is due to be looked for in the sent mail)
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set updated_at = now() - interval '20 minutes' where state = 'unknown'`));
+  const w = await E.worker();
+  assert.equal(w.body.stats.qb_found_later, 1);
+  assert.equal(E.sent.length, 3);
+  const al = await corrections(E);
+  assert.deepEqual(al.map(x => [x.data.role, x.data.gen, x.data.total]), [['keep', 3, '30'], ['old', 2, '20']]);
+  assert.deepEqual(al[0].data.previous.map(p => [p.gen, p.state, p.total]), [[2, 'unknown', '20'], [1, 'sent', '10']], 'C: cancel B (if QuickBooks has it) and A');
+  assert.deepEqual([al[1].data.name, al[1].data.keep.name, al[1].data.keep.gen, al[1].data.keep.total],
+    ['訂正_Crew_DRV-0000002102.jpg', '訂正_Crew_DRV-0000002103.jpg', 3, '30'], 'B: it is the old one, C is kept');
+  const tB = noticeText({ kind: 'app_receipt_correction', data: al[1].data });
+  assert.equal(tB.title, 'QuickBooks：アプリのレシートの古い写真が届いていました');
+  assert.match(tB.text, /・届いていた古い写真（取り消す）：訂正_Crew_DRV-0000002102\.jpg（版 2・\$20・送信済み /);
+  assert.match(tB.text, /・残す写真：訂正_Crew_DRV-0000002103\.jpg（版 3・\$30・送信済み /);
+  assert.ok(!/\$30/.test(tB.text.split('\n').find(l => l.startsWith('・届いていた'))), 'B is told with its own amount, not the receipt as it is now');
+  assert.ok(!/取り消す写真：訂正_Crew_DRV-0000002103/.test(tB.text), 'never "cancel C"');
+  // the list agrees with the mails
+  const list = await corrList(E);
+  assert.deepEqual(list.map(x => [x['版'], x['区分']]), [[3, '① 訂正を送った（前の写真の取り消しが要る）'], [2, '① 訂正の古い版（QuickBooks では取り消す・残すのは版 3）']]);
+  assert.match(list[0]['前に送った写真'], /^訂正_Crew_DRV-0000002102\.jpg（版 2・sent [^）]*）・Crew_DRV-0000002101\.jpg（版 1・sent /);
+  assert.match(list[1]['前に送った写真'], /^Crew_DRV-0000002101\.jpg（版 1・sent [^）]*）$/);
+});
+
+test('Codex 2026-12-18 P1: five pictures in a row — the last mail lists all four earlier ones, newest first (never only the oldest three); past ten the rest is counted', async () => {
+  const E = await setup();
+  const iso = '2026-12-10T07:30:00Z';
+  for (let i = 1; i <= 5; i++) { await sendAt(E, iso, 'DRV-000000220' + i, 'V' + i, 10 * i, '2026-12-10T07:59:' + String(10 + i) + 'Z'); await E.worker(); }
+  assert.equal(E.sent.length, 5);
+  const al = await corrections(E);
+  assert.equal(al.length, 4);
+  const last = al[3].data;
+  assert.deepEqual([last.gen, last.previous.map(p => p.gen)], [5, [4, 3, 2, 1]]);
+  const t = noticeText({ kind: 'app_receipt_correction', data: last }).text;
+  assert.deepEqual(t.split('\n').filter(l => l.startsWith('・取り消す写真：')).map(l => /版 (\d)/.exec(l)[1]), ['4', '3', '2', '1']);
+  const many = { ...last, previous: Array.from({ length: 12 }, (_, i) => ({ name: 'P' + (12 - i), gen: 12 - i, total: '1', state: 'sent', sent_at: '2026-12-10T07:00:00Z' })) };
+  const tm = noticeText({ kind: 'app_receipt_correction', data: many }).text.split('\n');
+  assert.equal(tm.filter(l => l.startsWith('・取り消す写真：')).length, 10);
+  assert.ok(tm.includes('・ほか 2 件（一覧の SQL で確かめてください）'));
+});
+
+test('Codex 2026-12-18 P2: a notice that cannot be made never undoes the ledger\'s "sent" — it waits and is made once when it can be', async () => {
+  const E = await setup();
+  const iso = '2026-12-10T07:30:00Z';
+  await sendAt(E, iso, 'DRV-0000002301', 'A', 10, '2026-12-10T07:59:00Z'); await E.worker();
+  await E.setting('qb_notify', { email: 'not-a-boolean' });    // a broken notice setting: making any notice fails
+  await sendAt(E, iso, 'DRV-0000002302', 'B', 20, '2026-12-10T07:59:10Z');
+  const w = await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000002301', 'DRV-0000002302']);
+  assert.deepEqual((await E.q(`select o.state from invoice_qb_outbox o order by o.created_at`)).map(r => r.state), ['sent', 'sent'], 'the correction stays sent (not unknown)');
+  assert.equal(w.body.stats.qb_sent, 1, 'counted as sent: the ledger took it');
+  assert.equal((await corrections(E)).length, 0);
+  const [r] = await E.q(`select notices_due, notice_error from invoice_app_receipts where drive_file_id = 'DRV-0000002302'`);
+  assert.deepEqual(r.notices_due.map(n => n.kind), ['app_receipt_correction']);
+  assert.ok(r.notice_error);
+  const list = await E.pg.query(LIST_SQL);
+  assert.ok(list.rows.some(x => x['写真（Drive）'] === '訂正_Crew_DRV-0000002302.jpg' && x['知らせを作れていない理由']), 'the list shows a notice not made yet');
+  await E.worker();
+  assert.equal((await corrections(E)).length, 0, 'still waiting while the setting is broken');
+  await E.setting('qb_notify', { email: true });
+  const w2 = await E.worker();
+  assert.equal(w2.body.stats.app_receipt_notices_made, 1);
+  const al = await corrections(E);
+  assert.deepEqual(al.map(x => [x.data.role, x.data.gen, x.data.previous.map(p => p.gen)]), [['keep', 2, [1]]]);
+  assert.deepEqual((await E.q(`select notices_due, notice_error from invoice_app_receipts where drive_file_id = 'DRV-0000002302'`))[0], { notices_due: [], notice_error: null });
+  await E.worker(); await E.worker();
+  assert.equal((await corrections(E)).length, 1, 'once');
+  assert.equal(E.sent.length, 2, 'nothing sent again');
+});
+
+test('Codex 2026-12-18 P2: a mail that went but that the ledger did not take is not counted as sent; it is found in the sent mail later, once', async () => {
+  const E = await setup();
+  const iso = '2026-12-10T07:30:00Z';
+  await sendAt(E, iso, 'DRV-0000002401', 'A', 10, '2026-12-10T07:59:00Z'); await E.worker();
+  let failing = true;
+  E.hooks.before = async (name, p) => { if (failing && name === 'invoice_qb_result' && p.state === 'sent') throw new Error('synthetic: the database did not answer'); };
+  await sendAt(E, iso, 'DRV-0000002402', 'B', 20, '2026-12-10T07:59:10Z');
+  const w = await E.worker();
+  assert.equal(E.sent.length, 2, 'the mail went');
+  assert.equal(w.body.stats.qb_sent, undefined, 'not counted as sent');
+  assert.equal(w.body.stats.qb_record_failed, 1);
+  assert.deepEqual((await E.q(`select o.state from invoice_qb_outbox o order by o.created_at`)).map(r => r.state), ['sent', 'sending']);
+  failing = false;
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set reserved_at = now() - interval '20 minutes' where state = 'sending'`));
+  await E.worker();                                                // swept to unknown, never sent again
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set updated_at = now() - interval '20 minutes' where state = 'unknown'`));
+  const w2 = await E.worker();
+  assert.equal(w2.body.stats.qb_found_later, 1);
+  assert.equal(E.sent.length, 2, 'never sent twice');
+  assert.deepEqual((await E.q(`select o.state from invoice_qb_outbox o order by o.created_at`)).map(r => r.state), ['sent', 'sent']);
+  assert.deepEqual((await corrections(E)).map(x => [x.data.role, x.data.gen]), [['keep', 2]]);
+});
+
+test('Codex 2026-12-18 P2: four receipts registered before one run all go in that run; past the run\'s limits the rest goes the next run, oldest first', async () => {
+  const E = await setup();
+  const four = [];
+  for (let i = 0; i < 4; i++) four.push(await E.receipt('F06', '2026-12-10T07:4' + i + ':00Z', 'DRV-000000250' + i, 'R' + i));
+  await E.app('F06', four);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000002500', 'DRV-0000002501', 'DRV-0000002502', 'DRV-0000002503'], 'all four in the first run (Codex: the fourth waited before)');
+  // more than one run's count: 10, then the rest
+  const E2 = await setup();
+  const many = [];
+  for (let i = 0; i < APP_RECEIPT_PER_RUN + 2; i++) many.push(await E2.receipt('F04-K', '2026-12-10T07:' + String(10 + i) + ':00Z', 'DRV-00000026' + String(10 + i), 'M' + i));
+  await E2.app('F04-K', many);
+  const w1 = await E2.worker();
+  assert.equal(E2.sent.length, APP_RECEIPT_PER_RUN);
+  assert.equal(w1.body.stats.app_receipt_deferred, 1);
+  assert.deepEqual(sentIds(E2), many.slice(0, APP_RECEIPT_PER_RUN).map(x => x.driveFileId), 'the oldest first');
+  await E2.worker();
+  assert.equal(E2.sent.length, APP_RECEIPT_PER_RUN + 2);
+  // the run's bytes: big pictures (12 MB each, read twice) go two per run
+  const E3 = await setup();
+  const big = [];
+  for (let i = 0; i < 3; i++) { const r = await E3.receipt('F06', '2026-12-10T07:5' + i + ':00Z', 'DRV-000000270' + i, 'B' + i); E3.drive.items.get(r.driveFileId).size = String(12 * 1024 * 1024); big.push(r); }
+  await E3.app('F06', big);
+  const b1 = await E3.worker();
+  assert.equal(E3.sent.length, 2);
+  assert.equal(b1.body.stats.app_receipt_deferred, 1);
+  assert.equal((await E3.q(`select count(*)::int n from invoice_app_receipts`))[0].n, 2, 'the one over the bytes is left untouched (nothing recorded)');
+  await E3.worker();
+  assert.equal(E3.sent.length, 3);
 });

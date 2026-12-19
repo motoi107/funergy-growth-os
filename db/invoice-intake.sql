@@ -5026,10 +5026,20 @@ create table public.invoice_app_receipts(
  next_at timestamptz,
  file_id uuid unique references public.invoice_files(id),
  outbox_id uuid,
+ -- Codex 2026-12-18 P1: when this picture was queued — its version among the receipt's pictures (1, 2, 3 … in the order they were queued),
+ -- the receipt as the app kept it then (vendor, amount, employee: what accounting is told about this picture), and the receipt's earlier
+ -- pictures that QuickBooks had or might have had then (the ones it replaces).
+ gen integer,
+ note jsonb,
+ replaces jsonb,
+ -- Codex 2026-12-18 P2: notices about this picture that could not be made yet (made again every run; the ledger is never held back by them).
+ notices_due jsonb not null default '[]'::jsonb,
+ notice_error text,
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now(),
  primary key (store_id, entry_id, drive_file_id)
 );
+create index if not exists invoice_app_receipts_outbox on public.invoice_app_receipts(outbox_id);
 alter table public.invoice_app_receipts enable row level security;
 revoke all on public.invoice_app_receipts from public, anon, authenticated;
 grant select, insert, update on public.invoice_app_receipts to service_role;
@@ -5052,13 +5062,24 @@ $$;
 
 -- A notice about the app's receipts (Moto 2026-12-10 09:20 HST「Gmail だけで良い・LINE は後から追加できるように」): made once like the other
 -- QuickBooks notices, by mail (Funergy＋'s Gmail) only; LINE only when app_receipt_qb.line is true (a person turns it on later).
+-- p.row (store_id, entry_id, drive_file_id): the picture it is about. A notice that cannot be made now (the notice settings, the notices
+-- table …) never undoes what the caller did (Codex 2026-12-18 P2): it waits on that row (notices_due) and is made again every run; one
+-- about a picture that has gone (p.outbox_id) is then told as things are at that time (invoice_app_receipt_sent_notice).
 create function public.invoice_app_receipt_notice(p jsonb) returns void
 language plpgsql security invoker set search_path=public,pg_temp as $$
+declare n jsonb := p - 'row' - 'outbox_id';
 begin
  if p->>'kind' not in ('app_receipt_correction', 'app_receipt_not_sent') then raise exception 'bad_value'; end if;
- if public.invoice_qb_alert_put(p) and not coalesce((public.invoice_setting('app_receipt_qb')->>'line')::boolean, false) then
-  update public.invoice_qb_alerts set line_state = 'off' where key = p->>'key' and line_state = 'pending';
- end if;
+ begin
+  if public.invoice_qb_alert_put(n) and not coalesce((public.invoice_setting('app_receipt_qb')->>'line')::boolean, false) then
+   update public.invoice_qb_alerts set line_state = 'off' where key = n->>'key' and line_state = 'pending';
+  end if;
+ exception when others then
+  update public.invoice_app_receipts set notice_error = left(sqlerrm, 200), notices_due = notices_due
+   || jsonb_build_array(case when p ? 'outbox_id' then jsonb_build_object('kind', n->>'kind', 'key', n->>'key', 'outbox_id', p->>'outbox_id') else n end)
+  where store_id = p->'row'->>'store_id' and entry_id = p->'row'->>'entry_id' and drive_file_id = p->'row'->>'drive_file_id'
+   and not notices_due @> jsonb_build_array(jsonb_build_object('key', n->>'key'));
+ end;
 end $$;
 
 -- The app's receipts that wait: in their own store's list, registered inside the window (the time in the entry's own number inv<ms>),
@@ -5107,7 +5128,8 @@ declare s jsonb := public.invoice_setting('app_receipt_qb'); q jsonb := public.i
  f public.invoice_files; o public.invoice_qb_outbox; x jsonb; v_entry text := p->>'entry_id'; v_drive text := p->>'drive_file_id'; v_store text := p->>'store_id';
  v_path text := nullif(p->>'image_path', ''); v_sha text := nullif(p->>'sha256', ''); v_skip text := nullif(p->>'skip', ''); v_retry text := nullif(p->>'retry', '');
  v_reg timestamptz; v_why text; v_label text; v_sname text; v_sfolder text; v_obj_at timestamptz; v_found boolean := false; v_refs bigint; v_prev text;
- v_fix boolean := false; k text; v_note jsonb;
+ v_fix boolean := false; k text; v_note jsonb; v_row jsonb := jsonb_build_object('store_id', p->>'store_id', 'entry_id', p->>'entry_id', 'drive_file_id', p->>'drive_file_id');
+ v_gen integer; v_replaces jsonb;
 begin
  if coalesce(v_entry, '') !~ '^inv[0-9]{13}' or coalesce(v_drive, '') !~ '^[A-Za-z0-9_-]{10,200}$' or coalesce(v_store, '') = '' then raise exception 'bad_value'; end if;
  if v_skip is not null and v_skip not in ('drive_missing','drive_trashed','unsupported_type','too_large','size_unknown','upload_missing','original_mismatch') then raise exception 'bad_value'; end if;
@@ -5179,7 +5201,7 @@ begin
    next_at = now() + interval '60 minutes', image_path = excluded.image_path, updated_at = now()
   returning * into r;
   perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
-   'data', v_note || jsonb_build_object('why', v_why, 'held', true)));
+   'data', v_note || jsonb_build_object('why', v_why, 'held', true), 'row', v_row));
   return jsonb_build_object('state', 'retry', 'why', v_why, 'tries', r.tries, 'next_at', r.next_at);
  end if;
  v_why := coalesce(v_why, v_skip);
@@ -5191,7 +5213,7 @@ begin
   -- A receipt that will not go by itself and that a person can do something about: told once (accounting sends it by hand if needed).
   if v_why not in ('outside_window', 'store_unknown', 'known_file', 'same_content', 'not_receipt') then
    perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
-    'data', v_note || jsonb_build_object('why', v_why)));
+    'data', v_note || jsonb_build_object('why', v_why), 'row', v_row));
   end if;
   return jsonb_build_object('state', 'skipped', 'why', v_why);
  end if;
@@ -5205,7 +5227,7 @@ begin
   -- Still not read after six tries (about two and a half hours): a person is told once.
   if r.tries = 6 then
    perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive || ':late',
-    'data', v_note || jsonb_build_object('why', v_retry, 'late', true)));
+    'data', v_note || jsonb_build_object('why', v_retry, 'late', true), 'row', v_row));
   end if;
   return jsonb_build_object('state', 'retry', 'why', v_retry, 'tries', r.tries, 'next_at', r.next_at);
  end if;
@@ -5242,34 +5264,124 @@ begin
  else
   insert into public.invoice_qb_outbox(file_id, sha256, to_address, route, attempt_key) values (f.id, v_sha, q->>'to', 'invoice-intake', k) returning * into o;
  end if;
- insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, file_id, outbox_id)
- values (v_store, v_entry, v_drive, v_path, v_reg, 'queued', case when v_fix then 'correction' end, f.id, o.id)
+ -- Codex 2026-12-18 P1: this picture's version, the receipt as the app keeps it now (the amount accounting is told for this picture) and
+ -- the earlier pictures QuickBooks has or may have (the ones it replaces), all as they are now (under the lock).
+ select coalesce(max(e.gen), 0) + 1 into v_gen from public.invoice_app_receipts e where e.store_id = v_store and e.entry_id = v_entry;
+ select coalesce(jsonb_agg(jsonb_build_object('gen', e.gen, 'drive_file_id', e.drive_file_id, 'state', ob.state) order by e.gen), '[]'::jsonb) into v_replaces
+ from public.invoice_app_receipts e join public.invoice_qb_outbox ob on ob.id = e.outbox_id
+ where e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive and e.state = 'queued' and ob.state in ('sent', 'unknown');
+ insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, file_id, outbox_id, gen, note, replaces)
+ values (v_store, v_entry, v_drive, v_path, v_reg, 'queued', case when v_fix then 'correction' end, f.id, o.id, v_gen,
+  jsonb_build_object('vendor', v_note->>'vendor', 'total', v_note->>'total', 'emp', v_note->>'emp'), v_replaces)
  on conflict (store_id, entry_id, drive_file_id) do update set state = 'queued', why = excluded.why, file_id = excluded.file_id, outbox_id = excluded.outbox_id,
-  image_path = excluded.image_path, next_at = null, updated_at = now();
+  image_path = excluded.image_path, next_at = null, gen = excluded.gen, note = excluded.note, replaces = excluded.replaces, updated_at = now();
  perform public.invoice_event(null, f.id, 'worker', 'qb_queued', jsonb_build_object('to', q->>'to', 'app_receipt', v_entry, 'store', v_store, 'correction', v_fix));
  -- A correction: accounting is told once it has gone (invoice_app_receipt_on_sent, when its row becomes sent), not now (Codex 2026-12-10T23:23Z).
  return jsonb_build_object('state', 'queued', 'file_id', f.id, 'outbox_id', o.id);
 end $$;
 
--- A correction has gone (its row in the QuickBooks ledger became sent: sent here, found in the sent mail, or settled by a person): accounting
--- is told once which receipt, the new picture and the earlier one(s) already in QuickBooks (Moto 2026-12-10「自動で送り直す」; Codex
--- 2026-12-10T23:23Z: not before it has gone — a failed correction would have them cancel the only picture QuickBooks has).
+-- The pictures of one receipt that were queued for QuickBooks (Codex 2026-12-18 P1), oldest version first: each one's version, its picture's
+-- name, its state in the ledger, when it went, and the receipt as the app kept it when it was queued (vendor, amount, employee).
+-- keep: the newest version QuickBooks has (sent) — the one to use. role: keep; old (older than the one to keep: QuickBooks has it or may
+-- have it, cancel it there); next (newer than the one to keep, not gone yet). Pictures set aside before they went are not in it.
+-- The notices and accounting's list (deploy/…/5_要確認の一覧_読むだけ.sql) both read this, so they say the same.
+create function public.invoice_app_receipt_chain(p_store text, p_entry text) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ with v as (
+  select e.gen, e.drive_file_id, e.why, e.note, f.current_name, ob.state, ob.sent_at, ob.id outbox_id
+  from public.invoice_app_receipts e join public.invoice_qb_outbox ob on ob.id = e.outbox_id join public.invoice_files f on f.id = e.file_id
+  where e.store_id = p_store and e.entry_id = p_entry and e.state = 'queued' and ob.state <> 'cancelled'),
+ k as (select max(gen) g from v where state = 'sent')
+ select jsonb_build_object('keep', k.g, 'versions', coalesce((select jsonb_agg(jsonb_build_object('gen', v.gen, 'drive_file_id', v.drive_file_id,
+   'name', v.current_name, 'state', v.state, 'sent_at', v.sent_at, 'outbox_id', v.outbox_id, 'correction', coalesce(v.why = 'correction', false),
+   'vendor', v.note->>'vendor', 'total', v.note->>'total', 'emp', v.note->>'emp',
+   'role', case when k.g is null or v.gen > k.g then 'next' when v.gen = k.g then 'keep' else 'old' end) order by v.gen) from v), '[]'::jsonb))
+ from k;
+$$;
+
+-- What accounting is told when one of an app receipt's pictures has gone (its row in the QuickBooks ledger became sent: sent here, found in
+-- the sent mail, or settled by a person), or null when there is nothing to tell (the first picture of a receipt):
+--  * it is the newest picture QuickBooks has (keep): the picture to use, its version and amount, and the earlier pictures to cancel (the ones
+--    QuickBooks has or may have, newest first), and whether a newer one is still on its way (Moto 2026-12-10「自動で送り直す」);
+--  * it is older than one that went before it (old: its sending was found later): history — cancel it, the one to keep is the newer one
+--    (Codex 2026-12-18 P1: never "cancel the newest").
+-- The amounts are the ones each picture was queued with (note), not the receipt as it is now.
+create function public.invoice_app_receipt_sent_notice(p_outbox uuid) returns jsonb
+language plpgsql stable security invoker set search_path=public,pg_temp as $$
+declare r public.invoice_app_receipts; c jsonb; me jsonb; k jsonb; v_label text; v_earlier jsonb; v_newer int; d jsonb;
+begin
+ select * into r from public.invoice_app_receipts e where e.outbox_id = p_outbox and e.state = 'queued' order by e.updated_at desc limit 1;
+ if r.store_id is null then return null; end if;
+ c := public.invoice_app_receipt_chain(r.store_id, r.entry_id);
+ select x into me from jsonb_array_elements(c->'versions') x where x->>'drive_file_id' = r.drive_file_id;
+ if me is null or me->>'state' <> 'sent' then return null; end if;
+ select coalesce(jsonb_agg(jsonb_build_object('name', x->>'name', 'gen', (x->>'gen')::int, 'total', x->>'total', 'state', x->>'state', 'sent_at', x->>'sent_at')
+   order by (x->>'gen')::int desc), '[]'::jsonb) into v_earlier
+ from jsonb_array_elements(c->'versions') x where (x->>'gen')::int < (me->>'gen')::int and x->>'state' in ('sent', 'unknown');
+ select count(*) into v_newer from jsonb_array_elements(c->'versions') x where x->>'role' = 'next';
+ select label into v_label from public.invoice_stores where store_id = r.store_id;
+ d := jsonb_build_object('store', r.store_id, 'store_label', coalesce(v_label, r.store_id), 'entry', r.entry_id, 'registered_at', r.registered_at,
+  'vendor', me->>'vendor', 'total', me->>'total', 'emp', me->>'emp', 'name', me->>'name', 'gen', (me->>'gen')::int, 'sent_at', me->>'sent_at');
+ if me->>'role' = 'keep' then
+  if not (me->>'correction')::boolean and jsonb_array_length(v_earlier) = 0 then return null; end if;
+  d := d || jsonb_build_object('role', 'keep', 'previous', v_earlier, 'newer', v_newer);
+ else
+  select x into k from jsonb_array_elements(c->'versions') x where x->>'role' = 'keep';
+  d := d || jsonb_build_object('role', 'old', 'previous', v_earlier, 'newer', v_newer,
+   'keep', jsonb_build_object('name', k->>'name', 'gen', (k->>'gen')::int, 'total', k->>'total', 'sent_at', k->>'sent_at'));
+ end if;
+ return jsonb_build_object('kind', 'app_receipt_correction', 'key', 'app_receipt_correction:' || p_outbox, 'data', d,
+  'outbox_id', p_outbox, 'row', jsonb_build_object('store_id', r.store_id, 'entry_id', r.entry_id, 'drive_file_id', r.drive_file_id));
+end $$;
+
+-- One of an app receipt's pictures has gone (its row in the QuickBooks ledger became sent): accounting is told (invoice_app_receipt_sent_notice;
+-- Codex 2026-12-10T23:23Z: only once it has gone). The ledger's "sent" is never held back by the notice (Codex 2026-12-18 P2): a notice
+-- that cannot be made now waits on the picture's row and is made by invoice_app_receipt_notice_flush (every run).
 create function public.invoice_app_receipt_on_sent() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
-declare r public.invoice_app_receipts; f public.invoice_files; x jsonb; v_label text;
+declare v jsonb;
 begin
- select * into r from public.invoice_app_receipts e where e.outbox_id = new.id and e.state = 'queued' and e.why = 'correction' order by e.updated_at desc limit 1;
- if r.store_id is null then return null; end if;
- select * into f from public.invoice_files where id = new.file_id;
- x := public.invoice_app_receipt_entry(r.store_id, r.entry_id);
- select label into v_label from public.invoice_stores where store_id = r.store_id;
- perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_correction', 'key', 'app_receipt_correction:' || new.id,
-  'data', jsonb_build_object('store', r.store_id, 'store_label', coalesce(v_label, r.store_id), 'entry', r.entry_id, 'registered_at', r.registered_at,
-   'vendor', left(x->>'vendor', 60), 'total', left(x->>'total', 20), 'emp', left(x->>'empName', 40), 'name', f.current_name, 'sent_at', new.sent_at,
-   'previous', (select coalesce(jsonb_agg(jsonb_build_object('name', pf.current_name, 'state', ob.state, 'sent_at', ob.sent_at) order by ob.created_at), '[]'::jsonb)
-     from public.invoice_app_receipts e join public.invoice_qb_outbox ob on ob.id = e.outbox_id join public.invoice_files pf on pf.id = e.file_id
-     where e.store_id = r.store_id and e.entry_id = r.entry_id and e.drive_file_id <> r.drive_file_id and ob.state in ('sent', 'unknown')))));
+ begin
+  v := public.invoice_app_receipt_sent_notice(new.id);
+  if v is not null then perform public.invoice_app_receipt_notice(v); end if;
+ exception when others then
+  update public.invoice_app_receipts set notice_error = left(sqlerrm, 200),
+   notices_due = notices_due || jsonb_build_array(jsonb_build_object('kind', 'app_receipt_correction', 'key', 'app_receipt_correction:' || new.id, 'outbox_id', new.id))
+  where outbox_id = new.id and state = 'queued' and not notices_due @> jsonb_build_array(jsonb_build_object('key', 'app_receipt_correction:' || new.id));
+ end;
  return null;
+end $$;
+
+-- The notices that could not be made yet (Codex 2026-12-18 P2), every run: each is made again (a picture that has gone is told as it is
+-- now: invoice_app_receipt_sent_notice); one that still cannot be made waits again. made: made now; waiting: still waiting.
+create function public.invoice_app_receipt_notice_flush(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare r record; n jsonb; v jsonb; v_took int := 0; v_wait int := 0; v_left int; v_all int;
+ v_row jsonb;
+begin
+ for r in select store_id, entry_id, drive_file_id, notices_due from public.invoice_app_receipts where notices_due <> '[]'::jsonb
+   order by updated_at limit least(greatest(coalesce((p->>'limit')::int, 20), 1), 50) for update skip locked loop
+  update public.invoice_app_receipts set notices_due = '[]'::jsonb, notice_error = null
+  where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id;
+  v_row := jsonb_build_object('store_id', r.store_id, 'entry_id', r.entry_id, 'drive_file_id', r.drive_file_id);
+  for n in select x from jsonb_array_elements(r.notices_due) x loop
+   v_took := v_took + 1;
+   begin
+    v := case when n ? 'outbox_id' then public.invoice_app_receipt_sent_notice((n->>'outbox_id')::uuid) else n || jsonb_build_object('row', v_row) end;
+   exception when others then
+    update public.invoice_app_receipts set notices_due = notices_due || jsonb_build_array(n), notice_error = left(sqlerrm, 200)
+    where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id;
+    continue;
+   end;
+   -- made, or back on its row when it still cannot be (invoice_app_receipt_notice)
+   if v is not null then perform public.invoice_app_receipt_notice(v); end if;
+  end loop;
+  select jsonb_array_length(notices_due) into v_left from public.invoice_app_receipts
+  where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id;
+  v_wait := v_wait + coalesce(v_left, 0);
+ end loop;
+ select coalesce(sum(jsonb_array_length(notices_due)), 0) into v_all from public.invoice_app_receipts where notices_due <> '[]'::jsonb;
+ return jsonb_build_object('made', greatest(v_took - v_wait, 0), 'waiting', v_all);
 end $$;
 create trigger invoice_app_receipt_on_sent after update of state on public.invoice_qb_outbox
  for each row when (new.state = 'sent' and old.state is distinct from 'sent') execute function public.invoice_app_receipt_on_sent();
@@ -5293,7 +5405,8 @@ begin
 end $$;
 
 do $$ declare f text; begin
- foreach f in array array['invoice_app_receipt_entry(text,text)','invoice_app_receipt_notice(jsonb)','invoice_app_receipt_due(jsonb)','invoice_app_receipt_put(jsonb)','invoice_app_receipt_set_aside(jsonb)','invoice_app_receipt_on_sent()'] loop
+ foreach f in array array['invoice_app_receipt_entry(text,text)','invoice_app_receipt_notice(jsonb)','invoice_app_receipt_due(jsonb)','invoice_app_receipt_put(jsonb)','invoice_app_receipt_set_aside(jsonb)','invoice_app_receipt_on_sent()',
+   'invoice_app_receipt_chain(text,text)','invoice_app_receipt_sent_notice(uuid)','invoice_app_receipt_notice_flush(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

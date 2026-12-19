@@ -1780,7 +1780,8 @@ var clip = (s, n) => String(s == null ? "" : s).replace(/[\r\n]+/g, " ").slice(0
 var where = (d) => clip(d.name, 120) + (d.store ? "\uFF08" + clip(d.store_label || d.store, 30) + "\uFF09" : "");
 var NEXT = "\u6B21\u306B\u3059\u308B\u3053\u3068\uFF1AFunergy+ \u2192 Invoice\u53D6\u8FBC \u2192 \u53D6\u8FBC\u72B6\u6CC1";
 function noticeText(a) {
-  const d = a.data || {}, title = KIND_TITLE[a.kind] || "QuickBooks \u306E\u8EE2\u9001";
+  const d = a.data || {};
+  let title = KIND_TITLE[a.kind] || "QuickBooks \u306E\u8EE2\u9001";
   let body;
   switch (a.kind) {
     case "first_sent":
@@ -1830,15 +1831,31 @@ function noticeText(a) {
     case "rename_error":
       body = [where(d) + "\uFF1A\u30D5\u30A1\u30A4\u30EB\u540D\u3092 3 \u56DE\u5909\u3048\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F\uFF08" + clip(d.error, 80) + "\uFF09\u3002\u540D\u524D\u3092\u5909\u3048\u308B\u307E\u3067 QuickBooks \u3078\u9001\u308A\u307E\u305B\u3093\u3002", NEXT + "\u306E\u300C\u30A8\u30E9\u30FC\u300D\u3067\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002"];
       break;
-    case "app_receipt_correction":
-      body = [
-        "\u30A2\u30D7\u30EA\u3067\u5199\u771F\u3092\u5DEE\u3057\u66FF\u3048\u305F\u30EC\u30B7\u30FC\u30C8\u3092\u3001\u8A02\u6B63\u3068\u3057\u3066 QuickBooks \u306B\u9001\u308A\u307E\u3057\u305F\uFF08\u9001\u3063\u305F\u3042\u3068\u306E\u5DEE\u3057\u66FF\u3048\u306F\u81EA\u52D5\u3067\u9001\u308A\u76F4\u3059\u6C7A\u307E\u308A\uFF09\u3002",
-        "\u30FB\u30EC\u30B7\u30FC\u30C8\uFF1A" + receiptOf(d),
-        "\u30FB\u9001\u3063\u305F\u5199\u771F\uFF1A" + clip(d.name, 120),
-        ...Array.isArray(d.previous) ? d.previous.slice(0, 3).map((x) => "\u30FB\u524D\u306B\u9001\u3063\u305F\u5199\u771F\uFF1A" + clip(x && x.name, 120) + "\uFF08" + (x && x.state === "sent" ? "\u9001\u4FE1\u6E08\u307F " + hst(x.sent_at) : "\u9001\u3063\u305F\u304B\u5206\u304B\u3089\u306A\u3044") + "\uFF09") : [],
-        "\u6B21\u306B\u3059\u308B\u3053\u3068\uFF1AQuickBooks \u3067\u540C\u3058\u30EC\u30B7\u30FC\u30C8\u306E\u524D\u306E\u5199\u771F\u3092\u53D6\u308A\u6D88\u3057\u3001\u300C\u8A02\u6B63_\u300D\u306E\u5199\u771F\u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044\u3002"
-      ];
+    case "app_receipt_correction": {
+      const prev = Array.isArray(d.previous) ? d.previous : [];
+      const pic = (x) => clip(x && x.name, 120) + "\uFF08" + (x && x.gen ? "\u7248 " + clip(x.gen, 4) + "\u30FB" : "") + (x && x.total ? "$" + clip(x.total, 12) + "\u30FB" : "") + (x && x.state === "sent" ? "\u9001\u4FE1\u6E08\u307F " + hst(x.sent_at) : x && x.state === "unknown" ? "\u9001\u3063\u305F\u304B\u5206\u304B\u3089\u306A\u3044\uFF08QuickBooks \u306B\u3042\u308C\u3070\uFF09" : "\u9001\u4FE1\u6E08\u307F " + hst(x && x.sent_at)) + "\uFF09";
+      const list = (label, xs) => [...xs.slice(0, 10).map((x) => label + pic(x)), ...xs.length > 10 ? ["\u30FB\u307B\u304B " + (xs.length - 10) + " \u4EF6\uFF08\u4E00\u89A7\u306E SQL \u3067\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\uFF09"] : []];
+      if (d.role === "old") {
+        title = "QuickBooks\uFF1A\u30A2\u30D7\u30EA\u306E\u30EC\u30B7\u30FC\u30C8\u306E\u53E4\u3044\u5199\u771F\u304C\u5C4A\u3044\u3066\u3044\u307E\u3057\u305F";
+        body = [
+          "\u5199\u771F\u3092\u5DEE\u3057\u66FF\u3048\u305F\u30EC\u30B7\u30FC\u30C8\u306E\u53E4\u3044\u7248\u306E\u5199\u771F\u304C\u3001QuickBooks \u306B\u5C4A\u3044\u3066\u3044\u307E\u3057\u305F\uFF08\u9001\u3063\u305F\u304B\u5206\u304B\u3089\u306A\u304B\u3063\u305F\u3082\u306E\u304C\u3001\u3042\u3068\u3067\u9001\u4FE1\u6E08\u307F\u3068\u5206\u304B\u308A\u307E\u3057\u305F\uFF09\u3002",
+          "\u30FB\u30EC\u30B7\u30FC\u30C8\uFF1A" + receiptOf(d),
+          "\u30FB\u5C4A\u3044\u3066\u3044\u305F\u53E4\u3044\u5199\u771F\uFF08\u53D6\u308A\u6D88\u3059\uFF09\uFF1A" + pic({ name: d.name, gen: d.gen, total: d.total, state: "sent", sent_at: d.sent_at }),
+          "\u30FB\u6B8B\u3059\u5199\u771F\uFF1A" + pic(d.keep || {}),
+          "\u6B21\u306B\u3059\u308B\u3053\u3068\uFF1AQuickBooks \u3067\u3053\u306E\u53E4\u3044\u5199\u771F\u3092\u53D6\u308A\u6D88\u3057\u3001\u300C\u6B8B\u3059\u5199\u771F\u300D\u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044\uFF08\u6B8B\u3059\u5199\u771F\u306F\u53D6\u308A\u6D88\u3055\u306A\u3044\u3067\u304F\u3060\u3055\u3044\uFF09\u3002"
+        ];
+      } else {
+        body = [
+          "\u30A2\u30D7\u30EA\u3067\u5199\u771F\u3092\u5DEE\u3057\u66FF\u3048\u305F\u30EC\u30B7\u30FC\u30C8\u3092\u3001\u8A02\u6B63\u3068\u3057\u3066 QuickBooks \u306B\u9001\u308A\u307E\u3057\u305F\uFF08\u9001\u3063\u305F\u3042\u3068\u306E\u5DEE\u3057\u66FF\u3048\u306F\u81EA\u52D5\u3067\u9001\u308A\u76F4\u3059\u6C7A\u307E\u308A\uFF09\u3002",
+          "\u30FB\u30EC\u30B7\u30FC\u30C8\uFF1A" + receiptOf(d),
+          "\u30FB\u9001\u3063\u305F\u5199\u771F\uFF08\u6B8B\u3059\uFF09\uFF1A" + pic({ name: d.name, gen: d.gen, total: d.total, state: "sent", sent_at: d.sent_at }),
+          ...list("\u30FB\u53D6\u308A\u6D88\u3059\u5199\u771F\uFF1A", prev),
+          ...Number(d.newer) > 0 ? ["\u30FB\u3053\u306E\u3042\u3068\u65B0\u3057\u3044\u7248\u306E\u5199\u771F\u3082\u9001\u308A\u307E\u3059\uFF08\u9001\u3063\u305F\u3089\u5225\u306B\u77E5\u3089\u305B\u307E\u3059\u3002\u305D\u306E\u3068\u304D\u306F\u305D\u306E\u5199\u771F\u3092\u6B8B\u3057\u307E\u3059\uFF09\u3002"] : [],
+          "\u6B21\u306B\u3059\u308B\u3053\u3068\uFF1AQuickBooks \u3067\u300C\u53D6\u308A\u6D88\u3059\u5199\u771F\u300D\u3092\u53D6\u308A\u6D88\u3057\u3001\u300C\u6B8B\u3059\u300D\u5199\u771F\uFF08\u8A02\u6B63_\u2026\uFF09\u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044\u3002"
+        ];
+      }
       break;
+    }
     case "app_receipt_not_sent":
       body = [
         d.held ? "\u30A2\u30D7\u30EA\u306E\u30EC\u30B7\u30FC\u30C8\u3092 QuickBooks \u3078\u9001\u308B\u306E\u3092\u6B62\u3081\u3066\u3044\u307E\u3059\u3002" : d.late ? "\u30A2\u30D7\u30EA\u306E\u30EC\u30B7\u30FC\u30C8\u304C 2 \u6642\u9593\u4EE5\u4E0A QuickBooks \u3078\u9001\u308C\u3066\u3044\u307E\u305B\u3093\u3002" : "\u30A2\u30D7\u30EA\u306E\u30EC\u30B7\u30FC\u30C8\u3092 QuickBooks \u3078\u9001\u308A\u307E\u305B\u3093\uFF08\u81EA\u52D5\u3067\u306F\u9001\u308A\u307E\u305B\u3093\uFF09\u3002",
@@ -1916,7 +1933,8 @@ var QB_ROUTES = ["invoice-intake", "external"];
 var QB_RELEASE = ["route_changed", "gmail_not_ok", "qb_off"];
 var APP_RECEIPT_TYPES = ["image/jpeg", "image/png", "image/gif", "image/heic", "image/heif", "image/webp", "application/pdf"];
 var APP_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
-var APP_RECEIPT_PER_RUN = 3;
+var APP_RECEIPT_PER_RUN = 10;
+var APP_RECEIPT_BYTES_PER_RUN = 60 * 1024 * 1024;
 var APP_SET_ASIDE = ["app_superseded", "app_entry_deleted"];
 function keyMatches(given, stored) {
   if (!stored || !stored.key || !stored.enabled || typeof given !== "string" || given.length !== stored.key.length) return false;
@@ -2644,12 +2662,12 @@ function createHandler(deps) {
       return "error";
     }
     if (prev.state === "sent") {
-      await qbRecord(o.id, { state: "sent", message_id: prev.messageId, result: {
+      const rec = await qbRecord(o.id, { state: "sent", message_id: prev.messageId, result: {
         via: "gmail_history",
         own: !!prev.own,
         note: prev.own ? "\u3053\u306E\u53F0\u5E33\u306E\u9001\u4FE1\u3092 Gmail \u306E\u9001\u4FE1\u6E08\u307F\u3067\u898B\u3064\u3051\u305F\uFF08\u9001\u308A\u76F4\u3057\u3066\u3044\u306A\u3044\uFF09" : "\u524D\u306E\u8EE2\u9001\u3067\u9001\u3063\u305F\uFF08Gmail \u306E\u9001\u4FE1\u6E08\u307F\u3067\u898B\u3064\u3051\u305F\u30FB\u9001\u308A\u76F4\u3057\u3066\u3044\u306A\u3044\uFF09"
       } });
-      return "found";
+      return rec ? "found" : "record_failed";
     }
     if (prev.state === "conflict") {
       await fail("unknown", prev.reason, {
@@ -2768,14 +2786,14 @@ function createHandler(deps) {
       res = { ok: false, unknown: true, error: "gmail_send_failed" };
     }
     if (res && res.ok) {
-      await qbRecord(o.id, { state: "sent", message_id: res.messageId || null, result: {
+      const rec = await qbRecord(o.id, { state: "sent", message_id: res.messageId || null, result: {
         via: "gmail",
         started_at: started,
         sent_at: new Date(now()).toISOString(),
         trigger: trigger || null,
         ...parts ? { originals: parts.length, pdf_pages: pages } : {}
       } });
-      return "sent";
+      return rec ? "sent" : "record_failed";
     }
     if (!res || res.unknown) {
       await fail("unknown", res && res.error || "send_unknown");
@@ -2814,16 +2832,26 @@ function createHandler(deps) {
         continue;
       }
       if (h && h.state === "sent") {
-        await qbRecord(r.id, { state: "sent", message_id: h.messageId, result: {
+        const rec = await qbRecord(r.id, { state: "sent", message_id: h.messageId, result: {
           via: "gmail_history",
           own: !!h.own,
           note: "\u7D50\u679C\u304C\u5206\u304B\u3089\u306A\u304B\u3063\u305F\u9001\u4FE1\u3092 Gmail \u306E\u9001\u4FE1\u6E08\u307F\u3067\u898B\u3064\u3051\u305F\uFF08\u9001\u308A\u76F4\u3057\u3066\u3044\u306A\u3044\uFF09"
         } });
-        if (stats) stats.qb_found_later = (stats.qb_found_later || 0) + 1;
+        if (stats) {
+          const k = rec ? "qb_found_later" : "qb_record_failed";
+          stats[k] = (stats[k] || 0) + 1;
+        }
       } else await db.rpc("invoice_qb_gmail_checked", { id: r.id });
     }
   }
   async function qbNotices(stats) {
+    try {
+      const f = await db.rpc("invoice_app_receipt_notice_flush", {});
+      if (stats && f && f.made) stats.app_receipt_notices_made = (stats.app_receipt_notices_made || 0) + f.made;
+      if (stats && f && f.waiting) stats.app_receipt_notices_waiting = f.waiting;
+    } catch (e) {
+      console.error("invoice-intake app receipt notices", safeErr(e));
+    }
     try {
       await db.rpc("invoice_qb_alert_scan", {});
     } catch (e) {
@@ -2989,92 +3017,109 @@ function createHandler(deps) {
     };
   }
   async function appReceiptStep(stats, deadline) {
-    const due = await db.rpc("invoice_app_receipt_due", { limit: APP_RECEIPT_PER_RUN });
     const add = (k) => {
       stats[k] = (stats[k] || 0) + 1;
     };
-    for (const r of Array.isArray(due) ? due : []) {
-      if (deadline && deadline - now() < 3e4) {
-        add("app_receipt_deferred");
-        continue;
-      }
-      const id = { entry_id: r.entry_id, store_id: r.store_id, drive_file_id: r.drive_file_id, image_path: r.image_path || null };
-      const put = async (extra) => {
-        const res = await db.rpc("invoice_app_receipt_put", { ...id, ...extra });
-        add("app_receipt_" + (res && res.state || "unknown"));
-        return res;
-      };
-      try {
-        const pre = await db.rpc("invoice_app_receipt_put", id);
-        if (!pre || pre.state !== "read") {
-          add("app_receipt_" + (pre && pre.state || "unknown"));
-          continue;
+    const seen = /* @__PURE__ */ new Set(), key = (r) => r.store_id + "|" + r.entry_id + "|" + r.drive_file_id;
+    const run = { done: 0, read: 0 };
+    for (; ; ) {
+      const due = (await db.rpc("invoice_app_receipt_due", { limit: APP_RECEIPT_PER_RUN }) || []).filter((r) => !seen.has(key(r)));
+      if (!due.length) return;
+      for (const r of due) {
+        if (run.done >= APP_RECEIPT_PER_RUN || deadline && deadline - now() < 3e4) {
+          add("app_receipt_deferred");
+          return;
         }
-        const g = await drive.get(r.drive_file_id);
-        if (g.limited || g.status !== 200 && g.status !== 404 && g.status !== 403) {
-          await put({ retry: "drive_unavailable" });
-          continue;
+        seen.add(key(r));
+        const st = await appReceiptOne(r, add, run);
+        if (st === "over_budget") {
+          add("app_receipt_deferred");
+          return;
         }
-        if (g.status === 403) {
-          await put({ retry: "drive_no_access" });
-          continue;
-        }
-        const m = g.file || {}, size = Number(m.size);
-        const skip = g.status === 404 ? "drive_missing" : m.trashed ? "drive_trashed" : !APP_RECEIPT_TYPES.includes(String(m.mimeType || "").toLowerCase()) ? "unsupported_type" : !(size > 0) ? "size_unknown" : size > APP_RECEIPT_MAX_BYTES ? "too_large" : null;
-        if (skip) {
-          await put({ skip });
-          continue;
-        }
-        let up;
-        try {
-          up = await storage.download("invoices", r.image_path);
-        } catch {
-          up = { status: 0 };
-        }
-        if (up.status === 404 || up.status === 400) {
-          await put({ skip: "upload_missing" });
-          continue;
-        }
-        if (up.status !== 200) {
-          await put({ retry: "upload_unavailable" });
-          continue;
-        }
-        let bytes;
-        try {
-          bytes = await drive.download(r.drive_file_id);
-        } catch (e) {
-          await put(e && e.status === 404 ? { skip: "drive_missing" } : { retry: "drive_unavailable" });
-          continue;
-        }
-        if (bytes.length > APP_RECEIPT_MAX_BYTES) {
-          await put({ skip: "too_large" });
-          continue;
-        }
-        const sha = await sha256Hex(bytes);
-        if (up.bytes.length !== bytes.length || await sha256Hex(up.bytes) !== sha) {
-          await put({ skip: "original_mismatch" });
-          continue;
-        }
-        await put({
-          sha256: sha,
-          emp_name: r.emp_name || null,
-          name: m.name || null,
-          mime_type: m.mimeType || null,
-          size: m.size || null,
-          created_time: m.createdTime || null,
-          modified_time: m.modifiedTime || null,
-          md5: m.md5Checksum || null,
-          parents: Array.isArray(m.parents) ? m.parents : []
-        });
-      } catch (e) {
-        add("app_receipt_errors");
-        console.error("invoice-intake app receipt", safeErr(e));
-        try {
-          await db.rpc("invoice_app_receipt_put", { ...id, retry: "error" });
-        } catch {
-        }
+        run.done++;
       }
     }
+  }
+  async function appReceiptOne(r, add, run) {
+    const id = { entry_id: r.entry_id, store_id: r.store_id, drive_file_id: r.drive_file_id, image_path: r.image_path || null };
+    const put = async (extra) => {
+      const res = await db.rpc("invoice_app_receipt_put", { ...id, ...extra });
+      add("app_receipt_" + (res && res.state || "unknown"));
+      return res;
+    };
+    try {
+      const pre = await db.rpc("invoice_app_receipt_put", id);
+      if (!pre || pre.state !== "read") {
+        add("app_receipt_" + (pre && pre.state || "unknown"));
+        return "done";
+      }
+      const g = await drive.get(r.drive_file_id);
+      if (g.limited || g.status !== 200 && g.status !== 404 && g.status !== 403) {
+        await put({ retry: "drive_unavailable" });
+        return "done";
+      }
+      if (g.status === 403) {
+        await put({ retry: "drive_no_access" });
+        return "done";
+      }
+      const m = g.file || {}, size = Number(m.size);
+      const skip = g.status === 404 ? "drive_missing" : m.trashed ? "drive_trashed" : !APP_RECEIPT_TYPES.includes(String(m.mimeType || "").toLowerCase()) ? "unsupported_type" : !(size > 0) ? "size_unknown" : size > APP_RECEIPT_MAX_BYTES ? "too_large" : null;
+      if (skip) {
+        await put({ skip });
+        return "done";
+      }
+      if (run.read > 0 && run.read + 2 * size > APP_RECEIPT_BYTES_PER_RUN) return "over_budget";
+      run.read += 2 * size;
+      let up;
+      try {
+        up = await storage.download("invoices", r.image_path);
+      } catch {
+        up = { status: 0 };
+      }
+      if (up.status === 404 || up.status === 400) {
+        await put({ skip: "upload_missing" });
+        return "done";
+      }
+      if (up.status !== 200) {
+        await put({ retry: "upload_unavailable" });
+        return "done";
+      }
+      let bytes;
+      try {
+        bytes = await drive.download(r.drive_file_id);
+      } catch (e) {
+        await put(e && e.status === 404 ? { skip: "drive_missing" } : { retry: "drive_unavailable" });
+        return "done";
+      }
+      if (bytes.length > APP_RECEIPT_MAX_BYTES) {
+        await put({ skip: "too_large" });
+        return "done";
+      }
+      const sha = await sha256Hex(bytes);
+      if (up.bytes.length !== bytes.length || await sha256Hex(up.bytes) !== sha) {
+        await put({ skip: "original_mismatch" });
+        return "done";
+      }
+      await put({
+        sha256: sha,
+        emp_name: r.emp_name || null,
+        name: m.name || null,
+        mime_type: m.mimeType || null,
+        size: m.size || null,
+        created_time: m.createdTime || null,
+        modified_time: m.modifiedTime || null,
+        md5: m.md5Checksum || null,
+        parents: Array.isArray(m.parents) ? m.parents : []
+      });
+    } catch (e) {
+      add("app_receipt_errors");
+      console.error("invoice-intake app receipt", safeErr(e));
+      try {
+        await db.rpc("invoice_app_receipt_put", { ...id, retry: "error" });
+      } catch {
+      }
+    }
+    return "done";
   }
   async function integrityStep(ctx, stats) {
     for (const f of await db.rpc("invoice_integrity_due", { limit: 10 })) {

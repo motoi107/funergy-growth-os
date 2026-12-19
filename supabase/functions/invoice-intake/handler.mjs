@@ -20,10 +20,14 @@ const QB_ROUTES = ['invoice-intake', 'external'];
 // A reserved row is let go (it waits, not a try) when this system is no longer the sender, the ledger was turned off or the Gmail
 // connection is not good.
 const QB_RELEASE = ['route_changed', 'gmail_not_ok', 'qb_off'];
-// アプリのレシート → QuickBooks（Moto 2026-12-09）: what QuickBooks takes as a receipt, at most what Gmail sends, a few per run.
+// アプリのレシート → QuickBooks（Moto 2026-12-09）: what QuickBooks takes as a receipt, at most what Gmail sends.
 export const APP_RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/heic', 'image/heif', 'image/webp', 'application/pdf'];
 export const APP_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
-const APP_RECEIPT_PER_RUN = 3;
+// Per run (Codex 2026-12-18 P2: 「登録したらすぐ」= the receipts registered since the last run all go in this one): up to 10 originals, up to
+// 60 MB read (each original is read twice: Drive and the upload), and only while 30 seconds of the run are left. What is over waits for the
+// next run (5 minutes), the oldest first.
+export const APP_RECEIPT_PER_RUN = 10;
+export const APP_RECEIPT_BYTES_PER_RUN = 60 * 1024 * 1024;
 // The send check's answers for an app receipt that is gone or on another original now: set aside (invoice_app_receipt_set_aside).
 const APP_SET_ASIDE = ['app_superseded', 'app_entry_deleted'];
 
@@ -661,9 +665,10 @@ export function createHandler(deps) {
       await fail('error', 'gmail_history_failed'); return 'error';
     }
     if (prev.state === 'sent') {
-      await qbRecord(o.id, { state: 'sent', message_id: prev.messageId, result: { via: 'gmail_history', own: !!prev.own,
+      const rec = await qbRecord(o.id, { state: 'sent', message_id: prev.messageId, result: { via: 'gmail_history', own: !!prev.own,
         note: prev.own ? 'この台帳の送信を Gmail の送信済みで見つけた（送り直していない）' : '前の転送で送った（Gmail の送信済みで見つけた・送り直していない）' } });
-      return 'found';
+      // Not written to the ledger (Codex 2026-12-18 P2): not counted as found; the row stays "sending", becomes unknown and is found again.
+      return rec ? 'found' : 'record_failed';
     }
     if (prev.state === 'conflict') {
       await fail('unknown', prev.reason, { via: 'gmail_history', seen_message: prev.messageId || null,
@@ -731,9 +736,11 @@ export function createHandler(deps) {
         attachment: { name: attName, mime: attMime, bytes } });
     } catch (e) { res = { ok: false, unknown: true, error: 'gmail_send_failed' }; }
     if (res && res.ok) {
-      await qbRecord(o.id, { state: 'sent', message_id: res.messageId || null, result: { via: 'gmail', started_at: started, sent_at: new Date(now()).toISOString(), trigger: trigger || null,
+      const rec = await qbRecord(o.id, { state: 'sent', message_id: res.messageId || null, result: { via: 'gmail', started_at: started, sent_at: new Date(now()).toISOString(), trigger: trigger || null,
         ...(parts ? { originals: parts.length, pdf_pages: pages } : {}) } });
-      return 'sent';
+      // The mail went but the ledger did not take it (Codex 2026-12-18 P2): not counted as sent. The row stays "sending", becomes unknown
+      // after 15 minutes and is found in the sent mail (never sent again).
+      return rec ? 'sent' : 'record_failed';
     }
     if (!res || res.unknown) { await fail('unknown', (res && res.error) || 'send_unknown'); return 'unknown'; }
     // Gmail refused the permission (nothing was sent): the row waits, not a try; Moto is told; つなぎ直す sends it.
@@ -759,15 +766,22 @@ export function createHandler(deps) {
         continue;
       }
       if (h && h.state === 'sent') {
-        await qbRecord(r.id, { state: 'sent', message_id: h.messageId, result: { via: 'gmail_history', own: !!h.own,
+        const rec = await qbRecord(r.id, { state: 'sent', message_id: h.messageId, result: { via: 'gmail_history', own: !!h.own,
           note: '結果が分からなかった送信を Gmail の送信済みで見つけた（送り直していない）' } });
-        if (stats) stats.qb_found_later = (stats.qb_found_later || 0) + 1;
+        // Counted only when the ledger took it (Codex 2026-12-18 P2); otherwise it is looked for again next time.
+        if (stats) { const k = rec ? 'qb_found_later' : 'qb_record_failed'; stats[k] = (stats[k] || 0) + 1; }
       } else await db.rpc('invoice_qb_gmail_checked', { id: r.id });
     }
   }
 
   // Notices to Moto (decisions 1・2・5): made once in the database, then the mail and LINE (the app reads its own copy).
   async function qbNotices(stats) {
+    // The app receipts' notices that could not be made yet (Codex 2026-12-18 P2: a notice never holds the ledger's "sent" back) are made again.
+    try {
+      const f = await db.rpc('invoice_app_receipt_notice_flush', {});
+      if (stats && f && f.made) stats.app_receipt_notices_made = (stats.app_receipt_notices_made || 0) + f.made;
+      if (stats && f && f.waiting) stats.app_receipt_notices_waiting = f.waiting;
+    } catch (e) { console.error('invoice-intake app receipt notices', safeErr(e)); }
     try { await db.rpc('invoice_qb_alert_scan', {}); } catch (e) { console.error('invoice-intake notices', safeErr(e)); }
     try {
       const lines = await db.rpc('invoice_qb_alert_claim', { channel: 'line', limit: 10 });
@@ -863,52 +877,73 @@ export function createHandler(deps) {
     };
   }
 
-  // アプリのレシート → QuickBooks（20261231110000・Moto 2026-12-09; Codex 2026-12-10T17:16Z）. A few each run (each one is read whole
-  // and sent in the same run: the run's CPU time is limited). For each original (store, receipt number, Drive file): the database's
+  // アプリのレシート → QuickBooks（20261231110000・Moto 2026-12-09; Codex 2026-12-10T17:16Z）. All that wait, up to the run's limits
+  // (each one is read whole and sent in the same run). For each original (store, receipt number, Drive file): the database's
   // checks first (the receipt as the app keeps it now, the store, the app's own upload of it, no other record using it), then Drive's
   // facts, then the upload (Storage, bucket invoices, at the receipt's imagePath) and the Drive original, both read whole: it is queued
   // only when they are the same bytes. What Drive or the upload says for good is recorded and never sent; Drive or Storage not answering
   // is tried again later for that original only (the next ones go on). Nothing is read by the model or posted.
   async function appReceiptStep(stats, deadline) {
-    const due = await db.rpc('invoice_app_receipt_due', { limit: APP_RECEIPT_PER_RUN });
     const add = k => { stats[k] = (stats[k] || 0) + 1; };
-    for (const r of Array.isArray(due) ? due : []) {
-      if (deadline && deadline - now() < 30000) { add('app_receipt_deferred'); continue; }
-      const id = { entry_id: r.entry_id, store_id: r.store_id, drive_file_id: r.drive_file_id, image_path: r.image_path || null };
-      const put = async extra => {
-        const res = await db.rpc('invoice_app_receipt_put', { ...id, ...extra });
-        add('app_receipt_' + ((res && res.state) || 'unknown'));
-        return res;
-      };
-      try {
-        const pre = await db.rpc('invoice_app_receipt_put', id);
-        if (!pre || pre.state !== 'read') { add('app_receipt_' + ((pre && pre.state) || 'unknown')); continue; }
-        const g = await drive.get(r.drive_file_id);
-        if (g.limited || (g.status !== 200 && g.status !== 404 && g.status !== 403)) { await put({ retry: 'drive_unavailable' }); continue; }
-        // No access may be a connection that is put right later: tried again, not recorded for good.
-        if (g.status === 403) { await put({ retry: 'drive_no_access' }); continue; }
-        const m = g.file || {}, size = Number(m.size);
-        const skip = g.status === 404 ? 'drive_missing' : m.trashed ? 'drive_trashed'
-          : !APP_RECEIPT_TYPES.includes(String(m.mimeType || '').toLowerCase()) ? 'unsupported_type'
-          : !(size > 0) ? 'size_unknown' : size > APP_RECEIPT_MAX_BYTES ? 'too_large' : null;
-        if (skip) { await put({ skip }); continue; }
-        let up;
-        try { up = await storage.download('invoices', r.image_path); } catch { up = { status: 0 }; }
-        if (up.status === 404 || up.status === 400) { await put({ skip: 'upload_missing' }); continue; }
-        if (up.status !== 200) { await put({ retry: 'upload_unavailable' }); continue; }
-        let bytes;
-        try { bytes = await drive.download(r.drive_file_id); }
-        catch (e) { await put(e && e.status === 404 ? { skip: 'drive_missing' } : { retry: 'drive_unavailable' }); continue; }
-        if (bytes.length > APP_RECEIPT_MAX_BYTES) { await put({ skip: 'too_large' }); continue; }
-        const sha = await sha256Hex(bytes);
-        if (up.bytes.length !== bytes.length || (await sha256Hex(up.bytes)) !== sha) { await put({ skip: 'original_mismatch' }); continue; }
-        await put({ sha256: sha, emp_name: r.emp_name || null, name: m.name || null, mime_type: m.mimeType || null, size: m.size || null,
-          created_time: m.createdTime || null, modified_time: m.modifiedTime || null, md5: m.md5Checksum || null, parents: Array.isArray(m.parents) ? m.parents : [] });
-      } catch (e) {
-        add('app_receipt_errors'); console.error('invoice-intake app receipt', safeErr(e));
-        try { await db.rpc('invoice_app_receipt_put', { ...id, retry: 'error' }); } catch { /* tried again next run all the same */ }
+    // Codex 2026-12-18 P2 (「登録したらすぐ」): every original that waits goes in this run, batch after batch, up to the run's limits
+    // (APP_RECEIPT_PER_RUN originals, APP_RECEIPT_BYTES_PER_RUN read, 30 seconds left); what is over is left for the next run, untouched.
+    // One that waits for an earlier picture still being sent (or that changed while it was looked at) is not looked at twice in one run.
+    const seen = new Set(), key = r => r.store_id + '|' + r.entry_id + '|' + r.drive_file_id;
+    const run = { done: 0, read: 0 };
+    for (;;) {
+      const due = (await db.rpc('invoice_app_receipt_due', { limit: APP_RECEIPT_PER_RUN }) || []).filter(r => !seen.has(key(r)));
+      if (!due.length) return;
+      for (const r of due) {
+        if (run.done >= APP_RECEIPT_PER_RUN || (deadline && deadline - now() < 30000)) { add('app_receipt_deferred'); return; }
+        seen.add(key(r));
+        const st = await appReceiptOne(r, add, run);
+        if (st === 'over_budget') { add('app_receipt_deferred'); return; }
+        run.done++;
       }
     }
+  }
+
+  // One original of an app receipt: the database's checks first, then Drive's facts, then (within the run's bytes) the upload and the Drive
+  // original, both read whole. Answers 'over_budget' (nothing recorded, left for the next run) when reading it would pass the run's bytes.
+  async function appReceiptOne(r, add, run) {
+    const id = { entry_id: r.entry_id, store_id: r.store_id, drive_file_id: r.drive_file_id, image_path: r.image_path || null };
+    const put = async extra => {
+      const res = await db.rpc('invoice_app_receipt_put', { ...id, ...extra });
+      add('app_receipt_' + ((res && res.state) || 'unknown'));
+      return res;
+    };
+    try {
+      const pre = await db.rpc('invoice_app_receipt_put', id);
+      if (!pre || pre.state !== 'read') { add('app_receipt_' + ((pre && pre.state) || 'unknown')); return 'done'; }
+      const g = await drive.get(r.drive_file_id);
+      if (g.limited || (g.status !== 200 && g.status !== 404 && g.status !== 403)) { await put({ retry: 'drive_unavailable' }); return 'done'; }
+      // No access may be a connection that is put right later: tried again, not recorded for good.
+      if (g.status === 403) { await put({ retry: 'drive_no_access' }); return 'done'; }
+      const m = g.file || {}, size = Number(m.size);
+      const skip = g.status === 404 ? 'drive_missing' : m.trashed ? 'drive_trashed'
+        : !APP_RECEIPT_TYPES.includes(String(m.mimeType || '').toLowerCase()) ? 'unsupported_type'
+        : !(size > 0) ? 'size_unknown' : size > APP_RECEIPT_MAX_BYTES ? 'too_large' : null;
+      if (skip) { await put({ skip }); return 'done'; }
+      // Both copies are read whole: within the run's bytes, unless it is the first one of the run (one original always goes).
+      if (run.read > 0 && run.read + 2 * size > APP_RECEIPT_BYTES_PER_RUN) return 'over_budget';
+      run.read += 2 * size;
+      let up;
+      try { up = await storage.download('invoices', r.image_path); } catch { up = { status: 0 }; }
+      if (up.status === 404 || up.status === 400) { await put({ skip: 'upload_missing' }); return 'done'; }
+      if (up.status !== 200) { await put({ retry: 'upload_unavailable' }); return 'done'; }
+      let bytes;
+      try { bytes = await drive.download(r.drive_file_id); }
+      catch (e) { await put(e && e.status === 404 ? { skip: 'drive_missing' } : { retry: 'drive_unavailable' }); return 'done'; }
+      if (bytes.length > APP_RECEIPT_MAX_BYTES) { await put({ skip: 'too_large' }); return 'done'; }
+      const sha = await sha256Hex(bytes);
+      if (up.bytes.length !== bytes.length || (await sha256Hex(up.bytes)) !== sha) { await put({ skip: 'original_mismatch' }); return 'done'; }
+      await put({ sha256: sha, emp_name: r.emp_name || null, name: m.name || null, mime_type: m.mimeType || null, size: m.size || null,
+        created_time: m.createdTime || null, modified_time: m.modifiedTime || null, md5: m.md5Checksum || null, parents: Array.isArray(m.parents) ? m.parents : [] });
+    } catch (e) {
+      add('app_receipt_errors'); console.error('invoice-intake app receipt', safeErr(e));
+      try { await db.rpc('invoice_app_receipt_put', { ...id, retry: 'error' }); } catch { /* tried again next run all the same */ }
+    }
+    return 'done';
   }
 
   async function integrityStep(ctx, stats) {
