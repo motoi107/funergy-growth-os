@@ -5129,9 +5129,9 @@ declare s jsonb := public.invoice_setting('app_receipt_qb'); q jsonb := public.i
  v_path text := nullif(p->>'image_path', ''); v_sha text := nullif(p->>'sha256', ''); v_skip text := nullif(p->>'skip', ''); v_retry text := nullif(p->>'retry', '');
  v_reg timestamptz; v_why text; v_label text; v_sname text; v_sfolder text; v_obj_at timestamptz; v_found boolean := false; v_refs bigint; v_prev text;
  v_fix boolean := false; k text; v_note jsonb; v_row jsonb := jsonb_build_object('store_id', p->>'store_id', 'entry_id', p->>'entry_id', 'drive_file_id', p->>'drive_file_id');
- v_gen integer; v_replaces jsonb;
+ v_gen integer; v_replaces jsonb; v_master boolean; v_fstore text; v_slabel text;
 begin
- if coalesce(v_entry, '') !~ '^inv[0-9]{13}' or coalesce(v_drive, '') !~ '^[A-Za-z0-9_-]{10,200}$' or coalesce(v_store, '') = '' then raise exception 'bad_value'; end if;
+ if coalesce(v_entry, '') !~ '^inv[0-9]{13}' or coalesce(v_drive, '') !~ '^[A-Za-z0-9_-]{10,200}$' or v_store is null then raise exception 'bad_value'; end if;
  if v_skip is not null and v_skip not in ('drive_missing','drive_trashed','unsupported_type','too_large','size_unknown','upload_missing','original_mismatch') then raise exception 'bad_value'; end if;
  if v_retry is not null and v_retry not in ('drive_unavailable','drive_no_access','upload_unavailable','error') then raise exception 'bad_value'; end if;
  if v_sha is not null and v_sha !~ '^[0-9a-f]{64}$' then raise exception 'bad_value'; end if;
@@ -5156,12 +5156,34 @@ begin
  -- The store's folder as the app names it (uploadInvoiceImage: saniStore(the store's name in the store master public.stores)), besides
  -- the intake's label (Codex 2026-12-10T18:18Z P2: a name with a space is "Waikiki_Garlic_Shack" in Storage; a label cannot hold "_").
  if to_regclass('public.stores') is not null then
-  select st.name into v_sname from public.stores st where st.id = v_store;
+  select true, st.name into v_master, v_sname from public.stores st where st.id = v_store;
   v_sfolder := coalesce(nullif(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(coalesce(v_sname, ''), '[/\\]', ' ', 'g'),
    '^\s+|\s+$', '', 'g'), '\s+', '_', 'g'), '[^A-Za-z0-9_-]', '', 'g'), '_+', '_', 'g'), ''), case when v_sname is not null then 'store' end);
  end if;
+ -- A store with no row in the store master (OFFICE; a receipt the app saved without a store, ''): the app names the folder after the
+ -- store's id instead (uploadInvoiceImage(…, storeObj ? storeObj.name : storeId) → saniStore: OFFICE/…, store/…; Moto 2026-12-19
+ -- 「オフィスのレシートもお願いします」). Taken only when no other store has that folder (another store's label, or another store's name in
+ -- the store master as the app writes it), so a folder never belongs to two stores.
+ if not coalesce(v_master, false) then
+  v_sfolder := coalesce(nullif(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(v_store, '[/\\]', ' ', 'g'),
+   '^\s+|\s+$', '', 'g'), '\s+', '_', 'g'), '[^A-Za-z0-9_-]', '', 'g'), '_+', '_', 'g'), ''), 'store');
+  if exists(select 1 from public.invoice_stores i where i.store_id <> v_store and i.label = v_sfolder) then v_sfolder := null; end if;
+  if v_sfolder is not null and to_regclass('public.stores') is not null then
+   if exists(select 1 from public.stores st where st.id is distinct from v_store and coalesce(nullif(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+      regexp_replace(coalesce(st.name, ''), '[/\\]', ' ', 'g'), '^\s+|\s+$', '', 'g'), '\s+', '_', 'g'), '[^A-Za-z0-9_-]', '', 'g'), '_+', '_', 'g'), ''), 'store') = v_sfolder)
+   then v_sfolder := null; end if;
+  end if;
+ end if;
+ -- The store the original is filed under (invoice_files.store_id): the receipt's own store; for a receipt the app saved without a store
+ -- (its list spl_invoices_, storeId ''), the first of the stores it is shared between (splitStores, 対象店舗) that the intake has.
+ -- Accounting is told the stores it is shared between.
+ v_fstore := case when v_store <> '' then v_store else (select t.s from jsonb_array_elements_text(case when jsonb_typeof(x->'splitStores') = 'array'
+   then x->'splitStores' else '[]'::jsonb end) with ordinality t(s, o) where exists(select 1 from public.invoice_stores i where i.store_id = t.s) order by t.o limit 1) end;
+ v_slabel := case when v_store <> '' then coalesce(v_label, v_store) else coalesce((select string_agg(coalesce(i.label, t.s), '・' order by t.o)
+   from jsonb_array_elements_text(case when jsonb_typeof(x->'splitStores') = 'array' then x->'splitStores' else '[]'::jsonb end) with ordinality t(s, o)
+   left join public.invoice_stores i on i.store_id = t.s where t.s <> ''), '') || '（店舗の指定なし）' end;
  -- What a person sees about this receipt in a notice (the app's own record: names, amounts and times only).
- v_note := jsonb_build_object('store', v_store, 'store_label', coalesce(v_label, v_store), 'entry', v_entry, 'registered_at', v_reg,
+ v_note := jsonb_build_object('store', v_store, 'store_label', v_slabel, 'entry', v_entry, 'registered_at', v_reg,
   'vendor', left(x->>'vendor', 60), 'total', left(x->>'total', 20), 'emp', left(x->>'empName', 40), 'name', nullif(left(coalesce(p->>'name', ''), 120), ''));
  if v_path is not null then
   if to_regclass('storage.objects') is not null then
@@ -5178,7 +5200,7 @@ begin
   when v_reg < (s->>'since')::timestamptz or (nullif(s->>'until', '') is not null and v_reg >= (s->>'until')::timestamptz) then 'outside_window'
   when x ? 'dup' then 'duplicate_entry'
   when x->>'docType' is distinct from 'Receipt' then 'not_receipt'
-  when not exists(select 1 from public.invoice_stores where store_id = v_store) then 'store_unknown'
+  when not exists(select 1 from public.invoice_stores where store_id = v_fstore) then 'store_unknown'
   when v_path is null or not coalesce(v_found, false) then 'no_upload_record'
   when split_part(v_path, '/', 1) is distinct from v_label and split_part(v_path, '/', 1) is distinct from v_sfolder then 'other_store_upload'
   when v_obj_at < (s->>'since')::timestamptz - interval '1 day' then 'upload_before_window'
@@ -5252,7 +5274,7 @@ begin
  end if;
  insert into public.invoice_files(drive_file_id, store_id, source, original_name, current_name, mime_type, size_bytes, drive_created_at,
   drive_modified_at, drive_md5, parent_ids, submitter, current_sha256, intake_status)
- values (v_drive, v_store, 'app', coalesce(nullif(p->>'name', ''), v_drive), case when v_fix then '訂正_' else '' end || coalesce(nullif(p->>'name', ''), v_drive), nullif(p->>'mime_type', ''),
+ values (v_drive, v_fstore, 'app', coalesce(nullif(p->>'name', ''), v_drive), case when v_fix then '訂正_' else '' end || coalesce(nullif(p->>'name', ''), v_drive), nullif(p->>'mime_type', ''),
   (nullif(p->>'size', ''))::bigint, (nullif(p->>'created_time', ''))::timestamptz, (nullif(p->>'modified_time', ''))::timestamptz, nullif(p->>'md5', ''),
   coalesce(array(select jsonb_array_elements_text(case when jsonb_typeof(p->'parents') = 'array' then p->'parents' else '[]'::jsonb end)), '{}'),
   nullif(left(coalesce(p->>'emp_name', ''), 80), ''), v_sha, 'archived')
@@ -5272,7 +5294,8 @@ begin
  where e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive and e.state = 'queued' and ob.state in ('sent', 'unknown');
  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, file_id, outbox_id, gen, note, replaces)
  values (v_store, v_entry, v_drive, v_path, v_reg, 'queued', case when v_fix then 'correction' end, f.id, o.id, v_gen,
-  jsonb_build_object('vendor', v_note->>'vendor', 'total', v_note->>'total', 'emp', v_note->>'emp'), v_replaces)
+  jsonb_build_object('vendor', v_note->>'vendor', 'total', v_note->>'total', 'emp', v_note->>'emp')
+   || case when v_store = '' then jsonb_build_object('store_label', v_slabel) else '{}'::jsonb end, v_replaces)
  on conflict (store_id, entry_id, drive_file_id) do update set state = 'queued', why = excluded.why, file_id = excluded.file_id, outbox_id = excluded.outbox_id,
   image_path = excluded.image_path, next_at = null, gen = excluded.gen, note = excluded.note, replaces = excluded.replaces, updated_at = now();
  perform public.invoice_event(null, f.id, 'worker', 'qb_queued', jsonb_build_object('to', q->>'to', 'app_receipt', v_entry, 'store', v_store, 'correction', v_fix));
@@ -5320,7 +5343,8 @@ begin
  from jsonb_array_elements(c->'versions') x where (x->>'gen')::int < (me->>'gen')::int and x->>'state' in ('sent', 'unknown');
  select count(*) into v_newer from jsonb_array_elements(c->'versions') x where x->>'role' = 'next';
  select label into v_label from public.invoice_stores where store_id = r.store_id;
- d := jsonb_build_object('store', r.store_id, 'store_label', coalesce(v_label, r.store_id), 'entry', r.entry_id, 'registered_at', r.registered_at,
+ d := jsonb_build_object('store', r.store_id, 'store_label', case when r.store_id = '' then coalesce(r.note->>'store_label', '（店舗の指定なし）')
+   else coalesce(v_label, r.store_id) end, 'entry', r.entry_id, 'registered_at', r.registered_at,
   'vendor', me->>'vendor', 'total', me->>'total', 'emp', me->>'emp', 'name', me->>'name', 'gen', (me->>'gen')::int, 'sent_at', me->>'sent_at');
  if me->>'role' = 'keep' then
   if not (me->>'correction')::boolean and jsonb_array_length(v_earlier) = 0 then return null; end if;

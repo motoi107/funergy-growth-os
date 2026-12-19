@@ -532,6 +532,89 @@ test('Codex 18:18Z P2: the store folder is the app\'s (the store master\'s name,
   delete LABEL['F03-G'];
 });
 
+// Moto 2026-12-19 01:15 HST「オフィスのレシートもお願いします」(20270106090000). As in production: the intake has OFFICE (label Office) and the
+// store master has no row for it, so the app's folder is OFFICE/ (its id); and some receipts are saved without a store (the list
+// spl_invoices_, storeId '', the stores in splitStores, the picture in store/). Both failed on 20261231110000 (held / bad_value every run).
+const officeSetup = async () => {
+  const E = await setup();
+  await E.asOwner(() => E.pg.query(`insert into invoice_stores(store_id,label,root_folder_id,upload_folder_id,active,auto_post,aliases) values ('OFFICE','Office','R0','U0',true,true,'{}')`));
+  // A receipt saved without a store: its picture in store/ (saniStore('')), shared between the stores in splitStores.
+  const noStore = async (iso, driveId, tag, split, extra = {}) => {
+    const bytes = jpg(tag);
+    const imagePath = await E.upload('store', bytes);
+    E.drive.file(driveId, 'Crew_' + driveId + '.jpg', bytes);
+    return rcpt(at(iso), '', driveId, { imagePath, splitStores: split, ...extra });
+  };
+  return { E, noStore };
+};
+
+test('Moto 2026-12-19「オフィスのレシートもお願いします」: OFFICE (no row in the store master: the app\'s folder is its id) and a receipt saved without a store (store/, its stores in splitStores) go; one with none of its stores in the intake does not', async () => {
+  const { E, noStore } = await officeSetup();
+  const office = await E.receipt('OFFICE', '2026-12-10T07:30:00Z', 'DRV-0000000951', 'OFC');
+  await E.app('OFFICE', [office]);
+  const shared = await noStore('2026-12-10T07:31:00Z', 'DRV-0000000952', 'NS1', ['F04-K', 'F06']);
+  const outside = await noStore('2026-12-10T07:32:00Z', 'DRV-0000000953', 'NS2', ['F99', '']);
+  await E.app('', [shared, outside]);
+  const w = await E.worker();
+  assert.equal(w.status, 200);
+  assert.deepEqual(sentIds(E).sort(), ['DRV-0000000951', 'DRV-0000000952'], 'both go, in the same run');
+  assert.equal(w.body.stats.app_receipt_errors || 0, 0, 'no error');
+  assert.deepEqual((await E.ledger()).map(r => [r.store_id, r.drive_file_id, r.state, r.why]),
+    [['OFFICE', 'DRV-0000000951', 'queued', null], ['', 'DRV-0000000952', 'queued', null], ['', 'DRV-0000000953', 'skipped', 'store_unknown']]);
+  assert.deepEqual((await E.q(`select drive_file_id, store_id from invoice_files where source = 'app' order by drive_file_id`)).map(r => [r.drive_file_id, r.store_id]),
+    [['DRV-0000000951', 'OFFICE'], ['DRV-0000000952', 'F04-K']], 'filed under its own store; without one, under the first of its stores the intake has');
+  assert.equal((await E.q(`select count(*)::int n from invoice_qb_alerts`))[0].n, 0, 'nothing to tell (none of its stores in the intake is by design)');
+  // Run again: nothing more.
+  await E.worker();
+  assert.equal(E.sent.length, 2);
+});
+
+test('Moto 2026-12-19: a receipt saved without a store is told with the stores it is shared between (not sent, and a correction)', async () => {
+  const { E, noStore } = await officeSetup();
+  const bad = await noStore('2026-12-10T07:30:00Z', 'DRV-0000000961', 'NB', ['F04-K', 'F06']);
+  E.drive.file('DRV-0000000961', 'x.pdf', Buffer.from('%PDF other'), { mime: 'application/pdf' });   // not the upload
+  const first = await noStore('2026-12-10T07:31:00Z', 'DRV-0000000962', 'N1', ['F06']);
+  await E.app('', [bad, first]);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000962']);
+  const no = await E.q(`select data from invoice_qb_alerts where kind = 'app_receipt_not_sent'`);
+  assert.deepEqual(no.map(x => [x.data.why, x.data.store, x.data.store_label, x.data.entry]), [['original_mismatch', '', 'Kaimuki・LaLa（店舗の指定なし）', bad.id]]);
+  assert.match(noticeText({ kind: 'app_receipt_not_sent', data: no[0].data }).text, /・レシート：Kaimuki・LaLa（店舗の指定なし）・Synthetic Mart \$12\.34/);
+  // A new picture of the receipt that went: it goes as a correction, and accounting is told with its stores.
+  const again = await noStore('2026-12-10T07:31:00Z', 'DRV-0000000963', 'N2', ['F06']);
+  await E.app('', [bad, again], { updated: '2026-12-10T07:59:10Z' });
+  await E.worker(); await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000000962', 'DRV-0000000963']);
+  const corr = await E.q(`select data from invoice_qb_alerts where kind = 'app_receipt_correction'`);
+  assert.deepEqual(corr.map(x => [x.data.store, x.data.store_label, x.data.entry, x.data.name]), [['', 'LaLa（店舗の指定なし）', first.id, '訂正_Crew_DRV-0000000963.jpg']]);
+  assert.deepEqual((await E.ledger()).filter(r => r.state === 'queued').map(r => [r.store_id, r.drive_file_id, r.why]), [['', 'DRV-0000000962', null], ['', 'DRV-0000000963', 'correction']]);
+});
+
+test('Moto 2026-12-19: a folder named after a store\'s id is not taken when another store has that folder — held, told once, as before', async () => {
+  const { E, noStore } = await officeSetup();
+  // Another store whose name in the store master the app writes as OFFICE, and one it writes as store (a name with no letters it keeps).
+  await E.asOwner(() => E.pg.query(`insert into stores values ('F98', 'OFFICE!'), ('F97', '本部')`));
+  const office = await E.receipt('OFFICE', '2026-12-10T07:30:00Z', 'DRV-0000000971', 'OC');
+  const shared = await noStore('2026-12-10T07:31:00Z', 'DRV-0000000972', 'NC', ['F06']);
+  await E.app('OFFICE', [office]);
+  await E.app('', [shared]);
+  await E.worker();
+  assert.equal(E.sent.length, 0);
+  assert.deepEqual((await E.ledger()).map(r => [r.store_id, r.state, r.why]), [['OFFICE', 'retry', 'other_store_upload'], ['', 'retry', 'other_store_upload']]);
+  // The other store's names put right: both go at the next look.
+  await E.asOwner(() => E.pg.exec(`update stores set name = 'Ward' where id = 'F98'; update stores set name = 'Waikiki' where id = 'F97'`));
+  await due(E);
+  await E.worker();
+  assert.deepEqual(sentIds(E).sort(), ['DRV-0000000971', 'DRV-0000000972']);
+  // A label is another store's folder too: another store labelled OFFICE takes it away from OFFICE.
+  const { E: E2 } = await officeSetup();
+  await E2.asOwner(() => E2.pg.query(`insert into invoice_stores(store_id,label,root_folder_id,upload_folder_id,active,auto_post,aliases) values ('F96','OFFICE','R9','U9',true,true,'{}')`));
+  await E2.app('OFFICE', [await E2.receipt('OFFICE', '2026-12-10T07:30:00Z', 'DRV-0000000973', 'OL')]);
+  await E2.worker();
+  assert.equal(E2.sent.length, 0);
+  assert.deepEqual((await E2.ledger()).map(r => [r.store_id, r.state, r.why]), [['OFFICE', 'retry', 'other_store_upload']]);
+});
+
 test('accounting is told about a receipt that does not go by itself (once), not about what is by design', async () => {
   const E = await setup();
   const bad = await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000000901', 'UP');
