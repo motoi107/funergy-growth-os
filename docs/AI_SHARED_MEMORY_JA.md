@@ -1,5 +1,17 @@
 # Claude / Codex 共通記録
 
+## 2026-12-19 00:4x〜00:5x HST　#281（アプリのレシート → QuickBooks）を本番に（Claude・Moto さん 12/19 00:38 HST「はい進めてください」）
+
+- 依頼：Claude の問い「#281 を本番（SQL → invoice-intake → スイッチ ON）に入れてよいですか？」への答え。**Codex の `a561d664` 以降の再レビューは無いまま**（マージも本番も Moto さんの判断）。
+- 入れる前（読むだけ）：main `9262196`。段階 2 あり（`invoice_ftm_status` あり）・`invoice_app_receipts` なし・`invoice_qb_send_context` の md5 は前の版 `dff2f6f3…`（SQL の最初の確かめが通る値）・qb は route `invoice-intake`・enabled true・invoice-intake は v30（読み戻して sha256 `07205da2…`＝`deploy/invoice-ftm-receipts-v1262/` の 1 ファイル）。
+- ① SQL：apply_migration（名前 `invoice_app_receipt_qb`・中身は `9262196` の `deploy/invoice-app-receipt-qb-v1266/1_追加のSQL_アプリのレシート.sql`＝migration `20261231110000`・sha256 `ff9cc714…7352`）。10 関数の本体の md5 が、ファイルから取り出した本体と 10/10 一致（`invoice_qb_send_context` は `0c9c6ede…`）。anon／authenticated は 10 とも呼べない・security definer はトリガーの関数だけ。
+- ② `2_確認のSQL_読むだけ.sql`：1・2・6 true、3 false、10 false、11 は 0、7・8 は 0。9 は店舗 7 店とも「合わない」0・OFFICE だけ 1（下の気づき）。
+- ③ 00:45:13 HST invoice-intake **v31**（Supabase の画面で、GitHub の `9262196` の `3_関数_invoice-intake_index.ts` を取り、sha256 `07fc369b…e037e`＝`source.json` の `intake.bundle_sha256` を確かめて貼り Deploy。読み戻して同じ sha256・Verify JWT OFF）。00:50 HST の回（スイッチ OFF）は v31 で 200（15.6 秒・前の回と同じくらい）・`invoice_runs` はすべて ok・エラーのログなし。
+- ④ 00:51:26 HST `4_ONにする_いまから.sql`（since＝00:51:26 HST・until 2027-01-01 00:00 HST・line false＝知らせはメールだけ）。そのとき送る待ちのアプリのレシートは 0（`invoice_app_receipt_due`）。00:55 HST の回（ON）も 200・ok・エラーなし。試しのレシートは作っていない（手順.md の 5）。
+- 記録の訂正：前の要約で、入れる一式の sha256 の並びを取り違えていた。正しくは 3_関数 `07fc369b…`・4_ON `30ae1480…`・5_一覧 `63f807fa…`・9_OFF `4be170e9…`（`9262196` のファイルと一致を確かめた）。
+- 気づいたこと（直していない）：OFFICE のレシートの写真の置き場所は `OFFICE/…`（アプリは店舗マスターに無い店では店の ID をフォルダにする）で、`invoice_stores.label`（`Office`）とも店舗マスターの名前（OFFICE の行は無い）とも合わない → OFFICE のアプリのレシートは `other_store_upload` で止まり（1 時間ごとに見直す）、経理に「送れていません」が 1 回届く（手で送る）。今月の OFFICE のレシートは 1 件（ON の前の登録なので対象外）。直すなら SQL `invoice_app_receipt_put` で「店舗マスターに無い店は店の ID のフォルダも受ける」（別の PR・Codex のレビュー・Moto さんの OK）。
+- 次：実際に登録されたレシートが出たら確認の SQL の 7・8 と `5_要確認の一覧_読むだけ.sql`（`retry:drive_no_access` が続くなら Drive の接続）・経理が QuickBooks に届いたか・Codex のレビュー（マージした中身）・2027-01-01 のあと `9_OFFにする.sql`。
+
 ## 2026-12-18 23:4x HST　#290 と #281 をマージ（Claude・Moto さん 23:47 HST「２８１も２９０もマージしてください」）
 
 - #290（PL の表示名・アプリ 1272）：head `58e7a89`（CI 18 成功）→ main `3be46b3`。SQL・関数なし。次：CEO・GM が PC とスマホで PL 画面の名前と数を確かめる。Codex のレビューはマージのあと。
