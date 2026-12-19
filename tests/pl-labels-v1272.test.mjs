@@ -1,5 +1,7 @@
 // v1272（Moto さん 2026-12-18）：セキュアページ › 年間業績推移（PL）の社内管理用の表示名。
 //   営業利益 → 店舗利益・純利益 → 経常利益（率も：営業利益率 → 店舗利益率・純利益率 → 経常利益率）。
+//   12/18 18:11 の答え：PL表の「最終利益」（同じ Net Income）も経常利益に（最終利益率 → 経常利益率）・
+//   前から「営業利益」の名前で Net Income を出していた 2 か所（本部予算の実績・実PL入力の Net Income の欄）も経常利益に。
 //   変えるのは PL 画面の表示名だけ。会計科目（Net Operating Income・Net Income）・取込の対応付け・計算・本部費の扱い・データは変えない。
 //   ほかの画面（ダッシュボード・総合サマリー・成長カルテの賞与・等級ガイド）の名前はそのまま。
 //   画面の前後の比べ（本物のブラウザ・256 の表示・日本語と英語）は docs/PL_LABELS_V1272_JA.md。
@@ -62,7 +64,8 @@ function parts(src) {
 const SCREEN = ['renderPlaTrend', 'plaChartHtml', 'plaMatrixHtml', 'plaDrillHtml', 'plaClosedHtml', 'renderPlaBudgetTab',
   'HQ_METRICS', 'renderHqUnified', 'renderHqCost', 'renderHqBudget', 'openHqPlanModal', 'hqpRecalc',
   'renderSimplePL', 'renderPlProfit', 'plTilesHtml', 'plWaterfallHtml', 'plTrendTableHtml', 'renderPlTrend',
-  'plClsDlgHtml', 'openPlDetailModal', 'openPlActualModal', 'plReadSheet', 'plBuildMonth', '_plImportDiff', '_plPreviewHtml'];
+  'plClsDlgHtml', 'openPlDetailModal', 'openPlActualModal', 'renderPlFlBoard', 'renderPlProfitBoard',
+  'plReadSheet', 'plBuildMonth', '_plImportDiff', '_plPreviewHtml'];
 
 test('release markers are 1272 or later and aligned', () => {
   const av = Number((html.match(/const APP_VERSION = '(\d+)';/) || [])[1]);
@@ -70,16 +73,16 @@ test('release markers are 1272 or later and aligned', () => {
   assert.ok(av >= 1272 && av === sb, 'APP_VERSION ' + av + ' / SW_BUILD ' + sb);
 });
 
-test('the PL screen shows 店舗利益・経常利益 and no 営業利益・純利益 (comments may keep the history)', () => {
+test('the PL screen shows 店舗利益・経常利益 and no 営業利益・純利益・最終利益 (comments may keep the history)', () => {
   let seen = 0;
   for (const name of SCREEN) {
     const { strs, code } = parts(topSrc(name));
     assert.ok(strs.length > 0, name + ' has strings');
-    for (const s of strs) assert.doesNotMatch(s, /営業利益|純利益/, name + ': ' + s.slice(0, 80));
-    assert.doesNotMatch(code, /営業利益|純利益/, name + ': no old name outside comments');
+    for (const s of strs) assert.doesNotMatch(s, /営業利益|純利益|最終利益|Operating income|Net income|net income|Net margin|net margin/, name + ': ' + s.slice(0, 80));
+    assert.doesNotMatch(code, /営業利益|純利益|最終利益/, name + ': no old name outside comments');
     seen += strs.filter(s => /店舗利益|経常利益/.test(s)).length;
   }
-  assert.ok(seen >= 45, 'new names on the screen: ' + seen);
+  assert.ok(seen >= 70, 'new names on the screen: ' + seen);
 });
 
 test('the names on the cards, chart legend, store × month chips, drill, closed stores and budget metric', () => {
@@ -95,7 +98,22 @@ test('the names on the cards, chart legend, store × month chips, drill, closed 
   assert.match(topSrc('hqpRecalc'), /（店舗利益率 /);
   // 会計科目の名前は括弧の中にそのまま
   assert.match(topSrc('plTilesHtml'), /店舗利益（Net Operating Income）/);
-  assert.match(topSrc('openPlActualModal'), /店舗利益（Net Income）/);
+  assert.match(topSrc('openPlActualModal'), /f\('netop','Net Operating Income（本部費を引く前）'/);
+});
+
+test('PL表の最終利益（Net Income）は経常利益・本部予算の実績と実PL入力の Net Income の欄も経常利益（12/18 18:11）', () => {
+  assert.match(topSrc('plTilesHtml'), /t\('経常利益（Net Income）','Ordinary profit \(Net Income\)'\)/);
+  assert.match(topSrc('plTilesHtml'), /t\('経常利益率 ','Ordinary profit margin '\)/);
+  assert.match(topSrc('renderPlTrend'), /経常利益率＝経常利益 ÷ 売上/);
+  assert.match(topSrc('renderPlFlBoard'), /経常利益率/);
+  assert.match(topSrc('renderPlProfit'), /kpi\('経常利益'/);
+  // 本部予算：実績(確定PL) のカード・統合表の実績の行（店舗利益のまとまりだけ）・内訳の「実績」の層
+  assert.match(topSrc('renderHqUnified'), /kpi\('実績\(確定PL\) 経常利益'/);
+  assert.match(topSrc('renderHqUnified'), /\(key==='profit'&&L\[0\]==='ac'\)\?'実績\(PL\)・経常利益':L\[1\]/);
+  assert.match(topSrc('renderHqUnified'), /kpi\('本部目標 店舗利益'/);
+  assert.match(topSrc('renderHqBudget'), /\(_hqLayer==='act'\?'経常利益':'店舗利益'\),'profit'/);
+  // 実PL入力：netinc の欄は経常利益（Net Income）・netop は前のまま
+  assert.match(topSrc('openPlActualModal'), /f\('netinc','経常利益（Net Income）',a\.netinc\)/);
 });
 
 test('keys, sums and the import mapping are unchanged (only names)', () => {

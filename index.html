@@ -22423,7 +22423,7 @@ function renderHqUnified(){
   h+='<div class="kpi-grid" style="margin-bottom:8px">'
     +kpi('本部目標 店舗利益', m0(hp), yTot.hq?(yTot.hq._months+'か月ぶん'):'未入力', 'var(--accent)')
     +kpi('店舗予算 店舗利益', m0(sp), rat(sp), 'var(--tm)')
-    +kpi('実績(確定PL) 店舗利益', m0(ap), yTot.ac?(rat(ap)+' / '+yTot.ac._months+'か月'):'PL未取込', 'var(--green)')
+    +kpi('実績(確定PL) 経常利益', m0(ap), yTot.ac?(rat(ap)+' / '+yTot.ac._months+'か月'):'PL未取込', 'var(--green)')
     +'</div>';
   /* ギャップの分解 */
   var gp=function(g){ return (g&&g.profit!=null)?g.profit:null; };
@@ -22492,7 +22492,7 @@ function renderHqUnified(){
     var key=mt[1], fv=mt[2], fd=mt[3];
     h+='<tr><td colspan="'+(cols.length+1)+'" style="text-align:left;font-weight:800;background:var(--surface2);padding:4px 6px">'+mt[0]+'</td></tr>';
     [['hq','本部予算','var(--accent)'],['st','店舗予算','var(--tm)'],['ac','実績(PL)','var(--green)']].forEach(function(L){
-      h+='<tr><td style="text-align:left;padding-left:14px;color:'+L[2]+';position:sticky;left:0;background:var(--surface);z-index:1">'+L[1]+'</td>';
+      h+='<tr><td style="text-align:left;padding-left:14px;color:'+L[2]+';position:sticky;left:0;background:var(--surface);z-index:1">'+((key==='profit'&&L[0]==='ac')?'実績(PL)・経常利益':L[1])+'</td>';
       cols.forEach(function(c,i){
         var v=c[L[0]]?c[L[0]][key]:null;
         h+='<td style="text-align:right'+((i===cols.length-1)?';border-left:2px solid var(--border);font-weight:700':'')+'">'+fv(v)+'</td>';
@@ -22839,7 +22839,7 @@ function renderHqBudget(){
     ['固定費','fixT',m0,false],
     /* v937: 販管費計。PL層は変動費/GET/固定費に割れないのでここだけが比較できる行になる。 */
     ['販管費 計','opex',m0,false],
-    ['店舗利益','profit',m0,true]
+    [(_hqLayer==='act'?'経常利益':'店舗利益'),'profit',m0,true]
   ];
   var curYmStr=curYm();
   h+='<div style="overflow-x:auto"><table class="inv-table" style="width:100%;min-width:1020px;font-size:11px"><thead><tr>'
@@ -23092,7 +23092,7 @@ function renderSimplePL(){
       if (any2) _noNet.push(parseInt(ym2.slice(5),10)+t('月',''));
     });
     if (_noNet.length) h += '<div class="alert alert-warning" style="font-size:11px;margin-bottom:10px"><i class="ti ti-alert-triangle"></i> '
-      + escapeHtml(_noNet.join('・'))+t(' は Net Income（最終利益）が未取込です。推移の最終利益は「—」、採算・店舗比較などの累計は、その月だけ店舗利益（Net Operating Income）で足しています。PLブックを取り込み直してください。',' has no Net Income (net income) yet. The trend shows “—”; totals elsewhere use store profit (Net Operating Income) for that month. Re-import the PL workbook.')+'</div>';   /* v1188（UI案76 2A）：営業利益＝NOI・最終利益＝NI */
+      + escapeHtml(_noNet.join('・'))+t(' は Net Income（経常利益）が未取込です。推移の経常利益は「—」、採算・店舗比較などの累計は、その月だけ店舗利益（Net Operating Income）で足しています。PLブックを取り込み直してください。',' has no Net Income (ordinary profit) yet. The trend shows “—”; totals elsewhere use store profit (Net Operating Income) for that month. Re-import the PL workbook.')+'</div>';   /* v1188（UI案76 2A）：営業利益＝NOI・最終利益＝NI */
   } catch(e){}
   /* v923: 縦に長くなりすぎるのでサブタブに分ける。PCで見る前提。 */
   var _pt = plTab();
@@ -23137,7 +23137,7 @@ function renderSimplePL(){
     +'<div class="kpi-grid">'
     +kpi('売上', m(tot.sales), atot?('実PL '+m(atot.sales)):'', 'var(--tm)')
     +kpi('店舗利益', m(tot.profit), pct(tot.profit,tot.sales)+(atot?('　実PL '+m(atot.netop)):''), tot.profit>=0?'var(--green)':'var(--red)')   /* v1188（UI案76 2A）：簡易PLの営業利益（本部費・減価償却の前）は実PLの営業利益（NOI）と比べる */
-    +(atot?kpi('最終利益（実PL）', m(atot.profit), pct(atot.profit,atot.sales)+'　Net Income', atot.profit>=0?'var(--green)':'var(--red)'):'')
+    +(atot?kpi('経常利益（実PL）', m(atot.profit), pct(atot.profit,atot.sales)+'　Net Income', atot.profit>=0?'var(--green)':'var(--red)'):'')
     +kpi('原価率', pct(tot.cogs,tot.sales), atot?('実PL '+pct(atot.cogs,atot.sales)):'', 'var(--yellow)')
     +kpi('人件費率', pct(tot.labor,tot.sales), atot?('実PL '+pct(atot.payroll,atot.sales)):'', 'var(--accent2)')
     +'</div></div>';
@@ -23195,7 +23195,7 @@ function renderSimplePL(){
     h += row('店舗利益', c.profit, a?a.netop:null, pct(c.profit,c.sales), true, c.profit>=0?'var(--green)':'var(--red)', 'profit');
     if (a){
       var _ni2 = (a.netinc!=null && a.netinc!=='' && isFinite(Number(a.netinc))) ? Number(a.netinc) : null;
-      h += '<tr><td style="text-align:left">最終利益 <span style="font-size:9px;color:var(--muted)">実PL の Net Income（本部費・減価償却などの後）</span></td><td style="text-align:right;color:var(--muted)">—</td>'
+      h += '<tr><td style="text-align:left">経常利益 <span style="font-size:9px;color:var(--muted)">実PL の Net Income（本部費・減価償却などの後）</span></td><td style="text-align:right;color:var(--muted)">—</td>'
         + '<td style="text-align:right;font-weight:700;color:'+(_ni2==null?'var(--muted)':(_ni2>=0?'var(--green)':'var(--red)'))+'">'+(_ni2==null?'—':m(_ni2).replace('$-','-$'))+'</td><td style="text-align:right;color:var(--muted)">—</td></tr>';
     }
     h += '</tbody></table></div></div>';
@@ -23518,7 +23518,7 @@ function renderPlProfit(){
     + '<span style="margin-left:auto;font-size:10px;color:var(--muted)">'+escapeHtml(scopeLabel)+' · '+o.months+'か月 累計</span></div>';
   /* 指標 */
   h += '<div class="kpi-grid" style="margin-bottom:10px">'
-    + kpi('最終利益', plMoney(o.profit), pc(o.opRate)+' · Net Income', o.profit>=0?'var(--green)':'var(--red)')   /* v1188（UI案76 2A） */
+    + kpi('経常利益', plMoney(o.profit), pc(o.opRate)+' · Net Income', o.profit>=0?'var(--green)':'var(--red)')   /* v1188（UI案76 2A） */
     + kpi('店舗利益', plMoney(o.netop), (o.sales>0?pc(o.netop/o.sales):'—')+' · Net Operating Income', o.netop>=0?'var(--green)':'var(--red)')
     + kpi('EBITDA', o.ebitda==null?'—':plMoney(o.ebitda), o.depKnown?('減価償却 '+plMoney(o.dep)):'減価償却が未取込',
           (o.ebitda!=null&&o.ebitda<0)?'var(--red)':'var(--tm)')
@@ -23527,11 +23527,11 @@ function renderPlProfit(){
     + '</div>';
   /* v1020: 営業利益は Net Income。何を足し引きした数字かを1行で示す（本部費控除後は今までどおり NOI − 本部費）。 */
   h += '<div style="font-size:10.5px;color:var(--muted);margin:-4px 0 10px;line-height:1.7"><i class="ti ti-info-circle"></i> '
-    + '最終利益＝PLブックの Net Income（店舗利益＝Net Operating Income '+plMoney(o.netop)+' に、その他の収入−その他の費用（本部費・減価償却など）'
+    + '経常利益＝PLブックの Net Income（店舗利益＝Net Operating Income '+plMoney(o.netop)+' に、その他の収入−その他の費用（本部費・減価償却など）'
     + (o.netOther>=0?'+':'')+plMoney(o.netOther)+' を加えた数字）。EBITDA＝店舗利益＋減価償却。本部費控除後＝店舗利益 − 本部費。</div>';   /* v1188（UI案76 2A） */
   if (!o.netAll){
     h += '<div class="alert alert-warning" style="font-size:11px;margin-bottom:10px"><i class="ti ti-alert-triangle"></i> '
-      + 'Net Income（最終利益）が未取込の月があります（その月の最終利益は、店舗利益＝Net Operating Income で足しています）。PLブックを取り込み直してください。</div>';
+      + 'Net Income（経常利益）が未取込の月があります（その月の経常利益は、店舗利益＝Net Operating Income で足しています）。PLブックを取り込み直してください。</div>';
   }
   /* 損益分岐点 */
   if (!o.be){
@@ -23587,7 +23587,7 @@ function renderPlProfitBoard(){
     + '<div style="font-size:10.5px;color:var(--muted);margin:-2px 0 8px;line-height:1.7">'
     + '安全余裕率の低い順。損益分岐点は「人件費を全部固定費とみなす」保守的な見方です。</div>'
     + '<div style="overflow-x:auto"><table class="inv-table" style="width:100%;font-size:12px;min-width:700px">'
-    + '<thead><tr><th style="text-align:left">店舗</th><th style="text-align:right">最終利益</th>'
+    + '<thead><tr><th style="text-align:left">店舗</th><th style="text-align:right">経常利益</th>'
     + '<th style="text-align:right">EBITDA</th><th style="text-align:right">本部費控除後</th>'
     + '<th style="text-align:right">限界利益率</th><th style="text-align:right">BEP売上/月</th>'
     + '<th style="text-align:right">安全余裕率</th></tr></thead><tbody>';
@@ -23740,7 +23740,7 @@ function renderPlFlBoard(){
     + '<th style="text-align:right">FLR</th>'
     + '<th style="text-align:right">Food原価</th><th style="text-align:right">Liquor原価</th>'
     + '<th style="text-align:right">Liquor比</th>'
-    + '<th style="text-align:right">最終利益率</th></tr></thead><tbody>';
+    + '<th style="text-align:right">経常利益率</th></tr></thead><tbody>';
   /* FLR の悪い順に並べる。手を打つ先が上に来る。 */
   var rows = scopes.map(function(s){ return { id:s.id, label:s.label, d:plFlSummary(s.id), k:plCatSummary(s.id) }; });   /* v923 */
   rows.sort(function(x,y){ return (y.d.flr==null?-1:y.d.flr) - (x.d.flr==null?-1:x.d.flr); });
@@ -23895,8 +23895,8 @@ function plTilesHtml(rows, ym){
     + tile(t('売上','Sales'), r.sales, pv ? pv.sales : null, prevTxt(pv ? pv.sales : null))
     + tile(t('店舗利益（Net Operating Income）','Store profit (Net Operating Income)'), r.netop, pv ? pv.netop : null,
         t('店舗利益率 ','Store profit margin ')+plRate(r.netop, r.sales)+(pv?'　'+prevTxt(pv.netop):''))
-    + tile(t('最終利益（Net Income）','Net income (Net Income)'), r.netinc, pv ? pv.netinc : null,
-        (r.netinc==null ? t('Net Income が取り込まれていません（取り込み直してください）','Net Income not imported (re-import the workbook)') : t('最終利益率 ','Net margin ')+plRate(r.netinc, r.sales))+(pv && r.netinc!=null?'　'+prevTxt(pv.netinc):''))
+    + tile(t('経常利益（Net Income）','Ordinary profit (Net Income)'), r.netinc, pv ? pv.netinc : null,
+        (r.netinc==null ? t('Net Income が取り込まれていません（取り込み直してください）','Net Income not imported (re-import the workbook)') : t('経常利益率 ','Ordinary profit margin ')+plRate(r.netinc, r.sales))+(pv && r.netinc!=null?'　'+prevTxt(pv.netinc):''))
     + '</div>';
   /* 全社で、前の月と店の数が違うときは黙らない（差がそのまま店の増減を含む） */
   if (_plTrendScope === 'ALL' && pv){
@@ -23959,16 +23959,16 @@ function plBarsHtml(items, opts){
 function plWaterfallHtml(r){
   if (!r || r.missing) return '';
   var h = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:13px">'
-    + escapeHtml(plYmLabel(r.ym, false)+t('　店舗利益 → 最終利益',' store profit → net income'))+'</b>'+(r.prov?plProvTag():'')+'</div>';
-  if (r.netinc == null) return h + '<div style="font-size:12px;color:var(--muted);line-height:1.7">'+t('この月は Net Income（最終利益）が取り込まれていません。PLブックを取り込み直すと出ます。','Net Income is not imported for this month. Re-import the PL workbook.')+'</div>';
+    + escapeHtml(plYmLabel(r.ym, false)+t('　店舗利益 → 経常利益',' store profit → ordinary profit'))+'</b>'+(r.prov?plProvTag():'')+'</div>';
+  if (r.netinc == null) return h + '<div style="font-size:12px;color:var(--muted);line-height:1.7">'+t('この月は Net Income（経常利益）が取り込まれていません。PLブックを取り込み直すと出ます。','Net Income is not imported for this month. Re-import the PL workbook.')+'</div>';
   var st = r.othKnown
     ? [ { t:t('店舗利益','Store profit'), a:0, b:r.netop, bg:PL_BAR_BLUE, v:plMoney(r.netop) },
         { t:t('＋ その他の収入','+ Other income'), a:r.netop, b:r.netop + r.othInc, bg:'#0f766e', v:'+'+plMoney(r.othInc).replace('-$','−$') },
         { t:t('− その他の費用','− Other expenses'), a:r.netop + r.othInc, b:r.netinc, bg:'#c2410c', v:(r.othExp>=0?'−':'+')+plMoney(Math.abs(r.othExp)) },
-        { t:t('最終利益','Net income'), a:0, b:r.netinc, bg:(r.prov?PL_BAR_HATCH:PL_BAR_BLUE), v:plMoney(r.netinc) } ]
+        { t:t('経常利益','Ordinary profit'), a:0, b:r.netinc, bg:(r.prov?PL_BAR_HATCH:PL_BAR_BLUE), v:plMoney(r.netinc) } ]
     : [ { t:t('店舗利益','Store profit'), a:0, b:r.netop, bg:PL_BAR_BLUE, v:plMoney(r.netop) },
         { t:t('± その他（収入 − 費用）','± Other (income − expenses)'), a:r.netop, b:r.netinc, bg:'#8a8178', v:((r.netinc-r.netop)>=0?'+':'−')+plMoney(Math.abs(r.netinc-r.netop)) },
-        { t:t('最終利益','Net income'), a:0, b:r.netinc, bg:(r.prov?PL_BAR_HATCH:PL_BAR_BLUE), v:plMoney(r.netinc) } ];
+        { t:t('経常利益','Ordinary profit'), a:0, b:r.netinc, bg:(r.prov?PL_BAR_HATCH:PL_BAR_BLUE), v:plMoney(r.netinc) } ];
   var lo = 0, hi = 0; st.forEach(function(s){ lo = Math.min(lo, s.a, s.b); hi = Math.max(hi, s.a, s.b); });
   if (hi === lo) hi = lo + 1;
   var H = 160, span = hi - lo, z = (0 - lo) / span * H;
@@ -24043,8 +24043,8 @@ function plTrendTableHtml(rows, ym, unk){
   h += row(t('店舗利益','Store profit'), function(r){ return r.netop; }, { strong:true, top:true, neg:true });
   h += row(t('＋ その他の収入','+ Other income'), function(r){ return r.othInc; });
   h += row(t('− その他の費用','− Other expenses'), function(r){ return r.othExp == null ? null : -r.othExp; }, { neg:true });
-  h += row(t('最終利益','Net income'), function(r){ return r.netinc; }, { strong:true, top:true, neg:true });
-  h += row(t('最終利益率','Net margin'), function(r){ return r.netinc; }, { rate:true });
+  h += row(t('経常利益','Ordinary profit'), function(r){ return r.netinc; }, { strong:true, top:true, neg:true });
+  h += row(t('経常利益率','Ordinary profit margin'), function(r){ return r.netinc; }, { rate:true });
   return h + '</tbody></table></div>';
 }
 function renderPlTrend(){
@@ -24056,15 +24056,15 @@ function renderPlTrend(){
   var unk = Object.keys(unkO);
   var h = plTrendPickerHtml(scopes, rows, ym) + plTilesHtml(rows, ym);
   h += '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px">'
-    + '<section class="card" style="margin:0;flex:999 1 520px;min-width:0" aria-label="'+t('最終利益の月ごとのグラフ','Net income by month')+'">'
-    + '<div class="card-title" style="flex-wrap:wrap"><i class="ti ti-chart-bar"></i>'+t('最終利益（月ごと）','Net income by month')
+    + '<section class="card" style="margin:0;flex:999 1 520px;min-width:0" aria-label="'+t('経常利益の月ごとのグラフ','Ordinary profit by month')+'">'
+    + '<div class="card-title" style="flex-wrap:wrap"><i class="ti ti-chart-bar"></i>'+t('経常利益（月ごと）','Ordinary profit by month')
     + '<span style="font-size:11px;color:var(--muted);font-weight:400">'+escapeHtml(plScopeName())+t('・取り込んだ月をすべて・押すとその月を選ぶ',' · every imported month · tap to pick')+'</span></div>'
-    + plBarsHtml(rows.map(function(r){ return { ym:r.ym, v:(r.missing ? null : r.netinc), prov:!!r.prov, sel:(r.ym===ym), title:t('最終利益','Net income') }; }),
-        { pick:'plTrendPick', name:'bars', empty:t('Net Income（最終利益）が取り込まれた月がありません','No month has Net Income') })
+    + plBarsHtml(rows.map(function(r){ return { ym:r.ym, v:(r.missing ? null : r.netinc), prov:!!r.prov, sel:(r.ym===ym), title:t('経常利益','Ordinary profit') }; }),
+        { pick:'plTrendPick', name:'bars', empty:t('Net Income（経常利益）が取り込まれた月がありません','No month has Net Income') })
     + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:6px">'
     + '<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:10px;background:'+PL_BAR_HATCH+';display:inline-block;border-radius:2px"></span>'+t('暫定の月','Provisional month')+'</span>'
     + '<span>'+t('数の無い月は棒を描かず「—」（0 とは分けます）','Months without numbers show “—” (not 0)')+'</span></div></section>'
-    + '<section class="card" style="margin:0;flex:1 1 340px;min-width:0" aria-label="'+t('店舗利益から最終利益まで','Store profit to net income')+'">'+plWaterfallHtml(R.r)+'</section></div>';
+    + '<section class="card" style="margin:0;flex:1 1 340px;min-width:0" aria-label="'+t('店舗利益から経常利益まで','Store profit to ordinary profit')+'">'+plWaterfallHtml(R.r)+'</section></div>';
   h += '<section class="card" aria-label="'+t('月ごとの表','Monthly table')+'"><div class="card-title" style="flex-wrap:wrap"><i class="ti ti-table"></i>'+t('月ごとの表','Monthly table')
     + '<span style="font-size:11px;color:var(--muted);font-weight:400">'+t('販管費の ▾ で区分へ。区分の名前を押すと科目ごとのグラフ','Open operating expenses with ▾; tap a class for its accounts')+'</span>'
     + '<span style="margin-left:auto;display:flex;gap:4px">'
@@ -24074,11 +24074,11 @@ function renderPlTrend(){
   var notes = [];
   if (unk.length) notes.push(t('要分類＝区分の分からない科目（今は '+unk.length+' つ）。'+(plClsCanEdit()?'「決める」から区分を選ぶと、取り込んだすべての月と次からの取り込みにも使います。':''),
                               'Unclassified = accounts with no class yet ('+unk.length+').'+(plClsCanEdit()?' Choose a class with “decide”; it applies to every imported month and future imports.':'')));
-  notes.push(t('最終利益率＝最終利益 ÷ 売上。店舗利益＝Net Operating Income（本部費・減価償却の前）、最終利益＝Net Income。','Net margin = net income ÷ sales. Store profit = Net Operating Income (before head-office fees and depreciation); net income = Net Income.'));
+  notes.push(t('経常利益率＝経常利益 ÷ 売上。店舗利益＝Net Operating Income（本部費・減価償却の前）、経常利益＝Net Income。','Ordinary profit margin = ordinary profit ÷ sales. Store profit = Net Operating Income (before head-office fees and depreciation); ordinary profit = Net Income.'));
   var noDet = rows.filter(function(r){ return !r.missing && !r.hasDetail; }).map(function(r){ return plYmLabel(r.ym, false); });
   if (noDet.length) notes.push(t(noDet.join('・')+' は科目の内訳がありません（区分は「—」）。PLブックを取り込み直すと分かれます。', noDet.join(', ')+': no account breakdown (classes show “—”). Re-import to split.'));
   var noNi = rows.filter(function(r){ return !r.missing && r.netinc == null; }).map(function(r){ return plYmLabel(r.ym, false); });
-  if (noNi.length) notes.push(t(noNi.join('・')+' は Net Income（最終利益）が取り込まれていません（「—」）。', noNi.join(', ')+': Net Income not imported (“—”).'));
+  if (noNi.length) notes.push(t(noNi.join('・')+' は Net Income（経常利益）が取り込まれていません（「—」）。', noNi.join(', ')+': Net Income not imported (“—”).'));
   h += '<div style="font-size:11px;color:var(--muted);line-height:1.7;margin-top:8px">'+notes.map(escapeHtml).join('<br>')+'</div></section>';
   try { if (typeof setTimeout === 'function') setTimeout(plTrendScrollFix, 0); } catch(e){}
   return h;
@@ -24615,7 +24615,7 @@ function openPlActualModal(sid){
     +f('sales','売上（Total Income）',a.sales)+f('cogs','原価（Total COGS）',a.cogs)
     +f('payroll','人件費（Total Payroll）',a.payroll)+f('opex','運営費（Total Operating Exp）',a.opex)
     +f('netop','Net Operating Income（本部費を引く前）',a.netop)
-    +f('netinc','店舗利益（Net Income）',a.netinc)
+    +f('netinc','経常利益（Net Income）',a.netinc)
     +'</div><div class="btn-row"><button class="btn btn-secondary" onclick="closeModalDirect()">キャンセル</button><button class="btn btn-primary" onclick="savePlActual(\''+sid+'\')">保存</button></div>');
 }
 function savePlActual(sid){
@@ -36430,7 +36430,7 @@ function plReadSheet(ws, name, sid){
   root.kids.forEach(function(n){
     if (!n.g){ if (n.vals && Object.keys(n.vals).some(function(k){ return typeof n.vals[k]==='number' && n.vals[k]!==0; })) sh.issues.push({ lv:'warn', code:'top_line', row:n.row, msg:t('「'+n.label+'」は区分（Income など）の外にあります（'+(n.row+1)+'行目）','"'+n.label+'" is outside the sections (Income etc.) (row '+(n.row+1)+')') }); return; }
     var s = _plSecOf(n.label);
-    if (!s){ sh.issues.push({ lv:'warn', code:'unknown_section', row:n.row, msg:t('区分「'+n.label+'」が分かりません（'+(n.row+1)+'行目）。店舗利益・最終利益の検算で確かめます','Unknown section "'+n.label+'" (row '+(n.row+1)+'). Checked through store profit and net income') }); n.sec = ''; return; }
+    if (!s){ sh.issues.push({ lv:'warn', code:'unknown_section', row:n.row, msg:t('区分「'+n.label+'」が分かりません（'+(n.row+1)+'行目）。店舗利益・経常利益の検算で確かめます','Unknown section "'+n.label+'" (row '+(n.row+1)+'). Checked through store profit and ordinary profit') }); n.sec = ''; return; }
     if (sh.sec[s]){ sh.issues.push({ lv:'warn', code:'dup_section', row:n.row, msg:t('区分「'+n.label+'」が 2 つあります（'+(n.row+1)+'行目）','Section "'+n.label+'" appears twice (row '+(n.row+1)+')') }); return; }
     n.sec = s; sh.sec[s] = n;
   });
@@ -36529,7 +36529,7 @@ function plBuildMonth(sh, m){
   /* 計算の行（粗利益・営業利益・営業外損益・最終利益）がブックにあるのにこの月のセルが空なら取り込まない（#156 の Codex 6879068684）。
      行そのものが無い前の形（営業外損益・最終利益の無いブック）は今までどおり計算した値で補う。 */
   var LB = { gp:t('粗利益（Gross Profit）','Gross Profit'), noi:t('店舗利益（Net Operating Income）','Net Operating Income'),
-    nother:t('営業外損益（Net Other Income）','Net Other Income'), ni:t('最終利益（Net Income）','Net Income') };
+    nother:t('営業外損益（Net Other Income）','Net Other Income'), ni:t('経常利益（Net Income）','Net Income') };
   var emptyCell = function(k){ fatal(LB[k], C[k].r, t(LB[k]+'のセルが空です', 'The '+LB[k]+' cell is empty'), null, null, t('元の PL のこの月のセルを確かめてください','Check this month’s cell in the PL')); };
   if (C.gp && v.gp == null) emptyCell('gp');
   else if (v.gp != null && Math.abs(v.gp - gp) > PL_TOL) fatal(LB.gp, C.gp.r, t('粗利益が 売上 − 原価 と合いません','Gross Profit does not equal Sales − COGS'), gp, v.gp, '');
@@ -36541,8 +36541,8 @@ function plBuildMonth(sh, m){
   if (C.ni){
     if (v.ni == null) emptyCell('ni');
     else if (v.noi != null && Math.abs(v.ni - r2(v.noi + (v.nother != null ? v.nother : nother))) > PL_TOL)
-      fatal(LB.ni, C.ni.r, t('最終利益が 店舗利益 ＋ 営業外損益 と合いません','Net Income does not equal Net Operating Income + Net Other Income'), r2(v.noi + (v.nother != null ? v.nother : nother)), v.ni, t('元の PL で、Net Operating Income と Net Income の間の区分を確かめてください','Check the sections between Net Operating Income and Net Income in the PL'));
-  } else warn(LB.ni, null, t('Net Income の行がありません（最終利益は取り込みません）','There is no Net Income row (net income is not imported)'), null, null);
+      fatal(LB.ni, C.ni.r, t('経常利益が 店舗利益 ＋ 営業外損益 と合いません','Net Income does not equal Net Operating Income + Net Other Income'), r2(v.noi + (v.nother != null ? v.nother : nother)), v.ni, t('元の PL で、Net Operating Income と Net Income の間の区分を確かめてください','Check the sections between Net Operating Income and Net Income in the PL'));
+  } else warn(LB.ni, null, t('Net Income の行がありません（経常利益は取り込みません）','There is no Net Income row (ordinary profit is not imported)'), null, null);
   if (!rec.ok) return rec;
   var opex = r2(v.exp - v.pay);
   rec.c = { sales:v.inc, cogs:v.cogs, gp:gp, payroll:v.pay, exp:v.exp, opex:opex, netop:v.noi, othInc:v.oinc, othExp:v.oexp, netOther:(v.nother != null ? v.nother : nother), netinc:(C.ni ? v.ni : null) };
@@ -36829,7 +36829,7 @@ function _plDiffPair(old, x, f){
 }
 function _plImportDiff(r, good){
   var ITEMS = [['sales','売上','Sales'],['cogs','原価','Cost of goods'],['payroll','人件費','Payroll'],['opex','販管費','Operating expenses'],
-    ['othInc','その他の収入','Other income'],['othExp','その他の費用','Other expenses'],['netop','店舗利益','Store profit'],['netinc','最終利益','Net income']];
+    ['othInc','その他の収入','Other income'],['othExp','その他の費用','Other expenses'],['netop','店舗利益','Store profit'],['netinc','経常利益','Ordinary profit']];
   var act = ls('pl_actual', {}) || {};
   var d = { groups:[], counts:{ 'new':0, p2f:0, finChg:0, provChg:0, same:0, fatal:0 }, newBy:{}, p2fBy:{}, unknown:{} };
   (good || []).forEach(function(x){
@@ -36940,8 +36940,8 @@ function _plPreviewHtml(r){
     });
     h += '</tbody></table></div></details>'
       +  '<div style="font-size:10px;color:var(--muted);margin-top:6px;line-height:1.6">'
-      +  t('売上は消費税を除く額。原価・人件費・販管費・店舗利益（Net Operating Income）・最終利益（Net Income）も同時に取り込みます。','Sales exclude tax. Cost, payroll, operating expenses, store profit (Net Operating Income) and net income (Net Income) are imported too.')
-      +  '<br>'+t('店舗利益・最終利益・販管費はこの端末にだけ保存します（ほかの端末・店長には出ません）。','Store profit, net income and operating expenses stay on this device only.')+'</div>';   /* v1188（UI案76 2A） */
+      +  t('売上は消費税を除く額。原価・人件費・販管費・店舗利益（Net Operating Income）・経常利益（Net Income）も同時に取り込みます。','Sales exclude tax. Cost, payroll, operating expenses, store profit (Net Operating Income) and ordinary profit (Net Income) are imported too.')
+      +  '<br>'+t('店舗利益・経常利益・販管費はこの端末にだけ保存します（ほかの端末・店長には出ません）。','Store profit, ordinary profit and operating expenses stay on this device only.')+'</div>';   /* v1188（UI案76 2A） */
   }
   /* v1162：取り込まないもの（店舗×月ごと：項目・元のセル・期待した値・差・直し方）と、取り込むが確かめてほしいものを分ける。 */
   var _iss = r.issues || [], _fat = _iss.filter(function(i){ return i.lv === 'fatal'; }), _wrn = _iss.filter(function(i){ return i.lv !== 'fatal'; });
