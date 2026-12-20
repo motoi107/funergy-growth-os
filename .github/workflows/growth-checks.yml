@@ -36,6 +36,8 @@ jobs:
         run: node --test tests/review-demo-v1220.test.mjs
       - name: Check drive-sync (push copies only the invoices bucket; move and delete touch only drive-sync's own files; the deploy bundle is today's sources)
         run: node --test tests/drive-sync.test.mjs tests/drive-sync-deploy.test.mjs tests/drive-reconnect-v1266.test.mjs
+      - name: Check the pg_cron run history retention (only finished runs older than 7 days, 5,000 rows at a time, not on the */5 minutes)
+        run: node --test tests/cron-history-retention.test.mjs
       - name: Install the test runtime (fake-indexeddb and PGlite, locked versions)
         run: npm ci --prefix tests/runtime --ignore-scripts --no-audit --no-fund
       - name: Check guarded financial saves with synthetic data
