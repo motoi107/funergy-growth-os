@@ -2,21 +2,22 @@
 // 先行は Totoya Kaimuki（F04-K）だけ。Funergy＋ が店・月・品目・単価・確定を持ち、FTM は数を集めて送るだけ。
 //  catalog   品目・紐づけ・置き場の区分・今のセッション（金額は責任者だけ）
 //  match     FTM の商品と Funergy＋ の品の照らし合わせ（読むだけ・候補だけ。自動では結ばない）
-//  open      その月のセッションを開く（月と基準時刻はサーバーが決める）
+//  open      その月のセッションを開く（月と基準時刻はサーバーが決める。同じ ID は同じ構成のときだけ前の答え）
 //  preview   書かずに、どのセルがどうなるかを返す（dryRun の印には頼らない：書かないのはこの操作だけ）
 //  apply     確かめた実在庫だけを下書きに書く（同じ eventId と同じ中身は前の答え）
-//  status    今の状態（読むだけ）
+//  status    今の状態（読むだけ。送った操作が受け付けられたか。結果は本人の操作で今の権限で見られるものだけ）
 //  mapping   紐づけ・換算・品目ごとの区分の承認（責任者）
 //  locations 店の置き場の区分（冷凍／冷蔵／外）の承認（責任者）
+//  layout    開いたセッションの構成（商品 → 置き場）を変える（責任者・版つき）
 //  summary   確定の前に見る金額と前の月との差（責任者・書かない）
 //  finalize  今の確定と同じ計算・保存先で確定（責任者・全品・保留／競合なし・見た金額と版が同じとき）
-//  close     セッションを閉じる（責任者）
+//  close     確定する前のセッションを中止する（責任者。確定したセッションは finalize で終わり）
 // 呼ぶのは FTM のサーバーだけ（Authorization: Bearer <今の FTM の連携の鍵>。Funergy＋ は照合値 SHA-256 だけを持つ＝経費と同じ・新しい鍵は作らない）。
 // ブラウザからは呼べない（Origin つきは断る）。鍵を確かめる前には何も読まない。秘密や社員の名前はログに出さない。
 // この関数はほかのファイルを読み込まない（Supabase の画面にこのまま貼れる）。
 
 export const MAX_BODY_CHARS = 400000;
-const OPS = new Set(['catalog', 'match', 'open', 'preview', 'apply', 'status', 'mapping', 'locations', 'summary', 'finalize', 'close']);
+const OPS = new Set(['catalog', 'match', 'open', 'preview', 'apply', 'status', 'mapping', 'locations', 'layout', 'summary', 'finalize', 'close']);
 // 断ったときの HTTP の番号（答えの本文の error が理由）
 export const ERR = {
   bad_json: 400, bad_value: 400, bad_qty: 400, unknown_op: 400, bad_source: 400, test_origin: 400,
@@ -24,7 +25,7 @@ export const ERR = {
   origin: 403, not_allowed: 403, employee_unknown: 403, employee_not_active: 403, store_not_enabled: 403,
   too_large: 413, method: 405,
   no_session: 409, session_open: 409, session_closed: 409, session_finalized: 409, finalized: 409, locked: 409, wrong_month: 409,
-  stale_catalog: 409, stale_draft: 409, event_conflict: 409, version_conflict: 409, not_ready: 409, not_all_counted: 409, bad_count: 409,
+  stale_catalog: 409, stale_draft: 409, event_conflict: 409, version_conflict: 409, layout_changed: 409, not_ready: 409, not_all_counted: 409, bad_count: 409,
   class_unknown: 409, vendor_variants: 409, amount_changed: 409, no_price_unacknowledged: 409, finalize_off: 409, legacy_fc: 409,
   draft_wrapped: 409, draft_unreadable: 409,
   off: 503, unavailable: 503,

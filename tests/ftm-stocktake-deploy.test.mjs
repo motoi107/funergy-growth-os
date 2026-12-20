@@ -13,7 +13,7 @@ test('the deploy copies are the migration and the handler as they are', () => {
   assert.equal(D('3_関数_ftm-stocktake_index.ts'), SRC('supabase/functions/ftm-stocktake/handler.mjs') + "\nDeno.serve(createHandler({ env: (key: string) => Deno.env.get(key) }));\n",
     'the function to paste = handler.mjs + the serve line (no other file)');
   assert.doesNotMatch(SRC('supabase/functions/ftm-stocktake/handler.mjs'), /^import /m, 'the handler imports nothing');
-  assert.equal((MIG.match(/^create or replace function/gm) || []).length, 46);
+  assert.equal((MIG.match(/^create or replace function/gm) || []).length, 50);
   // source.json の sha256 が今のファイルと同じ（Supabase の画面で貼ったものを確かめる値）
   const sj = JSON.parse(D('source.json'));
   const h = s => crypto.createHash('sha256').update(s).digest('hex');

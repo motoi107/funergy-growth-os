@@ -1,10 +1,10 @@
 {
  "note": "3_関数 は handler.mjs に Deno.serve の 1 行を足しただけ（ほかのファイルを読み込まない）。どれかを直したら作り直す（tests/ftm-stocktake-deploy.test.mjs が見張る）",
  "migration": "supabase/migrations/20270107090000_ftm_stocktake.sql",
- "sql_sha256": "48faae6f994dc872f961718aba4cdafe05f1667f5151bac9516a26558bbf8e82",
- "function_sha256": "c5882fb12c77447747ea8cc98c329a146d4614fa47e73c1e428080872b88d769",
+ "sql_sha256": "63463912dcc9ae2a97c511d97ddd5d75d417cf0f63627f924f37597f88be4937",
+ "function_sha256": "8393dee34b6f98134211c8136046ca240508278819c59586e9fb0ff45250990b",
  "sources": {
-  "supabase/functions/ftm-stocktake/handler.mjs": "3065ffc0c7e7bf624e547d8468af2a9c7848e2661094332d803de489052a933e",
+  "supabase/functions/ftm-stocktake/handler.mjs": "2a4b398df8e1d9ff01c4b804f19f0f2fa462f405c25f5bb3109b03e391354987",
   "supabase/functions/ftm-stocktake/index.ts": "b042ec4d79430b25ffd16631cde22bff1eec0829d79716ae71b0bfab6e5fcb72"
  }
 }

@@ -14,7 +14,7 @@ with
 select '1 tables 9' item, ((select n from t) = 9)::text ok
 union all select '2 RLS on every table', coalesce((select ok from rls), false)::text
 union all select '3 tables closed to anon/authenticated', ((select n from open_tables) = 0)::text
-union all select '4 functions (46)', ((select count(*) from fns) = 46)::text
+union all select '4 functions (50)', ((select count(*) from fns) = 50)::text
 union all select '5 functions closed to anon/authenticated', ((select n from open_fns) = 0)::text
 union all select '6 service_role can call them', coalesce((select ok from svc), false)::text
 union all select '7 switches (enabled / finalize_on)', (select enabled::text || ' / ' || finalize_on::text from st)

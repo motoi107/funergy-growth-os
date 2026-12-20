@@ -10,6 +10,14 @@
 -- 価格・食材マスター・店の対象品・前倒し（inv_unlock）・確定済みの月・前の月の記録は読むだけ。
 -- 呼べるのは service_role だけ（関数 ftm-stocktake。FTM のサーバーだけが呼ぶ）。ブラウザの鍵では読めない・呼べない。
 
+-- 前提：申請の SQL（呼んだ人を決める public.wr_actor）と経費の申請の権限（事務Crew を決める public.wr_exp_crew）。無ければ何も作らずに止める。
+do $$
+begin
+ if to_regprocedure('public.wr_actor(jsonb)') is null or to_regprocedure('public.wr_exp_crew(text,text)') is null then
+  raise exception 'STOP: 先に申請の SQL（public.wr_actor）と 20261204090000_wr_exp_grants.sql（public.wr_exp_crew）を流してください。何も変えていません。';
+ end if;
+end $$;
+
 create schema if not exists ftm_stocktake;
 revoke all on schema ftm_stocktake from public;
 do $$ begin
@@ -63,18 +71,22 @@ create table if not exists ftm_stocktake.mapping_log(
  before jsonb, after jsonb, by_emp text, by_name text, event_id text
 );
 
--- 棚卸しのセッション（店 × 月に開いているのは 1 つ）。as_of はサーバーの時刻。layout：FTM の商品 → その品を数える置き場。
+-- 棚卸しのセッション（店 × 月に開いているのは 1 つ）。as_of はサーバーの時刻。layout：FTM の商品 → その品を数える置き場（並べて重なりを除いた形）。
+-- layout_version：構成の版。開いたあとに構成を変えるのは責任者の layout（版つき）だけ（open をもう一度送っても変わらない）。
+-- state：open → finalized（確定・ここで終わり）か closed（確定する前の中止）。
 create table if not exists ftm_stocktake.sessions(
  session_id text primary key,
  store_id text not null,
  ym text not null,
  as_of timestamptz not null,
  layout jsonb not null default '{}'::jsonb,
+ layout_version integer not null default 1,
  state text not null default 'open' check (state in ('open', 'finalized', 'closed')),
  opened_by text, opened_by_name text, opened_at timestamptz not null default now(),
  finalized_at timestamptz, finalized_by text, finalize_event text,
  closed_at timestamptz, closed_by text, close_note text
 );
+alter table ftm_stocktake.sessions add column if not exists layout_version integer not null default 1;
 create unique index if not exists ftm_stocktake_sessions_open on ftm_stocktake.sessions(store_id, ym) where state = 'open';
 
 -- FTM の実測（セッション × 商品 × 置き場の最新）。qty は FTM の単位のまま（換算は承認した係数で毎回）。null は未計数（0 は数）。
@@ -340,22 +352,27 @@ end $$;
 
 -- 呼んだ人（FTM が確かめた社員 ID → 申請と同じ wr_actor：GM・CEO が確かめた写しと今の社員の表の狭いほう）と、この店でできること
 --  count：数える（その店のスタッフ・担当の AM・GM・CEO・経理）
---  lead ：置き場・紐づけの承認・金額を見る・確定・セッションを閉じる（GM・CEO・経理・担当の AM・その店の G3 以上で GM・CEO が確かめた人）
+--  lead ：置き場・紐づけ・構成の承認・金額を見る・確定・セッションの中止（GM・CEO・経理・担当の AM・その店の G3 以上で GM・CEO が確かめた人）
+--  事務Crew は数えない：アカウントの事務Crew（office_crew）と、今の従業員マスターで事務Crew の人（役割 office_crew・肩書き Office Crew／Office Staff。
+--  public.wr_exp_crew）。店の所属を見る前に外す（従業員マスターの店が対象の店でも、アカウントや確かめが無くても断る）。
+--  GM・CEO・経理のアカウント（manager_auth・サーバーの鍵だけが書ける）の人は、アカウントの役割のまま。
 create or replace function ftm_stocktake.actor(p_emp text, p_store text) returns jsonb
 language plpgsql stable security invoker set search_path = ftm_stocktake, public, pg_temp as $$
 #variable_conflict use_variable
-declare a jsonb; r text; g integer; s text[]; am text[]; cnt boolean; lead boolean;
+declare a jsonb; r text; g integer; s text[]; am text[]; cnt boolean; lead boolean; e public.employees; crew boolean;
 begin
  if coalesce(p_emp, '') = '' or length(p_emp) > 64 then return jsonb_build_object('ok', false, 'why', 'employee_unknown'); end if;
  begin a := public.wr_actor(jsonb_build_object('emp_id', p_emp));
  exception when others then return jsonb_build_object('ok', false, 'why', 'employee_not_active'); end;
- r := a->>'role'; g := coalesce((a->>'grade')::integer, 0);
+ r := coalesce(a->>'role', ''); g := coalesce((a->>'grade')::integer, 0);
  s := coalesce(array(select jsonb_array_elements_text(case when jsonb_typeof(a->'stores') = 'array' then a->'stores' else '[]'::jsonb end)), '{}');
  am := coalesce(array(select jsonb_array_elements_text(case when jsonb_typeof(a->'am_stores') = 'array' then a->'am_stores' else '[]'::jsonb end)), '{}');
- lead := r in ('ceo', 'gm', 'office') or (r = 'am' and p_store = any(am))
-  or (r = 'staff' and g >= 3 and coalesce((a->>'confirmed')::boolean, false) and p_store = any(s));
- cnt := lead or (r in ('staff', 'am') and p_store = any(s));
- return jsonb_build_object('ok', true, 'emp', a->>'emp', 'name', a->>'name', 'role', r, 'grade', g, 'count', cnt, 'lead', lead);
+ select * into e from public.employees x where x.id::text = coalesce(a->>'emp', p_emp);
+ crew := r = 'office_crew' or (r not in ('ceo', 'gm', 'office') and coalesce(public.wr_exp_crew(e.role, e.title), false));
+ lead := not crew and (r in ('ceo', 'gm', 'office') or (r = 'am' and p_store = any(am))
+  or (r = 'staff' and g >= 3 and coalesce((a->>'confirmed')::boolean, false) and p_store = any(s)));
+ cnt := not crew and (lead or (r in ('staff', 'am') and p_store = any(s)));
+ return jsonb_build_object('ok', true, 'emp', a->>'emp', 'name', a->>'name', 'role', r, 'grade', g, 'count', coalesce(cnt, false), 'lead', coalesce(lead, false));
 end $$;
 
 -- 店の置き場の区分（承認したものだけ）
@@ -382,10 +399,13 @@ $$;
 
 -- ===================== 実測から下書きのセルへ（読むだけ。preview・apply・status・finalize が使う） =====================
 -- rows：セッションの実測（保存したもの＋今回の入力。商品 × 置き場ごとに 1 つ）。
+-- resolve：apply・preview で責任者が送った解決（[{cell, expect}]）。ここでは分ける前の合計（内訳への移行）だけを見る。
 -- 返す：entries（商品 × 置き場ごとの判定）・cells（セルごとの判定と、書くなら action）・items（FTM の商品ごとのまとめ）。
--- セルの判定：hold（保留：紐づけ・換算・区分・品目の変更）・multi_source（同じ品に 2 つの商品）・not_counted・partial（置き場がそろわない）
---   ・same（今の値と同じ）・write（書く）・conflict（手で入れた値と違う＝書かない）。action：write／withdraw（このセッションが書いた値を外す）。
-create or replace function ftm_stocktake.plan(p_store text, p_ym text, p_session text, p_rows jsonb) returns jsonb
+-- セルの判定：hold（保留：紐づけ・換算・区分・品目の変更・分ける前の合計）・multi_source（同じ品に 2 つの商品・区分をまたいでも）
+--   ・not_counted・partial（置き場がそろわない）・same（今の値と同じ）・write（書く）・conflict（手で入れた値と違う＝書かない）
+--   ・orphan（この計画から外れた FTM の値＝外す）。action：write／withdraw（FTM が書いた値を外す）。
+drop function if exists ftm_stocktake.plan(text, text, text, jsonb);   -- 前の形（引数 4 つ）が残っていると呼び分けられない
+create or replace function ftm_stocktake.plan(p_store text, p_ym text, p_session text, p_rows jsonb, p_resolve jsonb default null) returns jsonb
 language plpgsql stable security invoker set search_path = ftm_stocktake, public, pg_temp as $$
 #variable_conflict use_variable
 declare
@@ -395,6 +415,7 @@ declare
  code bigint; factor numeric; kind text; cands jsonb; others jsonb; bucket text; counted boolean; c jsonb; cellk text; ck text[];
  entries jsonb := '[]'::jsonb; cells jsonb := '{}'::jsonb; itemsj jsonb := '{}'::jsonb; k text; status text; act text; prop numeric;
  cur jsonb; cur_at bigint; mine ftm_stocktake.cells; nv text; nn text; plusq numeric; owned boolean; ic jsonb; sib text;
+ rr jsonb; code_items jsonb := '{}'::jsonb; ct text; codes text[]; orf ftm_stocktake.cells; unsplit jsonb; resolved boolean; its_of jsonb;
 begin
  select coalesce(jsonb_object_agg(i.code::text, jsonb_build_object('code', i.code, 'name', i.name, 'vendor', i.vendor, 'unit', i.unit, 'fp', i.plus_fp)), '{}'::jsonb)
   into its from ftm_stocktake.items(p_store, p_ym) i;
@@ -409,7 +430,8 @@ begin
  ids := array(select distinct u from (select jsonb_object_keys(layout) u union select jsonb_object_keys(rowmap)) z order by u);
  foreach item in array coalesce(ids, '{}'::text[]) loop
   rws := coalesce(rowmap->item, '{}'::jsonb);
-  -- その商品の今の名前・業者・単位（いちばん新しい行）
+  -- その商品の今の名前・業者・単位（いちばん新しい行。紐づけが無いときの候補さがしに使う）
+  rep := null;
   select v into rep from jsonb_each(rws) e(kk, v) order by (v->>'line_revision')::integer desc, kk limit 1;
   locs := array(select distinct l from (
     select jsonb_array_elements_text(case when jsonb_typeof(layout->item) = 'array' then layout->item else '[]'::jsonb end) l
@@ -418,8 +440,7 @@ begin
   select * into m from ftm_stocktake.mappings x where x.store_id = p_store and x.item_id = item;
   if left(item, 5) = 'plus:' then
    kind := 'plus_direct'; code := substr(item, 6)::bigint; factor := 1;
-   if its->(code::text) is null then reasons := reasons || 'plus_not_in_store'::text;
-   elsif rep is not null and ftm_stocktake.norm(rep->>'unit') <> ftm_stocktake.norm(its->(code::text)->>'unit') then reasons := reasons || 'unit_mismatch'::text; end if;
+   if its->(code::text) is null then reasons := reasons || 'plus_not_in_store'::text; end if;
   elsif m.item_id is null then
    -- 紐づけが無い：業者＋商品名が両側で 1 つだけ同じなら自動の候補（換算・区分は承認が要る）。ほかは候補だけ
    if rep is null then reasons := reasons || 'no_link'::text;
@@ -443,14 +464,29 @@ begin
    kind := 'link'; code := m.plus_code;
    if its->(code::text) is null then reasons := reasons || 'plus_removed'::text;
    elsif m.plus_fp is distinct from its->(code::text)->>'fp' then reasons := reasons || 'plus_changed'::text; end if;
-   if rep is not null and (ftm_stocktake.norm(m.ftm_vendor) <> ftm_stocktake.norm(rep->>'vendor') or ftm_stocktake.norm(m.ftm_name) <> ftm_stocktake.norm(rep->>'name')
-      or ftm_stocktake.norm(m.ftm_unit) <> ftm_stocktake.norm(rep->>'unit')) then reasons := reasons || 'ftm_changed'::text; end if;
    if m.factor is null or m.factor_at is null then reasons := reasons || 'factor_unapproved'::text;
-   elsif (rep is not null and ftm_stocktake.norm(m.factor_ftm_unit) <> ftm_stocktake.norm(rep->>'unit'))
-      or (its->(code::text) is not null and ftm_stocktake.norm(m.factor_plus_unit) <> ftm_stocktake.norm(its->(code::text)->>'unit')) then
+   elsif its->(code::text) is not null and ftm_stocktake.norm(m.factor_plus_unit) <> ftm_stocktake.norm(its->(code::text)->>'unit') then
     reasons := reasons || 'factor_unit_changed'::text;
    else factor := m.factor; end if;
   else reasons := reasons || 'no_link'::text; end if;
+  -- 行ごとに確かめる（代表の 1 行だけでなく、置き場ごとのすべての行）：
+  --  棚卸し専用は Funergy＋ の単位か・紐づけた商品は業者・名前・単位が紐づけたときと同じか・換算を承認した単位か。1 行でも違えば品ごと保留（推し量らない）
+  for rr in select v from jsonb_each(rws) e(kk, v) order by kk loop
+   if kind = 'plus_direct' then
+    if its->(code::text) is not null and ftm_stocktake.norm(rr->>'unit') <> ftm_stocktake.norm(its->(code::text)->>'unit') and not ('unit_mismatch' = any(reasons)) then
+     reasons := reasons || 'unit_mismatch'::text;
+    end if;
+   elsif m.item_id is not null and m.kind = 'link' then
+    if (ftm_stocktake.norm(m.ftm_vendor) <> ftm_stocktake.norm(rr->>'vendor') or ftm_stocktake.norm(m.ftm_name) <> ftm_stocktake.norm(rr->>'name')
+       or ftm_stocktake.norm(m.ftm_unit) <> ftm_stocktake.norm(rr->>'unit')) and not ('ftm_changed' = any(reasons)) then
+     reasons := reasons || 'ftm_changed'::text;
+    end if;
+    if m.factor is not null and m.factor_at is not null and ftm_stocktake.norm(m.factor_ftm_unit) <> ftm_stocktake.norm(rr->>'unit') then
+     if not ('factor_unit_changed' = any(reasons)) then reasons := reasons || 'factor_unit_changed'::text; end if;
+     factor := null;
+    end if;
+   end if;
+  end loop;
   ic := jsonb_build_object('itemId', item, 'code', code, 'kind', kind, 'reasons', to_jsonb(reasons), 'candidates', cands, 'factor', factor,
    'vendor', rep->>'vendor', 'name', rep->>'name', 'unit', rep->>'unit', 'cells', '[]'::jsonb, 'counted', false);
   foreach loc in array coalesce(locs, '{}'::text[]) loop
@@ -489,6 +525,12 @@ begin
   end loop;
   itemsj := jsonb_set(itemsj, array[item], ic);
  end loop;
+ -- 同じ品（Funergy＋ のコード）に FTM の商品が 2 つ以上：冷凍と冷蔵に分かれていても同じ品のセルはすべて保留（足さない）
+ for k, c in select e.key, e.value from jsonb_each(cells) e loop
+  ct := c->>'code';
+  code_items := jsonb_set(code_items, array[ct], (select coalesce(jsonb_agg(distinct z.v), '[]'::jsonb) from (
+    select jsonb_array_elements(coalesce(code_items->ct, '[]'::jsonb)) v union select jsonb_array_elements(c->'items') v) z));
+ end loop;
  -- セルごとの判定（今の下書き・FTM が前に書いた値と比べる）
  for k, c in select e.key, e.value from jsonb_each(cells) e loop
   status := null; act := null; prop := (c->>'sum')::numeric;
@@ -500,7 +542,7 @@ begin
    and ((cur is null or jsonb_typeof(cur) = 'null') and mine.value is null
      or (jsonb_typeof(cur) = 'number' and mine.value is not null and (cur #>> '{}')::numeric = mine.value));
   if jsonb_array_length(c->'hold') > 0 then status := 'hold';
-  elsif jsonb_array_length(c->'items') > 1 then status := 'multi_source';
+  elsif jsonb_array_length(code_items->(c->>'code')) > 1 then status := 'multi_source';
   elsif (c->>'counted')::integer = 0 then status := 'not_counted';
   elsif (c->>'uncounted')::integer > 0 then status := 'partial';
   elsif jsonb_typeof(cur) = 'number' and (cur #>> '{}')::double precision = prop::double precision then status := 'same';
@@ -527,6 +569,51 @@ begin
    end if;
   end loop;
  end if;
+ -- 冷凍／冷蔵に分ける店で、分ける前の合計だけが手で入っている品（内訳がまだ無い）：内訳を書くと画面と同じく合計が消えるので、
+ -- 責任者が内訳への移行を確かめる（resolve でその合計を送る）まで、その品のセルは書かない（保留）。合計は競合として返す。
+ if split then
+  for ct in select distinct e.value->>'code' from jsonb_each(cells) e order by 1 loop
+   unsplit := draft->ct;
+   if jsonb_typeof(unsplit) = 'number' and jsonb_typeof(draft->(ct || ':f')) is distinct from 'number' and jsonb_typeof(draft->(ct || ':r')) is distinct from 'number' then
+    resolved := exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_resolve) = 'array' then p_resolve else '[]'::jsonb end) y
+      where jsonb_typeof(y) = 'object' and y->>'cell' = ct
+        and (case when jsonb_typeof(y->'expect') = 'number' then (y->>'expect')::numeric end) = (unsplit #>> '{}')::numeric);
+    -- 移行を確かめた・この回に内訳を書く：保留にしない（書くと合計は消した印になり、記録に残る＝取り消しで戻る）
+    if resolved and exists (select 1 from jsonb_each(cells) e where e.value->>'code' = ct and e.value->>'action' = 'write') then continue; end if;
+    its_of := '[]'::jsonb;
+    for k, c in select e.key, e.value from jsonb_each(cells) e where e.value->>'code' = ct loop
+     its_of := its_of || (c->'items');
+     cells := jsonb_set(cells, array[k], c || jsonb_build_object('status', 'hold', 'action', null, 'proposed', null,
+       'hold', (c->'hold') || '["unsplit_total"]'::jsonb));
+    end loop;
+    cells := jsonb_set(cells, array[ct], jsonb_build_object('cell', ct, 'code', ct::bigint, 'bucket', null, 'sum', null, 'counted', 0, 'uncounted', 0,
+      'items', (select coalesce(jsonb_agg(distinct v), '[]'::jsonb) from jsonb_array_elements(its_of) v), 'hold', '["unsplit_total"]'::jsonb,
+      'status', 'conflict', 'action', null, 'proposed', null, 'current', unsplit,
+      'currentAt', case when jsonb_typeof(draft->'_at'->ct) = 'number' then (draft->'_at'->>ct)::numeric::bigint end,
+      'ftmValue', null, 'ftmAt', null, 'ftmSession', null, 'owned', false, 'unsplit', true));
+    for item in select v from jsonb_array_elements_text(its_of) v loop
+     if itemsj ? item and not (itemsj->item->'cells' ? ct) then itemsj := jsonb_set(itemsj, array[item, 'cells'], (itemsj->item->'cells') || to_jsonb(ct)); end if;
+    end loop;
+   end if;
+  end loop;
+ end if;
+ -- この計画から外れた FTM の値（置き場の区分・紐づけ先が変わった・発注専用や棚卸しの外にした）：FTM の書いたままの値・古い写しで戻った値は外す
+ -- （二重に数えない）。人が直した値は競合（上書きしない）。ほかのセッションが書いたセルも、この計画で同じ品を数えていれば同じ（区分が変わった品の古い欄）。
+ codes := array(select distinct e.value->>'code' from jsonb_each(cells) e);
+ for orf in select * from ftm_stocktake.cells z where z.store_id = p_store and z.ym = p_ym and not (cells ? z.cell)
+    and (z.session_id = p_session or split_part(z.cell, ':', 1) = any(codes)) order by z.cell loop
+  cur := draft->(orf.cell);
+  cur_at := case when jsonb_typeof(draft->'_at'->(orf.cell)) = 'number' then (draft->'_at'->>(orf.cell))::numeric::bigint end;
+  if cur is null or jsonb_typeof(cur) = 'null' then continue; end if;   -- 空：外すものは無い
+  owned := orf.value is not null and cur_at is not distinct from orf.at_ms and jsonb_typeof(cur) = 'number' and (cur #>> '{}')::numeric = orf.value;
+  if owned or coalesce(cur_at, 0) < orf.at_ms then status := 'orphan'; act := 'withdraw';
+  elsif orf.value is not null then status := 'conflict'; act := null;
+  else continue; end if;   -- FTM が外したあとに人が入れた値は人のもの
+  cells := jsonb_set(cells, array[orf.cell], jsonb_build_object('cell', orf.cell, 'code', split_part(orf.cell, ':', 1)::bigint,
+    'bucket', case when position(':' in orf.cell) > 0 then split_part(orf.cell, ':', 2) end, 'sum', null, 'counted', 0, 'uncounted', 0,
+    'items', '[]'::jsonb, 'hold', '[]'::jsonb, 'status', status, 'action', act, 'proposed', null, 'current', cur, 'currentAt', cur_at,
+    'ftmValue', orf.value, 'ftmAt', orf.at_ms, 'ftmSession', orf.session_id, 'owned', owned, 'orphan', true));
+ end loop;
  return jsonb_build_object('entries', entries, 'cells', cells, 'items', itemsj);
 end $$;
 
@@ -554,14 +641,17 @@ declare e jsonb; item text; loc text; q text; rev integer; prev ftm_stocktake.co
  st text; seen text[] := '{}'; key text; bucket text; cat timestamptz;
 begin
  if p_entries is null then p_entries := '[]'::jsonb; end if;
- if jsonb_typeof(p_entries) <> 'array' or jsonb_array_length(p_entries) > 300 then raise exception 'bad_value'; end if;
+ -- 形は順に確かめる（型を確かめる前に長さ・数への変換をしない）
+ if jsonb_typeof(p_entries) <> 'array' then raise exception 'bad_value'; end if;
+ if jsonb_array_length(p_entries) > 300 then raise exception 'bad_value'; end if;
  for e in select x from jsonb_array_elements(p_entries) x loop
   if jsonb_typeof(e) <> 'object' then raise exception 'bad_value'; end if;
   item := case when coalesce(e->>'plusCode', '') ~ '^\d{1,15}$' and e->>'sourceItemId' is null then 'plus:' || (e->>'plusCode')
    when coalesce(e->>'sourceItemId', '') ~ '^[A-Za-z0-9_.-]{1,40}$' and e->>'plusCode' is null then e->>'sourceItemId' end;
   loc := e->>'locationId';
   if item is null or coalesce(loc, '') !~ '^[A-Za-z0-9_.-]{1,40}$' then raise exception 'bad_value'; end if;
-  if jsonb_typeof(e->'lineRevision') <> 'number' or coalesce(e->>'lineRevision', '') !~ '^\d{1,9}$' or (e->>'lineRevision')::integer < 1 then raise exception 'bad_value'; end if;
+  if jsonb_typeof(e->'lineRevision') is distinct from 'number' or coalesce(e->>'lineRevision', '') !~ '^\d{1,9}$' then raise exception 'bad_value'; end if;
+  if (e->>'lineRevision')::integer < 1 then raise exception 'bad_value'; end if;
   if length(coalesce(e->>'vendor', '')) > 120 or length(coalesce(e->>'name', '')) > 200 or length(coalesce(e->>'stockUnit', '')) > 30 or length(coalesce(e->>'area', '')) > 20 then raise exception 'bad_value'; end if;
   key := item || '@' || loc;
   if key = any(seen) then raise exception 'bad_value'; end if;   -- 1 回の入力に同じ商品・置き場を 2 回入れない
@@ -582,7 +672,8 @@ begin
    begin cat := (e->>'countedAt')::timestamptz; exception when others then raise exception 'bad_value'; end;
    if cat > ftm_stocktake.clock() + interval '10 minutes' then raise exception 'bad_value'; end if;
   end if;
-  if cat is not null and cat < p_as_of - interval '6 hours' then
+  -- セッションより 6 時間以上前（ちょうど 6 時間前を含む）に数えた行は使わない
+  if cat is not null and cat <= p_as_of - interval '6 hours' then
    res := res || jsonb_build_array(jsonb_build_object('itemId', item, 'locationId', loc, 'status', 'before_session')); continue;
   end if;
   prev := null;
@@ -611,7 +702,7 @@ create or replace function ftm_stocktake.write_cells(p_store text, p_ym text, p_
 language plpgsql volatile security invoker set search_path = ftm_stocktake, public, pg_temp as $$
 #variable_conflict use_variable
 declare k text := 'inv_count_' || p_store || '_' || p_ym; v jsonb; c jsonb ; v_cell text; code text; t bigint; prev_at bigint;
- nowms bigint := ftm_stocktake.ms(ftm_stocktake.clock()); v_before jsonb; n integer := 0; newv jsonb;
+ nowms bigint := ftm_stocktake.ms(ftm_stocktake.clock()); v_before jsonb; n integer := 0; newv jsonb; tot jsonb; tot_at bigint; t2 bigint;
 begin
  select a.value into v from public.app_state a where a.key = k for update;
  if not found then
@@ -628,12 +719,18 @@ begin
   v_before := v->v_cell;
   v := jsonb_set(v, array[v_cell], newv, true);
   v := jsonb_set(v, array['_at', v_cell], to_jsonb(t), true);
-  -- 内訳を入れたら、分ける前の合計は消した印にする（画面の setInvSplit と同じ）
+  -- 内訳を入れたら、分ける前の合計は消した印にする（画面の setInvSplit と同じ）。前の合計は記録に残す（取り消しで戻る）。
+  -- 合計だけが数として効いているとき（内訳がまだ無い）は、plan が責任者の確かめ（resolve）まで書かせない。
   if position(':' in v_cell) > 1 and jsonb_typeof(newv) <> 'null' then
    code := split_part(v_cell, ':', 1);
    if v ? code and jsonb_typeof(v->code) <> 'null' then
+    tot := v->code; tot_at := case when jsonb_typeof(v->'_at'->code) = 'number' then (v->'_at'->>code)::numeric::bigint end;
+    t2 := greatest(nowms, coalesce(tot_at, 0) + 1);
     v := jsonb_set(v, array[code], 'null'::jsonb, true);
-    v := jsonb_set(v, array['_at', code], to_jsonb(greatest(nowms, coalesce(case when jsonb_typeof(v->'_at'->code) = 'number' then (v->'_at'->>code)::numeric::bigint end, 0) + 1)), true);
+    v := jsonb_set(v, array['_at', code], to_jsonb(t2), true);
+    insert into ftm_stocktake.log(kind, store_id, ym, session_id, event_id, cell, before, after, by_emp, by_name, note)
+     values ('withdraw', p_store, p_ym, p_session, p_event, code, jsonb_build_object('value', tot, 'at', tot_at), jsonb_build_object('value', 'null'::jsonb, 'at', t2),
+      p_emp, p_name, 'undivided total');
    end if;
   end if;
   insert into ftm_stocktake.cells as x(store_id, ym, cell, value, at_ms, before, before_at, session_id, event_id, by_emp)
@@ -718,7 +815,8 @@ begin
  return jsonb_build_object('store', store, 'month', ym, 'today', x->>'today', 'lock', x->'lock', 'finalized', ftm_stocktake.finalized(store, ym),
   'split', ftm_stocktake.split_on(store), 'locations', ftm_stocktake.loc_cfg(store),
   'catalogVersion', ftm_stocktake.catalog_version(store, ym), 'draftRevision', ftm_stocktake.draft_revision(store, ym),
-  'session', case when s.session_id is not null then jsonb_build_object('sessionId', s.session_id, 'asOf', s.as_of, 'state', s.state, 'layout', s.layout, 'openedAt', s.opened_at) end,
+  'session', case when s.session_id is not null then jsonb_build_object('sessionId', s.session_id, 'asOf', s.as_of, 'state', s.state, 'layout', s.layout,
+    'layoutVersion', s.layout_version, 'openedAt', s.opened_at) end,
   'permissions', jsonb_build_object('count', true, 'lead', lead, 'prices', lead, 'finalize', lead and (x->'cfg'->>'finalize_on')::boolean),
   'items', its, 'mappings', mp);
 end $$;
@@ -729,7 +827,8 @@ language plpgsql stable security invoker set search_path = ftm_stocktake, public
 #variable_conflict use_variable
 declare store text := x->>'store'; ym text := x->>'ym'; its jsonb; e jsonb; m ftm_stocktake.mappings; out_ jsonb := '[]'::jsonb; ex jsonb; nm jsonb; st text;
 begin
- if jsonb_typeof(p->'items') <> 'array' or jsonb_array_length(p->'items') > 300 then return jsonb_build_object('error', 'bad_value'); end if;
+ if jsonb_typeof(p->'items') is distinct from 'array' then return jsonb_build_object('error', 'bad_value'); end if;
+ if jsonb_array_length(p->'items') > 300 then return jsonb_build_object('error', 'bad_value'); end if;
  select coalesce(jsonb_agg(jsonb_build_object('code', i.code, 'name', i.name, 'vendor', i.vendor, 'unit', i.unit)), '[]'::jsonb) into its from ftm_stocktake.items(store, ym) i;
  for e in select y from jsonb_array_elements(p->'items') y loop
   if jsonb_typeof(e) <> 'object' or coalesce(e->>'itemId', '') !~ '^[A-Za-z0-9_.-]{1,40}$' then return jsonb_build_object('error', 'bad_value'); end if;
@@ -763,7 +862,9 @@ begin
   n := jsonb_set(n, array[st], to_jsonb(coalesce((n->>st)::integer, 0) + 1));
   cells_out := cells_out || jsonb_build_array(jsonb_build_object('cell', k, 'code', c->'code', 'bucket', c->'bucket', 'status', st,
    'proposed', c->'proposed', 'current', case when st = 'applied' and p_written ? k then c->'proposed' when st = 'withdrawn' then 'null'::jsonb else c->'current' end,
-   'hold', c->'hold', 'items', c->'items') || case when (c->>'gap')::boolean then '{"gap":true}'::jsonb else '{}'::jsonb end);
+   'hold', c->'hold', 'items', c->'items') || case when (c->>'gap')::boolean then '{"gap":true}'::jsonb else '{}'::jsonb end
+   || case when (c->>'orphan')::boolean then '{"orphan":true}'::jsonb else '{}'::jsonb end
+   || case when (c->>'unsplit')::boolean then '{"unsplit":true}'::jsonb else '{}'::jsonb end);
  end loop;
  -- 商品ごと（FTM の画面の 反映済み・同値・未計数・要確認・競合・再送待ち）
  for k, it in select e.key, e.value from jsonb_each(pl->'items') e order by e.key loop
@@ -785,75 +886,134 @@ begin
  return jsonb_build_object('cells', cells_out, 'items', items_out, 'counts', n);
 end $$;
 
--- 確定を止めるもの：セル（保留・同じ品に 2 つ・置き場がそろっていない・競合・再送待ち）と、数えたのに品の決まらない FTM の商品
+-- 確定を止めるもの：セル（保留・同じ品に 2 つ・置き場がそろっていない・未計数・競合・再送待ち・外す前の値）と、数えたのに品の決まらない FTM の商品。
+-- セッションの構成（layout）にある置き場の実測が欠けているあいだは、前からある下書きの数だけでは確定しない（構成を変えるのは責任者の layout）。
 create or replace function ftm_stocktake.blocking(out_ jsonb) returns jsonb
 language sql immutable as $$
  select coalesce(jsonb_agg(z.b), '[]'::jsonb) from (
-  select c as b from jsonb_array_elements(out_->'cells') c where c->>'status' not in ('same', 'applied', 'not_counted')
+  select c as b from jsonb_array_elements(out_->'cells') c where c->>'status' not in ('same', 'applied')
   union all
   select jsonb_build_object('itemId', i->'itemId', 'status', i->'status', 'reasons', i->'reasons') from jsonb_array_elements(out_->'items') i
    where i->>'status' = 'needs_check' and coalesce((i->>'counted')::boolean, false) and jsonb_array_length(i->'cells') = 0
  ) z;
 $$;
 
--- セッションを開く（count 以上）。同じ ID はそのまま返す。as_of はサーバーの時刻。
+-- セッションの構成（layout）：FTM の商品（英数字か plus:<コード>・500 まで）→ 置き場（英数字・1 つの商品に 20 まで）
+create or replace function ftm_stocktake.layout_ok(j jsonb) returns boolean
+language plpgsql immutable as $$
+declare e record; l jsonb;
+begin
+ if jsonb_typeof(j) is distinct from 'object' then return false; end if;
+ if (select count(*) from jsonb_object_keys(j)) > 500 then return false; end if;
+ for e in select t.key, t.value from jsonb_each(j) t loop
+  if e.key !~ '^([A-Za-z0-9_.-]{1,40}|plus:\d{1,15})$' or jsonb_typeof(e.value) <> 'array' then return false; end if;
+  if jsonb_array_length(e.value) > 20 then return false; end if;
+  for l in select y from jsonb_array_elements(e.value) y loop
+   if jsonb_typeof(l) <> 'string' or (l #>> '{}') !~ '^[A-Za-z0-9_.-]{1,40}$' then return false; end if;
+  end loop;
+ end loop;
+ return true;
+end $$;
+-- 並べて重なりを除く（同じ構成は送る順が違っても同じ）
+create or replace function ftm_stocktake.layout_norm(j jsonb) returns jsonb
+language sql immutable as $$
+ select coalesce((select jsonb_object_agg(e.key, (select coalesce(jsonb_agg(distinct l order by l), '[]'::jsonb) from jsonb_array_elements_text(e.value) l))
+   from jsonb_each(j) e), '{}'::jsonb);
+$$;
+
+-- セッションを開く（count 以上）。as_of はサーバーの時刻。
+--  同じ ID：同じ構成（構成を送らないときも）なら今のセッションを返す。構成が違えば 409 layout_changed（構成を変えるのは責任者の layout）。
+--  確定済みの月・数える月が変わったセッション・入力できない期間は、構成を含めて何も変えずに断る（確かめてから）。
 create or replace function ftm_stocktake.op_open(x jsonb, p jsonb) returns jsonb
 language plpgsql volatile security invoker set search_path = ftm_stocktake, public, pg_temp as $$
 #variable_conflict use_variable
-declare store text := x->>'store'; ym text := x->>'ym'; sess text := p->>'sessionId'; s ftm_stocktake.sessions; other text;
+declare store text := x->>'store'; ym text := x->>'ym'; srv text := x->>'serverYm'; sess text := p->>'sessionId'; s ftm_stocktake.sessions; other text; lay jsonb;
 begin
  if sess is null then return jsonb_build_object('error', 'bad_value'); end if;
- if p ? 'layout' and (jsonb_typeof(p->'layout') <> 'object' or exists (select 1 from jsonb_each(p->'layout') e
-    where e.key !~ '^([A-Za-z0-9_.-]{1,40}|plus:\d{1,15})$' or jsonb_typeof(e.value) <> 'array' or jsonb_array_length(e.value) > 20
-    or exists (select 1 from jsonb_array_elements(e.value) l where jsonb_typeof(l) <> 'string' or (l #>> '{}') !~ '^[A-Za-z0-9_.-]{1,40}$'))
-    or (select count(*) from jsonb_object_keys(p->'layout')) > 500) then return jsonb_build_object('error', 'bad_value'); end if;
- select * into s from ftm_stocktake.sessions z where z.session_id = sess;
+ if p ? 'layout' and not ftm_stocktake.layout_ok(p->'layout') then return jsonb_build_object('error', 'bad_value'); end if;
+ lay := case when p ? 'layout' then ftm_stocktake.layout_norm(p->'layout') end;
+ select * into s from ftm_stocktake.sessions z where z.session_id = sess for update;
  if s.session_id is not null then
   if s.store_id <> store then return jsonb_build_object('error', 'bad_value'); end if;
   if s.state <> 'open' then return jsonb_build_object('error', 'session_' || s.state, 'sessionId', s.session_id); end if;
-  if p ? 'layout' and p->'layout' <> s.layout then update ftm_stocktake.sessions z set layout = p->'layout' where z.session_id = sess returning * into s; end if;
+  if ftm_stocktake.finalized(store, s.ym) then return jsonb_build_object('error', 'finalized', 'month', s.ym); end if;
+  if s.ym is distinct from srv then return jsonb_build_object('error', 'wrong_month', 'month', srv, 'sessionMonth', s.ym); end if;
+  if not (x->'lock'->>'open')::boolean then return jsonb_build_object('error', 'locked', 'month', s.ym, 'start', x->'lock'->>'start'); end if;
+  if lay is not null and lay is distinct from s.layout then
+   return jsonb_build_object('error', 'layout_changed', 'sessionId', s.session_id, 'layout', s.layout, 'layoutVersion', s.layout_version);
+  end if;
   return ftm_stocktake.op_catalog(x) || jsonb_build_object('opened', false);
  end if;
  if ftm_stocktake.finalized(store, ym) then return jsonb_build_object('error', 'finalized', 'month', ym); end if;
  if not (x->'lock'->>'open')::boolean then return jsonb_build_object('error', 'locked', 'month', ym, 'start', x->'lock'->>'start'); end if;
  select z.session_id into other from ftm_stocktake.sessions z where z.store_id = store and z.ym = ym and z.state = 'open';
  if other is not null then return jsonb_build_object('error', 'session_open', 'sessionId', other); end if;
- insert into ftm_stocktake.sessions(session_id, store_id, ym, as_of, layout, opened_by, opened_by_name)
-  values (sess, store, ym, ftm_stocktake.clock(), coalesce(p->'layout', '{}'::jsonb), x->'actor'->>'emp', x->'actor'->>'name');
+ insert into ftm_stocktake.sessions(session_id, store_id, ym, as_of, layout, layout_version, opened_by, opened_by_name)
+  values (sess, store, ym, ftm_stocktake.clock(), coalesce(lay, '{}'::jsonb), 1, x->'actor'->>'emp', x->'actor'->>'name');
  insert into ftm_stocktake.log(kind, store_id, ym, session_id, by_emp, by_name) values ('open', store, ym, sess, x->'actor'->>'emp', x->'actor'->>'name');
  return ftm_stocktake.op_catalog(x) || jsonb_build_object('opened', true);
 end $$;
 
+-- セッションの構成を変える（lead だけ・版を確かめる）。数えていない置き場を外すと、その置き場の実測なしで確定できる（責任者の判断として記録）。
+create or replace function ftm_stocktake.op_layout(x jsonb, p jsonb) returns jsonb
+language plpgsql volatile security invoker set search_path = ftm_stocktake, public, pg_temp as $$
+#variable_conflict use_variable
+declare sess text := x->>'session'; s ftm_stocktake.sessions; lay jsonb;
+begin
+ if not ftm_stocktake.layout_ok(p->'layout') or jsonb_typeof(p->'expectVersion') is distinct from 'number' or coalesce(p->>'expectVersion', '') !~ '^\d{1,9}$' then
+  raise exception 'bad_value';
+ end if;
+ select * into s from ftm_stocktake.sessions z where z.session_id = sess for update;
+ if (p->>'expectVersion')::integer is distinct from s.layout_version then
+  return jsonb_build_object('error', 'version_conflict', 'layoutVersion', s.layout_version, 'layout', s.layout);
+ end if;
+ lay := ftm_stocktake.layout_norm(p->'layout');
+ update ftm_stocktake.sessions z set layout = lay, layout_version = s.layout_version + 1 where z.session_id = sess;
+ insert into ftm_stocktake.log(kind, store_id, ym, session_id, event_id, before, after, by_emp, by_name)
+  values ('layout', x->>'store', x->>'ym', sess, p->>'eventId', jsonb_build_object('layout', s.layout, 'version', s.layout_version),
+   jsonb_build_object('layout', lay, 'version', s.layout_version + 1), x->'actor'->>'emp', x->'actor'->>'name');
+ return jsonb_build_object('eventId', p->>'eventId', 'sessionId', sess, 'layout', lay, 'layoutVersion', s.layout_version + 1);
+end $$;
+
 -- 書かずに見る（preview）・書く（apply）。apply は受け取りの記録と数量を同じ取引で。
---  resolve（lead だけ）：[{cell, expect}]＝手で入れた値（expect）と FTM の値が違うセルで、今も expect のままなら FTM の値にする。
+--  resolve（lead だけ）：[{cell, expect}]＝手で入れた値（expect）と FTM の値が違うセルで、今も expect のままなら FTM の値にする
+--  （この計画から外れたセルは外す）。分ける前の合計（cell＝コード）は、今も expect のままなら内訳への移行を確かめたことにする。
 create or replace function ftm_stocktake.op_count(x jsonb, p jsonb, p_apply boolean) returns jsonb
 language plpgsql volatile security invoker set search_path = ftm_stocktake, public, pg_temp as $$
 #variable_conflict use_variable
 declare store text := x->>'store'; ym text := x->>'ym'; sess text := x->>'session'; ev text := p->>'eventId'; emp text := x->'actor'->>'emp';
  nm text := x->'actor'->>'name'; lead boolean := (x->'actor'->>'lead')::boolean; s ftm_stocktake.sessions; take jsonb; pl jsonb; k text; c jsonb;
- wr jsonb := '[]'::jsonb; written jsonb := '{}'::jsonb; res jsonb; rv jsonb; out_ jsonb;
+ wr jsonb := '[]'::jsonb; written jsonb := '{}'::jsonb; res jsonb; rv jsonb; out_ jsonb; rs jsonb;
 begin
  select * into s from ftm_stocktake.sessions z where z.session_id = sess;
+ -- 競合の解決は責任者だけ（形を先に確かめる）
+ if p ? 'resolve' then
+  if not lead then return jsonb_build_object('error', 'not_allowed'); end if;
+  if jsonb_typeof(p->'resolve') is distinct from 'array' then raise exception 'bad_value'; end if;
+  if jsonb_array_length(p->'resolve') > 100
+     or exists (select 1 from jsonb_array_elements(p->'resolve') y where jsonb_typeof(y) <> 'object' or coalesce(y->>'cell', '') !~ '^\d{1,19}(:[fr])?$'
+       or not (y ? 'expect')) then raise exception 'bad_value'; end if;
+  rs := p->'resolve';
+ end if;
  -- 書く前に下書きの行を押さえてから読む（読んでから書くまでにほかの端末が書いても上書きしない）
  if p_apply then perform 1 from public.app_state a where a.key = 'inv_count_' || store || '_' || ym for update; end if;
  take := ftm_stocktake.take_entries(sess, coalesce(ev, 'preview'), p->'entries', s.as_of);
- pl := ftm_stocktake.plan(store, ym, sess, ftm_stocktake.session_rows(sess, take->'rows'));
+ pl := ftm_stocktake.plan(store, ym, sess, ftm_stocktake.session_rows(sess, take->'rows'), rs);
  -- 行が無い月に書くときは、画面と同じ空の下書き {} を作って押さえてから読み直す（書くものが無ければ作らない）
  if p_apply and not exists (select 1 from public.app_state a where a.key = 'inv_count_' || store || '_' || ym)
     and exists (select 1 from jsonb_each(pl->'cells') e where e.value->>'action' is not null) then
   insert into public.app_state(key, value, updated_at) values ('inv_count_' || store || '_' || ym, '{}'::jsonb, now()) on conflict (key) do nothing;
   perform 1 from public.app_state a where a.key = 'inv_count_' || store || '_' || ym for update;
-  pl := ftm_stocktake.plan(store, ym, sess, ftm_stocktake.session_rows(sess, take->'rows'));
+  pl := ftm_stocktake.plan(store, ym, sess, ftm_stocktake.session_rows(sess, take->'rows'), rs);
  end if;
- -- 競合の解決（lead だけ・今も見た値のままのセルだけ）
- if p ? 'resolve' then
-  if not lead then return jsonb_build_object('error', 'not_allowed'); end if;
-  if jsonb_typeof(p->'resolve') <> 'array' or jsonb_array_length(p->'resolve') > 100 then raise exception 'bad_value'; end if;
-  for rv in select y from jsonb_array_elements(p->'resolve') y loop
+ -- 競合の解決（今も見た値のままのセルだけ。分ける前の合計は plan が見た）
+ if rs is not null then
+  for rv in select y from jsonb_array_elements(rs) y loop
    c := pl->'cells'->(rv->>'cell');
-   if c is not null and c->>'status' = 'conflict' and (rv ? 'expect') and (c->'current' = rv->'expect'
-      or (jsonb_typeof(c->'current') = 'number' and jsonb_typeof(rv->'expect') = 'number' and (c->>'current')::numeric = (rv->>'expect')::numeric)) then
-    pl := jsonb_set(pl, array['cells', rv->>'cell'], c || jsonb_build_object('status', 'write', 'action', 'write', 'resolved', true));
+   if c is not null and c->>'status' = 'conflict' and not coalesce((c->>'unsplit')::boolean, false) and (c->'current' = rv->'expect'
+      or (case when jsonb_typeof(c->'current') = 'number' and jsonb_typeof(rv->'expect') = 'number' then (c->>'current')::numeric = (rv->>'expect')::numeric else false end)) then
+    pl := jsonb_set(pl, array['cells', rv->>'cell'], c || jsonb_build_object('status', 'write',
+      'action', case when coalesce((c->>'orphan')::boolean, false) then 'withdraw' else 'write' end, 'resolved', true));
    end if;
   end loop;
  end if;
@@ -886,21 +1046,41 @@ begin
  return res;
 end $$;
 
--- 今の状態（読むだけ）
+-- 送った操作の結果のうち、その人に見せる欄（金額は責任者だけ）。数える人に見せるのは自分の apply の数量の欄だけ。
+create or replace function ftm_stocktake.event_view(p_op text, p_res jsonb, p_lead boolean) returns jsonb
+language sql immutable as $$
+ select case when p_lead then p_res
+  when p_op = 'apply' then (select coalesce(jsonb_object_agg(t.k, t.v), '{}'::jsonb) from jsonb_each(p_res) t(k, v)
+    where t.k in ('eventId', 'sessionId', 'store', 'month', 'written', 'counts', 'items', 'cells', 'lines', 'draftRevision'))
+  else jsonb_build_object('eventId', p_res->'eventId') end;
+$$;
+
+-- 今の状態（読むだけ）。eventIds（100 まで）：このセッションのその操作が受け付けられたか（eventId・op・時刻）。
+-- 結果（result）は本人が送った操作で、今の権限で見られるものだけ（責任者＝全部、数える人＝自分の apply の数量の欄）。ほかの人の操作の結果・金額は返さない。
 create or replace function ftm_stocktake.op_status(x jsonb, p jsonb) returns jsonb
 language plpgsql stable security invoker set search_path = ftm_stocktake, public, pg_temp as $$
 #variable_conflict use_variable
 declare store text := x->>'store'; ym text := x->>'ym'; sess text := x->>'session'; s ftm_stocktake.sessions; pl jsonb; out_ jsonb; evs jsonb;
+ me text := x->'actor'->>'emp'; lead boolean := coalesce((x->'actor'->>'lead')::boolean, false);
 begin
+ if p ? 'eventIds' then
+  if jsonb_typeof(p->'eventIds') is distinct from 'array' then raise exception 'bad_value'; end if;
+  if jsonb_array_length(p->'eventIds') > 100 or exists (select 1 from jsonb_array_elements(p->'eventIds') y where jsonb_typeof(y) <> 'string') then
+   raise exception 'bad_value';
+  end if;
+ end if;
  select * into s from ftm_stocktake.sessions z where z.session_id = sess;
  pl := ftm_stocktake.plan(store, ym, sess, ftm_stocktake.session_rows(sess, null));
  out_ := ftm_stocktake.plan_out(pl, 'status', '{}'::jsonb);
- select coalesce(jsonb_agg(jsonb_build_object('eventId', e.event_id, 'op', e.op, 'at', e.at, 'result', e.result) order by e.at), '[]'::jsonb) into evs
+ select coalesce(jsonb_agg(jsonb_build_object('eventId', e.event_id, 'op', e.op, 'at', e.at, 'accepted', true)
+    || case when e.actor is not distinct from me and (lead or e.op = 'apply') then jsonb_build_object('result', ftm_stocktake.event_view(e.op, e.result, lead))
+       else '{}'::jsonb end
+    order by e.at, e.event_id), '[]'::jsonb) into evs
   from ftm_stocktake.events e where e.session_id = sess
    and e.event_id in (select jsonb_array_elements_text(case when jsonb_typeof(p->'eventIds') = 'array' then p->'eventIds' else '[]'::jsonb end));
  return jsonb_build_object('store', store, 'month', ym, 'sessionId', sess, 'state', s.state, 'asOf', s.as_of, 'finalized', ftm_stocktake.finalized(store, ym),
   'finalizedAt', s.finalized_at, 'lock', x->'lock', 'catalogVersion', ftm_stocktake.catalog_version(store, ym), 'draftRevision', ftm_stocktake.draft_revision(store, ym),
-  'items', out_->'items', 'cells', out_->'cells', 'counts', out_->'counts', 'events', evs);
+  'layoutVersion', s.layout_version, 'items', out_->'items', 'cells', out_->'cells', 'counts', out_->'counts', 'events', evs);
 end $$;
 
 -- 紐づけ・換算・品目ごとの区分を保存（lead だけ・品目ごとに版を確かめる）。承認は別々に記録（だれ・いつ）。
@@ -910,20 +1090,27 @@ language plpgsql volatile security invoker set search_path = ftm_stocktake, publ
 declare store text := x->>'store'; ym text := x->>'ym'; emp text := x->'actor'->>'emp'; nm text := x->'actor'->>'name'; ev text := p->>'eventId';
  i jsonb; m ftm_stocktake.mappings; res jsonb := '[]'::jsonb; nv integer; pc bigint; v_fp text; v_unit text; kind text; new_factor boolean; new_buckets boolean; same_code boolean;
 begin
- if jsonb_typeof(p->'items') <> 'array' or jsonb_array_length(p->'items') = 0 or jsonb_array_length(p->'items') > 100 then raise exception 'bad_value'; end if;
+ if jsonb_typeof(p->'items') is distinct from 'array' then raise exception 'bad_value'; end if;
+ if jsonb_array_length(p->'items') = 0 or jsonb_array_length(p->'items') > 100 then raise exception 'bad_value'; end if;
  for i in select y from jsonb_array_elements(p->'items') y loop
   kind := i->>'kind';
   if jsonb_typeof(i) <> 'object' or coalesce(i->>'itemId', '') !~ '^([A-Za-z0-9_.-]{1,40}|plus:\d{1,15})$' or coalesce(kind, '') not in ('link', 'order_only', 'stocktake_add', 'plus_direct') then raise exception 'bad_value'; end if;
   if (kind = 'plus_direct') <> (left(i->>'itemId', 5) = 'plus:') then raise exception 'bad_value'; end if;
-  if jsonb_typeof(i->'expectVersion') <> 'number' then raise exception 'bad_value'; end if;
+  -- 版は必須（無い・数でない・整数でなければ断る。前の版を上書きしない）
+  if jsonb_typeof(i->'expectVersion') is distinct from 'number' or coalesce(i->>'expectVersion', '') !~ '^\d{1,9}$' then raise exception 'bad_value'; end if;
   if kind = 'link' and (coalesce(i->>'plusCode', '') !~ '^\d{1,15}$' or coalesce(i->>'ftmVendor', '') = '' or coalesce(i->>'ftmName', '') = '' or coalesce(i->>'ftmUnit', '') = ''
      or length(i->>'ftmVendor') > 120 or length(i->>'ftmName') > 200 or length(i->>'ftmUnit') > 30) then raise exception 'bad_value'; end if;
-  if i ? 'factor' and (jsonb_typeof(i->'factor') <> 'number' or (i->>'factor') !~ '^\d{1,7}(\.\d{1,6})?$' or (i->>'factor')::numeric <= 0) then raise exception 'bad_value'; end if;
-  if i ? 'factor' and kind <> 'link' then raise exception 'bad_value'; end if;
-  if i ? 'buckets' and (jsonb_typeof(i->'buckets') <> 'object' or exists (select 1 from jsonb_each(i->'buckets') b
-     where jsonb_typeof(b.value) <> 'string' or (b.value #>> '{}') not in ('f', 'r', 'none') or b.key !~ '^([A-Za-z0-9_.-]{1,40}|\*)$')) then raise exception 'bad_value'; end if;
+  if i ? 'factor' then
+   if jsonb_typeof(i->'factor') is distinct from 'number' or (i->>'factor') !~ '^\d{1,7}(\.\d{1,6})?$' or kind <> 'link' then raise exception 'bad_value'; end if;
+   if (i->>'factor')::numeric <= 0 then raise exception 'bad_value'; end if;
+  end if;
+  if i ? 'buckets' then
+   if jsonb_typeof(i->'buckets') is distinct from 'object' then raise exception 'bad_value'; end if;
+   if exists (select 1 from jsonb_each(i->'buckets') b
+     where jsonb_typeof(b.value) <> 'string' or (b.value #>> '{}') not in ('f', 'r', 'none') or b.key !~ '^([A-Za-z0-9_.-]{1,40}|\*)$') then raise exception 'bad_value'; end if;
+  end if;
   m := null; select * into m from ftm_stocktake.mappings z where z.store_id = store and z.item_id = i->>'itemId' for update;
-  if (i->>'expectVersion')::integer <> coalesce(m.version, 0) then
+  if (i->>'expectVersion')::integer is distinct from coalesce(m.version, 0) then
    res := res || jsonb_build_array(jsonb_build_object('itemId', i->>'itemId', 'status', 'version_conflict', 'version', coalesce(m.version, 0))); continue;
   end if;
   pc := case when kind = 'plus_direct' then substr(i->>'itemId', 6)::bigint when kind = 'link' then (i->>'plusCode')::bigint end;
@@ -967,12 +1154,14 @@ language plpgsql volatile security invoker set search_path = ftm_stocktake, publ
 #variable_conflict use_variable
 declare store text := x->>'store'; ym text := x->>'ym'; c ftm_stocktake.store_cfg; nv integer;
 begin
- if jsonb_typeof(p->'buckets') <> 'object' or jsonb_typeof(p->'expectVersion') <> 'number'
-    or (select count(*) from jsonb_object_keys(p->'buckets')) > 50
+ -- 区分と版は必須（無い・型が違えば断る。前の版を上書きしない）。形は順に確かめる
+ if jsonb_typeof(p->'buckets') is distinct from 'object' or jsonb_typeof(p->'expectVersion') is distinct from 'number'
+    or coalesce(p->>'expectVersion', '') !~ '^\d{1,9}$' then raise exception 'bad_value'; end if;
+ if (select count(*) from jsonb_object_keys(p->'buckets')) > 50
     or exists (select 1 from jsonb_each(p->'buckets') b where jsonb_typeof(b.value) <> 'string' or (b.value #>> '{}') not in ('f', 'r', 'none')
       or b.key !~ '^[A-Za-z0-9_.-]{1,40}$') then raise exception 'bad_value'; end if;
  select * into c from ftm_stocktake.store_cfg z where z.store_id = store for update;
- if (p->>'expectVersion')::integer <> coalesce(c.version, 0) then return jsonb_build_object('error', 'version_conflict', 'version', coalesce(c.version, 0)); end if;
+ if (p->>'expectVersion')::integer is distinct from coalesce(c.version, 0) then return jsonb_build_object('error', 'version_conflict', 'version', coalesce(c.version, 0)); end if;
  insert into ftm_stocktake.store_cfg as z(store_id, buckets, version, by_emp, by_name, at)
   values (store, p->'buckets', coalesce(c.version, 0) + 1, x->'actor'->>'emp', x->'actor'->>'name', now())
   on conflict (store_id) do update set buckets = excluded.buckets, version = excluded.version, by_emp = excluded.by_emp, by_name = excluded.by_name, at = excluded.at
@@ -1020,7 +1209,12 @@ declare store text := x->>'store'; ym text := x->>'ym'; sess text := x->>'sessio
  t jsonb; pl jsonb; out_ jsonb; blocking jsonb; dr text; cv text; nowt timestamptz; snap jsonb; fc jsonb; fc_prev jsonb; legacy jsonb; virt boolean;
  begin_inv double precision; beg_auto jsonb; fc_out jsonb; grand double precision; endinv bigint; ack text[]; nop text[];
 begin
- if jsonb_typeof(p->'confirm') <> 'object' then raise exception 'bad_value'; end if;
+ -- 見た値（confirm）は必須：金額（セント・整数）・下書きの版・品目表の版。無い・型が違えば断る（NULL の比べで通さない）。
+ -- 単価未設定の品の確かめ（noPriceAck）は送るなら配列（送らなければ空＝単価未設定の品があれば確定しない）。
+ if jsonb_typeof(p->'confirm') is distinct from 'object'
+    or jsonb_typeof(p->'confirm'->'grandCents') is distinct from 'number' or coalesce(p->'confirm'->>'grandCents', '') !~ '^-?\d{1,15}$'
+    or jsonb_typeof(p->'confirm'->'draftRevision') is distinct from 'string' or jsonb_typeof(p->'confirm'->'catalogVersion') is distinct from 'string'
+    or (p->'confirm' ? 'noPriceAck' and jsonb_typeof(p->'confirm'->'noPriceAck') is distinct from 'array') then raise exception 'bad_value'; end if;
  if not (x->'cfg'->>'finalize_on')::boolean then return jsonb_build_object('error', 'finalize_off'); end if;
  -- 下書きを押さえる（確かめてから書くまでにほかの端末が変えない）
  perform 1 from public.app_state a where a.key = 'inv_count_' || store || '_' || ym for update;
@@ -1040,12 +1234,12 @@ begin
  if jsonb_array_length(t->'vendorVariants') > 0 then return jsonb_build_object('error', 'vendor_variants', 'vendors', t->'vendorVariants'); end if;
  if jsonb_array_length(t->'lines') = 0 then return jsonb_build_object('error', 'not_all_counted', 'missing', '[]'::jsonb); end if;
  -- 見た金額（セント）と同じか・単価が未設定の品を知ったうえか（黙って 0 ドルにしない）
- if jsonb_typeof(p->'confirm'->'grandCents') <> 'number' or (p->'confirm'->>'grandCents')::numeric <> (t->>'grandCents')::numeric then
+ if (p->'confirm'->>'grandCents')::numeric is distinct from (t->>'grandCents')::numeric then
   return jsonb_build_object('error', 'amount_changed', 'grandCents', t->'grandCents');
  end if;
  nop := array(select y from jsonb_array_elements_text(t->'noPrice') y order by 1);
  ack := array(select y from jsonb_array_elements_text(case when jsonb_typeof(p->'confirm'->'noPriceAck') = 'array' then p->'confirm'->'noPriceAck' else '[]'::jsonb end) y order by 1);
- if nop <> ack then return jsonb_build_object('error', 'no_price_unacknowledged', 'noPrice', t->'noPrice'); end if;
+ if nop is distinct from ack then return jsonb_build_object('error', 'no_price_unacknowledged', 'noPrice', t->'noPrice'); end if;
  -- 前の 1 行の原価の記録を移していない店は止める（画面が先に移す）
  legacy := ftm_stocktake.kv('fc_monthly_' || store);
  if jsonb_typeof(legacy) = 'object' and not ftm_stocktake.truthy(legacy->'_migrated') then return jsonb_build_object('error', 'legacy_fc'); end if;
@@ -1090,7 +1284,8 @@ begin
   'endInv', endinv, 'lines', jsonb_array_length(t->'lines'), 'perVendor', t->'perVendor', 'perClass', t->'perClass');
 end $$;
 
--- セッションを閉じる（lead だけ）。書いた数は下書きに残る（取り消すときは手順の undo_event）。
+-- セッションを中止する（lead だけ・確定する前だけ。確定したセッションは finalized で終わり、close は 409 session_finalized で何も書かない）。
+-- 書いた数は下書きに残る（取り消すときは手順の undo_event）。FTM の画面を閉じるだけなら送らない。
 create or replace function ftm_stocktake.op_close(x jsonb, p jsonb) returns jsonb
 language plpgsql volatile security invoker set search_path = ftm_stocktake, public, pg_temp as $$
 #variable_conflict use_variable
@@ -1122,11 +1317,11 @@ language plpgsql volatile security invoker set search_path = ftm_stocktake, publ
 #variable_conflict use_variable
 declare
  op text := p->>'op'; store text := p->>'store'; emp text := p->'actor'->>'employeeId'; sess text := p->>'sessionId'; ev text := p->>'eventId';
- cfg ftm_stocktake.settings; a jsonb; today date; ym text; s ftm_stocktake.sessions; x jsonb; h text; prior ftm_stocktake.events; res jsonb;
+ cfg ftm_stocktake.settings; a jsonb; today date; ym text; srv text; s ftm_stocktake.sessions; x jsonb; h text; prior ftm_stocktake.events; res jsonb;
  writes boolean; needs_event boolean;
 begin
- if jsonb_typeof(p) <> 'object' then return jsonb_build_object('error', 'bad_value'); end if;
- if op is null or op not in ('catalog', 'open', 'match', 'preview', 'apply', 'status', 'mapping', 'locations', 'summary', 'finalize', 'close') then
+ if jsonb_typeof(p) is distinct from 'object' then return jsonb_build_object('error', 'bad_value'); end if;
+ if op is null or op not in ('catalog', 'open', 'match', 'preview', 'apply', 'status', 'mapping', 'locations', 'layout', 'summary', 'finalize', 'close') then
   return jsonb_build_object('error', 'unknown_op');
  end if;
  select * into cfg from ftm_stocktake.settings where id = 1;
@@ -1140,14 +1335,14 @@ begin
  if p ? 'dryRun' then return jsonb_build_object('error', 'bad_value'); end if;
  if sess is not null and sess !~ '^[A-Za-z0-9_.:-]{8,80}$' then return jsonb_build_object('error', 'bad_value'); end if;
  if ev is not null and ev !~ '^[A-Za-z0-9_.:-]{6,100}$' then return jsonb_build_object('error', 'bad_value'); end if;
- writes := op in ('open', 'apply', 'mapping', 'locations', 'finalize', 'close');
- needs_event := op in ('apply', 'mapping', 'locations', 'finalize', 'close');
+ writes := op in ('open', 'apply', 'mapping', 'locations', 'layout', 'finalize', 'close');
+ needs_event := op in ('apply', 'mapping', 'locations', 'layout', 'finalize', 'close');
  if needs_event and ev is null then return jsonb_build_object('error', 'bad_value'); end if;
  -- 呼んだ人を毎回確かめる（FTM が確かめた社員 ID・在籍・店・役目）
  a := ftm_stocktake.actor(emp, store);
- if not (a->>'ok')::boolean then return jsonb_build_object('error', a->>'why'); end if;
- if not (a->>'count')::boolean then return jsonb_build_object('error', 'not_allowed'); end if;
- if op in ('mapping', 'locations', 'summary', 'finalize', 'close') and not (a->>'lead')::boolean then return jsonb_build_object('error', 'not_allowed'); end if;
+ if (a->>'ok')::boolean is not true then return jsonb_build_object('error', coalesce(a->>'why', 'employee_unknown')); end if;
+ if (a->>'count')::boolean is not true then return jsonb_build_object('error', 'not_allowed'); end if;
+ if op in ('mapping', 'locations', 'layout', 'summary', 'finalize', 'close') and (a->>'lead')::boolean is not true then return jsonb_build_object('error', 'not_allowed'); end if;
  -- 書く操作は店ごとに 1 つずつ（この先は前の操作が終わったあとの値を読む）
  if writes then perform pg_advisory_xact_lock(hashtext('ftm_stocktake'), hashtext(store)); end if;
  -- 同じ操作の送り直し：同じ ID・同じ中身は前の答え、中身が違えば断る
@@ -1159,15 +1354,17 @@ begin
    return jsonb_build_object('error', 'event_conflict');
   end if;
  end if;
+ -- 数える月はサーバーが決める（srv）。セッションがあれば読むのはそのセッションの月（ym）。書くのは srv と同じ月のセッションだけ
  today := ftm_stocktake.hst_day(ftm_stocktake.clock());
- ym := ftm_stocktake.server_ym(store, today);
+ srv := ftm_stocktake.server_ym(store, today);
+ ym := srv;
  if sess is not null then
   select * into s from ftm_stocktake.sessions z where z.session_id = sess;
   if s.session_id is not null and s.store_id <> store then return jsonb_build_object('error', 'bad_value'); end if;
   if s.session_id is not null then ym := s.ym; end if;
  end if;
  if p ? 'month' and p->>'month' is distinct from ym then return jsonb_build_object('error', 'wrong_month', 'month', ym); end if;
- x := jsonb_build_object('store', store, 'ym', ym, 'today', to_char(today, 'YYYY-MM-DD'), 'actor', a, 'session', sess,
+ x := jsonb_build_object('store', store, 'ym', ym, 'serverYm', srv, 'today', to_char(today, 'YYYY-MM-DD'), 'actor', a, 'session', sess,
   'lock', ftm_stocktake.lock_state(store, ym, today), 'cfg', to_jsonb(cfg));
  if op = 'catalog' then return ftm_stocktake.op_catalog(x); end if;
  if op = 'match' then return ftm_stocktake.op_match(x, p); end if;
@@ -1179,17 +1376,23 @@ begin
   if s.session_id is null then return jsonb_build_object('error', 'no_session'); end if;
   if op = 'status' then return ftm_stocktake.op_status(x, p); end if;
   if op = 'summary' then return ftm_stocktake.op_summary(x, p); end if;
+  -- 確定したセッションはここで終わり（close も書かない＝session_finalized）。close は確定する前の中止だけ
   if s.state <> 'open' then return jsonb_build_object('error', 'session_' || s.state, 'sessionId', s.session_id); end if;
   if op = 'close' then res := ftm_stocktake.op_close(x, p);
   else
    if not (x->'lock'->>'open')::boolean then return jsonb_build_object('error', 'locked', 'month', ym, 'start', x->'lock'->>'start'); end if;
    if ftm_stocktake.finalized(store, ym) then return jsonb_build_object('error', 'finalized', 'month', ym); end if;
-   if p->>'catalogVersion' is distinct from ftm_stocktake.catalog_version(store, ym) then
-    return jsonb_build_object('error', 'stale_catalog', 'catalogVersion', ftm_stocktake.catalog_version(store, ym));
+   -- 数える月が変わった（例：次の月の 25 日を過ぎた）セッションには書かない・確定しない。前の月の訂正は今の画面の「修正」
+   if s.ym is distinct from srv then return jsonb_build_object('error', 'wrong_month', 'month', srv, 'sessionMonth', s.ym); end if;
+   if op = 'layout' then res := ftm_stocktake.op_layout(x, p);
+   else
+    if p->>'catalogVersion' is distinct from ftm_stocktake.catalog_version(store, ym) then
+     return jsonb_build_object('error', 'stale_catalog', 'catalogVersion', ftm_stocktake.catalog_version(store, ym));
+    end if;
+    if op = 'preview' then return ftm_stocktake.op_count(x, p, false); end if;
+    if op = 'apply' then res := ftm_stocktake.op_count(x, p, true);
+    elsif op = 'finalize' then res := ftm_stocktake.op_finalize(x, p); end if;
    end if;
-   if op = 'preview' then return ftm_stocktake.op_count(x, p, false); end if;
-   if op = 'apply' then res := ftm_stocktake.op_count(x, p, true);
-   elsif op = 'finalize' then res := ftm_stocktake.op_finalize(x, p); end if;
   end if;
  end if;
  -- 断った答え（error）は記録しない（同じ ID で直して送れる）
