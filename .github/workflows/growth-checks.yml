@@ -322,6 +322,11 @@ jobs:
           set -o pipefail
           node --test --test-concurrency=1 tests/ftm-link-ui118.test.mjs tests/ftm-link-app-v1270.test.mjs tests/ftm-link-deploy-v1270.test.mjs | tee /tmp/ftml.txt
           grep -q '^# skipped 0$' /tmp/ftml.txt
+      - name: Check v1274 FTM requests in the Work Center (approval waits are To do, sends to accounting are Link status and never counted; the real work-center SQL on PGlite, the work-requests handler, the screen in a VM in Japanese and English, the deploy files; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 tests/ftm-work-center.test.mjs tests/ftm-work-center-deploy-v1274.test.mjs tests/ftm-benefits.test.mjs | tee /tmp/ftm-wc.txt
+          grep -q '^# skipped 0$' /tmp/ftm-wc.txt
       - name: Check the resignation sync and the send queue (two devices, PGlite, synthetic staff; no skipped test)
         run: |
           set -o pipefail

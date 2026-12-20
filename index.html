@@ -121034,21 +121034,60 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     W.setInterval(pollFtm,60000);
     document.addEventListener('visibilitychange',pollFtm);
   }
+  /* v1274（FTM の承認待ちと経理への送信待ちを分ける・2026-12-20）：行ごとの区分 lane はサーバー（wr_ftm_notices）が決める。
+     task＝あなたの対応（GM：休暇・ガソリン代・立替の承認待ち／要確認。経理：通常レシートの要確認）。要対応の数（todo）と同じ行。
+     link＝連携状況（送信中＝承認とは限らない・取下げの途中もある／受付後 24 時間のレシート／GM から見たレシートの要確認）。数に入れない。
+     done＝終わったもの。送信の状態から承認を推し量らない。古い承認待ちを時間だけで外さない（新しい版が届いたときだけ変わる）。
+     行の区別はサーバーの key（申請 ID から作った重ならない印）。#code（先頭 8 文字）は人が見るためだけ。
+     lane の無い前の SQL の答えでも、同じ決まりで分ける（入れる順に関係なく壊れない） */
+  var FTM_REVIEW = 'https://ftm-crew.m-kubota1984.chatgpt.site/#mypage/review';
+  function ftmLane(r){
+    if (r && (r.lane === 'task' || r.lane === 'link' || r.lane === 'done')) return r.lane;
+    var role = S.me && S.me.role;
+    if ((r.state === 'pending' || r.state === 'attention') && ((role === 'gm' && r.kind !== 'receipt') || (role === 'office' && r.kind === 'receipt'))) return 'task';
+    if (r.state === 'sending' || r.state === 'attention' || (r.kind === 'receipt' && r.state === 'received' && Number(r.at) >= Date.now() - 864e5)) return 'link';
+    return 'done';
+  }
+  function ftmStateL(r, lane){
+    if (r.state === 'pending') return T('GM承認待ち','GM approval needed');
+    if (r.state === 'attention') return lane === 'task' ? T('要確認','Needs review') : T('連携状況を確認','Check the link status');
+    if (r.state === 'sending') return r.kind === 'leave' ? T('Funergy＋への反映待ち','Waiting to reach Funergy+') : T('経理への送信待ち','Waiting to reach accounting');
+    var states={approved:T('承認済み','Approved'),rejected:T('却下','Rejected'),returned:T('差し戻し','Returned'),withdrawn:T('取下げ','Withdrawn'),received:T('経理受付','Received'),duplicate:T('重複','Duplicate')};
+    return states[r.state] || String(r.state || '');
+  }
+  function ftmRow(r){
+    var lane = ftmLane(r);
+    var labels={leave:T('休暇申請','Time off'),gas:T('ガソリン代','Mileage'),reimburse:T('立替経費','Reimbursement'),receipt:T('経費レシート','Company receipt')};
+    var at = Number.isFinite(Number(r.at)) ? new Date(Number(r.at)).toLocaleString('en-US',{timeZone:'Pacific/Honolulu',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '—';
+    var link = '';
+    if (S.me && S.me.role === 'gm') {
+      if (r.kind === 'gas' || r.kind === 'reimburse') link = '<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="'+FTM_REVIEW+'">'+T('FTMで最新状況を確認','Check the latest in FTM')+'</a>';
+      else if (r.kind === 'leave') link = '<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://ftm-crew.m-kubota1984.chatgpt.site/#mypage/review-leave">'+T('FTMで確認','Open in FTM')+'</a>';
+    }
+    var color = lane === 'task' ? 'var(--red)' : lane === 'link' ? 'var(--yellow,#b7791f)' : 'var(--muted)';
+    return '<div class="ftm-row" data-ftm-key="'+esc(typeof r.key === 'string' ? r.key : '')+'" data-ftm-lane="'+lane+'" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border);margin-top:6px">'
+      +'<div style="flex:1;min-width:145px;overflow-wrap:anywhere"><strong>'+esc(labels[r.kind] || r.kind)+'</strong> · '+esc(r.requester_name||'—')
+      +'<div style="font-size:12px;color:var(--muted)">'+T('最終更新（HST）','Last update (HST)')+' '+esc(at)+' · #'+esc(r.code)+'</div></div>'
+      +'<span style="font-size:14px;font-weight:600;color:'+color+'">'+esc(ftmStateL(r, lane))+'</span>'+link+'</div>';
+  }
   function ftmInbox(){
     if (!S.ftm || S.view==='mine' || S.flt.store || (S.view==='history' && S.flt.old)) return '';
     if (S.ftm.unavailable) return '<div class="alert alert-danger">'+T('FTMの申請を取得できません。「最新」で再読み込みしてください。','FTM requests could not be loaded. Select Latest to retry.')+'</div>';
-    var labels={leave:T('休暇申請','Time off'),gas:T('ガソリン代','Mileage'),reimburse:T('立替経費','Reimbursement'),receipt:T('経費レシート','Company receipt')};
-    var states={pending:T('GM承認待ち','GM approval needed'),attention:T('要確認','Needs review'),sending:T('送信中','Sending'),approved:T('承認済み','Approved'),rejected:T('却下','Rejected'),returned:T('差し戻し','Returned'),withdrawn:T('取下げ','Withdrawn'),received:T('経理受付','Received'),duplicate:T('重複','Duplicate')};
-    var rows=byWho(S.ftm.rows).filter(function(r){ return !S.flt.kind || S.flt.kind===(r.kind==='gas'?'mileage':r.kind); });
+    var rows=byWho(Array.isArray(S.ftm.rows) ? S.ftm.rows : []).filter(function(r){ return !S.flt.kind || S.flt.kind===(r.kind==='gas'?'mileage':r.kind); });
     if (!rows.length) return '';
-    var out='<section class="card" style="margin-bottom:10px;padding:12px"><strong>FTM · '+T('申請','Requests')+' ('+rows.length+')</strong>';
-    rows.forEach(function(r){
-      var at = new Date(r.at).toLocaleString('en-US',{timeZone:'Pacific/Honolulu',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-      var review = r.kind==='leave' ? 'review-leave' : 'review-receipts';
-      var link = r.kind==='receipt' || S.me.role!=='gm' ? '' : '<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://ftm-crew.m-kubota1984.chatgpt.site/#mypage/'+review+'">'+T('FTMで確認','Open in FTM')+'</a>';
-      out+='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border);margin-top:6px"><div style="flex:1;min-width:145px;overflow-wrap:anywhere"><strong>'+esc(labels[r.kind])+'</strong> · '+esc(r.requester_name||'—')+'<div style="font-size:12px;color:var(--muted)">'+esc(at)+' HST · #'+esc(r.code)+'</div></div><span style="font-size:14px;font-weight:600;color:'+(['pending','attention'].includes(r.state)?'var(--red)':'var(--muted)')+'">'+esc(states[r.state])+'</span>'+link+'</div>';
-    });
-    return out+'</section>';
+    var box = function(title, n, inner, note){ return '<section class="card ftm-box" style="margin-bottom:10px;padding:12px"><strong>'+title+' ('+n+')</strong>'+(note ? '<div style="font-size:12px;color:var(--muted);margin-top:4px">'+note+'</div>' : '')+inner+'</section>'; };
+    if (S.view !== 'todo') return box('FTM · '+T('申請','Requests'), rows.length, rows.map(ftmRow).join(''));
+    var tasks = rows.filter(function(r){ return ftmLane(r) === 'task'; }), links = rows.filter(function(r){ return ftmLane(r) === 'link'; });
+    var out = '';
+    if (tasks.length) {
+      var wait = tasks.filter(function(r){ return r.state === 'pending'; }), look = tasks.filter(function(r){ return r.state !== 'pending'; });
+      var sub = function(t, list){ return list.length ? '<div class="ftm-sub" style="font-size:12px;font-weight:600;margin-top:8px">'+t+' ('+list.length+')</div>'+list.map(ftmRow).join('') : ''; };
+      out += box('FTM · '+T('要対応','To do'), tasks.length, sub(T('GM承認待ち','Waiting for GM approval'), wait) + sub(T('要確認','Needs review'), look));
+    }
+    if (links.length) out += box('FTM · '+T('連携状況','Link status'), links.length, links.map(ftmRow).join(''),
+      T('FTM から Funergy＋ への連携の状態です（承認の作業ではありません）。送信待ちには承認のほか取下げの連携も含まれます。最終更新から時間がたっているときは FTM で最新状況を確認してください。',
+        'Where each FTM request stands on its way to Funergy+ (not an approval task). A pending send can be an approval or a withdrawal. If the last update is old, check the latest in FTM.'));
+    return out;
   }
   async function loadList(g){
     var scope = S.view === 'history' ? 'team' : S.view;
@@ -121058,7 +121097,12 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (g != null && g !== S.gen) return;
     S.rows = j.rows || []; S.counts = j.counts || {}; S.me = j.me || S.me;
     S.ftm = j.ftm || null;
-    if (S.ftm && Number.isSafeInteger(S.ftm.todo)) S.counts.todo = (S.counts.todo || 0) + S.ftm.todo;
+    /* v1274：要対応の数＝FTM の「要対応」の行（task）。lane の無い前の SQL の答え（GM から見たレシートの要確認も数に入る）なら、
+       要対応の画面では行から数える（数と画面を同じに）。S.ftm は書き換えない（自動の読み直しが同じ答えを「変わった」と見ないように） */
+    var ftmTodo = S.ftm && Number.isSafeInteger(S.ftm.todo) ? S.ftm.todo : null;
+    if (ftmTodo !== null && !Number.isSafeInteger(S.ftm.linked) && S.view === 'todo' && Array.isArray(S.ftm.rows))
+      ftmTodo = S.ftm.rows.filter(function(r){ return ftmLane(r) === 'task'; }).length;
+    if (ftmTodo !== null) S.counts.todo = (S.counts.todo || 0) + ftmTodo;
     S.live = !!j.live; if (typeof j.s2 === 'boolean') S.s2 = j.s2 && S.live;
     if (S.openCode) { var c = S.openCode; S.openCode = ''; var hit = S.rows.find(function(x){ return x.code === c; }); if (hit) setTimeout(function(){ W.wrOpen(hit.id); }, 0); }
   }

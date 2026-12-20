@@ -37,26 +37,38 @@ end $$;
 
 -- Only work-requests supplies the authenticated employee. GM receives requests,
 -- accounting sees ordinary receipts. Money claims move to the existing queue on approval.
+-- v1274 (2026-12-20): each row carries its lane, so the count and the screen are the same set.
+--   task: the reviewer's own work. GM: time off, mileage and reimbursements waiting for approval (pending)
+--         or flagged (attention). Accounting: ordinary receipts flagged (attention). A receipt is never a GM approval.
+--   link: the FTM -> Funergy+ link status, not a task: sending (it may be an approval or a withdrawal on its way;
+--         nothing here infers which), a receipt received in the last 24 hours, a flagged receipt seen by the GM.
+--   done: everything else (approved, rejected, returned, withdrawn, older receipts, duplicates).
+-- todo counts task rows only; linked counts link rows. Nothing moves out of task by age: only a newer rev does.
+-- key is opaque and unique per request (md5 of the request id); code (8 characters) is only shown to people.
 create or replace function public.wr_ftm_notices(p jsonb) returns jsonb
 language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $$
-declare actor jsonb:=public.wr_actor(p); result jsonb;
+declare actor jsonb:=public.wr_actor(p); v_role text:=coalesce(actor->>'role',''); result jsonb;
 begin
- if coalesce(actor->>'role','') not in ('gm','office') then return '{"rows":[],"todo":0}'::jsonb; end if;
+ if v_role not in ('gm','office') then return '{"rows":[],"todo":0,"linked":0}'::jsonb; end if;
  with allowed as materialized (
-  select n.*,e.name as requester_name,
-     n.state in ('pending','attention','sending') or (n.kind='receipt' and n.state='received'
-       and n.changed_ms>=extract(epoch from now()-interval '24 hours')*1000) as active
+  select n.ticket,n.kind,n.state,n.changed_ms,e.name as requester_name,
+   case
+    when n.state in ('pending','attention') and ((v_role='gm' and n.kind<>'receipt') or (v_role='office' and n.kind='receipt')) then 'task'
+    when n.state in ('sending','attention') or (n.kind='receipt' and n.state='received'
+       and n.changed_ms>=extract(epoch from now()-interval '24 hours')*1000) then 'link'
+    else 'done' end as lane
   from ftm_benefits_private.inbox n left join public.employees e on e.id::text=n.employee
-  where (actor->>'role'='gm' or n.kind='receipt') and n.state<>'forwarded'
+  where (v_role='gm' or n.kind='receipt') and n.state<>'forwarded'
    and not (n.kind in ('gas','reimburse') and n.state='sending'
         and exists (select 1 from public.wr_ftm f where f.ftm_id=n.ticket and f.wr_id is not null))
  ), page as (
-   select * from allowed where case p->>'tab' when 'todo' then active when 'history' then not active when 'team' then true else false end
-   order by active desc, changed_ms desc, ticket limit 500
+   select * from allowed where case p->>'tab' when 'todo' then lane<>'done' when 'history' then lane='done' when 'team' then true else false end
+   order by (lane='task') desc, (lane='link') desc, changed_ms desc, ticket limit 500
  )
- select jsonb_build_object('todo',(select count(*) from allowed where state in ('pending','attention')),
-   'rows',coalesce((select jsonb_agg(jsonb_build_object('code',left(ticket,8),'at',changed_ms,'kind',kind,
-    'state',state,'requester_name',requester_name) order by active desc,changed_ms desc,ticket) from page),'[]'::jsonb)) into result;
+ select jsonb_build_object('todo',(select count(*) from allowed where lane='task'),
+   'linked',(select count(*) from allowed where lane='link'),
+   'rows',coalesce((select jsonb_agg(jsonb_build_object('key',md5(ticket),'code',left(ticket,8),'at',changed_ms,'kind',kind,
+    'state',state,'lane',lane,'requester_name',requester_name) order by (lane='task') desc,(lane='link') desc,changed_ms desc,ticket) from page),'[]'::jsonb)) into result;
  return result;
 end $$;
 revoke all on function public.wr_ftm_notices_put(jsonb),public.wr_ftm_notices(jsonb) from public,anon,authenticated;
