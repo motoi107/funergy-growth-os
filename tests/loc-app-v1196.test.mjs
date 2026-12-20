@@ -276,8 +276,10 @@ test('one tree (3): the pages shown are the same as today (the union of the stor
     assert.deepEqual(ids, MENU_IDS.filter(id => ids.includes(id)), name + ': GM order');
     assert.equal(gs.flatMap(g => g.children).length, pages(gs).size, name + ': each page once');
     const where = p => (gs.find(g => g.children.includes(p)) || {}).id;
-    if (['Gina M', 'Cy Eo', 'Chet'].includes(name)) assert.equal(where('cc_plan'), 'g_budget', name + ': 月間行動計画 in 予実 (5B)');
-    else assert.ok(!shown(c, gs).has('cc_plan'), name + ': no 月間行動計画 (as today)');
+    // v1273：月間行動計画（cc_plan）は Head Chef Dashboard（hc_dash）に置き換え（同じ予実の中・見るのは CEO・GM・AM・Head Chef の本当の役割）
+    if (['Gina M', 'Cy Eo', 'Chet', 'Amy Area'].includes(name)) assert.equal(where('hc_dash'), 'g_budget', name + ': Head Chef Dashboard in 予実 where 月間行動計画 was (v1273)');
+    else assert.ok(!shown(c, gs).has('hc_dash'), name + ': no Head Chef Dashboard (a G4 store manager is am only by alias)');
+    assert.ok(!shown(c, gs).has('cc_plan'), name + ': 月間行動計画 is not shown (replaced in v1273)');
     if (['Ofelia', 'Oscar'].includes(name)) { assert.equal(where('acct_center'), 'g_acct_center'); assert.equal(where('notifications'), 'g_other'); }
     assert.ok(!pages(gs).has('approval'), 'the closed approval center is not listed');
   }

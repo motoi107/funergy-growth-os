@@ -130,7 +130,8 @@ test('the initial document is today\'s view for every column (with per-grade hid
       assert.equal(v === 's', today.has(pid), `${col} ${pid}: initial ${v} vs today ${today.has(pid)}`);
     }
     // and nothing today is missing from the document (other than fixed pages)
-    for (const pid of today) if (!['mypage', 'mid_review', 'ar_settings', 'growth_karte'].includes(pid)) assert.ok(('p:' + pid) in doc.cols[col] || run(c, `FUNERGY_PV._tree().every(g => g.children.indexOf(${JSON.stringify(pid)}) < 0)`), col + ' ' + pid);
+    // v1273：Head Chef Dashboard（hc_dash）も固定（中間レビューと同じく担当の決まり・FUNERGY_PV の FIXED）
+    for (const pid of today) if (!['mypage', 'mid_review', 'ar_settings', 'growth_karte', 'hc_dash'].includes(pid)) assert.ok(('p:' + pid) in doc.cols[col] || run(c, `FUNERGY_PV._tree().every(g => g.children.indexOf(${JSON.stringify(pid)}) < 0)`), col + ' ' + pid);
   }
   // 経理・事務: what accountants (HQ or a store) or office crew see today, and the 16 pages, and KPI settings
   const union = new Set([...flatNav(app('e9', { gh: GH })), ...flatNav(app('e9', { gh: GH, store: 'F01' })), ...flatNav(app('e10', { gh: GH }))]);
@@ -145,7 +146,7 @@ test('the initial document is today\'s view for every column (with per-grade hid
   // cards start shown; fixed pages and the approval center are not in the document
   for (const col of Object.keys(doc.cols)) {
     assert.equal(doc.cols[col]['c:times'], 's'); assert.equal(doc.cols[col]['c:exp'], 's');
-    for (const f of ['mypage', 'mid_review', 'approval', 'ar_settings', 'growth_karte']) assert.ok(!(('p:' + f) in doc.cols[col]), col + ' ' + f);
+    for (const f of ['mypage', 'mid_review', 'approval', 'ar_settings', 'growth_karte', 'hc_dash']) assert.ok(!(('p:' + f) in doc.cols[col]), col + ' ' + f);
   }
   // the document passes the server's checks as it is
   assert.ok(pvCheck(JSON.parse(JSON.stringify(doc))), 'the server accepts the starting values');

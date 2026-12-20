@@ -340,6 +340,11 @@ jobs:
           node scripts/build-secure-state-one.mjs --check
           node --test --test-concurrency=1 tests/pl-vault-sql-v1269.test.mjs tests/pl-vault-server-v1269.test.mjs tests/pl-annual-app-v1269.test.mjs tests/pl-annual-deploy-v1269.test.mjs tests/pl-vault-fix-deploy-v1269.test.mjs tests/pl-keep-final-v1174.test.mjs tests/pl-import-v1162.test.mjs tests/pl-labels-v1272.test.mjs | tee /tmp/pl-annual.txt
           grep -q '^# skipped 0$' /tmp/pl-annual.txt
+      - name: Check v1273 Head Chef Dashboard and the Head Chef review (real SQL on PGlite after all mid-review migrations, the real mid-review handler, the screen module in a VM, the deploy files and the check / rollback SQL; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 tests/head-chef-server-v1273.test.mjs tests/head-chef-app-v1273.test.mjs tests/head-chef-deploy-v1273.test.mjs | tee /tmp/head-chef.txt
+          grep -q '^# skipped 0$' /tmp/head-chef.txt
       - name: Check v1267 usage recording with two real PostgreSQL connections (the same person's two sends never pass 6,000 segments a week; a temporary server; synthetic data; no skipped test)
         run: |
           set -o pipefail
