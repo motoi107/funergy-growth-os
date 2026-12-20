@@ -1,14 +1,63 @@
 -- 戻す：OFFICE と店舗の指定なしのレシートを送る直し（20270106090000_invoice_app_receipt_office.sql）を外し、20261231110000 の
 -- invoice_app_receipt_put と invoice_app_receipt_sent_notice に戻す。記録（invoice_app_receipts・invoice_files・QuickBooks の台帳）は残す。
+-- 戻しても、台帳に積んだ分は今のままでは止まらない（Codex 2026-12-19 #292 P2）。そこで、前の決まりでは送らないもの（店舗の指定なし・
+-- 店の名前と違うフォルダの写真＝OFFICE など）のうち、まだ送っていないものを止めて照合待ちにする。ほかの店の送信は止めない：
+--  * 待っている・失敗してやり直し待ち（pending・error）：送らずに外し（cancelled 'held'）、そのレシートを照合待ち（held 'office_rollback'）に。
+--    照合のあと「送っていない」なら台帳に戻して送る（invoice_app_receipt_reconcile 'not_sent'）・「手で送った」なら送らない。
+--  * 送信中（sending）：止める合図（stop_requested_at）。まだ送っていなければ送らずに外れ、もう送っていれば送信済みになる。一覧に出す。
+--  * 結果不明（unknown）：一覧に出す（Invoice取込の「Gmail の送信済みを調べる」か経理との照合）。
+--  * 送信済み（sent）：そのまま（もう届いている）。
+-- 最後に、止めたもの・止める合図を付けたもの・結果不明のものを一覧で出す（店・番号・Drive の写真・台帳の状態だけ。名前や金額は出さない）。
 -- 戻したあと、OFFICE のレシートはまた止まり（other_store_upload・経理に 1 回知らせ）、店舗の指定なしのレシートはまた送らない。
--- どちらかの関数がこの 2 つの版のどちらでもなければ、何も変えずに止まる。
+-- 照合待ち（held）のレシートは、戻したあとも自動では送らない（照合の関数 invoice_app_receipt_reconcile は残す）。
+-- どちらかの関数がこの 2 つの版のどちらでもなければ、何も変えずに止まる。2 回流しても同じ。
 do $$ declare v text; w text; begin
  select md5(prosrc) into v from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)');
  select md5(prosrc) into w from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_sent_notice(uuid)');
- if v is null or w is null or v not in ('9910e483035899cdf2be787e52cd63f4', 'f203779ed6f4554d5c961dde0cbf1dca') or w not in ('295e64d80c5c8e12e28a10cf3558f7ce', '2f16fe79104cbe97fbf90997b2eb3ec0') then
+ if v is null or w is null or v not in ('9910e483035899cdf2be787e52cd63f4', 'e6a1297b543bd8fdd263736eba89ab3d') or w not in ('295e64d80c5c8e12e28a10cf3558f7ce', '2f16fe79104cbe97fbf90997b2eb3ec0') then
   raise exception 'invoice_app_receipt_put / invoice_app_receipt_sent_notice が想定と違う（%・%）。何も変えずに止めた', v, w;
  end if;
 end $$;
+
+-- 前の決まりでは送らないもので、まだ送っていないものを止める（ほかの店は止めない）。一覧のための一時の表（この接続の中だけ）
+create temp table if not exists office_rollback_list(store_id text, entry_id text, drive_file_id text, outbox_state text, done text);
+truncate office_rollback_list;
+do $$ declare r record; v_label text; v_sname text; v_folder text; v_old boolean; o public.invoice_qb_outbox; begin
+ perform pg_advisory_xact_lock(hashtext('invoice_app_receipt'));
+ for r in select e.* from public.invoice_app_receipts e where e.state = 'queued' and e.outbox_id is not null loop
+  -- 前の決まり（20261231110000）：店が空でなく、写真のフォルダが取り込みの label か店舗マスターの名前（アプリの決まりで変えたもの）
+  select label into v_label from public.invoice_stores where store_id = r.store_id;
+  v_sname := null; v_folder := null;
+  if to_regclass('public.stores') is not null then
+   execute 'select name from public.stores where id = $1' into v_sname using r.store_id;
+   v_folder := coalesce(nullif(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(coalesce(v_sname, ''), '[/\\]', ' ', 'g'),
+    '^\s+|\s+$', '', 'g'), '\s+', '_', 'g'), '[^A-Za-z0-9_-]', '', 'g'), '_+', '_', 'g'), ''), case when v_sname is not null then 'store' end);
+  end if;
+  v_old := r.store_id <> '' and (split_part(coalesce(r.image_path, ''), '/', 1) = v_label or split_part(coalesce(r.image_path, ''), '/', 1) = v_folder);
+  if v_old then continue; end if;
+  select * into o from public.invoice_qb_outbox where id = r.outbox_id for update;
+  if o.state in ('pending', 'error') then
+   update public.invoice_qb_outbox set state = 'cancelled', last_error = 'held', next_at = null, reserved_by = null, reserved_at = null, updated_at = now() where id = o.id;
+   update public.invoice_app_receipts set state = 'held', why = 'office_rollback', next_at = null,
+    reconcile = coalesce(reconcile, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('decision', 'hold', 'by', 'rollback', 'at', now(), 'why_before', r.why, 'outbox_state', o.state)),
+    updated_at = now()
+   where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id;
+   perform public.invoice_event(null, r.file_id, 'system', 'app_receipt_held', jsonb_build_object('store', r.store_id, 'entry', r.entry_id, 'why', 'office_rollback', 'outbox_state', o.state));
+   insert into office_rollback_list values (r.store_id, r.entry_id, r.drive_file_id, o.state, '止めて照合待ちに（送っていない）');
+  elsif o.state = 'sending' then
+   update public.invoice_qb_outbox set stop_requested_at = coalesce(stop_requested_at, now()), updated_at = now() where id = o.id;
+   insert into office_rollback_list values (r.store_id, r.entry_id, r.drive_file_id, o.state, '送信中：止める合図（送っていなければ外れる・送っていれば送信済み）。あとで台帳の状態を確かめる');
+  elsif o.state = 'unknown' then
+   insert into office_rollback_list values (r.store_id, r.entry_id, r.drive_file_id, o.state, '結果不明：Gmail の送信済みを調べるか、経理と照合する');
+  end if;
+ end loop;
+ -- ほかの照合待ちも一覧に出す（前に戻したときに止めたもの・入れたときに止めたもの・写真の置き場所が違うもの）。戻したあとも自動では送らない
+ insert into office_rollback_list select e.store_id, e.entry_id, e.drive_file_id, coalesce(o2.state, '—'),
+   '照合待ち（' || coalesce(e.why, '') || '）：経理と照合して 4_照合の結果_ひな形.sql で決める'
+  from public.invoice_app_receipts e left join public.invoice_qb_outbox o2 on o2.id = e.outbox_id
+  where e.state = 'held' and not exists(select 1 from office_rollback_list l where l.store_id = e.store_id and l.entry_id = e.entry_id and l.drive_file_id = e.drive_file_id);
+end $$;
+
 
 create or replace function public.invoice_app_receipt_put(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
@@ -200,3 +249,6 @@ revoke all on function public.invoice_app_receipt_put(jsonb) from public, anon, 
 revoke all on function public.invoice_app_receipt_sent_notice(uuid) from public, anon, authenticated;
 grant execute on function public.invoice_app_receipt_put(jsonb) to service_role;
 grant execute on function public.invoice_app_receipt_sent_notice(uuid) to service_role;
+
+-- 止めたもの・止める合図を付けたもの・結果不明のもの（店・番号・Drive の写真・台帳の状態だけ）。照合は deploy/invoice-app-receipt-office/手順.md の「戻す」
+select store_id as "店", entry_id as "番号", drive_file_id as "Drive の写真", outbox_state as "台帳", done as "したこと・すること" from office_rollback_list order by store_id, entry_id, drive_file_id;

@@ -15,7 +15,7 @@ const KIND_TITLE = {
 };
 // Why an app receipt does not go (アプリのレシート → QuickBooks, 20261231110000).
 const APP_WHY = {
-  no_upload_record: '写真のアップロードの記録がありません', other_store_upload: '写真の置き場所がこの店の名前と違います（1 時間ごとに確かめ直します）',
+  no_upload_record: '写真のアップロードの記録がありません', other_store_upload: '写真の置き場所がこの店の名前と違います',
   upload_before_window: '写真のアップロードが送り始める前のものです', shared_original: '同じ写真をほかの記録も使っています',
   original_mismatch: 'Drive の写真とアップロードの中身が違います', upload_missing: 'アップロードの写真が読めません（消えています）',
   drive_missing: 'Drive に写真がありません', drive_trashed: 'Drive の写真がゴミ箱にあります', unsupported_type: '写真・PDF 以外の形式です',
@@ -23,7 +23,9 @@ const APP_WHY = {
   drive_unavailable: 'Drive が答えません（あとでもう一度読みます）', drive_no_access: 'Drive の写真が読めません（接続を確かめてください・あとでもう一度読みます）',
   upload_unavailable: 'Storage が答えません（あとでもう一度読みます）', error: '途中でエラーになりました（あとでもう一度読みます）',
 };
-const receiptOf = d => clip(d.store_label || d.store, 30) + '・' + clip(d.vendor || '—', 40) + (d.total ? ' $' + clip(d.total, 12) : '') + (d.emp ? '・' + clip(d.emp, 30) : '')
+// The store as kept on the row: a receipt saved without a store is told with every store it is shared between, up to the last one and
+// （店舗の指定なし） (Codex 2026-12-19 #292 P2: 30 characters cut them off).
+const receiptOf = d => clip(d.store_label || d.store, 300) + '・' + clip(d.vendor || '—', 40) + (d.total ? ' $' + clip(d.total, 12) : '') + (d.emp ? '・' + clip(d.emp, 30) : '')
   + '・登録 ' + hst(d.registered_at) + '（番号 ' + clip(d.entry, 20) + '）';
 
 // HH:MM (or MM/DD HH:MM) in Hawaii time; Hawaii has no daylight saving time.
@@ -35,7 +37,7 @@ export function hst(iso, withDate = true) {
   return withDate ? p(d.getUTCMonth() + 1) + '/' + p(d.getUTCDate()) + ' ' + hm : hm;
 }
 const clip = (s, n) => String(s == null ? '' : s).replace(/[\r\n]+/g, ' ').slice(0, n);
-const where = d => clip(d.name, 120) + (d.store ? '（' + clip(d.store_label || d.store, 30) + '）' : '');
+const where = d => clip(d.name, 120) + (d.store || d.store_label ? '（' + clip(d.store_label || d.store, 300) + '）' : '');
 const NEXT = '次にすること：Funergy+ → Invoice取込 → 取込状況';
 
 export function noticeText(a) {
@@ -102,9 +104,24 @@ export function noticeText(a) {
       break;
     }
     case 'app_receipt_not_sent':
-      body = [d.held ? 'アプリのレシートを QuickBooks へ送るのを止めています。' : d.late ? 'アプリのレシートが 2 時間以上 QuickBooks へ送れていません。' : 'アプリのレシートを QuickBooks へ送りません（自動では送りません）。',
+      // held (20270106090000, Codex 2026-12-19 #292 P1): held until a person records whether accounting sent it by hand — it never goes by
+      // itself (an older notice's data, without hold 'person', is held the same once 20270106090000 is in). late: it is still read again
+      // and goes by itself once it can, so it is not to be sent by hand (it would go twice) unless it is stopped first.
+      if (d.held) {
+        body = ['アプリのレシートを QuickBooks へ送るのを止めています（このレシートは自動では送りません）。',
+          '・レシート：' + receiptOf(d), '・理由：' + (APP_WHY[d.why] || clip(d.why, 40)),
+          '次にすること：Funergy+ のレシート管理でこのレシートを確かめ、必要なら写真を QuickBooks に手で送ってください。手で送ったか（送っていないか）を Moto さんに伝えてください。送っていないと確かめたものだけ、照合のあとで自動で送ります。'];
+        break;
+      }
+      if (d.late) {
+        body = ['アプリのレシートが 2 時間以上 QuickBooks へ送れていません（読み直しは続けます。読めたら自動で送ります）。',
+          '・レシート：' + receiptOf(d), '・理由：' + (APP_WHY[d.why] || clip(d.why, 40)),
+          '次にすること：Drive の接続（Funergy+ → Invoice取込 → 設定）を確かめてください。読めたら自動で送るので、手では送らないでください（二重になります）。急いで手で送るときは、送る前に Moto さんに伝えてください（自動の送信を止めます）。'];
+        break;
+      }
+      body = ['アプリのレシートを QuickBooks へ送りません（自動では送りません）。',
         '・レシート：' + receiptOf(d), '・理由：' + (APP_WHY[d.why] || clip(d.why, 40)),
-        '次にすること：Funergy+ のレシート管理でこのレシートを確かめ、必要なら写真を QuickBooks に手で送ってください。' + (d.held ? '店の名前が直れば、自動で送ります。' : '')];
+        '次にすること：Funergy+ のレシート管理でこのレシートを確かめ、必要なら写真を QuickBooks に手で送ってください。'];
       break;
     default:
       body = [NEXT + 'を見てください。'];

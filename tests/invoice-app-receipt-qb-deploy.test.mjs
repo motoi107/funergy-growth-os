@@ -33,8 +33,9 @@ test('deploy/invoice-app-receipt-qb-v1266: the copy, the bundle of today\'s sour
   assert.equal(sha(rd(D + '3_関数_invoice-intake_index.ts')), src.intake.bundle_sha256);
   assert.deepEqual(Object.keys(src.intake.sources).sort(), ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
     ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).sort().map(f => 'invoice/' + f)].sort());
-  // Any source edited after the bundle was made fails here: build again (esbuild 0.28.2, the options in source.json's note).
-  for (const [f, h] of Object.entries(src.intake.sources)) assert.equal(sha(rd(f)), h, `${f} changed after the bundle was built`);
+  // Frozen: this one file is what production runs as invoice-intake v31 (2026-12-19 00:45 HST) and what to go back to; the sources have
+  // moved on since (the notices' words, deploy/invoice-app-receipt-office, whose test watches today's sources).
+  assert.equal(src.intake.bundle_sha256, '07fc369bdf3b8f1fc5fc5b8556094ce94cd64ebb48af9ed46aa225231e46037e');
   const b = rd(D + '3_関数_invoice-intake_index.ts').toString();
   assert.deepEqual((b.match(/^\s*import\s.*$/gm) || []).map(s => s.trim()), ['import { PDFDocument } from "npm:pdf-lib@1.17.1";'], 'pdf-lib is the only import');
   for (const k of ['invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_set_aside', 'APP_RECEIPT_TYPES', 'APP_SET_ASIDE', '/storage/v1/object/', 'invoice_ftm_meta', 'complete_known', 'invoice_qb_doc_states'])

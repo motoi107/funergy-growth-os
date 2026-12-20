@@ -1,11 +1,14 @@
 -- OFFICE と店舗の指定なしのレシートも送る（20270106090000）：入れる前と入れたあとの確かめ。読むだけ。数は本番で見て、チャットだけで報告する
 -- （リポジトリに書かない）。
-select '1 新しい版が入った（invoice_app_receipt_put・invoice_app_receipt_sent_notice）' as check_name,
-  (coalesce((select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)')), '') = 'f203779ed6f4554d5c961dde0cbf1dca'
-   and coalesce((select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_sent_notice(uuid)')), '') = '2f16fe79104cbe97fbf90997b2eb3ec0')::text as result
+select '1 新しい版が入った（invoice_app_receipt_put・invoice_app_receipt_sent_notice・照合の invoice_app_receipt_reconcile・照合待ち held）' as check_name,
+  (coalesce((select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)')), '') = 'e6a1297b543bd8fdd263736eba89ab3d'
+   and coalesce((select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_sent_notice(uuid)')), '') = '2f16fe79104cbe97fbf90997b2eb3ec0'
+   and coalesce((select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_reconcile(jsonb)')), '') = '6acad76b6f42089d43117bb5b82c1318'
+   and exists(select 1 from pg_constraint where conname = 'invoice_app_receipts_state_check' and pg_get_constraintdef(oid) like '%held%'))::text as result
 union all
 select '2 ブラウザの鍵で呼べない',
-  (not exists(select 1 from pg_proc p where p.oid in (to_regprocedure('public.invoice_app_receipt_put(jsonb)'), to_regprocedure('public.invoice_app_receipt_sent_notice(uuid)'))
+  (not exists(select 1 from pg_proc p where p.oid in (to_regprocedure('public.invoice_app_receipt_put(jsonb)'), to_regprocedure('public.invoice_app_receipt_sent_notice(uuid)'),
+     to_regprocedure('public.invoice_app_receipt_reconcile(jsonb)'))
      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))))::text
 union all
 select '3 スイッチ（入れても変わらない）', coalesce((select coalesce(value->>'enabled', 'false') from public.invoice_settings where key = 'app_receipt_qb'), 'なし')
@@ -39,6 +42,11 @@ select '4 今月のアプリのレシート：写真の置き場所が送れる�
       and coalesce(x->>'id', '') >= 'inv' || (extract(epoch from date_trunc('month', now() at time zone 'Pacific/Honolulu') at time zone 'Pacific/Honolulu') * 1000)::bigint::text
     ) y group by 1) z), '0')
 union all
-select '5 アプリのレシート：原本ごと（queued 送る待ちに入れた・skipped 送らない・retry もう一度読む・superseded 差し替え）と理由・店ごと',
+select '5 アプリのレシート：原本ごと（queued 送る待ちに入れた・skipped 送らない・retry もう一度読む・superseded 差し替え・held 照合待ち）と理由・店ごと',
   coalesce((select string_agg(k || ' ' || n, '・' order by k) from (select coalesce(nullif(store_id, ''), '（店舗の指定なし）') || ' ' || state || coalesce(':' || why, '') k, count(*)::text n
-    from public.invoice_app_receipts group by 1) x), '0');
+    from public.invoice_app_receipts group by 1) x), '0') 
+union all
+-- 照合待ち（自動では送らない）：入れる前に「送れていません」と知らせたもの（other_store_upload・2 時間以上読めていないもの）、これから写真の置き場所が
+-- 店の名前と違うもの、戻すときに止めたもの（office_rollback）。理由は止めたときのもの。照合は 0 の一覧と 4 のひな形
+select '6 照合待ち（held：手で送ったかを経理と確かめるまで自動では送らない）：理由ごと',
+  coalesce((select string_agg(coalesce(why, '') || ' ' || n, '・' order by why) from (select why, count(*)::text n from public.invoice_app_receipts where state = 'held' group by why) x), '0');

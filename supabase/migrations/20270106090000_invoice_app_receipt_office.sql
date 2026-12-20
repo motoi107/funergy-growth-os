@@ -10,16 +10,50 @@
 --    is told the stores it is shared between (店舗の指定なし). With none of its stores in the intake it is not sent (store_unknown).
 --  * A folder named after a store's id is taken only when no other store has that folder (another store's label, or another store's name
 --    in the store master as the app writes it): a folder never belongs to two stores.
+--  * Codex 2026-12-19 #292 P1: what accounting was told is not sent (and may have sent by hand) never goes by itself. A receipt held so is
+--    held (state held) until a person records what accounting says (invoice_app_receipt_reconcile: sent by hand / not sent / not known);
+--    only "not sent" lets it go. The receipts told so before this file are held once, the first time it replaces 20261231110000's version.
+--  * Codex 2026-12-19 #292 P2: a receipt saved without a store keeps all its stores on its row (note.store_label) for the notices and lists.
 -- invoice_app_receipt_put and invoice_app_receipt_sent_notice are replaced only when they are the versions of 20261231110000 (or already
--- these): otherwise nothing is changed. Back: db/invoice-app-receipt-office-rollback.sql.
+-- these): otherwise nothing is changed. Back: db/invoice-app-receipt-office-rollback.sql (it also stops what the old rules would not send).
 do $$ declare v text; w text; begin
  if to_regprocedure('public.invoice_app_receipt_put(jsonb)') is null or to_regprocedure('public.invoice_app_receipt_sent_notice(uuid)') is null then
   raise exception '先に 20261231110000_invoice_app_receipt_qb.sql を流してください（この SQL はそのあとに流します）';
  end if;
  select md5(prosrc) into v from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)');
  select md5(prosrc) into w from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_sent_notice(uuid)');
- if v not in ('9910e483035899cdf2be787e52cd63f4', 'f203779ed6f4554d5c961dde0cbf1dca') or w not in ('295e64d80c5c8e12e28a10cf3558f7ce', '2f16fe79104cbe97fbf90997b2eb3ec0') then
+ if v not in ('9910e483035899cdf2be787e52cd63f4', 'e6a1297b543bd8fdd263736eba89ab3d') or w not in ('295e64d80c5c8e12e28a10cf3558f7ce', '2f16fe79104cbe97fbf90997b2eb3ec0') then
   raise exception 'invoice_app_receipt_put / invoice_app_receipt_sent_notice が想定と違う（%・%）。何も変えずに止めた', v, w;
+ end if;
+end $$;
+
+-- Codex 2026-12-19 #292 P1: a receipt that accounting was told is not sent (and may have been sent by hand) never goes by itself; it waits
+-- held until a person decides (invoice_app_receipt_reconcile). Each decision is kept on the row (reconcile).
+alter table public.invoice_app_receipts drop constraint if exists invoice_app_receipts_state_check;
+alter table public.invoice_app_receipts add constraint invoice_app_receipts_state_check check (state in ('retry','queued','skipped','superseded','held'));
+alter table public.invoice_app_receipts add column if not exists reconcile jsonb;
+
+-- The receipts accounting was told are not sent before this file (Codex 2026-12-19 #292 P1): the ones held because their picture is in
+-- another folder (other_store_upload, OFFICE's among them; looked at again every hour) and the ones not read for two hours (late). Both
+-- notices said "send it by hand if needed" while they could still go by themselves, so accounting may have sent them by hand: each is held
+-- until a person records what accounting says (4_照合の結果_ひな形.sql; the list before: 0_照合の一覧_読むだけ.sql). Done only while
+-- invoice_app_receipt_put is still 20261231110000's version (the first time this file is run): run again, nothing more is held (what is
+-- told after it says not to send by hand what can still go by itself).
+do $$ begin
+ -- (the worker's put takes the same lock before it reads the row: one running now finds the row held once this is done)
+ perform pg_advisory_xact_lock(hashtext('invoice_app_receipt'));
+ if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)')) = '9910e483035899cdf2be787e52cd63f4' then
+  with h as (
+   update public.invoice_app_receipts r set state = 'held', next_at = null,
+    reconcile = coalesce(r.reconcile, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('decision', 'hold', 'by', '20270106090000', 'at', now(), 'why', r.why)),
+    updated_at = now()
+   where r.state = 'retry' and (r.why = 'other_store_upload'
+    or exists(select 1 from public.invoice_qb_alerts a where a.key in ('app_receipt_not_sent:' || r.store_id || ':' || r.entry_id || ':' || r.drive_file_id,
+     'app_receipt_not_sent:' || r.store_id || ':' || r.entry_id || ':' || r.drive_file_id || ':late'))
+    or exists(select 1 from jsonb_array_elements(r.notices_due) n where n->>'kind' = 'app_receipt_not_sent'))
+   returning r.store_id, r.entry_id, r.drive_file_id, r.why)
+  insert into public.invoice_events(doc_id, file_id, actor, kind, data)
+  select null, null, 'system', 'app_receipt_held', jsonb_build_object('store', h.store_id, 'entry', h.entry_id, 'drive_file_id', h.drive_file_id, 'why', h.why) from h;
  end if;
 end $$;
 
@@ -30,7 +64,7 @@ declare s jsonb := public.invoice_setting('app_receipt_qb'); q jsonb := public.i
  v_path text := nullif(p->>'image_path', ''); v_sha text := nullif(p->>'sha256', ''); v_skip text := nullif(p->>'skip', ''); v_retry text := nullif(p->>'retry', '');
  v_reg timestamptz; v_why text; v_label text; v_sname text; v_sfolder text; v_obj_at timestamptz; v_found boolean := false; v_refs bigint; v_prev text;
  v_fix boolean := false; k text; v_note jsonb; v_row jsonb := jsonb_build_object('store_id', p->>'store_id', 'entry_id', p->>'entry_id', 'drive_file_id', p->>'drive_file_id');
- v_gen integer; v_replaces jsonb; v_master boolean; v_fstore text; v_slabel text;
+ v_gen integer; v_replaces jsonb; v_master boolean; v_fstore text; v_slabel text; v_keep jsonb;
 begin
  if coalesce(v_entry, '') !~ '^inv[0-9]{13}' or coalesce(v_drive, '') !~ '^[A-Za-z0-9_-]{10,200}$' or v_store is null then raise exception 'bad_value'; end if;
  if v_skip is not null and v_skip not in ('drive_missing','drive_trashed','unsupported_type','too_large','size_unknown','upload_missing','original_mismatch') then raise exception 'bad_value'; end if;
@@ -86,6 +120,10 @@ begin
  -- What a person sees about this receipt in a notice (the app's own record: names, amounts and times only).
  v_note := jsonb_build_object('store', v_store, 'store_label', v_slabel, 'entry', v_entry, 'registered_at', v_reg,
   'vendor', left(x->>'vendor', 60), 'total', left(x->>'total', 20), 'emp', left(x->>'empName', 40), 'name', nullif(left(coalesce(p->>'name', ''), 120), ''));
+ -- What is kept on the row (Codex 2026-12-19 #292 P2: accounting's list shows a receipt saved without a store with all its stores, whatever
+ -- became of it): the app's record at this time, and for a receipt saved without a store the stores it is shared between.
+ v_keep := jsonb_build_object('vendor', v_note->>'vendor', 'total', v_note->>'total', 'emp', v_note->>'emp')
+  || case when v_store = '' then jsonb_build_object('store_label', v_slabel) else '{}'::jsonb end;
  if v_path is not null then
   if to_regclass('storage.objects') is not null then
    select true, o2.created_at into v_found, v_obj_at from storage.objects o2 where o2.bucket_id = 'invoices' and o2.name = v_path;
@@ -115,23 +153,25 @@ begin
   if v_prev like '%sending%' then return jsonb_build_object('state', 'wait', 'why', 'earlier_original_sending'); end if;
   v_fix := v_prev is not null;
  end if;
- -- An upload in a folder that is not this store's name: held, not recorded for good (looked at again every hour, so a store master or
- -- label put right lets it go; Codex 2026-12-10T18:18Z P2). A person is told once.
+ -- An upload in a folder that is not this store's name: held for a person (Codex 2026-12-19 #292 P1). Accounting is told once that it is not
+ -- sent and may send it by hand, so it never goes by itself afterwards — not even when the store master or the label is put right: it goes
+ -- only when a person, having checked with accounting that it was not sent, releases it (invoice_app_receipt_reconcile 'not_sent').
  if v_why = 'other_store_upload' then
-  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, tries, next_at)
-  values (v_store, v_entry, v_drive, v_path, v_reg, 'retry', v_why, 1, now() + interval '60 minutes')
-  on conflict (store_id, entry_id, drive_file_id) do update set why = excluded.why, tries = invoice_app_receipts.tries + 1,
-   next_at = now() + interval '60 minutes', image_path = excluded.image_path, updated_at = now()
+  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, tries, next_at, note)
+  values (v_store, v_entry, v_drive, v_path, v_reg, 'held', v_why, 1, null, v_keep)
+  on conflict (store_id, entry_id, drive_file_id) do update set state = 'held', why = excluded.why, tries = invoice_app_receipts.tries + 1,
+   next_at = null, image_path = excluded.image_path, note = excluded.note, updated_at = now()
   returning * into r;
   perform public.invoice_app_receipt_notice(jsonb_build_object('kind', 'app_receipt_not_sent', 'key', 'app_receipt_not_sent:' || v_store || ':' || v_entry || ':' || v_drive,
-   'data', v_note || jsonb_build_object('why', v_why, 'held', true), 'row', v_row));
-  return jsonb_build_object('state', 'retry', 'why', v_why, 'tries', r.tries, 'next_at', r.next_at);
+   'data', v_note || jsonb_build_object('why', v_why, 'held', true, 'hold', 'person'), 'row', v_row));
+  return jsonb_build_object('state', 'held', 'why', v_why, 'tries', r.tries);
  end if;
  v_why := coalesce(v_why, v_skip);
  if v_why is not null then
-  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why)
-  values (v_store, v_entry, v_drive, v_path, v_reg, 'skipped', v_why)
-  on conflict (store_id, entry_id, drive_file_id) do update set state = 'skipped', why = excluded.why, image_path = excluded.image_path, next_at = null, updated_at = now();
+  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, note)
+  values (v_store, v_entry, v_drive, v_path, v_reg, 'skipped', v_why, v_keep)
+  on conflict (store_id, entry_id, drive_file_id) do update set state = 'skipped', why = excluded.why, image_path = excluded.image_path, next_at = null,
+   note = excluded.note, updated_at = now();
   perform public.invoice_event(null, null, 'worker', 'app_receipt_skipped', jsonb_build_object('entry', v_entry, 'store', v_store, 'why', v_why));
   -- A receipt that will not go by itself and that a person can do something about: told once (accounting sends it by hand if needed).
   if v_why not in ('outside_window', 'store_unknown', 'known_file', 'same_content', 'not_receipt') then
@@ -141,11 +181,11 @@ begin
   return jsonb_build_object('state', 'skipped', 'why', v_why);
  end if;
  if v_retry is not null then
-  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, tries, next_at)
-  values (v_store, v_entry, v_drive, v_path, v_reg, 'retry', v_retry, 1, now() + interval '5 minutes')
+  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, tries, next_at, note)
+  values (v_store, v_entry, v_drive, v_path, v_reg, 'retry', v_retry, 1, now() + interval '5 minutes', v_keep)
   -- 10, 20, 40, then 60 minutes: the power is capped before it is taken (Codex 2026-12-10T18:18Z P2: 5 min × 2^35 is out of range)
   on conflict (store_id, entry_id, drive_file_id) do update set why = excluded.why, tries = invoice_app_receipts.tries + 1,
-   next_at = now() + interval '1 minute' * least(60, 5 * power(2, least(invoice_app_receipts.tries, 4))), updated_at = now()
+   next_at = now() + interval '1 minute' * least(60, 5 * power(2, least(invoice_app_receipts.tries, 4))), note = excluded.note, updated_at = now()
   returning * into r;
   -- Still not read after six tries (about two and a half hours): a person is told once.
   if r.tries = 6 then
@@ -167,9 +207,9 @@ begin
  -- The same picture already queued for another receipt (or sent): recorded, not sent again. The same picture of THIS receipt that was set
  -- aside above (the picture sent again in place of itself) takes its own row back.
  if o.id is not null and not (o.state = 'cancelled' and o.last_error in ('app_superseded', 'app_entry_deleted')) then
-  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why)
-  values (v_store, v_entry, v_drive, v_path, v_reg, 'skipped', 'same_content')
-  on conflict (store_id, entry_id, drive_file_id) do update set state = 'skipped', why = 'same_content', next_at = null, updated_at = now();
+  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, note)
+  values (v_store, v_entry, v_drive, v_path, v_reg, 'skipped', 'same_content', v_keep)
+  on conflict (store_id, entry_id, drive_file_id) do update set state = 'skipped', why = 'same_content', next_at = null, note = excluded.note, updated_at = now();
   perform public.invoice_event(null, null, 'worker', 'app_receipt_skipped', jsonb_build_object('entry', v_entry, 'store', v_store, 'why', 'same_content'));
   return jsonb_build_object('state', 'skipped', 'why', 'same_content');
  end if;
@@ -195,8 +235,7 @@ begin
  where e.store_id = v_store and e.entry_id = v_entry and e.drive_file_id <> v_drive and e.state = 'queued' and ob.state in ('sent', 'unknown');
  insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, why, file_id, outbox_id, gen, note, replaces)
  values (v_store, v_entry, v_drive, v_path, v_reg, 'queued', case when v_fix then 'correction' end, f.id, o.id, v_gen,
-  jsonb_build_object('vendor', v_note->>'vendor', 'total', v_note->>'total', 'emp', v_note->>'emp')
-   || case when v_store = '' then jsonb_build_object('store_label', v_slabel) else '{}'::jsonb end, v_replaces)
+  v_keep, v_replaces)
  on conflict (store_id, entry_id, drive_file_id) do update set state = 'queued', why = excluded.why, file_id = excluded.file_id, outbox_id = excluded.outbox_id,
   image_path = excluded.image_path, next_at = null, gen = excluded.gen, note = excluded.note, replaces = excluded.replaces, updated_at = now();
  perform public.invoice_event(null, f.id, 'worker', 'qb_queued', jsonb_build_object('to', q->>'to', 'app_receipt', v_entry, 'store', v_store, 'correction', v_fix));
@@ -233,7 +272,66 @@ begin
   'outbox_id', p_outbox, 'row', jsonb_build_object('store_id', r.store_id, 'entry_id', r.entry_id, 'drive_file_id', r.drive_file_id));
 end $$;
 
+-- A held receipt, decided by a person (Codex 2026-12-19 #292 P1/P2). Accounting was told it was not sent and may have sent it by hand
+-- (other_store_upload, or not read for two hours before this file), or the rollback stopped it after it was queued (office_rollback). After
+-- checking with accounting, a person (the service role: the SQL editor, deploy/invoice-app-receipt-office/手順.md) records for each held
+-- original one of:
+--  * manual_sent: sent by hand → never sent by this system (skipped 'manual_sent'; its stopped send stays set aside);
+--  * not_sent: not sent → it goes: one never queued is looked at again at the next run (retry 'released'), one stopped after it was queued
+--    goes back to the ledger as it was (when nothing else of the same picture and address waits there);
+--  * unknown: not known yet → stays held (asked again later).
+-- One still being read again (retry: it goes by itself once it can be read; accounting is told not to send it by hand) can be stopped the
+-- same way before accounting sends it by hand: manual_sent (never sent by this system) or unknown (held until decided).
+-- Each decision is kept on the row (reconcile: decision, by, at, note) and recorded as an event. Anything else is refused (not_held).
+create or replace function public.invoice_app_receipt_reconcile(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare r public.invoice_app_receipts; o public.invoice_qb_outbox; v_dec text := p->>'decision';
+ v_by text := nullif(left(btrim(coalesce(p->>'by', '')), 60), ''); v_rec jsonb; v_back text;
+begin
+ if v_dec is null or v_dec not in ('manual_sent', 'not_sent', 'unknown') or v_by is null or p->>'store_id' is null
+    or coalesce(p->>'entry_id', '') !~ '^inv[0-9]{13}' or coalesce(p->>'drive_file_id', '') !~ '^[A-Za-z0-9_-]{10,200}$' then
+  raise exception 'bad_value';
+ end if;
+ perform pg_advisory_xact_lock(hashtext('invoice_app_receipt'));
+ select * into r from public.invoice_app_receipts where store_id = p->>'store_id' and entry_id = p->>'entry_id' and drive_file_id = p->>'drive_file_id' for update;
+ if r.store_id is null then raise exception 'not_found'; end if;
+ if not (r.state = 'held' or (r.state = 'retry' and v_dec in ('manual_sent', 'unknown'))) then raise exception 'not_held'; end if;
+ v_rec := jsonb_build_object('decision', v_dec, 'by', v_by, 'at', now(), 'state', r.state, 'why', r.why, 'note', nullif(left(coalesce(p->>'note', ''), 200), ''));
+ if r.outbox_id is not null then select * into o from public.invoice_qb_outbox where id = r.outbox_id for update; end if;
+ if v_dec = 'manual_sent' then
+  -- (a held one's send is already set aside; never leave one waiting)
+  if o.id is not null and o.state in ('pending', 'error') then
+   update public.invoice_qb_outbox set state = 'cancelled', last_error = 'manual_sent', next_at = null, reserved_by = null, reserved_at = null, updated_at = now() where id = o.id;
+  end if;
+  update public.invoice_app_receipts set state = 'skipped', why = 'manual_sent', next_at = null, reconcile = coalesce(reconcile, '[]'::jsonb) || jsonb_build_array(v_rec),
+   updated_at = now() where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id returning * into r;
+ elsif v_dec = 'not_sent' and o.id is null then
+  update public.invoice_app_receipts set state = 'retry', why = 'released', tries = 0, next_at = now(), reconcile = coalesce(reconcile, '[]'::jsonb) || jsonb_build_array(v_rec),
+   updated_at = now() where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id returning * into r;
+ elsif v_dec = 'not_sent' then
+  -- stopped after it was queued (the rollback): back to the ledger as it was
+  if o.state <> 'cancelled' or o.last_error is distinct from 'held' then raise exception 'not_held'; end if;
+  if exists(select 1 from public.invoice_qb_outbox x where x.sha256 = o.sha256 and x.to_address = o.to_address and x.state <> 'cancelled' and x.id <> o.id) then
+   raise exception 'conflict';
+  end if;
+  select x->>'why_before' into v_back from jsonb_array_elements(coalesce(r.reconcile, '[]'::jsonb)) with ordinality t(x, n) where x->>'decision' = 'hold' order by n desc limit 1;
+  update public.invoice_qb_outbox set state = 'pending', attempts = 0, next_at = null, last_error = null, stop_requested_at = null, reserved_by = null, reserved_at = null,
+   updated_at = now() where id = o.id;
+  update public.invoice_app_receipts set state = 'queued', why = v_back, next_at = null, reconcile = coalesce(reconcile, '[]'::jsonb) || jsonb_build_array(v_rec),
+   updated_at = now() where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id returning * into r;
+ else
+  -- unknown: held (a retry one stops being read again until it is decided)
+  update public.invoice_app_receipts set state = 'held', next_at = null, reconcile = coalesce(reconcile, '[]'::jsonb) || jsonb_build_array(v_rec), updated_at = now()
+   where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id returning * into r;
+ end if;
+ perform public.invoice_event(null, r.file_id, 'person', 'app_receipt_reconciled', jsonb_build_object('store', r.store_id, 'entry', r.entry_id,
+  'drive_file_id', r.drive_file_id, 'decision', v_dec, 'by', v_by, 'state', r.state));
+ return jsonb_build_object('state', r.state, 'why', r.why, 'decision', v_dec);
+end $$;
+
 revoke all on function public.invoice_app_receipt_put(jsonb) from public, anon, authenticated;
 revoke all on function public.invoice_app_receipt_sent_notice(uuid) from public, anon, authenticated;
 grant execute on function public.invoice_app_receipt_put(jsonb) to service_role;
 grant execute on function public.invoice_app_receipt_sent_notice(uuid) to service_role;
+revoke all on function public.invoice_app_receipt_reconcile(jsonb) from public, anon, authenticated;
+grant execute on function public.invoice_app_receipt_reconcile(jsonb) to service_role;
