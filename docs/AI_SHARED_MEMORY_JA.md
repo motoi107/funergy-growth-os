@@ -1,5 +1,31 @@
 # Claude / Codex 共通記録
 
+## 2026-12-19 20:1x〜21:3x HST　#293 の Codex のレビュー（`3671b02`・要修正）の直し（Claude・ブランチ `claude/ftm-stocktake-k`・本番未反映）
+
+- 依頼：Moto さん 12/19 20:07 HST（#293 のレビュー 2 件と #294 の検証記録を見て P1・P2 を直し、P3 は仕様に。#294 の 16 件と前からの 26 件を流す。マージ・本番・連携の有効化はしない）。対象：[7881183496](https://github.com/motoi107/funergy-growth-os/pull/293#issuecomment-7881183496)・[7881524833](https://github.com/motoi107/funergy-growth-os/pull/293#issuecomment-7881524833)・#294（`782ee54`・`docs/FTM_STOCKTAKE_CODEX_REVIEW_JA.md`）。レビューした head は `3671b02`（Codex）。
+- 直し（仕様 `docs/FTM_STOCKTAKE_JA.md` の 13・コードは `e55f90e`）：
+  - P1-1 計画から外れた FTM のセル（区分の変更・紐づけ先・発注専用・棚卸しの外・ほかのセッション・古い写し）は外す（`orphan`→`withdraw`）。人の値は競合で、責任者の `resolve` まで残す。外すまで確定しない。
+  - P1-2 同じ `sessionId` の開き直しは同じ構成だけ（違えば 409 `layout_changed`）。確定済み・月・ロックを先に確かめる。構成を変えるのは責任者の新しい操作 `layout`（版 `expectVersion`・記録）。構成の未計数は確定を止める。
+  - P1-3 確定の `confirm`（金額・版）と `expectVersion`（紐づけ・置き場・構成）は必須（`IS DISTINCT FROM` と型）。型を確かめてから長さ・数への変換（型の違う値は 400 `bad_value`・送り直しの 503 にしない。前は `status` の `eventIds` の形を見ていなかった）。
+  - P1-4 `status` は受け付けたかだけ。結果は本人の操作・今の権限の欄だけ。
+  - P1-5 同じ品の 2 つの商品は区分をまたいでも `multi_source`。業者・名前・単位・換算の単位を行ごとに。
+  - P2 事務Crew は従業員マスター（`wr_exp_crew`）だけでも外す。前の月のセッションは書かない（`wrong_month`・`sessionMonth`）。分ける前の合計（手入力）は責任者の `resolve`（数で）まで残し、消すときは記録（取り消しで戻る）。
+  - P3 ちょうど 6 時間前の行は使わない（境界を含める）。確定のあとの `close` は 409（確定は終わり・close は中止だけ）。仕様の 11。
+  - 関数 46 → 50（`layout_ok`・`layout_norm`・`op_layout`・`event_view`）。表 `sessions` に `layout_version`。SQL の最初に前提（`wr_actor`・`wr_exp_crew`）が無ければ止める。
+- 試験（合成データ）：#294 の合否判定 16 件 16/16（直す前 3/16）・前からの 26/26・新しい `tests/ftm-stocktake-review.test.mjs` 18 件（直す前のコードで 17 件が落ちる）＝ 44/44（CI に足した）・わざと壊す 58/58（前からの 33 ＋ 今回の 25）・static pass／1272（アプリは変えていない）。
+- FTM 側で変わること（Codex の再試験向け）：開き直しで構成が違えば 409 `layout_changed`（変えるのは責任者の `layout`）。構成の未計数は確定を止める。確定の `confirm` は `grandCents`（整数）・`draftRevision`／`catalogVersion`（文字）が必須。`expectVersion` は必須。`status` の結果は本人の操作・欄だけ（`eventId`・`op`・`at`・`accepted` は残る）。前の月のセッションは `wrong_month`。分ける前の合計は責任者の `resolve`。ちょうど 6 時間前の行は `before_session`。
+- 次：Codex の再レビュー（最新の head）と FTM の連携試験 → Moto さんの OK で本番（`deploy/ftm-stocktake-k/手順.md`）。マージ・本番・窓口 ON はしていない。
+
+## 2026-12-19 12:1x〜 HST　FTM の棚卸し連携（Totoya Kaimuki・F04-K）の Funergy＋ 側（Claude・ブランチ `claude/ftm-stocktake-k`・main `9262196` の上・本番未反映）
+
+- 依頼：Moto さん 12/19 12:08 HST の添付「Claudeへの依頼文 ｜ Funergy＋側の棚卸し連携」（FTM 側は Codex）。最初の段階は読むだけと検証環境。本番の棚卸しの数量・履歴・月締め・価格・対象店の設定は変えていない。試験のデータは流していない。仕様：`docs/FTM_STOCKTAKE_JA.md`。
+- 作った：SQL `20270107090000_ftm_stocktake`（スキーマ `ftm_stocktake`・表 9・関数 46・service_role だけ・窓口と確定は OFF で入る）、関数 `ftm-stocktake`（サーバー間だけ・鍵は経費と同じ `invoice_settings.ftm`・新しい鍵なし）、入れる一式 `deploy/ftm-stocktake-k/`。アプリは変えていない。
+- 決まり（仕様の 3・6・7）：月と基準時刻はサーバー（25 日から・GM の前倒し）。実測だけ・0 と空欄を区別。換算と置き場の区分は責任者の承認（版・だれ）。業者＋名前が 1 つだけ同じでも承認まで書かない。業者違い・複数は候補だけ。手入力の値は競合（上書きしない）。書くのは対象のセルと `_at` だけ。確定は今の `saveInventory` と同じ計算・保存先（全品・保留／競合なし・見た金額と版が同じとき）。同じ `eventId` と同じ中身は前の答え。
+- 試験（合成データ・本物の SQL と関数）：3 ファイル 26/26・skipped 0（CI に足した）・わざと壊す 33/33。⑧ は今の画面の関数（VM）と FTM で、同じ数・金額・確定・原価の行。
+- 照合（本番は読むだけ・手元の PGlite に写して）：添付の FTM の一覧と対象品の一覧（数はチャットだけ）。11 月の下書きと確定の再現（集計・FTM からの確定・画面の `saveInventory` がすべて本番の 11 月と一致）。
+- PR #293（下書き・base main・コードは `cbdcc37`）。試験の FTM の品目 ID は本物の FTM のコードと重ならない番号（`9100xx`）にした（入れ替えたあとも 26/26・わざと壊す 33/33）。
+- 次：Codex のレビュー・FTM 側（仕様の 12）→ Moto さんの OK で SQL → 確認 → 関数 → 窓口 ON → 本番の店 K で反映を確かめる → 確定 ON。
+
 ## 2026-12-18 23:4x HST　#290 と #281 をマージ（Claude・Moto さん 23:47 HST「２８１も２９０もマージしてください」）
 
 - #290（PL の表示名・アプリ 1272）：head `58e7a89`（CI 18 成功）→ main `3be46b3`。SQL・関数なし。次：CEO・GM が PC とスマホで PL 画面の名前と数を確かめる。Codex のレビューはマージのあと。

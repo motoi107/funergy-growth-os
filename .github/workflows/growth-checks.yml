@@ -322,6 +322,11 @@ jobs:
           set -o pipefail
           node --test --test-concurrency=1 tests/ftm-link-ui118.test.mjs tests/ftm-link-app-v1270.test.mjs tests/ftm-link-deploy-v1270.test.mjs | tee /tmp/ftml.txt
           grep -q '^# skipped 0$' /tmp/ftml.txt
+      - name: Check the FTM stocktake link for Totoya Kaimuki (the real SQL on PGlite and the real ftm-stocktake handler; the app's own inventory functions in a VM give the same totals, history and food-cost row; the fixes for the Codex review of PR 293; the deploy files; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 tests/ftm-stocktake.test.mjs tests/ftm-stocktake-equal.test.mjs tests/ftm-stocktake-review.test.mjs tests/ftm-stocktake-deploy.test.mjs | tee /tmp/ftm-stocktake.txt
+          grep -q '^# skipped 0$' /tmp/ftm-stocktake.txt
       - name: Check the resignation sync and the send queue (two devices, PGlite, synthetic staff; no skipped test)
         run: |
           set -o pipefail
