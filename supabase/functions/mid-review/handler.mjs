@@ -288,6 +288,105 @@ export function demoData(ym) {
   return { stores, reviews };
 }
 
+// ---------------------------------------------------------------- v1273 Head Chef Dashboard・Head Chef レビュー（docs/HEAD_CHEF_V1273_JA.md）
+// The same shapes the screen sends; the SQL (mr_hc_*) checks again. Too long is refused, never cut.
+export const HC_DECISIONS = ['change', 'check', 'keep'];
+export const HC_SCORE_KEYS = ['cost', 'purchase', 'recipe', 'loss', 'quality', 'dev', 'review'];
+export const HC_RULE_TYPES = ['diff', 'amount', 'ratio', 'count', 'none'];
+const SID = /^[A-Za-z0-9_-]{1,24}$/;
+const HV = v => { if (!(Number.isInteger(v) && v >= 0 && v <= 999999999)) throw bad(); return v; };
+const HN = (v, lo, hi) => { if (v === undefined || v === null || v === '') return null; if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad(); return v; };
+const HB = v => (v === true ? true : v === false ? false : null);
+const ARR = (v, n) => { if (v === undefined || v === null) return []; if (!Array.isArray(v) || v.length > n) throw bad(); return v; };
+const blankRow = o => Object.values(o).every(x => x === '' || x === null);
+// The optional sections of a patrol record (folded on the screen). Empty rows are dropped.
+const HC_EXTRA = {
+  recipe: x => ({ dish: TS(x.dish, 60), std: TS(x.std, 40), measured: TS(x.measured, 60), ok: HB(x.ok) }),
+  quality: x => ({ item: TS(x.item, 60), std: TS(x.std, 120), ok: HB(x.ok), note: TS(x.note, 200) }),
+  process: x => ({ person: TS(x.person, 60), process: TS(x.process, 60), day: DTS(x.day) }),
+  purchase: x => ({ item: TS(x.item, 60), vendor: TS(x.vendor, 60), spec: TS(x.spec, 60), unit: TS(x.unit, 20), before: HN(x.before, 0, 1e7), after: HN(x.after, 0, 1e7),
+    realized: HN(x.realized, -1e7, 1e7), expected: HN(x.expected, -1e7, 1e7), note: TS(x.note, 200) }),
+  loss: x => ({ what: TS(x.what, 120), amount: HN(x.amount, 0, 1e7), cause: TS(x.cause, 120), note: TS(x.note, 200) }),
+  proposal: x => ({ what: TS(x.what, 120), kind: ['price', 'recipe', 'quality'].includes(x.kind) ? x.kind : '', hc: ['ok', 'change', 'no'].includes(x.hc) ? x.hc : '', note: TS(x.note, 200) }),
+};
+export function normHcExtra(x) {
+  x = obj(x);
+  const out = {};
+  for (const k of Object.keys(HC_EXTRA)) {
+    const rows = ARR(x[k], 20).map(r => HC_EXTRA[k](obj(r))).filter(r => !blankRow(r));
+    if (rows.length) out[k] = rows;
+  }
+  const notes = TS(x.notes, 1000);
+  if (notes.trim()) out.notes = notes;
+  return out;
+}
+export function normHcPatrol(b) {
+  b = obj(b);
+  const decision = HC_DECISIONS.includes(b.decision) ? b.decision : null;
+  if (!decision || typeof b.store_id !== 'string' || !SID.test(b.store_id) || !isDate(b.day)) throw bad();
+  const out = { store_id: b.store_id, day: b.day, decision, summary: TS(b.summary, 120), facts: TS(b.facts, 1000), done: TS(b.done, 1000),
+    next_date: DTS(b.next_date), next_what: TS(b.next_what, 400), next_how: TS(b.next_how, 400),
+    follow: ARR(b.follow, 10).map(f => { f = obj(f); if (typeof f.of !== 'string' || !RID.test(f.of) || !['improved', 'continue'].includes(f.state)) throw bad();
+      return { of: f.of.toLowerCase(), state: f.state, result: TS(f.result, 400), next_date: f.state === 'continue' ? DTS(f.next_date) : '' }; }),
+    extra: normHcExtra(b.extra) };
+  if (b.id != null) { if (typeof b.id !== 'string' || !RID.test(b.id)) throw bad(); out.id = b.id.toLowerCase(); out.expect_version = HV(b.expect_version); }
+  else { if (typeof b.client_id !== 'string' || !RID.test(b.client_id)) throw bad(); out.client_id = b.client_id.toLowerCase(); }
+  return out;
+}
+// 本文（作業中）：全体の所見・相談・店ごとの補足・来月に向けて
+export function normHcBody(b) {
+  b = obj(b);
+  const stores = {};
+  const st = obj(b.stores), keys = Object.keys(st);
+  if (keys.length > 40) throw bad();
+  for (const k of keys) { if (!SID.test(k)) throw bad(); const note = TS(obj(st[k]).note, 600); if (note.trim()) stores[k] = { note }; }
+  return { v: 1, summary: TS(b.summary, 1000), consult: b.consult === 'yes' || b.consult === 'none' ? b.consult : '', consult_text: TS(b.consult_text, 1000), next: TS(b.next, 1000), stores };
+}
+// What is still missing before a submission (the SQL mr_hc_missing is the same rule; the screen uses this).
+export function hcMissing(b) {
+  b = obj(b);
+  const blank = v => typeof v !== 'string' || !/[^\s　]/.test(v);
+  const out = [];
+  if (blank(b.summary)) out.push('summary');
+  if (b.consult !== 'yes' && b.consult !== 'none') out.push('consult');
+  if (b.consult === 'yes' && blank(b.consult_text)) out.push('consult:text');
+  return out;
+}
+// The numbers the screen made (the app's own sums). Only the shape and the size are checked; the SQL adds the records.
+export function normHcSnap(s, ym) {
+  s = obj(s);
+  if (s.v !== 1 || s.ym !== ym || !['flash', 'final'].includes(s.mode)) throw bad();
+  const keep = ['v', 'ym', 'at', 'mode', 'period', 'company', 'stores', 'counts', 'score', 'split', 'stage'];
+  const out = {};
+  for (const k of keep) if (s[k] !== undefined) out[k] = s[k];
+  if (!out.period || typeof out.period !== 'object' || !out.company || typeof out.company !== 'object' || Array.isArray(out.company)
+    || !Array.isArray(out.stores) || out.stores.length > 40 || !out.score || typeof out.score !== 'object') throw bad();
+  const txt = JSON.stringify(out);
+  if (txt.length > 60000) throw bad();
+  return JSON.parse(txt);
+}
+export function normHcScore(v) {
+  v = obj(v);
+  const items = {}, it = obj(v.items);
+  for (const k of Object.keys(it)) {
+    if (!HC_SCORE_KEYS.includes(k)) throw bad();
+    const x = obj(it[k]), r = obj(x.rule);
+    if (!Number.isInteger(x.alloc) || x.alloc < 0 || x.alloc > 100 || !HC_RULE_TYPES.includes(r.type)) throw bad();
+    items[k] = { alloc: x.alloc, rule: { type: r.type, full: HN(r.full, -1e7, 1e7), zero: HN(r.zero, -1e7, 1e7) } };
+  }
+  return { items, confirmed: v.confirmed === true, note: TS(v.note, 400) };
+}
+export function normHcSplit(v) {
+  const st = obj(obj(v).stores), keys = Object.keys(st), stores = {};
+  if (keys.length > 40) throw bad();
+  for (const k of keys) {
+    if (!SID.test(k)) throw bad();
+    const x = obj(st[k]), food = HN(x.food, 0, 100), bev = HN(x.bev, 0, 100);
+    if (food !== null || bev !== null) stores[k] = { food, bev };
+  }
+  return { stores };
+}
+
 // ---------------------------------------------------------------- the handler
 export function createHandler(deps) {
   const env = deps.env;
@@ -381,6 +480,29 @@ export function createHandler(deps) {
     month_input_save: (w, b) => rpc('mr_month_input_save', w, { store_id: str(b.store_id, 30), ym: str(b.ym, 8), input_emp: EMP(b.input_emp), input_emps: EMPS(b.input_emps),
       expect_version: b.expect_version === undefined ? undefined : VER(b.expect_version) }),   // v1122: the month's people on the version read (Codex on PR #114); none: the SQL says update_app
     chef_save: (w, b) => rpc('mr_chef_save', w, { emp_id: EMP(b.emp_id), on: b.on === true }),
+    // v1273 Head Chef Dashboard・Head Chef レビュー（SQL 20270108090000）
+    hc_data: w => rpc('mr_hc_data', w, {}),
+    hc_patrol_save: (w, b) => rpc('mr_hc_patrol_save', w, normHcPatrol(b.patrol)),
+    hc_patrol_delete: (w, b) => { if (typeof b.id !== 'string' || !RID.test(b.id)) throw bad(); return rpc('mr_hc_patrol_delete', w, { id: b.id.toLowerCase(), expect_version: HV(b.expect_version) }); },
+    hc_settings_save: (w, b) => {
+      const key = b.key === 'score' || b.key === 'split' ? b.key : (() => { const e = new Error('bad_key'); e.code = 'bad_key'; throw e; })();
+      return rpc('mr_hc_settings_save', w, { key, value: key === 'score' ? normHcScore(b.value) : normHcSplit(b.value), expect_version: HV(b.expect_version) });
+    },
+    hc_review_list: (w, b) => rpc('mr_hc_review_list', w, { ym: str(b.ym, 8) }),
+    hc_review_get: (w, b) => rpc('mr_hc_review_get', w, { ym: str(b.ym, 8), author: b.author == null ? null : (typeof b.author === 'string' && RID.test(b.author) ? b.author.toLowerCase() : (() => { throw bad(); })()) }),
+    hc_review_save: (w, b) => rpc('mr_hc_review_save', w, { ym: str(b.ym, 8), expect_version: HV(b.expect_version), body: normHcBody(b.body) }),
+    hc_review_submit: (w, b) => { const ym = str(b.ym, 8); return rpc('mr_hc_review_submit', w, { ym, expect_version: HV(b.expect_version), snapshot: normHcSnap(b.snapshot, ym) }); },
+    hc_post: (w, b) => {
+      const kind = KINDS.includes(b.kind) ? b.kind : null;
+      if (!kind || typeof b.author !== 'string' || !RID.test(b.author) || typeof b.client_id !== 'string' || !RID.test(b.client_id) || typeof b.text !== 'string'
+        || typeof b.target !== 'string' || !/^(review|company|score|consult|store:[A-Za-z0-9_-]{1,24})$/.test(b.target)) throw bad();
+      const decision = kind === 'reply' && b.decision != null && b.decision !== '' ? (DECISIONS.includes(b.decision) ? b.decision : (() => { throw bad(); })()) : null;
+      return rpc('mr_hc_post', w, { ym: str(b.ym, 8), author: b.author.toLowerCase(), kind, target: b.target, text: TS(b.text, LIMITS.text), decision,
+        due: kind === 'reply' ? DTS(b.due) : '', client_id: b.client_id.toLowerCase(), sub_no: b.sub_no == null ? null : NO(b.sub_no) ?? (() => { throw bad(); })() });
+    },
+    hc_confirm: (w, b) => rpc('mr_hc_confirm', w, { ym: str(b.ym, 8), author: typeof b.author === 'string' && RID.test(b.author) ? b.author.toLowerCase() : null, expect_no: HV(b.expect_no) }),
+    hc_unconfirm: (w, b) => rpc('mr_hc_unconfirm', w, { ym: str(b.ym, 8), author: typeof b.author === 'string' && RID.test(b.author) ? b.author.toLowerCase() : null }),
+    hc_deadline_save: (w, b) => rpc('mr_hc_deadline_save', w, { ym: str(b.ym, 8), deadlines: { submit: DTS(obj(b.deadlines).submit), reply: DTS(obj(b.deadlines).reply) }, expect_version: HV(b.expect_version) }),
     demo_reset: async w => {
       const x = await rpc('mr_whoami', w, {});
       const ym = x && x.demo && /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(x.demo.ym || '') ? x.demo.ym : '2026-10';
@@ -391,7 +513,7 @@ export function createHandler(deps) {
   const GONE = ['reply_save', 'reply_delete', 'reply_send', 'complete', 'result_save'];
   const ERR = { forbidden: 403, disabled: 403, email_required: 403, actor_required: 401, pin_check_missing: 503, conflict: 409, not_found: 404, bad_value: 400, bad_key: 400,
     bad_candidate: 400, not_available: 409, locked: 409, incomplete: 422, unchanged: 409, new_version: 409, legacy: 409, not_submitted: 409,
-    not_confirmed: 409, role_exists: 409, member_stopped: 409, gone: 410, update_app: 409 };
+    not_confirmed: 409, role_exists: 409, member_stopped: 409, gone: 410, update_app: 409, referenced: 409, closed: 409 };
 
   return async function handle(req) {
     const origin = req.headers.get('origin');
