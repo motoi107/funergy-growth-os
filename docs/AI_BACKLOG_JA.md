@@ -1,5 +1,10 @@
 # 改修・自動化の作業記録
 
+## 2026-12-19 HST　#293 の合否判定と再開試験（Codex・#294）
+
+1. 済　FTM 検証版 `3ccebbbd`。別タブで本人だけが再送可能。手修正があれば再確認し、確定履歴は 1 件。既存と追加を合わせた FTM 試験 8 系統は成功。
+2. 未　#293 `3671b028` の追加判定で 13 条件が未達。[再実行用の検証コード](FTM_STOCKTAKE_CODEX_REVIEW_JA.md)を利用して修正後の最新 head で再検証する。複数の PostgreSQL 接続による確定と原価保存の同時試験、実機確認、公開判断は未実施。
+
 ## 2026-12-19 HST　棚卸し連携 #293（Codex・検証のみ）
 
 1. 済　`3671b028bda6fa3402fb87bb0f6e0da345d8de85` の[独立レビュー](https://github.com/motoi107/funergy-growth-os/pull/293#issuecomment-7881183496)、FTM 送信側と日英画面の隔離検証。[照合記録](FTM_STOCKTAKE_CODEX_REVIEW_JA.md)。
