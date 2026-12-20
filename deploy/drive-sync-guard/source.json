@@ -1,0 +1,13 @@
+{
+ "note": "1_関数 は下の 2 つを esbuild 0.28.2 で 1 つにまとめたもの（--bundle --format=esm --platform=neutral --target=es2022）。どちらかを直したら作り直す（tests/drive-sync-deploy.test.mjs が見張る）",
+ "before": {
+  "version": 13,
+  "sha256": "96002dfe19f9fe1a314aaf0c5917bfc7a0d0e51bb60787cd364fdd8eaeb117cb",
+  "source": "59ad45f2:supabase/functions/drive-sync/index.ts"
+ },
+ "bundle_sha256": "13c4832aabb766c73bc6b7ae4fcfdd70e9f184048d3970951344ba7abf09873f",
+ "sources": {
+  "supabase/functions/drive-sync/index.ts": "b042ec4d79430b25ffd16631cde22bff1eec0829d79716ae71b0bfab6e5fcb72",
+  "supabase/functions/drive-sync/handler.mjs": "d6648dce44b588e824943345d08545aed5fd4432806bef8272e200e5b5abec80"
+ }
+}

@@ -56,6 +56,9 @@ create table if not exists public.wr_ftm(
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now()
 );
+-- pins (2026-12-09・受付を入れる前の直し・通常レシートと同じ)：版ごとに、原本の sha256 → 上げる前に決めた Drive の ID
+-- ({"1": {"<sha256>": "<Drive ID>"}, …})。止まった試し・リースが切れたあとの試し・人がフォルダを動かしたあとも、その 1 つの原本を ID で見つける。
+alter table public.wr_ftm add column if not exists pins jsonb not null default '{}'::jsonb;
 alter table public.wr_ftm enable row level security;
 revoke all on public.wr_ftm from public, anon, authenticated;
 grant select, insert, update on public.wr_ftm to service_role;
@@ -262,23 +265,33 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- FTM の状態（ftm-expense の status が返すもの）
+-- The version Funergy＋ refused while its originals were being saved (a category or store stopped, the employee or the approvers no
+-- longer allowed…), and why: that version was never taken. Null when the claim is not in that state.
+create or replace function public.wr_ftm_refused(f public.wr_ftm) returns text
+language sql immutable set search_path = public, pg_temp as $$
+ select case when f.state = 'saving' and f.lease_token is null and not (f.taken ? f.version::text)
+   and f.last_error ~ '^record:(category_not_usable|store_not_usable|not_allowed|employee_not_active|approver_not_allowed|approval_incomplete|amount_differs|no_rate|no_route|not_live|reimburse_off)$'
+  then substr(f.last_error, 8) end;
+$$;
+
 create or replace function public.wr_ftm_state(f public.wr_ftm) returns jsonb
 language plpgsql stable security invoker set search_path = public, pg_temp as $$
-declare r public.wr_requests; v_last integer;
+declare r public.wr_requests; v_last integer; v_ref text := public.wr_ftm_refused(f);
 begin
  select max(k::int) into v_last from jsonb_object_keys(f.taken) k;
  if f.wr_id is null then
-  -- Decided 2026-12-09 (#275・Moto「任せます」): Funergy＋ refused the claim while its originals were being saved (a category or store
-  -- stopped, the employee or the approvers no longer allowed…). The refusal is the answer, not "saving": FTM shows it and does not send
-  -- the same body again (once fixed in Funergy＋ the same body is taken, using the originals already saved; or FTM sends a new version).
-  if f.lease_token is null and f.last_error ~ '^record:(category_not_usable|store_not_usable|not_allowed|employee_not_active|approver_not_allowed|approval_incomplete|amount_differs|no_rate|no_route|not_live|reimburse_off)$' then
-   return jsonb_build_object('request_id', f.ftm_id, 'state', 'refused', 'version', f.version, 'reason', substr(f.last_error, 8), 'retry', false);
+  -- Decided 2026-12-09 (#275・Moto「任せます」): the refusal is the answer, not "saving": FTM shows it and does not send the same body
+  -- again by itself (once fixed in Funergy＋ the same body is taken, using the originals already saved; fixed in FTM, it is the next version).
+  if v_ref is not null then
+   return jsonb_build_object('request_id', f.ftm_id, 'state', 'refused', 'version', f.version, 'reason', v_ref, 'retry', false);
   end if;
   return jsonb_build_object('request_id', f.ftm_id, 'state', 'saving', 'version', f.version, 'retry', true);
  end if;
  select * into r from public.wr_requests x where x.id = f.wr_id;
  return jsonb_strip_nulls(jsonb_build_object('request_id', f.ftm_id, 'code', r.code, 'version', v_last,
-  'saving_version', case when f.state = 'saving' and f.version > coalesce(v_last, 0) then f.version end,
+  'saving_version', case when f.state = 'saving' and f.version > coalesce(v_last, 0) and v_ref is null then f.version end,
+  -- a version sent after 経理 returned the claim that Funergy＋ refused while saving it (2026-12-09): the claim stays returned
+  'refused_version', case when v_ref is not null then f.version end, 'reason', v_ref, 'retry', case when v_ref is not null then false end,
   'state', case r.status when 'approved' then 'accounting' when 'returned' then 'returned' when 'checked' then 'checked_unpaid' when 'paid' then 'paid'
     when 'withdrawn' then 'withdrawn' when 'rejected' then 'rejected' else 'processing' end,
   'amount_cents', r.amount_cents, 'used_on', r.use_date::text, 'store_id', r.store_id,
@@ -325,7 +338,7 @@ end $$;
 create or replace function public.wr_ftm_begin(p jsonb) returns jsonb
 language plpgsql volatile security invoker set search_path = public, pg_temp as $$
 declare c jsonb; s jsonb := public.wr_ftm_setting(); f public.wr_ftm; r public.wr_requests; v_h text := p->>'body_hash'; v_ver integer; v_last integer;
- v_tok uuid := gen_random_uuid(); v_now timestamptz := now(); v_name text; v_label text;
+ v_ref integer; v_tok uuid := gen_random_uuid(); v_now timestamptz := now(); v_name text; v_label text;
 begin
  if v_h is null or v_h !~ '^[0-9a-f]{64}$' then raise exception 'bad_value'; end if;
  c := public.wr_ftm_input(p);
@@ -338,12 +351,23 @@ begin
    if f.taken->>(v_ver::text) = v_h then return public.wr_ftm_state(f) || jsonb_build_object('replay', true); end if;
    raise exception 'version_conflict';
   end if;
-  select max(k::int) into v_last from jsonb_object_keys(f.taken) k;
-  -- 版は 1 から 1 つずつ（Codex #274 の 3：初めの版が 1000 だと次の版が作れない）
-  if v_ver <= coalesce(v_last, 0) then raise exception 'stale_version'; end if;
-  if v_ver > coalesce(v_last, 0) + 1 then raise exception 'version_gap'; end if;
-  if f.state = 'saving' and f.version = v_ver and f.body_hash <> v_h then raise exception 'version_conflict'; end if;
-  if f.state = 'saving' and f.lease_until > v_now then raise exception 'busy'; end if;
+  if f.state = 'saving' and f.version = v_ver then
+   -- 保存中の同じ版：同じ本文なら続きから（一時障害のあとの送り直し・保存中に断った版の同じ本文）。この版は始めたときに版の順を
+   -- 確かめてある（Codex の再レビュー 2026-12-10T17:16Z の P1-1：断った版の次の版が一時障害で止まると、送り直しが version_gap になっていた）。
+   if f.body_hash <> v_h then raise exception 'version_conflict'; end if;
+   if f.lease_until > v_now then raise exception 'busy'; end if;
+  else
+   -- 受け取っていない版は、今の版（保存中か、保存中に断った版）より古ければ受け取らない（#278 のルーティンのレビュー P2・2026-12-10：
+   -- 断った版の次の版を受け取るようにしたので、古い画面からの版 1 の送り直しが版 2 のあとに受け取られて版が戻る道があった）。
+   if v_ver < f.version then raise exception 'stale_version'; end if;
+   select max(k::int) into v_last from jsonb_object_keys(f.taken) k;
+   -- 版は 1 から 1 つずつ（Codex #274 の 3：初めの版が 1000 だと次の版が作れない）。保存中に断った版（refused・受け取っていない）の
+   -- 次の版も受け取る（API の約束「FTM で直すなら次の版で」・2026-12-09 の本番前の確認）。
+   if public.wr_ftm_refused(f) is not null then v_ref := f.version; end if;
+   if v_ver <= coalesce(v_last, 0) then raise exception 'stale_version'; end if;
+   if v_ver > greatest(coalesce(v_last, 0), coalesce(v_ref, 0)) + 1 then raise exception 'version_gap'; end if;
+   if f.state = 'saving' and f.lease_until > v_now then raise exception 'busy'; end if;
+  end if;
   if f.wr_id is not null then
    select * into r from public.wr_requests x where x.id = f.wr_id;
    if r.status in ('checked','paid') then raise exception 'already_checked'; end if;
@@ -369,7 +393,8 @@ begin
  select st.name into v_label from public.stores st where st.id = c->>'store_id';
  return jsonb_build_object('state', 'save', 'lease', v_tok, 'folder_id', s->>'folder_id', 'person', coalesce(nullif(v_name, ''), c->>'emp_id'),
   'store_label', coalesce(v_label, case when c->>'store_id' = '---' then 'HQ' else c->>'store_id' end), 'ym', left(c->>'used_on', 7),
-  'used_on', c->>'used_on', 'amount_cents', c->'amount_cents', 'files', c->'files', 'saved', f.files);
+  'used_on', c->>'used_on', 'amount_cents', c->'amount_cents', 'files', c->'files', 'saved', f.files,
+  'pins', coalesce(f.pins->(v_ver::text), '{}'::jsonb));
 end $$;
 
 -- After the originals are in Drive: takes the claim (the same functions a person uses) and remembers the version. A try whose lease
@@ -408,6 +433,24 @@ begin
  update public.wr_ftm set lease_token = null, lease_until = null, last_error = left(coalesce(p->>'error', 'error'), 200), updated_at = now()
  where ftm_id = p->>'request_id' and state = 'saving' and lease_token is not distinct from (p->>'lease')::uuid;
  return jsonb_build_object('ok', true);
+end $$;
+
+-- The Drive ID of one original of the version being saved, decided before it is uploaded (2026-12-09・通常レシートと同じ):
+-- the first ID recorded for that version and sha256 stays; a later try gets that one back (and looks for it in Drive by its ID).
+create or replace function public.wr_ftm_pin(p jsonb) returns jsonb
+language plpgsql volatile security invoker set search_path = public, pg_temp as $$
+declare f public.wr_ftm; v text := p->>'version'; h text := p->>'sha256'; d text := p->>'drive_id';
+begin
+ if coalesce(p->>'request_id', '') !~ '^[A-Za-z0-9_-]{4,64}$' or coalesce(v, '') !~ '^[0-9]{1,4}$' or coalesce(h, '') !~ '^[0-9a-f]{64}$'
+    or coalesce(d, '') !~ '^[A-Za-z0-9_-]{10,200}$' then raise exception 'bad_value'; end if;
+ perform pg_advisory_xact_lock(hashtext('wr_ftm:' || (p->>'request_id')));
+ select * into f from public.wr_ftm x where x.ftm_id = p->>'request_id' for update;
+ if f.ftm_id is null or f.state <> 'saving' or f.version::text <> v or f.lease_token is distinct from (p->>'lease')::uuid then raise exception 'busy'; end if;
+ if not exists (select 1 from jsonb_array_elements(f.body->'files') b where b->>'sha256' = h) then raise exception 'bad_value'; end if;
+ if f.pins->v ? h then return jsonb_build_object('drive_id', f.pins->v->>h); end if;
+ update public.wr_ftm set pins = jsonb_set(pins, array[v], coalesce(pins->v, '{}'::jsonb) || jsonb_build_object(h, d)), updated_at = now()
+ where ftm_id = f.ftm_id;
+ return jsonb_build_object('drive_id', d);
 end $$;
 
 -- 取り下げ（ftm-expense の expense_withdraw）：経理が確認する前だけ。the version must be the last one taken (FTM shows what it withdraws).
@@ -559,7 +602,8 @@ grant execute on function public.ss_guard_key(text) to anon, authenticated, serv
 do $$ declare f text; begin
  foreach f in array array['wr_ftm_mileage_purposes()','wr_ftm_purpose(public.invoice_expense_categories)','wr_ftm_setting()','wr_ftm_input(jsonb)',
    'wr_ftm_apply(jsonb,jsonb)','wr_ftm_try(jsonb)','wr_ftm_state(public.wr_ftm)','wr_ftm_status(jsonb)','wr_ftm_config(jsonb)','wr_ftm_begin(jsonb)',
-   'wr_ftm_done(jsonb)','wr_ftm_fail(jsonb)','wr_ftm_withdraw(jsonb)','wr_ftm_food_month(text)','wr_ftm_food_publish(text[])'] loop
+   'wr_ftm_done(jsonb)','wr_ftm_fail(jsonb)','wr_ftm_withdraw(jsonb)','wr_ftm_food_month(text)','wr_ftm_food_publish(text[])',
+   'wr_ftm_refused(public.wr_ftm)','wr_ftm_pin(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

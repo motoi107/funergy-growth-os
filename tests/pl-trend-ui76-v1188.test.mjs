@@ -245,8 +245,8 @@ test('1A・4A：上の 3 つ（暫定の印・店の数の違い・最終利益�
   const rows = c.plTrendMonths('ALL');
   assert.equal(c.plTrendSel(rows), '2026-10', '初めは数のある最後の月');
   const h = c.plTilesHtml(rows, '2026-10');
-  assert.match(h, /営業利益（Net Operating Income）/);
-  assert.match(h, /最終利益（Net Income）/);
+  assert.match(h, /店舗利益（Net Operating Income）/);   /* v1272：表示名を店舗利益に（Moto さん 12/18） */
+  assert.match(h, /経常利益（Net Income）/);   /* v1272：最終利益 → 経常利益（Moto さん 12/18） */
   assert.match(h, /暫定/);
   assert.match(h, /店の数が違います/);   /* 9 月 F01・F02 → 10 月 F01・F06 */
   assert.match(h, /F06|LaLa/);
@@ -268,14 +268,14 @@ test('営業利益 → 最終利益の図・表（最終利益が無い月・そ
   const w = c.plWaterfallHtml(rows[0]);
   assert.match(w, /その他の収入/); assert.match(w, /その他の費用/);
   assert.match(w, /本部費/); assert.match(w, /減価償却/);
-  assert.match(c.plWaterfallHtml(rows[2]), /Net Income（最終利益）が取り込まれていません/);
+  assert.match(c.plWaterfallHtml(rows[2]), /Net Income（経常利益）が取り込まれていません/);
   assert.equal(c.plWaterfallHtml(rows[1]), '');
   // 収入・費用が分からない月（c が無い）は 1 本にまとめる
   const f02 = plain(c.plTrendMonths('F02'));
   const x = Object.assign({}, rows[0], { othKnown: false, othInc: null, othExp: null });
   assert.match(c.plWaterfallHtml(x), /± その他（収入 − 費用）/);
   const tb = c.plTrendTableHtml(rows, '2026-10', ['mystery fee']);
-  assert.match(tb, /最終利益率/);
+  assert.match(tb, /経常利益率/);
   assert.match(tb, /1 科目・決める/);       /* GM は決められる */
   assert.equal((tb.match(/<th scope="col"/g) || []).length, 1 + rows.length);
   // ％ の表示
@@ -527,8 +527,8 @@ test('6A：セントで比べる（両方に c があるとき）・小さな差
 });
 
 test('2A：名前を営業利益＝Net Operating Income・最終利益＝Net Income にそろえた（本部予算のタブはそのまま）', () => {
-  assert.match(SRC, /kpi\('最終利益（実PL）'/);
-  assert.match(SRC, /最終利益＝PLブックの Net Income/);
+  assert.match(SRC, /kpi\('経常利益（実PL）'/);   /* v1272：表示名は経常利益（中身は Net Income のまま） */
+  assert.match(SRC, /経常利益＝PLブックの Net Income/);
   assert.match(SRC, /\['cost','推移','ti-chart-line'\]/);
   // 区分を変える画面は、画面に出したときの _at と比べる
   assert.match(fnSrc('plAcctSetClass'), /A\.seen != null/);
