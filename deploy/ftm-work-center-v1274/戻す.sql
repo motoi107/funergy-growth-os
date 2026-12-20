@@ -1,6 +1,7 @@
 -- v1274 を戻す：public.wr_ftm_notices(jsonb) を前の版（v1268・本体の md5 34d322c72f5a350f56c8b7f5825ce9d6）に戻す。データは何も書かない。
---   今が v1274（8e8381a5cee699b113c80ea18f80127a）か前の版のときだけ。ほかの版なら何も変えずに止まる（STOP）。
---   戻したあとも v1274 のアプリはそのまま動く（行に lane が無いときは画面が同じ決まりで分ける）。
+--   今が v1274（7f1af9ee2e85e9eef5470b3e88323512）か前の版のときだけ。ほかの版なら何も変えずに止まる（STOP）。
+--   戻したあとも v1274 のアプリはそのまま動く（行に区分が無いときは画面が同じ決まりで分ける。要対応の数が行から決められないタブでは
+--   「件数未確認」・続きは「残りは FTM で確認」）。関数 work-requests は v1274 のままでよい（続きの問い合わせは前の版の SQL が最初のページで答える）。
 begin;
 do $chk$
 declare m text; put text;
@@ -13,7 +14,7 @@ begin
   raise exception 'STOP: the work center SQL (deploy/ftm-benefits/work-center.sql) is not in this database';
  end if;
  if put <> '53305e1a8066c4d02ff8ac2826f3418f' then raise exception 'STOP: wr_ftm_notices_put is another version (md5 %)', put; end if;
- if m not in ('34d322c72f5a350f56c8b7f5825ce9d6','8e8381a5cee699b113c80ea18f80127a') then raise exception 'STOP: wr_ftm_notices is neither the v1268 nor the v1274 version (md5 %)', m; end if;
+ if m not in ('34d322c72f5a350f56c8b7f5825ce9d6','7f1af9ee2e85e9eef5470b3e88323512') then raise exception 'STOP: wr_ftm_notices is neither the v1268 nor the v1274 version (md5 %)', m; end if;
 end $chk$;
 
 create or replace function public.wr_ftm_notices(p jsonb) returns jsonb
@@ -38,6 +39,7 @@ begin
     'state',state,'requester_name',requester_name) order by active desc,changed_ms desc,ticket) from page),'[]'::jsonb)) into result;
  return result;
 end $$;
+
 revoke all on function public.wr_ftm_notices(jsonb) from public,anon,authenticated;
 grant execute on function public.wr_ftm_notices(jsonb) to service_role;
 notify pgrst, 'reload schema';

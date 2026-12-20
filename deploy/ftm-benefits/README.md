@@ -44,4 +44,7 @@ Webが先に更新されても、旧版の本人認証済み `whoami` と未対�
 
 ## ワークセンターの区分（v1274）
 
-`wr_ftm_notices` は行ごとに区分（task・link・done）と行の印（申請 ID の md5）を返す。要対応の数は task だけ。送信中・受付から 24 時間のレシート・GM から見たレシートの要確認は link（連携状況・数に入れない）。送信中から承認を推し量らない。古い承認待ちは時間では外さない。入れるのは `deploy/ftm-work-center-v1274/`（この関数だけ・前の版のときだけ・`戻す.sql` あり）。詳しく：`docs/FTM_WORK_CENTER_V1274_JA.md`。
+`wr_ftm_notices` は行ごとに区分（task・link・done）と行の印（申請 ID の md5）を返す。要対応の数は task だけ。送信中・受付から 24 時間のレシート・GM から見たレシートの要確認は link（連携状況・数に入れない）。送信中から承認を推し量らない。古い承認待ちは時間では外さない。
+数（todo・linked・done）はその人の役割の全体で、どのタブでも同じ。行は区分ごとに 200 件ずつ（続きは画面にある最後の行の時刻と印から・関数 work-requests の `ftm_notices` の `lane`）。
+経理が受け取った送信中のガソリン代・立替を隠すのは、FTM が送信にしたあとに受け取ったとき（`wr_ftm.state`＝received・`updated_at`）か取下げが届いたときだけ（差し戻しのあとの新しい版は届くまで連携状況に残す・Codex #296 の 1）。
+入れるのは `deploy/ftm-work-center-v1274/`（この関数と work-requests の `handler.mjs`・前の版のときだけ・`戻す.sql` あり）。詳しく：`docs/FTM_WORK_CENTER_V1274_JA.md`。

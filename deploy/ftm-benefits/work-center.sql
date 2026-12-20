@@ -43,15 +43,33 @@ end $$;
 --   link: the FTM -> Funergy+ link status, not a task: sending (it may be an approval or a withdrawal on its way;
 --         nothing here infers which), a receipt received in the last 24 hours, a flagged receipt seen by the GM.
 --   done: everything else (approved, rejected, returned, withdrawn, older receipts, duplicates).
--- todo counts task rows only; linked counts link rows. Nothing moves out of task by age: only a newer rev does.
+-- todo / linked / done are the role's totals (the same in every tab). Nothing moves out of task by age: only a newer rev does.
 -- key is opaque and unique per request (md5 of the request id); code (8 characters) is only shown to people.
+-- A sending mileage or reimbursement is hidden only when Funergy+ already holds what FTM is sending (Codex #296 1): the version
+--   Funergy+ received was received at or after the time FTM moved the request to sending (FTM's at), or FTM's withdrawal reached it.
+--   So a new version after 経理 returned the claim stays in Link status until that version is received, also when an earlier
+--   version was (the earlier receipt is older than the new send); a version being saved or refused (state saving) is not received.
+--   Only done() moves wr_ftm.updated_at while the state is received (fail and pin change saving rows only).
+-- Pages (Codex #296 3): 200 rows per lane. The first page (no lane) is task + link for To do, done for History, all for Team;
+--   the rest come with lane + the last row the screen has (after_ms, after_key; after_lane for Team). page.lane echoes the lane,
+--   so a screen can tell a server that does not page (it answers the first page with page.lane null).
 create or replace function public.wr_ftm_notices(p jsonb) returns jsonb
 language plpgsql stable security invoker set search_path=pg_catalog,pg_temp as $$
-declare actor jsonb:=public.wr_actor(p); v_role text:=coalesce(actor->>'role',''); result jsonb;
+declare actor jsonb:=public.wr_actor(p); v_role text:=coalesce(actor->>'role','');
+  v_tab text:=coalesce(p->>'tab',''); v_lane text:=p->>'lane'; v_ms bigint; v_key text; v_rank int; v_size constant int:=200; result jsonb;
 begin
- if v_role not in ('gm','office') then return '{"rows":[],"todo":0,"linked":0}'::jsonb; end if;
+ if v_role not in ('gm','office') then return '{"rows":[],"todo":0,"linked":0,"done":0,"page":{"lane":null,"size":200}}'::jsonb; end if;
+ if v_lane is not null then
+  if not ((v_tab='todo' and v_lane in ('task','link')) or (v_tab='history' and v_lane='done') or (v_tab='team' and v_lane='all'))
+     or coalesce(p->>'after_ms','') !~ '^[0-9]{1,15}$' or coalesce(p->>'after_key','') !~ '^[0-9a-f]{32}$'
+     or (v_lane='all' and coalesce(p->>'after_lane','') not in ('task','link','done')) then
+   raise exception 'bad_value';
+  end if;
+  v_ms:=(p->>'after_ms')::bigint; v_key:=p->>'after_key';
+  v_rank:=case coalesce(p->>'after_lane','') when 'task' then 1 when 'link' then 2 when 'done' then 3 else 0 end;
+ end if;
  with allowed as materialized (
-  select n.ticket,n.kind,n.state,n.changed_ms,e.name as requester_name,
+  select n.ticket,md5(n.ticket) as key,n.kind,n.state,n.changed_ms,e.name as requester_name,
    case
     when n.state in ('pending','attention') and ((v_role='gm' and n.kind<>'receipt') or (v_role='office' and n.kind='receipt')) then 'task'
     when n.state in ('sending','attention') or (n.kind='receipt' and n.state='received'
@@ -59,16 +77,32 @@ begin
     else 'done' end as lane
   from ftm_benefits_private.inbox n left join public.employees e on e.id::text=n.employee
   where (v_role='gm' or n.kind='receipt') and n.state<>'forwarded'
-   and not (n.kind in ('gas','reimburse') and n.state='sending'
-        and exists (select 1 from public.wr_ftm f where f.ftm_id=n.ticket and f.wr_id is not null))
+   and not (n.kind in ('gas','reimburse') and n.state='sending' and exists (
+        select 1 from public.wr_ftm f join public.wr_requests r on r.id=f.wr_id
+        where f.ftm_id=n.ticket and f.state='received'
+          and (r.status='withdrawn' or f.updated_at>=to_timestamp(n.changed_ms/1000.0))))
+ ), ranked as materialized (
+  select a.*, case a.lane when 'task' then 1 when 'link' then 2 else 3 end as lr,
+   row_number() over (partition by a.lane order by a.changed_ms desc, a.key desc) as pos,
+   row_number() over (order by case a.lane when 'task' then 1 when 'link' then 2 else 3 end, a.changed_ms desc, a.key desc) as allpos
+  from allowed a
  ), page as (
-   select * from allowed where case p->>'tab' when 'todo' then lane<>'done' when 'history' then lane='done' when 'team' then true else false end
-   order by (lane='task') desc, (lane='link') desc, changed_ms desc, ticket limit 500
+  select * from ranked r where case
+   when v_lane is null then case v_tab
+     when 'todo' then r.lane in ('task','link') and r.pos<=v_size
+     when 'history' then r.lane='done' and r.pos<=v_size
+     when 'team' then r.allpos<=v_size
+     else false end
+   when v_lane='all' then r.lr>v_rank or (r.lr=v_rank and (r.changed_ms<v_ms or (r.changed_ms=v_ms and r.key<v_key)))
+   else r.lane=v_lane and (r.changed_ms<v_ms or (r.changed_ms=v_ms and r.key<v_key)) end
+  order by r.lr, r.changed_ms desc, r.key desc
+  limit case when v_lane is null and v_tab='todo' then 2*v_size else v_size end
  )
  select jsonb_build_object('todo',(select count(*) from allowed where lane='task'),
-   'linked',(select count(*) from allowed where lane='link'),
-   'rows',coalesce((select jsonb_agg(jsonb_build_object('key',md5(ticket),'code',left(ticket,8),'at',changed_ms,'kind',kind,
-    'state',state,'lane',lane,'requester_name',requester_name) order by (lane='task') desc,(lane='link') desc,changed_ms desc,ticket) from page),'[]'::jsonb)) into result;
+   'linked',(select count(*) from allowed where lane='link'),'done',(select count(*) from allowed where lane='done'),
+   'page',jsonb_build_object('lane',v_lane,'size',v_size),
+   'rows',coalesce((select jsonb_agg(jsonb_build_object('key',key,'code',left(ticket,8),'at',changed_ms,'kind',kind,
+    'state',state,'lane',lane,'requester_name',requester_name) order by lr,changed_ms desc,key desc) from page),'[]'::jsonb)) into result;
  return result;
 end $$;
 revoke all on function public.wr_ftm_notices_put(jsonb),public.wr_ftm_notices(jsonb) from public,anon,authenticated;

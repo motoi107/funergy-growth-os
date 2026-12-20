@@ -6,6 +6,9 @@
 //   3. 古い版が届き直しても戻らない
 //   4. 経理が受け取った（wr_ftm に申請の番号）→ FTM の行は消え、今の経理の申請だけ（二重に出ない）・forwarded も出ない
 //   5. 差し戻し・取下げ・通常レシート・休暇・GM と経理の見え方・日本語と英語・PC（1440）とスマホ（390）
+//   6. Codex #296 の 2：要対応の数はどのタブでも同じ（前の SQL では分からないタブで「件数未確認」）
+//   7. Codex #296 の 1：経理が差し戻した申請の新しい版は、その版が経理に届くまで連携状況に残る（GM の承認はやり直さない）
+//   8. Codex #296 の 3：連携状況 210 件 → 「全 210 件中 200 件」と「さらに表示（残り 10 件）」→ 押すと 210 件
 // 使い方：VENDOR_DIR=/tmp/e2e/vendor CERT_DIR=/tmp/e2e/cert node tests/e2e-ftm/work-center-v1274.mjs [結果の JSON]
 //   SHOTS=フォルダ で画面の写真。直す前と比べる：APP_DIR=<前の版の index.html のあるフォルダ> FTM_SQL=<前の work-center.sql> BEFORE=1
 //   アプリだけ先に入ったとき：FTM_SQL=<前の work-center.sql> MIXED=1
@@ -20,11 +23,13 @@ const BEFORE = process.env.BEFORE === '1';
 // MIXED=1：アプリだけ先に入った（v1274 のアプリ・前の SQL）。行に区分も印も無いので、画面が同じ決まりで分け、要対応の数も行から数える
 const MIXED = process.env.MIXED === '1';
 const W = await startWorld({ vendor: process.env.VENDOR_DIR, cert: process.env.CERT_DIR, appDir: process.env.APP_DIR || undefined });
-// FTM の受け取り箱（work-center.sql）。wr_ftm は経理への受け渡しの表（ここでは ftm_id と wr_id だけ使う）
+// FTM の受け取り箱（work-center.sql）。wr_ftm は経理への受け渡しの表（ここでは ftm_id・wr_id・state・updated_at だけ使う・
+// 列は supabase/migrations/20261230090000_ftm_reimburse.sql と同じ）。service_role は本番と同じく wr_requests・wr_ftm を読める
 await W.pg.exec('reset role');
 await W.pg.exec(`create schema if not exists ftm_benefits_private;
-  create table if not exists public.wr_ftm(ftm_id text primary key, wr_id uuid unique);
-  grant select on public.wr_ftm to service_role;`);
+  create table if not exists public.wr_ftm(ftm_id text primary key, wr_id uuid unique,
+    state text not null default 'saving' check (state in ('saving','received')), updated_at timestamptz not null default now());
+  grant select on public.wr_ftm, public.wr_requests to service_role;`);
 await W.pg.exec(fs.readFileSync(path.resolve(ROOT, process.env.FTM_SQL || 'deploy/ftm-benefits/work-center.sql'), 'utf8'));
 await W.pg.exec('set role service_role');
 
@@ -82,8 +87,9 @@ const read = D => D.page.evaluate(() => {
   const tileEl = [...document.querySelectorAll('[onclick="wrSetView(\'todo\')"]')].find(e => /対応待ち|Waiting for you/.test(e.innerText));
   const num = tileEl ? tileEl.innerText.split('\n').map(s => s.trim()).find(s => /^\d+(件)?$/.test(s)) : null;
   const tab = [...document.querySelectorAll('.phase-tab')].find(e => /^(要対応|To do)/.test(e.innerText.trim()));
+  const more = [...document.querySelectorAll('[data-ftm-more]')].map(b => ({ lane: b.getAttribute('data-ftm-more'), text: b.textContent.trim(), disabled: b.disabled }));
   const center = document.querySelector('.wr-3-c');
-  return { boxes, tile: num == null ? null : Number(num.replace('件', '')), tab: tab ? tab.innerText.trim() : null,
+  return { boxes, more, tileText: tileEl ? tileEl.innerText.replace(/\s+/g, ' ').trim() : '', tile: num == null ? null : Number(num.replace('件', '')), tab: tab ? tab.innerText.trim() : null,
     inCenter: !!(center && center.querySelector('.ftm-box')), doc: document.documentElement.scrollWidth, win: window.innerWidth,
     list: [...document.querySelectorAll('[onclick^="wrOpen("]')].map(e => e.innerText.replace(/\s+/g, ' ').slice(0, 160)) };
 });
@@ -162,7 +168,7 @@ const reqId = sub && (sub.id || (sub.request && sub.request.id));
 const reqRow = (await W.q('select id, code, rev, status from public.wr_requests where id = $1', [reqId]))[0];
 const act = await W.db.rpc('wr_act', { emp_id: 'e2', name: 'Gabe Gm', id: reqRow.id, action: 'approve', expect_rev: reqRow.rev, client_key: 'e2e-ftm-1274-ap-' + crypto.randomBytes(4).toString('hex'), note: null });
 const after = (await W.q('select code, status from public.wr_requests where id = $1', [reqRow.id]))[0];
-await W.q('insert into public.wr_ftm(ftm_id, wr_id) values ($1, $2)', [s1.ticket, reqRow.id]);
+await W.q(`insert into public.wr_ftm(ftm_id, wr_id, state, updated_at) values ($1, $2, 'received', now())`, [s1.ticket, reqRow.id]);
 await put({ ...s2, rev: 2, state: 'forwarded', at: Date.now() - 30e3 });
 ok('（準備）経理の申請を作って GM が承認した＝経理の確認待ち', !!reqRow && !!act && after && after.status !== 'pending', { code: after && after.code, status: after && after.status });
 await GM.page.evaluate(() => wrRefresh());
@@ -217,6 +223,15 @@ await shot(GM, '5b_gm_pc_ja_history');
 const hist = box(s, /^FTM · 申請/);
 ok('GM の履歴：差し戻し・取下げ・承認済み・24 時間を過ぎた受付（4 件・forwarded は出ない）', !!hist && hist.rows.length === 4 && /差し戻し/.test(hist.text) && /取下げ/.test(hist.text) && /承認済み/.test(hist.text) && /経理受付/.test(hist.text) && !has(hist.rows, s2.ticket), hist && { title: hist.title, rows: hist.rows.map(r => r.text.slice(0, 40)) });
 ok('履歴でも送信中の行に「承認済み」は付かない', !s.boxes.some(b => b.rows.some(r => /経理への送信待ち/.test(r.text) && /承認済み/.test(r.text))));
+// 6. Codex #296 の 2：要対応の数はどのタブでも同じ。前の SQL（MIXED）では、履歴の行からは決められないので「件数未確認」（0 にも、前の SQL の 3 にもしない）
+if (!BEFORE) {
+  if (!MIXED) ok('履歴でも「あなたの対応待ち」と要対応のタブは 2（要対応の画面と同じ）', s.tile === 2 && s.tab === '要対応 2', { tile: s.tile, tab: s.tab });
+  else ok('前の SQL：履歴では要対応の数を決められない →「要対応 0+?」・タイルに「件数未確認」', s.tab === '要対応 0+?' && s.tile === 0 && /件数未確認/.test(s.tileText), { tile: s.tile, tab: s.tab, text: s.tileText });
+  await GM.page.evaluate(() => wrSetView('team'));
+  await sleep(2500);
+  s = await read(GM);
+  ok('チーム／全件でも要対応の数は 2（前の SQL でも行から決められる）', s.tile === 2 && s.tab === '要対応 2', { tile: s.tile, tab: s.tab });
+}
 
 // ---------------------------------------------------------------- GM（スマホ 390・英語）
 const GMp = await device(390, 'en');
@@ -258,6 +273,56 @@ if (!BEFORE) {
   const todo = box(s, /^FTM · 要対応/), link = box(s, /^FTM · 連携状況/);
   ok('経理・スマホ・日本語：要対応 (1) 要確認・連携状況 (2)・GM承認待ちは出ない', !!todo && /\(1\)$/.test(todo.title) && todo.subs.join() === '要確認 (1)' && !!link && /\(2\)$/.test(link.title) && !s.boxes.some(b => /GM承認待ち/.test(b.text)), { titles: s.boxes.map(b => b.title), subs: todo && todo.subs });
   ok('経理・スマホ：横にはみ出さない', s.doc <= s.win + 1, { doc: s.doc, win: s.win });
+}
+
+// ---------------------------------------------------------------- 7. Codex #296 の 1：差し戻し → 新しい版の送信に失敗 → 連携状況に残る → その版が届いたら消える
+if (!BEFORE && !MIXED) {
+  await W.q(`update public.wr_ftm set updated_at = now() - interval '1 hour' where ftm_id = $1`, [s1.ticket]);   // 前の版（v1）は 1 時間前に受け取った
+  await W.q(`update public.wr_requests set status = 'returned' where id = $1`, [reqRow.id]);                // 経理が差し戻した
+  await put({ ...s1, rev: 2, state: 'pending', at: Date.now() - 20 * 60e3 });                            // FTM で直して出し直した
+  await put({ ...s1, rev: 3, state: 'sending', at: Date.now() - 10 * 60e3 });                            // GM がもう一度承認した・送信は 503
+  await GM.page.evaluate(() => wrSetView('todo'));
+  await sleep(2500);
+  s = await read(GM);
+  await shot(GM, '9_gm_pc_ja_resent_after_return');
+  const lk = box(s, /^FTM · 連携状況/);
+  ok('差し戻しのあとの新しい版：受け取り済みの前の版があっても連携状況に出る（要対応には入れない）', !!lk && has(lk.rows, s1.ticket) && /\(6\)$/.test(lk.title) && !has(rowsOf(s, 'task'), s1.ticket) && s.tile === 2,
+    { title: lk && lk.title, tile: s.tile });
+  await W.q(`update public.wr_ftm set state = 'received', updated_at = now() where ftm_id = $1`, [s1.ticket]);   // 新しい版が経理に届いた
+  await W.q(`update public.wr_requests set status = 'approved' where id = $1`, [reqRow.id]);
+  await GM.page.evaluate(() => wrRefresh());
+  await sleep(2500);
+  s = await read(GM);
+  ok('新しい版が届いたら FTM の行は消え、今の経理の申請だけ（GM の承認はやり直さない）', !s.boxes.some(b => has(b.rows, s1.ticket)) && /\(5\)$/.test((box(s, /^FTM · 連携状況/) || {}).title || '') && s.tile === 2,
+    { titles: s.boxes.map(b => b.title), tile: s.tile });
+}
+
+// ---------------------------------------------------------------- 8. Codex #296 の 3：連携状況 210 件（全部が 1 ページに入らない）
+if (!BEFORE) {
+  await W.pg.exec('reset role');
+  await W.pg.query(`insert into ftm_benefits_private.inbox(ticket, rev, employee, kind, state, changed_ms)
+    select gen_random_uuid()::text, 1, 'e1' || (10 + g % 4), 'reimburse', 'sending', $1::bigint - g * 1000 from generate_series(0, 204) g`, [Date.now() - 12 * 3600e3]);
+  await W.pg.exec('set role service_role');
+  await GM.page.evaluate(() => { wrSetView('todo'); wrRefresh(); });
+  await sleep(2500);
+  s = await read(GM);
+  await shot(GM, '10_gm_pc_ja_more');
+  let lk = box(s, /^FTM · 連携状況/);
+  if (!MIXED) {
+    ok('連携状況：「全 210 件中 200 件」・「さらに表示（残り 10 件）」・要対応の数は変わらない', !!lk && lk.title === 'FTM · 連携状況 (全 210 件中 200 件)' && lk.rows.length === 200
+      && s.more.length === 1 && s.more[0].lane === 'link' && s.more[0].text === 'さらに表示（残り 10 件）' && s.tile === 2, { title: lk && lk.title, rows: lk && lk.rows.length, more: s.more, tile: s.tile });
+    if (s.more.length) await GM.page.click('[data-ftm-more="link"]');
+    await GM.page.waitForFunction(() => !document.querySelector('[data-ftm-more]'), null, { timeout: 15000 }).catch(() => {});
+    await sleep(600);
+    s = await read(GM);
+    lk = box(s, /^FTM · 連携状況/);
+    const keys = lk ? lk.rows.map(r => r.key) : [];
+    ok('押すと残りの 10 件が出る：連携状況 (210)・210 行（重なり・抜けなし）・ボタンは消える', !!lk && lk.title === 'FTM · 連携状況 (210)' && keys.length === 210 && new Set(keys).size === 210 && s.more.length === 0,
+      { title: lk && lk.title, rows: keys.length, unique: new Set(keys).size });
+  } else {
+    ok('前の SQL：500 行に入るので全部出る（続きのボタンは出ない・数は行と同じ）', !!lk && new RegExp('\\(' + lk.rows.length + '\\)$').test(lk.title) && lk.rows.length === 210 && s.more.length === 0,
+      { title: lk && lk.title, rows: lk && lk.rows.length });
+  }
 }
 
 ok('pageerror 0（4 つの端末）', all.every(D => D.errors.length === 0), all.map(D => D.errors));
