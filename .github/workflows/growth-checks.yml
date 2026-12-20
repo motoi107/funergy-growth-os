@@ -36,6 +36,8 @@ jobs:
         run: node --test tests/review-demo-v1220.test.mjs
       - name: Check drive-sync (push copies only the invoices bucket; move and delete touch only drive-sync's own files; the deploy bundle is today's sources)
         run: node --test tests/drive-sync.test.mjs tests/drive-sync-deploy.test.mjs tests/drive-reconnect-v1266.test.mjs
+      - name: Check the pg_cron run history retention (only finished runs older than 7 days, 5,000 rows at a time, not on the */5 minutes)
+        run: node --test tests/cron-history-retention.test.mjs
       - name: Install the test runtime (fake-indexeddb and PGlite, locked versions)
         run: npm ci --prefix tests/runtime --ignore-scripts --no-audit --no-fund
       - name: Check guarded financial saves with synthetic data
@@ -343,6 +345,11 @@ jobs:
           node scripts/build-secure-state-one.mjs --check
           node --test --test-concurrency=1 tests/pl-vault-sql-v1269.test.mjs tests/pl-vault-server-v1269.test.mjs tests/pl-annual-app-v1269.test.mjs tests/pl-annual-deploy-v1269.test.mjs tests/pl-vault-fix-deploy-v1269.test.mjs tests/pl-keep-final-v1174.test.mjs tests/pl-import-v1162.test.mjs tests/pl-labels-v1272.test.mjs | tee /tmp/pl-annual.txt
           grep -q '^# skipped 0$' /tmp/pl-annual.txt
+      - name: Check v1273 Head Chef Dashboard and the Head Chef review (real SQL on PGlite after all mid-review migrations, the real mid-review handler, the screen module in a VM, the deploy files and the check / rollback SQL; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 tests/head-chef-server-v1273.test.mjs tests/head-chef-app-v1273.test.mjs tests/head-chef-deploy-v1273.test.mjs | tee /tmp/head-chef.txt
+          grep -q '^# skipped 0$' /tmp/head-chef.txt
       - name: Check v1267 usage recording with two real PostgreSQL connections (the same person's two sends never pass 6,000 segments a week; a temporary server; synthetic data; no skipped test)
         run: |
           set -o pipefail
