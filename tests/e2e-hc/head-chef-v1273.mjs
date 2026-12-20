@@ -197,11 +197,18 @@ ok('記録を直す：同じ記録の版 2', tv.version === 2 && tv.summary === 
 await page.evaluate(() => FHC.hist('F04-K')); await sleep(300);
 ok('履歴：Kaimuki の記録が日付の順に', (await main(page)).includes('基準量は変えず'));
 
-// 中間レビュー › Head Chef レビュー（下書き）
+// 中間レビュー › Head Chef レビュー（下書き）。その前に中間レビューで店のページを開いておく：ダッシュボードの「中間レビュー」は、
+// そのページではなく Head Chef レビューを開く（Codex 2026-12-20 #295 の 5）
+await page.evaluate(() => { FHC.mode(false); go('mid_review'); });
+await waitFor(() => page.evaluate(() => typeof _mr !== 'undefined' && !!_mr.who), 30000);
+await page.evaluate(() => mrOpenStore('F01')); await sleep(400);
+const storeOpened = await page.evaluate(() => !!(_mr.view && _mr.view.id === 'F01'));
+await page.evaluate(() => go('hc_dash')); await sleep(300);
 await page.evaluate(() => FHC.go('cost')); await sleep(200);
 await tap(page, '.hc-entb', '中間レビュー');
 await waitFor(() => page.evaluate(() => !!document.querySelector('textarea[oninput*="edV(\'summary\'"]')), 40000);
 ok('中間レビュー：「店舗別レビュー｜Head Chefレビュー」の切り替え・Head Chef の下書き', await page.evaluate(() => curPage === 'mid_review' && document.querySelectorAll('.hc-togb').length === 2 && !!document.querySelector('textarea[oninput*="edV(\'summary\'"]')));
+ok('中間レビューで店のページを開いたあとでも、ダッシュボードの「中間レビュー」は Head Chef レビューへ', storeOpened && await page.evaluate(() => !_mr.view && FHC.isMode()));
 t = await main(page);
 ok('自動の数字（全社・総合点・店ごと）が出る・店を選ぶ欄は無い', t.includes(expCo.toFixed(1) + '%') && /総合点/.test(t) && t.includes('Totoya Kaimuki') && !/店を選ぶ/.test(t));
 await fill(page, 'textarea[oninput*="edV(\'summary\'"]', 'Kaimuki は計量の順を変えた。Tenkichi は海老の在庫を確かめる。');
@@ -236,7 +243,10 @@ ok('スマホ：横にはみ出さない（一覧）', (await overflowX(sp.page)
 await shot(sp.page, '09-sp-cost-ja');
 // 月・絞り込み・スクロールの位置を保って戻る
 const prevYm = HC.prevYm;
-await sp.page.selectOption('.hc-head select.hc-sel', prevYm); await sleep(400);
+await sp.page.selectOption('.hc-head select.hc-sel', prevYm);
+await waitFor(() => sp.page.evaluate(ym => !!(FHC._.S().data && FHC._.S().data.ym === ym) && document.querySelectorAll('.hc-row[data-sid]').length > 0, prevYm), 30000);
+ok('月を変えると、その月の集合を読み込む（前の月の数字・件数をその月の記録から）', await sp.page.evaluate(ym => FHC._.S().data.ym === ym && FHC._.S().loadYm === ym, prevYm));
+await sleep(300);
 await sp.page.evaluate(() => { const rows = document.querySelectorAll('.hc-row[data-sid]'); rows[rows.length - 1].scrollIntoView({ block: 'center' }); }); await sleep(300);
 const y0 = await sp.page.evaluate(() => window.scrollY);
 const lastSid = await sp.page.evaluate(() => { const rows = document.querySelectorAll('.hc-row[data-sid]'); return rows[rows.length - 1].dataset.sid; });
@@ -247,7 +257,8 @@ await shot(sp.page, '10-sp-detail-ja', true);
 await tap(sp.page, '.hc-det .hc-back'); await sleep(600);
 const y1 = await sp.page.evaluate(() => window.scrollY);
 ok('スマホ：戻ると月・スクロールの位置がそのまま', (await sp.page.inputValue('.hc-head select.hc-sel')) === prevYm && Math.abs(y1 - y0) < 60, { y0, y1 });
-await sp.page.selectOption('.hc-head select.hc-sel', HC.ym); await sleep(300);
+await sp.page.selectOption('.hc-head select.hc-sel', HC.ym);
+await waitFor(() => sp.page.evaluate(ym => !!(FHC._.S().data && FHC._.S().data.ym === ym) && document.querySelectorAll('.hc-row[data-sid]').length > 0, HC.ym), 30000);
 // 続きの確認（継続・次の日）を Tenkichi に
 await tap(sp.page, '.hc-row[data-sid="F02"]'); await sleep(300);
 await tap(sp.page, '.hc-det button', '巡回を記録'); await sleep(300);
@@ -310,6 +321,12 @@ await page.selectOption('.hc-verbar select', '1'); await sleep(500);
 t = await main(page);
 ok('前の版（第 1 版）を開くと、そのときの所見', t.includes('計量の順を変えた') && !t.includes('ToriTon は今のまま'));
 await shot(page, '14-pc-review-v1-ja', true);
+// 英語：提出版の記録の判断・点の根拠（日本語の画面で出した版でも、見る人の言語で）（Codex 2026-12-20 #295 の 5）
+await page.evaluate(() => { setLang('en'); FHC._.S().rv.open = { 'F04-K': true }; mrRerender(); }); await sleep(500);
+t = await main(page);
+ok('英語：提出版の記録の判断は Change（変える ではない）・点の根拠も英語', /Change: /.test(t) && !/変える：/.test(t) && /Only some stores are counted|Company /.test(t) && !/一部の店しか集計できていない|全社の目標との差/.test(t), t.slice(0, 400));
+await shot(page, '14b-pc-review-v1-en', true);
+await page.evaluate(() => { setLang('ja'); mrRerender(); }); await sleep(300);
 
 // ================= 4) GM（PC）：同じ画面で見る・前の計画は読むだけ・確認完了・店舗別レビュー
 let gm = await device('gm-pc');
@@ -378,8 +395,15 @@ const denyG4 = await g4.page.evaluate(() => (typeof mrAPI === 'function' ? mrAPI
 ok('店長：サーバーも断る（hc_data）', denyG4 !== 'ok', denyG4);
 await g4.ctx.close();
 
-// ================= 7) Head Chef がログインし直す（同じ PC）
+// ================= 7) Head Chef がログインし直す（同じ PC）。巡回の記録の書きかけがあると、ログアウトの前に聞く（Codex 2026-12-20 #295 の 5）
+await page.evaluate(() => go('hc_dash')); await sleep(300);
+await page.evaluate(() => FHC.newPatrol('F03')); await sleep(300);
+await fill(page, 'input[oninput*="\'summary\'"]', 'ログアウトの前の書きかけ');
+const asked = []; page.on('dialog', d => asked.push(d.message()));
+ok('巡回の記録の書きかけは「保存していない入力」', await page.evaluate(() => FHC.unsaved()));
 await page.evaluate(() => { try { doLogout(); } catch (e) { location.reload(); } }); await sleep(1500);
+ok('ログアウトの前に聞く（Head Chef の書きかけ）', asked.some(m => /Head Chef に保存されていない入力/.test(m)), asked);
+ok('ログアウトで Head Chef の画面の状態を捨てる', await page.evaluate(() => !FHC.unsaved() && !FHC._.S().form && !FHC._.S().data));
 await page.goto(APP);
 await page.waitForFunction(() => document.querySelectorAll('#login-store-grid .store-btn').length > 2, null, { timeout: 120000 });
 await login(page, 'OFFICE', L.chef);

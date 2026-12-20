@@ -375,23 +375,103 @@ test('a record that later records follow: its next check stays (not emptied, not
   assert.deepEqual([r5.status, r5.body.error], [409, 'closed']);
 });
 
-test('the dashboard data: the newest 2,000 records, plus every open item (and its follow-ups) however old; the list says when older records were left out', async () => {
-  const { ok, q } = await setup();
+test('the dashboard data is one month’s set (Codex 2026-12-20 #295 の 1): the newest 2,000 plus everything the month needs however old — its records, the latest per store at its end and today, the items open at its end (with the day they closed) and their follow-ups, the certifications dated in it; a stamp per month', async () => {
+  const { call, ok, q } = await setup();
   const me = (await ok('E10', { action: 'hc_data' })).me.user;
-  const old = await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ store_id: 'F02', day: '2026-01-10', next_date: '2026-01-20', summary: '古い確認すること' }) });
-  const oldCont = await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ store_id: 'F02', day: '2026-01-20', decision: 'keep', summary: '古い続き', next_date: '', next_what: '', next_how: '',
-    follow: [{ of: old.id, state: 'continue', result: 'まだ', next_date: '2026-02-01' }] }) });
-  const closed = await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ store_id: 'F01', day: '2026-01-11', next_date: '2026-01-21', summary: '古い閉じたもの' }) });
-  await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ store_id: 'F01', day: '2026-01-21', decision: 'keep', summary: '閉じた', next_date: '', next_what: '', next_how: '',
-    follow: [{ of: closed.id, state: 'improved', result: 'ok' }] }) });
+  const P = o => ok('E10', { action: 'hc_patrol_save', patrol: patrol(o) });
+  const keep = o => P({ decision: 'keep', next_date: '', next_what: '', next_how: '', ...o });
+  // January: an item still open today (and its follow-up), an item closed within January
+  const old = await P({ store_id: 'F02', day: '2026-01-10', next_date: '2026-01-20', summary: '古い確認すること' });
+  const oldCont = await keep({ store_id: 'F02', day: '2026-01-20', summary: '古い続き', follow: [{ of: old.id, state: 'continue', result: 'まだ', next_date: '2026-02-01' }] });
+  const closed = await P({ store_id: 'F01', day: '2026-01-11', next_date: '2026-01-21', summary: '古い閉じたもの' });
+  const closer = await keep({ store_id: 'F01', day: '2026-01-21', summary: '閉じた', follow: [{ of: closed.id, state: 'improved', result: 'ok' }] });
+  // a February item: open at the end of March, closed in April
+  const feb = await P({ store_id: 'F04-K', day: '2026-02-10', next_date: '2026-02-20', summary: '2 月の確認すること' });
+  const apr = await keep({ store_id: 'F04-K', day: '2026-04-05', summary: '4 月に閉じた', follow: [{ of: feb.id, state: 'improved', result: '平均 80g' }] });
+  // a certification dated in February, recorded at a March patrol
+  const cert = await keep({ store_id: 'F01', day: '2026-03-02', summary: '独り立ちを確かめた', extra: { process: [{ person: 'Cook A', process: '焼き場', day: '2026-02-27' }] } });
   await q(`insert into mr_hc_patrols(store_id, day, decision, summary, author, created_at)
     select 'F04-K', date '2026-12-10', 'keep', 'synthetic ' || g, $1::uuid, now() + g * interval '1 second' from generate_series(1, 2001) g`, [me]);
-  const d = await ok('E5', { action: 'hc_data' });
-  const ids = new Set(d.patrols.map(x => x.id));
-  assert.equal(d.more, true);
-  assert.ok(ids.has(old.id) && ids.has(oldCont.id), 'the old open item and its follow-up are there');
-  assert.ok(!ids.has(closed.id), 'an old closed item is not');
-  assert.equal(d.patrols.length, 2000 + 2);
+  const ids = d => new Set(d.patrols.map(x => x.id));
+  // December (this month): every December record (more than 2,000), the January item still open and its follow-up, the latest per store
+  const dec = await ok('E5', { action: 'hc_data' });
+  assert.equal(dec.ym, '2026-12'); assert.equal(dec.more, true);
+  const di = ids(dec);
+  assert.equal(dec.patrols.filter(x => x.day.startsWith('2026-12')).length, 2001, 'every record of the month, beyond 2,000');
+  assert.ok(di.has(old.id) && di.has(oldCont.id), 'the open January item and its follow-up');
+  assert.ok(di.has(cert.id) && di.has(oldCont.id), 'the latest record of each store (F01, F02)');
+  for (const x of [closed, closer, feb, apr]) assert.ok(!di.has(x.id), 'closed items of other months are not needed: ' + x.summary);
+  assert.equal(dec.patrols.length, 2001 + 3);
+  // March: the February item was open on 3/31 (closed 4/5): it and its follow-up are there, with the day it closed
+  const mar = await ok('E5', { action: 'hc_data', ym: '2026-03' });
+  const mi = ids(mar);
+  assert.equal(mar.ym, '2026-03');
+  assert.ok(mi.has(feb.id) && mi.has(apr.id), 'open at the end of March');
+  assert.equal(mar.patrols.find(x => x.id === feb.id).shut_on, '2026-04-05');
+  assert.ok(mi.has(cert.id), 'the March record');
+  // February: the certification dated 2/27 (recorded on 3/2) is in February’s set
+  assert.ok(ids(await ok('E5', { action: 'hc_data', ym: '2026-02' })).has(cert.id), 'a certification counts in the month of its date');
+  // May: the February item is no longer needed (closed in April)
+  assert.ok(!ids(await ok('E5', { action: 'hc_data', ym: '2026-05' })).has(feb.id));
+  // January: the item closed in the month has the day it closed; the one still open has none
+  const jan = await ok('E5', { action: 'hc_data', ym: '2026-01' });
+  assert.equal(jan.patrols.find(x => x.id === closed.id).shut_on, '2026-01-21');
+  assert.equal(jan.patrols.find(x => x.id === old.id).shut_on, null);
+  // a stamp per month (the same for everyone); a bad month is refused
+  assert.notEqual(dec.stamp, mar.stamp);
+  assert.equal(dec.stamp, (await ok('E10', { action: 'hc_data', ym: '2026-12' })).stamp);
+  assert.equal((await call('E5', { action: 'hc_data', ym: '2026-13' })).status, 400);
+});
+
+test('a submission is made from its own month’s set: another month’s stamp is stale_data; the version carries the certifications dated in the month (complete rows only, by the day certified; the screen’s copy is replaced)', async () => {
+  const { call, ok } = await setup();
+  const keep = o => ok('E10', { action: 'hc_patrol_save', patrol: patrol({ decision: 'keep', next_date: '', next_what: '', next_how: '', ...o }) });
+  await keep({ day: '2026-12-03', summary: '12 月の認定', extra: { process: [{ person: 'Cook A', process: '焼き場', day: '2026-12-02' }, { person: 'Cook B', process: '', day: '2026-12-02' }, { person: 'Cook C', process: '揚げ場', day: '' }] } });
+  await keep({ store_id: 'F01', day: '2026-12-01', summary: '11 月末の認定を 12/1 に記録', extra: { process: [{ person: 'Cook D', process: '仕込み', day: '2026-11-30' }] } });
+  await ok('E10', { action: 'hc_review_save', ym: '2026-12', expect_version: 0, body: { summary: '所見', consult: 'none' } });
+  const nov = await ok('E10', { action: 'hc_data', ym: '2026-11' });
+  const r1 = await call('E10', { action: 'hc_review_submit', ym: '2026-12', expect_version: 1, stamp: nov.stamp, snapshot: snap() });
+  assert.deepEqual([r1.status, r1.body.error], [409, 'stale_data'], 'numbers counted from November’s set are not December’s');
+  const dec = await ok('E10', { action: 'hc_data', ym: '2026-12' });
+  await ok('E10', { action: 'hc_review_submit', ym: '2026-12', expect_version: 1, stamp: dec.stamp, snapshot: snap({ certs: [{ person: 'forged' }] }) });
+  const g = await ok('E5', { action: 'hc_review_get', ym: '2026-12', author: dec.me.user });
+  assert.deepEqual(g.submissions[0].snapshot.certs.map(c => [c.store_id, c.person, c.process, c.day]), [['F04-K', 'Cook A', '焼き場', '2026-12-02']],
+    'complete rows dated in December only (the row dated 11/30 recorded on 12/1 belongs to November)');
+  // November’s version would carry the 11/30 certification
+  await ok('E10', { action: 'hc_review_save', ym: '2026-11', expect_version: 0, body: { summary: '所見', consult: 'none' } });
+  await ok('E10', { action: 'hc_review_submit', ym: '2026-11', expect_version: 1, stamp: nov.stamp, snapshot: snap({ ym: '2026-11' }) });
+  const gn = await ok('E5', { action: 'hc_review_get', ym: '2026-11', author: dec.me.user });
+  assert.deepEqual(gn.submissions[0].snapshot.certs.map(c => [c.person, c.day]), [['Cook D', '2026-11-30']]);
+});
+
+test('a certification is dated on or before the patrol that records it, not more than 400 days before: the handler and the SQL refuse others; an empty day is kept (not counted)', async () => {
+  const { call, ok, pg } = await setup();
+  const p = d => patrol({ decision: 'keep', next_date: '', next_what: '', next_how: '', extra: { process: [{ person: 'Cook A', process: '焼き場', day: d }] } });
+  assert.equal((await call('E10', { action: 'hc_patrol_save', patrol: p('2026-12-16') })).status, 400, 'after the patrol day (12/15)');
+  assert.equal((await call('E10', { action: 'hc_patrol_save', patrol: p('2025-11-09') })).status, 400, '401 days before');
+  assert.equal((await call('E10', { action: 'hc_patrol_save', patrol: p('2025-11-10') })).status, 200, '400 days before');
+  assert.equal((await call('E10', { action: 'hc_patrol_save', patrol: p('2026-12-15') })).status, 200, 'the same day');
+  assert.equal((await call('E10', { action: 'hc_patrol_save', patrol: p('') })).status, 200, 'no day yet: kept, not counted');
+  // the SQL refuses it on its own (not only the handler)
+  const me = (await ok('E10', { action: 'hc_data' })).me.user;
+  await assert.rejects(pg.query('select public.mr_hc_patrol_save($1::jsonb)', [JSON.stringify({ ...p('2026-12-16'), actor: me })]), /bad_value/);
+  await assert.rejects(pg.query('select public.mr_hc_patrol_save($1::jsonb)', [JSON.stringify({ ...p('2025-11-09'), actor: me })]), /bad_value/);
+});
+
+test('the dashboard data stays fast with 2,000 open items and their follow-ups (closed items are found once, not per record — Codex 2026-12-20 #295 の 6)', async () => {
+  const { ok, q } = await setup();
+  const me = (await ok('E10', { action: 'hc_data' })).me.user;
+  await q(`insert into mr_hc_patrols(store_id, day, decision, summary, author, next_date, next_what, next_how, created_at)
+    select (array['F01','F02','F04-K'])[1 + g % 3], date '2026-01-01' + (g % 300), 'check', 'item ' || g, $1::uuid, date '2026-12-31', 'w', 'h', now() + g * interval '1 ms'
+    from generate_series(1, 2000) g`, [me]);
+  await q(`insert into mr_hc_patrols(store_id, day, decision, summary, author, follow, created_at)
+    select y.store_id, y.day + 1, 'keep', 'follow ' || y.summary, $1::uuid, jsonb_build_array(jsonb_build_object('of', y.id::text, 'state', 'continue', 'result', 'r', 'next_date', '2026-12-31')), now()
+    from mr_hc_patrols y`, [me]);
+  await ok('E5', { action: 'hc_data' });   // warm
+  const t = [];
+  for (let i = 0; i < 3; i++) { const a = performance.now(); const d = await ok('E5', { action: 'hc_data' }); t.push(performance.now() - a); assert.equal(d.patrols.length, 4000, 'every open item and its follow-up'); }
+  t.sort((a, b) => a - b);
+  assert.ok(t[1] < Number(process.env.HC_DATA_MS || 1500), 'median ' + Math.round(t[1]) + ' ms (before: several seconds with a check per record)');
 });
 
 test('deadlines: the store reviews’ date for the month when the Head Chef review has none; the GM/CEO may set its own; overdue by Hawaii today', async () => {

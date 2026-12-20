@@ -164,11 +164,14 @@ test('target unset / excluded, sales $0, purchases not fetched: each is its own 
   set(c, 'kpi_man_2026.12', Object.assign(run(c, `ls('kpi_man_2026.12', {})`), { F01: { tgt_foodCost: 30, off_foodCost: true } }));
   const R = plain(run(c, `FHC._.rowsOf('2026-12')`));
   const by = Object.fromEntries(R.rows.map(r => [r.id, r]));
-  assert.equal(by.F05.n.state, 'sales_zero'); assert.equal(by.F05.rate, null); assert.ok(by.F05.n.miss.length > 0, 'business days without sales are counted, not made 0');
+  assert.equal(by.F05.n.state, 'sales_missing'); assert.equal(by.F05.rate, null); assert.ok(by.F05.n.miss.length > 0, 'business days without sales are counted, not made 0');
   assert.equal(by.F02.n.state, 'not_loaded');
   assert.equal(by.F01.tg.state, 'off');
-  assert.deepEqual(R.co.out.map(o => o.id + ':' + o.why).sort(), ['F01:off', 'F02:not_loaded', 'F05:sales_zero']);
+  assert.deepEqual(R.co.out.map(o => o.id + ':' + o.why).sort(), ['F01:off', 'F02:not_loaded', 'F05:sales_missing']);
   assert.equal(R.co.n, 1); assert.ok(R.co.n < R.co.of, 'a partial total is shown with its scope, never as the company total');
+  // sales entered as $0 on every business day: its own state
+  run(c, `daysOfYm('2026-12').forEach(function(d){ ACTS['F05'][d.date] = { actual:0 }; });`);
+  assert.equal(plain(run(c, `FHC._.rowsOf('2026-12')`)).rows.find(r => r.id === 'F05').n.state, 'sales_zero');
 });
 
 test('closing inventory: the past month is final only where it was entered; a mix stays flash for the company (no mixing of bases)', () => {
@@ -207,8 +210,8 @@ test('the score: computable points only, the rest open; no points for choosing �
   assert.deepEqual(plain(run(c, `FHC._.itemPts({}, { alloc:20, rule:{ type:'count', full:4 } }, 0)`)), { state: 'zero', pts: 0 });
   assert.deepEqual(plain(run(c, `FHC._.itemPts({}, { alloc:20, rule:{ type:'count', full:4 } }, 2)`)), { state: 'ok', pts: 10 });
   assert.deepEqual(plain(run(c, `FHC._.itemPts({}, { alloc:0, rule:{ type:'ratio' } }, { n:2, ok:2 })`)), { state: 'na', pts: null });
-  // one person independent in two processes counts once
-  const c3 = scene(); data(c3, { patrols: [P('F01', '2026-12-05', 'keep', { extra: { process: [{ person: 'Ken', process: '揚げ場' }, { person: 'ken ', process: '焼き場' }, { person: 'Mia', process: '揚げ場' }] } })] });
+  // one person independent in two processes counts once (rows with a person, a process and the day certified)
+  const c3 = scene(); data(c3, { patrols: [P('F01', '2026-12-05', 'keep', { extra: { process: [{ person: 'Ken', process: '揚げ場', day: '2026-12-05' }, { person: 'ken ', process: '焼き場', day: '2026-12-04' }, { person: 'Mia', process: '揚げ場', day: '2026-12-01' }] } })] });
   assert.equal(run(c3, `FHC._.monthFacts('2026-12').dev.n`), 2);
 });
 
@@ -516,10 +519,10 @@ test('Codex #4: the previous month is compared on the same stores and the same b
   run(c, `Object.keys(ACTS['F02']).forEach(function(d){ if (d.slice(0, 7) === '2026-10') delete ACTS['F02'][d]; });`);
   const H = plain(run(c, `FHC._.rowsOf('2026-11')`));
   assert.equal(H.co.prevDiff, null); assert.equal(H.co.prevHold, 'stores');
-  assert.deepEqual(H.co.prevMiss, [{ id: 'F02', why: 'sales_zero' }]);
-  run(c, `FHC._.setData({ me:{ role:'gm' }, perms:{}, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } }); FHC._.S().ym = '2026-11'; curRole = 'gm';`);
+  assert.deepEqual(H.co.prevMiss, [{ id: 'F02', why: 'sales_missing' }], 'last month’s business days without sales: not compared');
+  run(c, `FHC._.setData({ ym:'2026-11', me:{ role:'gm' }, perms:{}, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } }); FHC._.S().ym = '2026-11'; curRole = 'gm';`);
   const h = run(c, `FHC.render()`);
-  assert.ok(h.includes('前月の数字がそろわない店がある')); assert.ok(h.includes('Tenkichi：前月の売上が $0'));
+  assert.ok(h.includes('前月の数字がそろわない店がある')); assert.ok(h.includes('Tenkichi：前月に売上が未入力の営業日がある'));
 });
 
 test('Codex #4: a company total with a store missing is "some stores · flash", never "final", even when every store that is there is final', () => {
@@ -529,7 +532,7 @@ test('Codex #4: a company total with a store missing is "some stores · flash", 
   const R = plain(run(c, `FHC._.rowsOf('2026-11')`));
   assert.equal(R.co.n, 3); assert.equal(R.co.partial, true);
   assert.equal(R.co.mode, 'flash', 'not final with a store missing');
-  run(c, `FHC._.setData({ me:{ role:'gm' }, perms:{}, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } }); FHC._.S().ym = '2026-11';`);
+  run(c, `FHC._.setData({ ym:'2026-11', me:{ role:'gm' }, perms:{}, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } }); FHC._.S().ym = '2026-11';`);
   const h = run(c, `FHC.render()`);
   assert.ok(h.includes('一部の店')); assert.ok(!/全社原価率<\/div><div class="hc-tv">[^<]*<span class="hc-chip hc-c-final">/.test(h));
   const sn = plain(run(c, `FHC._.makeSnap('2026-11')`));
@@ -640,4 +643,228 @@ test('the archive also lists months that only have the old store targets/results
   // the AM never saw the old plans: not now either
   const a = scene({ role: 'am' }); data(a, { me: { role: 'am', user: 'u-am' }, perms: {} });
   run(a, `FHC.go('arch')`); assert.notEqual(run(a, `FHC._.S().view`), 'arch');
+});
+
+// ---------------------------------------------------------------- Codex re-review of 3955030 (PR #295, 2026-12-20): the fixes, on the real functions
+test('Codex 2026-12-20 #2: one business day without sales keeps the store out — never 全社・確定, no points, no comparison; days before the store opened are not missing', () => {
+  const c = scene(); data(c, { ym: '2026-11' });
+  run(c, `function getStoresAll(){ return STORES_ALL; }`);
+  run(c, `['F01','F02','F04-K','F05'].forEach(function(s){ FC[s + '|2026-11'] = { beginInv: 100, endInv: 100 }; });`);
+  let R = plain(run(c, `FHC._.rowsOf('2026-11')`));
+  assert.deepEqual([R.co.mode, R.co.partial], ['final', false], 'every store final with every day');
+  run(c, `delete ACTS['F02']['2026-11-12'];`);
+  R = plain(run(c, `FHC._.rowsOf('2026-11')`));
+  const f02 = R.rows.find(r => r.id === 'F02');
+  assert.deepEqual([f02.n.state, f02.rate, f02.n.miss], ['sales_missing', null, ['2026-11-12']]);
+  assert.deepEqual([R.co.mode, R.co.partial, R.co.out], ['flash', true, [{ id: 'F02', why: 'sales_missing' }]], 'not 全社・確定 on the other stores');
+  const sn = plain(run(c, `FHC._.makeSnap('2026-11')`));
+  const s2 = sn.stores.find(s => s.id === 'F02');
+  assert.deepEqual([sn.mode, sn.partial, s2.state, s2.miss, s2.act], ['flash', true, 'sales_missing', 1, null], 'the version says so');
+  const cost = sn.score.rows.find(r => r.k === 'cost');
+  assert.deepEqual([cost.state, cost.pts], ['nodata', null], 'no points from a company total with a gap');
+  // December is compared with November’s same days: F02’s November has a gap → held for the company, with the reason
+  const D = plain(run(c, `FHC._.rowsOf('2026-12')`));
+  assert.equal(D.co.prevDiff, null); assert.deepEqual(D.co.prevMiss, [{ id: 'F02', why: 'sales_missing' }]);
+  assert.equal(D.rows.find(r => r.id === 'F02').prevHold, 'sales_missing');
+  run(c, `FHC._.S().ym = '2026-11'; curRole = 'gm';`);
+  const h = run(c, `FHC.render()`);
+  assert.ok(h.includes('Tenkichi：売上が未入力の営業日がある（集計できない）'), 'the store and the reason are shown');
+  // a store that opened on 11/15: the days before are not missing
+  run(c, `STORES_ALL.forEach(function(s){ if (s.id === 'F02') s.openDate = '2026-11-15'; }); for (var d = 1; d <= 14; d++) delete ACTS['F02']['2026-11-' + (d < 10 ? '0' + d : d)];`);
+  const O = plain(run(c, `FHC._.rowsOf('2026-11')`)).rows.find(r => r.id === 'F02');
+  assert.deepEqual([O.n.state, O.n.miss], ['ok', []]);
+});
+
+test('Codex 2026-12-20 #1: one month’s set — changing the month loads that month (hc_data with ym) instead of drawing from another month; a submission waits for its own month’s set', async () => {
+  const c = scene(); controlled(c); data(c, { stamp: STAMP });
+  assert.ok(!run(c, `FHC.render()`).includes('読み込み中'), 'December’s set is there');
+  run(c, `FHC.setYm('2026-11')`);
+  const h = run(c, `FHC.render()`);
+  assert.ok(h.includes('読み込み中'), 'not drawn from December’s set');
+  const [q1, i1] = last(c, 'hc_data'); assert.equal(q1.ym, '2026-11');
+  await answer(c, i1, { ym: '2026-11', me: { role: 'chef', user: ME }, perms: { patrol: true }, today: '2026-12-18', stores: [], patrols: [P('F04-K', '2026-11-20', 'change', { next_date: '2026-11-27', next_what: '計量', next_how: '80g' })],
+    chefs: [], settings: { score: { value: {}, version: 0 }, split: { value: {}, version: 0 } }, stamp: 'c'.repeat(32) });
+  const st = plain(run(c, `(function(){ var R = FHC._.rowsOf('2026-11'); return FHC._.storeState('F04-K', '2026-11', R.per); })()`));
+  assert.deepEqual([st.decision, st.thisMonth], ['change', true], 'November’s patrol from November’s set');
+  // the review: the draft is for December but the loaded set is November’s → no submission; December’s set is asked for
+  const r = await chefReview();
+  run(r, `FHC.edV('consult', 'none'); FHC.edV('summary', '所見'); FHC._.S().data.ym = '2026-11'`);
+  run(r, `FHC.rvSubmit()`);
+  await answer(r, last(r, 'hc_review_save')[1], { version: 4 });
+  assert.equal(last(r, 'hc_review_submit')[1], -1, 'not submitted from another month’s set');
+  assert.ok(String(run(r, `FHC._.S().rv.ed.err`)).includes('読み込み直しています'));
+  assert.equal(last(r, 'hc_data')[0].ym, '2026-12', 'December’s set is loaded');
+});
+
+test('Codex 2026-12-20 #1 (follow-up): another month’s failed reading never holds up this month’s submission, and a re-reading that stopped another month’s reading never leaves “loading” behind', async () => {
+  // the review of December is open on December’s set; the dashboard’s reading of November failed
+  const r = await chefReview();
+  run(r, `(function(){ var S = FHC._.S(); S.load = 'err'; S.loadYm = '2026-11'; S.err = 'x'; })()`);
+  run(r, `FHC.edV('consult', 'none'); FHC.edV('summary', '所見'); FHC.rvSubmit()`);
+  await answer(r, last(r, 'hc_review_save')[1], { version: 4 });
+  const [sub] = last(r, 'hc_review_submit');
+  assert.ok(sub, 'submitted: the failure was November’s');
+  assert.deepEqual([sub.ym, sub.stamp, sub.expect_version], ['2026-12', STAMP, 4]);
+  // November’s reading is on its way when a December record is deleted; re-reading December stops it, and that re-reading fails
+  const d = await chefReview();
+  const id = run(d, `FHC._.S().data.patrols.filter(function(p){ return p.mine; })[0].id`);
+  run(d, `(function(){ var S = FHC._.S(); S.load = 'loading'; S.loadYm = '2026-11'; })()`);
+  run(d, `FHC.del(${J(id)})`);
+  await answer(d, last(d, 'hc_patrol_delete')[1], { ok: true });
+  const [rq, ri] = last(d, 'hc_data'); assert.equal(rq.ym, '2026-12', 'December is read again after the delete');
+  await refuse(d, ri, 'network');
+  assert.notEqual(run(d, `FHC._.S().load`), 'loading', 'nothing is left waiting for the reading that was stopped');
+  run(d, `FHC.edV('consult', 'none'); FHC.edV('summary', '所見'); FHC.rvSubmit()`);
+  await answer(d, last(d, 'hc_review_save')[1], { version: 4 });
+  assert.ok(last(d, 'hc_review_submit')[0], 'the submission goes (the server still checks the stamp)');
+  // November is asked for again when its page is shown
+  run(d, `FHC.mode(false); FHC.setYm('2026-11'); FHC.render()`);
+  assert.equal(last(d, 'hc_data')[0].ym, '2026-11');
+});
+
+test('Codex 2026-12-20 #1/#6: an item is open at a month’s end by the day the server says it closed (shut_on), even when the closing record is not loaded', () => {
+  const c = scene();
+  const feb = Object.assign(P('F04-K', '2026-11-05', 'check', { next_date: '2026-11-12', next_what: '油', next_how: '色見本 3' }), { shut_on: '2026-12-03' });
+  data(c, { ym: '2026-11', patrols: [feb] });   // the 12/3 record that closed it is not in November’s set
+  const nov = plain(run(c, `(function(){ var R = FHC._.rowsOf('2026-11'); return FHC._.storeState('F04-K', '2026-11', R.per); })()`));
+  assert.deepEqual([nov.open.length, nov.overdue.length], [1, 1], 'open (and overdue) at the end of November');
+  const dec = plain(run(c, `(function(){ var R = FHC._.rowsOf('2026-12'); return FHC._.storeState('F04-K', '2026-12', R.per); })()`));
+  assert.equal(dec.open.length, 0, 'closed by 12/3');
+  assert.equal(plain(run(c, `FHC._.itemsOf(FHC._.S().data.patrols)`))[0].closed, true, 'the list of open items (today)');
+});
+
+test('Codex 2026-12-20 #4: development counts by the day certified (not the patrol day), complete rows only, a person and a process once; incomplete rows are shown, and a date after the patrol is refused in the form', () => {
+  const c = scene();
+  data(c, { patrols: [
+    P('F01', '2026-12-02', 'keep', { extra: { process: [{ person: 'Ken', process: '揚げ場', day: '2026-11-30' }, { person: 'Mia', process: '焼き場', day: '2026-12-01' }, { person: 'Ann', process: '', day: '2026-12-01' }, { person: 'Bo', process: '仕込み', day: '' }] } }),
+    P('F02', '2026-11-20', 'keep', { extra: { process: [{ person: 'ken', process: '揚げ場', day: '2026-11-20' }] } })] });
+  const dec = plain(run(c, `FHC._.monthFacts('2026-12').dev`)), nov = plain(run(c, `FHC._.monthFacts('2026-11').dev`));
+  assert.deepEqual([dec.rows, dec.n, dec.procs, dec.incomplete], [1, 1, 1, 2], 'December: Mia only; Ann (no process) and Bo (no day) are not counted');
+  assert.deepEqual([nov.rows, nov.n, nov.procs], [2, 1, 1], 'November: the 11/30 certification recorded on 12/2 counts in November; Ken 揚げ場 once');
+  const sf = plain(run(c, `FHC._.makeSnap('2026-12')`)).stores.find(s => s.id === 'F01').dev;
+  assert.deepEqual([sf.people, sf.procs, sf.incomplete], [1, 1, 2]);
+  const b = plain(run(c, `FHC._.scoreOf('2026-12', FHC._.rowsOf('2026-12'))`)).rows.find(r => r.k === 'dev').basis;
+  assert.ok(b.ja.includes('認定日がこの月の独り立ち 1 人') && b.ja.includes('そろっていない 2 行は数えない'), b.ja);
+  assert.ok(b.en.includes('1 people certified this month') && b.en.includes('2 incomplete rows'), b.en);
+  // the form: the day certified is up to the patrol day (the server refuses later days)
+  run(c, `FHC.newPatrol('F01'); FHC.fi('day', '2026-12-10'); FHC.fxAdd('process'); FHC.fx('process', 0, 'person', 'Ken'); FHC.fx('process', 0, 'process', '揚げ場'); FHC.fx('process', 0, 'day', '2026-12-11')`);
+  assert.ok(plain(run(c, `FHC._.formMissing(FHC._.S().form)`)).includes('process:0'));
+  run(c, `FHC.fx('process', 0, 'day', '2026-12-10')`);
+  assert.ok(!plain(run(c, `FHC._.formMissing(FHC._.S().form)`)).includes('process:0'));
+  const fh = run(c, `FHC.render()`);
+  assert.ok(fh.includes('max="2026-12-10"') && fh.includes('認定日の月に数えます'));
+});
+
+test('Codex 2026-12-20 #3a: a reading asked before a save and answered after it never rolls the draft back; it is asked again once', async () => {
+  const c = await chefReview();
+  run(c, `FHC.onRefresh(); FHC.reviewHtml()`);
+  await answer(c, last(c, 'hc_review_list')[1], { ym: '2026-12', role: 'chef', me: ME, deadlines: {}, reviews: [review()] });
+  run(c, `FHC.reviewHtml()`);
+  const [, gi] = last(c, 'hc_review_get');   // asked while the draft is on version 3
+  run(c, `FHC.edV('summary', '保存した所見')`);
+  await sleep(1300);
+  const [save, si] = last(c, 'hc_review_save');
+  assert.equal(save.expect_version, 3);
+  await answer(c, si, { version: 4 });
+  await answer(c, gi, { review: review({ version: 3 }), body: { v: 1, summary: '古い本文', consult: '' }, submissions: [], replies: [], perms: { edit: true, submit: true } });
+  assert.deepEqual([run(c, `FHC._.S().rv.ed.ver`), run(c, `FHC._.S().rv.ed.body.summary`)], [4, '保存した所見'], 'not rolled back to version 3');
+  run(c, `FHC.reviewHtml()`);
+  const [, gj] = last(c, 'hc_review_get');
+  assert.notEqual(gj, gi, 'asked again');
+  await answer(c, gj, { review: review({ version: 4 }), body: { v: 1, summary: '保存した所見', consult: '' }, submissions: [], replies: [], perms: { edit: true, submit: true } });
+  assert.deepEqual([run(c, `FHC._.S().rv.ed.ver`), run(c, `FHC._.S().rv.ed.body.summary`)], [4, '保存した所見']);
+  // a later save, then the old answer again: still not rolled back
+  run(c, `FHC.edV('summary', '保存した所見・追記')`); await sleep(1300);
+  await answer(c, last(c, 'hc_review_save')[1], { version: 5 });
+  run(c, `FHC.onRefresh(); FHC.reviewHtml()`);
+  await answer(c, last(c, 'hc_review_list')[1], { ym: '2026-12', role: 'chef', me: ME, deadlines: {}, reviews: [review()] });
+  run(c, `FHC.reviewHtml()`);
+  await answer(c, last(c, 'hc_review_get')[1], { review: review({ version: 4 }), body: { v: 1, summary: '保存した所見', consult: '' }, submissions: [], replies: [], perms: { edit: true, submit: true } });
+  run(c, `FHC.reviewHtml()`);
+  await answer(c, last(c, 'hc_review_get')[1], { review: review({ version: 4 }), body: { v: 1, summary: '保存した所見', consult: '' }, submissions: [], replies: [], perms: { edit: true, submit: true } });
+  assert.deepEqual([run(c, `FHC._.S().rv.ed.ver`), run(c, `FHC._.S().rv.ed.body.summary`)], [5, '保存した所見・追記'], 'two old answers in a row: the draft stays');
+});
+
+test('Codex 2026-12-20 #3b: a reply draft stays with the version and the item it was started on; it is sent only while that version is shown, with the same id; only a draft never sent can be moved to the version shown', async () => {
+  const c = await managerReview('am', { status: 'submitted', submitted_no: 2, state_ver: 2 }, { reply: true, done: true, confirm: true });
+  run(c, `FHC.rvNo(1); FHC.reviewHtml(); FHC.repOpen('review'); FHC.repV('review', 'text', '第 1 版の数字について')`);
+  const cid1 = run(c, `FHC._.S().rv.rep.review.cid`);
+  run(c, `FHC.rvNo(2)`);
+  let h = run(c, `FHC.reviewHtml()`);
+  assert.ok(h.includes('この書きかけは第1版への返信です（いま表示しているのは第2版）'), 'not moved silently to version 2');
+  run(c, `FHC.repSend('review')`);
+  assert.equal(last(c, 'hc_post')[1], -1, 'not sent while version 2 is shown');
+  run(c, `FHC.rvNo(1); FHC.repSend('review')`);
+  const [p1, pi] = last(c, 'hc_post');
+  assert.deepEqual([p1.sub_no, p1.client_id, p1.target], [1, cid1, 'review']);
+  await refuse(c, pi, 'network');   // the result is unknown: the draft stays bound
+  run(c, `FHC.rvNo(2)`); h = run(c, `FHC.reviewHtml()`);
+  assert.ok(!h.includes(`FHC.repBind('review')`), 'a draft that was sent cannot be moved');
+  run(c, `FHC.repBind('review')`);
+  assert.deepEqual([run(c, `FHC._.S().rv.rep.review.no`), run(c, `FHC._.S().rv.rep.review.cid`)], [1, cid1]);
+  run(c, `FHC.rvNo(1); FHC.repSend('review')`);
+  const [p2] = last(c, 'hc_post');
+  assert.deepEqual([p2.sub_no, p2.client_id], [1, cid1], 'sent again with the same version and id (one reply at most)');
+  // a draft never sent may be moved to the version shown (with a new id)
+  run(c, `FHC.rvNo(1); FHC.reviewHtml(); FHC.repOpen('company'); FHC.repV('company', 'text', '全社について'); FHC.rvNo(2); FHC.reviewHtml()`);
+  const cidC = run(c, `FHC._.S().rv.rep.company.cid`);
+  assert.ok(run(c, `FHC.reviewHtml()`).includes(`FHC.repBind('company')`));
+  run(c, `FHC.repBind('company'); FHC.repSend('company')`);
+  const [p3] = last(c, 'hc_post');
+  assert.equal(p3.sub_no, 2); assert.notEqual(p3.client_id, cidC);
+});
+
+test('Codex 2026-12-20 #5: English — the history of a submitted version shows the decision in English, and the score basis made in Japanese is shown in English', async () => {
+  const c = await managerReview('gm', { status: 'submitted', submitted_no: 2, state_ver: 2 }, { reply: true });
+  const sub = run(c, `FHC._.S().rv.get.submissions[0]`);
+  assert.equal(typeof plain(sub.snapshot.score.rows[0].basis), 'object', 'the basis keeps both languages');
+  run(c, `var g = FHC._.S().rv.get; g.submissions.forEach(function(s){ s.snapshot.records = [{ id:'r1', store_id:'F04-K', day:'2026-12-15', decision:'change', summary:'計量に変える' }]; }); FHC._.S().rv.open = { 'F04-K': true }; curLang = 'en';`);
+  const h = run(c, `FHC.reviewHtml()`);
+  assert.ok(h.includes('12/15 Change: 計量に変える'), 'Change, not 変える');
+  assert.ok(!h.includes('変える：'));
+  assert.ok(h.includes('Company ') && !h.includes('全社 '), 'the basis in English');
+  // an old version whose basis is plain text is shown as it was
+  assert.equal(run(c, `FHC._.bl('前の文')`), '前の文');
+});
+
+test('Codex 2026-12-20 #5: the dashboard’s 中間レビュー opens the Head Chef review, not the store page or the settings left open (asking first when they have unsaved input)', () => {
+  const c = scene(); data(c);
+  run(c, `var VIEW = { id:'F01' }, ASKED = 0, LEAVE = true; function mrViewOpen(){ return !!VIEW; } function mrCloseView(){ VIEW = null; } function mrLeaveOk(){ ASKED++; return LEAVE; }`);
+  run(c, `LEAVE = false; FHC.go('review')`);
+  assert.deepEqual([run(c, `VIEW && VIEW.id`), run(c, `curPage`), run(c, `ASKED`)], ['F01', 'hc_dash', 1], 'unsaved input there: asked, and nothing moved');
+  run(c, `LEAVE = true; FHC.go('review')`);
+  assert.deepEqual([run(c, `VIEW`), run(c, `curPage`), run(c, `FHC.isMode()`)], [null, 'mid_review', true]);
+  const close = fnSrc('mrCloseView');
+  for (const f of ['mrEdStop()', 'mrClearRec()', '_mr.view = null', 'mrDropList()', 'mrAccDrop()']) assert.ok(close.includes(f), f);
+  assert.ok(fnSrc('mrViewOpen').includes('_mr.view'));
+});
+
+test('Codex 2026-12-20 #5: log out — unsaved Head Chef drafts, reply drafts and patrol forms are asked about; the autosave timer is stopped and nothing of the previous person is saved under the next login', async () => {
+  const c = await chefReview();
+  assert.equal(run(c, `FHC.unsaved()`), false);
+  run(c, `FHC.edV('summary', '書きかけ')`);
+  assert.equal(run(c, `FHC.unsaved()`), true, 'a draft not saved yet');
+  const n = calls(c).length;
+  run(c, `FHC.onLogout()`);   // what doLogout does after asking
+  await sleep(1400);
+  assert.equal(calls(c).slice(n).filter(p => p.action === 'hc_review_save').length, 0, 'the 1.2 s autosave does not run after logging out');
+  assert.equal(run(c, `FHC.unsaved()`), false);
+  // the login changed without a logout (another person on the device): the scheduled save is not made under the new login
+  const d = await chefReview();
+  run(d, `var KEY = 'pin|p:E10'; function mrAuthKey(){ return KEY; } FHC.reviewHtml(); FHC.edV('summary', 'E10 の書きかけ'); KEY = 'pin|p:E11';`);
+  const m = calls(d).length;
+  await sleep(1400);
+  assert.equal(calls(d).slice(m).filter(p => p.action === 'hc_review_save').length, 0, 'not saved under E11’s login');
+  // reply drafts and the patrol form count too
+  const e = await managerReview('am', { status: 'submitted', submitted_no: 2, state_ver: 2 }, { reply: true });
+  run(e, `FHC.reviewHtml(); FHC.repOpen('review')`); assert.equal(run(e, `FHC.unsaved()`), false, 'an empty reply box');
+  run(e, `FHC.repV('review', 'text', '送っていない返信')`); assert.equal(run(e, `FHC.unsaved()`), true);
+  const f = scene(); data(f);
+  run(f, `FHC.newPatrol('F01')`); assert.equal(run(f, `FHC.unsaved()`), false, 'a form just opened');
+  run(f, `FHC.fi('summary', '書いた')`); assert.equal(run(f, `FHC.unsaved()`), true);
+  run(f, `FHC.cancel()`); assert.equal(run(f, `FHC.unsaved()`), false);
+  // doLogout asks about them and stops them, in both copies of the function
+  const lo0 = SRC.indexOf('function doLogout() {'), lo = SRC.slice(lo0, SRC.indexOf('}).apply(this,arguments);\n}', lo0));
+  assert.equal(lo.split('FHC.unsaved && FHC.unsaved()').length - 1, 2);
+  assert.equal(lo.split('FHC.onLogout()').length - 1, 2);
 });

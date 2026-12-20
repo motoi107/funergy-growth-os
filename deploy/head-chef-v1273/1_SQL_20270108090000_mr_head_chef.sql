@@ -227,6 +227,13 @@ begin
  if v_dec in ('change','check') and (v_next is null or not public.mr_hc_str(p->'next_what', 400, true) or not public.mr_hc_str(p->'next_how', 400, true)) then raise exception 'bad_value'; end if;
  if v_dec = 'keep' and v_next is not null and not public.mr_hc_str(p->'next_what', 400, true) then raise exception 'bad_value'; end if;
  if not public.mr_hc_extra_ok(p->'extra') then raise exception 'bad_value'; end if;
+ -- 工程の独り立ち（育成）：認定日は巡回の日まで（巡回の日は証拠を残した日。先の日の認定は書けない）・400 日より前は書けない。
+ -- 育成の KPI は認定日の月に数える（巡回の日の月ではない・Codex 2026-12-20 #295 の 4）
+ if exists(select 1 from jsonb_array_elements(case when jsonb_typeof(p->'extra'->'process') = 'array' then p->'extra'->'process' else '[]'::jsonb end) pr
+   where coalesce(pr->>'day', '') <> ''
+     and case when public.mr_date_ok(pr->>'day') then (pr->>'day')::date > v_day or (pr->>'day')::date < v_day - 400 else true end) then
+  raise exception 'bad_value';
+ end if;
  f := coalesce(p->'follow', '[]'::jsonb);
  if jsonb_typeof(f) <> 'array' or jsonb_array_length(f) > 10 then raise exception 'bad_value'; end if;
 
@@ -412,30 +419,52 @@ language sql stable security invoker set search_path=public,pg_temp as $$
   || '|' || coalesce((select string_agg(s.key || ':' || s.version::text, ',' order by s.key) from public.mr_hc_settings s where s.key in ('score','split')), ''));
 $$;
 
+-- 画面の数字・件数・点は、この 1 つの集合から作る（Codex 2026-12-20 #295 の 1・6）。p.ym＝対象月（無ければ今月）。集合：
+--   ・新しい順に 2,000 件（一覧・履歴のため）
+--   ・その月の記録すべて（提出のときに SQL が提出版へ写す records と同じ）と、その月の末日（今月は今日）までの店ごとのいちばん新しい記録（latest と同じ）・
+--     今日までの店ごとのいちばん新しい記録（記録する画面の「前回」）
+--   ・その月の末日の時点でまだ閉じていなかった「確認すること」と、いままだ閉じていないもの、その続きの記録すべて
+--   ・認定日がその月の「工程の独り立ち」を書いた記録（育成は認定日の月に数える。巡回の日の月ではない）
+-- 閉じた日（いちばん早い「改善済み」の日）は shut_on で渡す（続きの記録が集合に無くても、その月の末日に閉じていたかが分かる）。
+-- 閉じたかどうかは 1 回だけまとめて数える（記録ごとに全部を見直さない＝2,000 件の確認することでも速い）。
+-- stamp は巡回の記録・配点の設定の印にこの月をつけたもの。提出はこの月の集合を読んだ画面からだけ（違う月・古い集合は stale_data）。
 create or replace function public.mr_hc_data(p jsonb) returns jsonb
 language plpgsql stable security invoker set search_path=public,pg_temp as $$
-declare m public.mr_members := public.mr_auth(nullif(p->>'actor','')::uuid, array['ceo','gm','am','chef'], false); v_ids uuid[]; v_more boolean;
+declare m public.mr_members := public.mr_auth(nullif(p->>'actor','')::uuid, array['ceo','gm','am','chef'], false);
+ v_today date := public.mr_today('live'); v_ym text; v_from date; v_end date; v_more boolean; v_pat jsonb;
 begin
- -- 記録は新しい順に 2,000 件まで。まだ閉じていない「確認すること」とその続きの記録は、それより古くても全部（一覧から消えない）
- select array_agg(q.id) into v_ids from (
-  (select y.id from public.mr_hc_patrols y where not y.deleted order by y.day desc, y.created_at desc limit 2000)
-  union
-  (select y.id from public.mr_hc_patrols y where not y.deleted and y.next_date is not null and not public.mr_hc_closed(y.id, null))
-  union
-  (select z.id from public.mr_hc_patrols z, jsonb_array_elements(z.follow) e, public.mr_hc_patrols o
-    where not z.deleted and not o.deleted and o.next_date is not null and e->>'of' = o.id::text and not public.mr_hc_closed(o.id, null))) q;
+ v_ym := coalesce(nullif(p->>'ym', ''), to_char(v_today, 'YYYY-MM'));
+ if not public.mr_hc_ym_ok(v_ym) then raise exception 'bad_value'; end if;
+ v_from := to_date(v_ym || '-01', 'YYYY-MM-DD');
+ v_end := least((v_from + interval '1 month - 1 day')::date, v_today);
+ with live as (select * from public.mr_hc_patrols z where not z.deleted),
+ shut as (select e->>'of' as item, min(z.day) as on_day from live z, jsonb_array_elements(z.follow) e where e->>'state' = 'improved' group by 1),
+ items as (select y.id from live y left join shut s on s.item = y.id::text
+           where y.next_date is not null and (s.item is null or (y.day <= v_end and s.on_day > v_end))),
+ pick as (
+  (select y.id from live y order by y.day desc, y.created_at desc limit 2000)
+  union select y.id from live y where y.day >= v_from and y.day < (v_from + interval '1 month')::date
+  union (select distinct on (y.store_id) y.id from live y where y.day <= v_end order by y.store_id, y.day desc, y.created_at desc)
+  union (select distinct on (y.store_id) y.id from live y order by y.store_id, y.day desc, y.created_at desc)   -- 記録する画面の「前回」（今日まで）
+  union select i.id from items i
+  union select z.id from live z, jsonb_array_elements(z.follow) e, items i where e->>'of' = i.id::text
+  union select y.id from live y, jsonb_array_elements(case when jsonb_typeof(y.extra->'process') = 'array' then y.extra->'process' else '[]'::jsonb end) pr
+         where left(coalesce(pr->>'day', ''), 7) = v_ym)
+ select coalesce(jsonb_agg(public.mr_hc_patrol_json(z) || jsonb_build_object('mine', z.author = m.user_id, 'shut_on', s.on_day) order by z.day desc, z.created_at desc), '[]'::jsonb)
+   into v_pat
+   from live z join pick k on k.id = z.id left join shut s on s.item = z.id::text;
  select count(*) > 2000 into v_more from public.mr_hc_patrols y where not y.deleted;
  return jsonb_build_object(
   'me', jsonb_build_object('role', m.role, 'name', public.mr_actor_name(m), 'emp_id', m.emp_id, 'user', m.user_id),
   'perms', jsonb_build_object('patrol', m.role = 'chef', 'review', m.role = 'chef', 'settings', m.role in ('gm','ceo'),
     'reply', m.role in ('am','gm','ceo'), 'view', true),
-  'today', public.mr_today('live'),
+  'today', v_today,
+  'ym', v_ym,
   'stores', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name) order by s.id), '[]'::jsonb)
              from public.stores s where coalesce(s.active, true) and s.id::text ~ '^[A-Za-z0-9_-]{1,24}$'),
-  'patrols', (select coalesce(jsonb_agg(public.mr_hc_patrol_json(z) || jsonb_build_object('mine', z.author = m.user_id) order by z.day desc, z.created_at desc), '[]'::jsonb)
-              from public.mr_hc_patrols z where z.id = any(coalesce(v_ids, '{}'::uuid[]))),
+  'patrols', v_pat,
   'more', v_more,
-  'stamp', public.mr_hc_stamp(),
+  'stamp', md5(public.mr_hc_stamp() || '|' || v_ym),
   'chefs', (select coalesce(jsonb_agg(jsonb_build_object('user', y.user_id, 'name', public.mr_actor_name(y)) order by y.user_id), '[]'::jsonb)
             from public.mr_members y where y.enabled and public.mr_member_role(y) = 'chef'),
   'settings', jsonb_build_object('score', public.mr_hc_setting_json('score'), 'split', public.mr_hc_setting_json('split')));
@@ -609,14 +638,21 @@ begin
  r := public.mr_hc_review_row(v_ym, m);
  if r.status = 'confirmed' then raise exception 'locked'; end if;
  if r.version <> public.mr_hc_ver(p->'expect_version') then raise exception 'conflict'; end if;
- -- 画面が数字を作ったときの巡回の記録・設定と、いまのものが同じときだけ（古い集計と新しい記録を 1 つの版に混ぜない）
- if public.mr_hc_stamp() <> p->>'stamp' then raise exception 'stale_data'; end if;
+ -- 画面が数字を作ったときの巡回の記録・設定と、いまのものが同じときだけ（古い集計と新しい記録を 1 つの版に混ぜない）。
+ -- 印には月がつく：この月の集合（mr_hc_data の ym）を読んだ画面からだけ出せる（ほかの月の集合で数えた件数・点を混ぜない）
+ if md5(public.mr_hc_stamp() || '|' || v_ym) <> p->>'stamp' then raise exception 'stale_data'; end if;
  v_miss := public.mr_hc_missing(r.body);
  if cardinality(v_miss) > 0 then raise exception 'incomplete %', array_to_string(v_miss, ','); end if;
  v_end := (to_date(v_ym || '-01', 'YYYY-MM-DD') + interval '1 month - 1 day')::date;
  -- 巡回の記録・各店の判断（その月の末日まで）・配点の決まりは、ここで提出版に写す（あとで直しても提出版は変わらない）
- s := s - 'records' - 'latest' - 'rule' - 'server_at'
+ -- certs＝その月に認定日がある「工程の独り立ち」（人・工程・認定日がそろった行だけ。巡回の日の月ではなく認定日の月）
+ s := s - 'records' - 'latest' - 'rule' - 'server_at' - 'certs'
    || jsonb_build_object(
+     'certs', (select coalesce(jsonb_agg(jsonb_build_object('rec', z.id, 'store_id', z.store_id, 'person', pr->>'person', 'process', pr->>'process', 'day', pr->>'day', 'by', z.author_name)
+                 order by pr->>'day', z.store_id, z.created_at), '[]'::jsonb)
+               from public.mr_hc_patrols z, jsonb_array_elements(case when jsonb_typeof(z.extra->'process') = 'array' then z.extra->'process' else '[]'::jsonb end) pr
+               where not z.deleted and left(coalesce(pr->>'day', ''), 7) = v_ym
+                 and coalesce(pr->>'person', '') ~ '[^[:space:]　]' and coalesce(pr->>'process', '') ~ '[^[:space:]　]'),
      'records', (select coalesce(jsonb_agg(public.mr_hc_patrol_json(z) order by z.store_id, z.day, z.created_at), '[]'::jsonb)
                  from public.mr_hc_patrols z where not z.deleted and to_char(z.day, 'YYYY-MM') = v_ym),
      'latest', (select coalesce(jsonb_object_agg(q.store_id, q.j), '{}'::jsonb) from (

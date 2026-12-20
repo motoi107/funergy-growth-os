@@ -25279,7 +25279,7 @@ async function loginBootstrapPull(opt){
 function doLogout() {
 /* FUNERGY_WEB_OFFICE_SOURCE_V1 doLogout */
 if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_WEB_OFFICE_NAVIGATE('doLogout',Array.from(arguments),()=>(function doLogout() {
-  if (!window._forceLogout && typeof mrUnsaved === 'function' && mrUnsaved() && !confirm(t('中間レビューに保存されていない入力があります。ログアウトしますか？（入力は消えます）','The mid-month review has unsaved input. Log out anyway? (it will be lost)'))) return;   /* v1066 */
+  if (!window._forceLogout && ((typeof mrUnsaved === 'function' && mrUnsaved()) || (window.FHC && FHC.unsaved && FHC.unsaved())) && !confirm(t('中間レビュー・Head Chef に保存されていない入力があります。ログアウトしますか？（入力は消えます）','The mid-month review / Head Chef has unsaved input. Log out anyway? (it will be lost)'))) return;   /* v1066・v1273（Head Chef の下書き・返信・巡回の書きかけも） */
   try{ if(window.FUNERGY_USAGE) FUNERGY_USAGE.logout(); }catch(e){}   /* v1267（UI案116 の段階①）：使われ方の区間を閉じて、ログインの印を消す前に送る（名前は送らない） */
   try{ if(window.FUNERGY_DL) FUNERGY_DL.onLogout(); }catch(e){}   /* v1183：登録した端末は次に PIN が要る状態に（印を取り替えるタイマーも止める） */
   try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}   /* v1185：メールのログインを閉じる（サーバー側も・タイマーも止める） */
@@ -25299,6 +25299,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   if(typeof ftmlReset==='function') ftmlReset();   /* v1270：FTM連携管理の読み込んだ内容も */
   window._pinCache = null; _secAuthAfter = null;   /* v1067: PIN 一覧の写しと、認証のあとに続ける操作も消す */
   if(typeof mrReset==='function') mrReset();   /* v1066: 前の人の中間レビューの内容を残さない */
+  try{ if(window.FHC && FHC.onLogout) FHC.onLogout(); }catch(e){}   /* v1273：Head Chef の下書きのタイマーを止め、前の人の画面の状態を捨てる */
   if(typeof bcForget==='function') bcForget();   /* v1109：ボーナスの締めの保存していない選び方も消す */
   if(typeof chatReset==='function') chatReset();   /* v1156：前の人のチャット（一覧・本文・書きかけ）を残さない */
   if(typeof grReset==='function') grReset();   /* v1157：前の人の Google の口コミの読み込みを残さない */
@@ -25313,7 +25314,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   loginBackToLocation();
   bootLogin();
 }).apply(this,arguments));return (function doLogout() {
-  if (!window._forceLogout && typeof mrUnsaved === 'function' && mrUnsaved() && !confirm(t('中間レビューに保存されていない入力があります。ログアウトしますか？（入力は消えます）','The mid-month review has unsaved input. Log out anyway? (it will be lost)'))) return;   /* v1066 */
+  if (!window._forceLogout && ((typeof mrUnsaved === 'function' && mrUnsaved()) || (window.FHC && FHC.unsaved && FHC.unsaved())) && !confirm(t('中間レビュー・Head Chef に保存されていない入力があります。ログアウトしますか？（入力は消えます）','The mid-month review / Head Chef has unsaved input. Log out anyway? (it will be lost)'))) return;   /* v1066・v1273（Head Chef の下書き・返信・巡回の書きかけも） */
   try{ if(window.FUNERGY_USAGE) FUNERGY_USAGE.logout(); }catch(e){}   /* v1267（UI案116 の段階①）：使われ方の区間を閉じて、ログインの印を消す前に送る（名前は送らない） */
   try{ if(window.FUNERGY_DL) FUNERGY_DL.onLogout(); }catch(e){}   /* v1183：登録した端末は次に PIN が要る状態に（印を取り替えるタイマーも止める） */
   try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}   /* v1185：メールのログインを閉じる（サーバー側も・タイマーも止める） */
@@ -25333,6 +25334,7 @@ if(typeof window.FUNERGY_WEB_OFFICE_NAVIGATE==='function')return window.FUNERGY_
   if(typeof ftmlReset==='function') ftmlReset();   /* v1270：FTM連携管理の読み込んだ内容も */
   window._pinCache = null; _secAuthAfter = null;   /* v1067: PIN 一覧の写しと、認証のあとに続ける操作も消す */
   if(typeof mrReset==='function') mrReset();   /* v1066: 前の人の中間レビューの内容を残さない */
+  try{ if(window.FHC && FHC.onLogout) FHC.onLogout(); }catch(e){}   /* v1273：Head Chef の下書きのタイマーを止め、前の人の画面の状態を捨てる */
   if(typeof bcForget==='function') bcForget();   /* v1109：ボーナスの締めの保存していない選び方も消す */
   if(typeof chatReset==='function') chatReset();   /* v1156：前の人のチャット（一覧・本文・書きかけ）を残さない */
   if(typeof grReset==='function') grReset();   /* v1157：前の人の Google の口コミの読み込みを残さない */
@@ -26411,6 +26413,9 @@ function mrBack(){
   mrEdStop(); mrClearRec(); _mr.view = null; mrDropList(); mrAccDrop();
   mrRerender(); try { window.scrollTo(0,0); } catch(e) {}
 }
+/* v1273：店のページ・担当・閲覧設定を開いているか／閉じる（Head Chef Dashboard の「中間レビュー」から一覧へ戻すとき。聞くのは呼ぶ側） */
+function mrViewOpen(){ return !!(_mr && _mr.view); }
+function mrCloseView(){ mrEdStop(); mrClearRec(); _mr.view = null; mrDropList(); mrAccDrop(); }
 /* 一覧を読み直す（提出・確認完了のあと・戻ったとき） */
 function mrDropList(){ _mr.list = null; _mr.listKey = ''; Object.keys(_mr.load || {}).forEach(function(k){ if (k.indexOf('list|') === 0) delete _mr.load[k]; }); }
 function mrRecKey(){ return _mr.env + '|' + mrYm() + '|' + (_mr.view && _mr.view.id); }
@@ -109316,6 +109321,8 @@ function renderAnnounce(){
   var T = function(ja, en){ return (typeof t === 'function') ? t(ja, en) : ja; };
   var E = function(s){ return (typeof escapeHtml === 'function') ? escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';'; }); };
   var OWN = Object.prototype.hasOwnProperty;
+  /* 日英の両方を持つ文（{ja,en}）を見る人の言語で。前の提出版の文（文字だけ）はそのまま */
+  var bl = function(x){ return (x && typeof x === 'object') ? T(String(x.ja == null ? '' : x.ja), String(x.en == null ? (x.ja || '') : x.en)) : String(x == null ? '' : x); };
   var SID_RE = /^[A-Za-z0-9_-]{1,24}$/, YM_RE = /^20\d{2}-(0[1-9]|1[0-2])$/, ISO_RE = /^20\d{2}-\d{2}-\d{2}$/;
   var DOW = ['日','月','火','水','木','金','土'];
   var DEC = {
@@ -109386,13 +109393,18 @@ function renderAnnounce(){
   function sumDays(m, days){ var s = 0; (days || []).forEach(function(d){ s += Number(m && m[d]) || 0; }); return s; }
   /* 売上＝日次実績＋イベント出店の売上（前日まで）。イベントは、その日に通常の売上があってもなくても 1 回だけ足す
      （休店日のイベントも入れる。棚卸表の monthEventSalesYm と同じ：イベントの食材は店の仕入れから出ている） */
+  function openOf(sid){
+    try { var st = (typeof getStoresAll === 'function' ? getStoresAll() : []).filter(function(x){ return x && x.id === sid; })[0];
+      return st && typeof st.openDate === 'string' && ISO_RE.test(st.openDate) ? st.openDate : ''; } catch(e){ return ''; }
+  }
   function salesOf(sid, days){
     var acts = {}; try { acts = getDailyActuals(sid) || {}; } catch(e){ acts = {}; }
-    var s = 0, ev = 0, miss = [];
+    var s = 0, ev = 0, miss = [], od = openOf(sid);
     (days || []).forEach(function(dt){
       try { (dayEventsFor(sid, dt) || []).forEach(function(e){ var v = Number(e && e.sales); if (isFinite(v) && v) ev += v; }); } catch(e){}
       var ov = acts[dt];
       if (ov && ov.actual != null) { s += Number(ov.actual) || 0; return; }
+      if (od && dt < od) return;   /* 開店日（店舗マスター）より前は営業日ではない（売上の欠けに数えない） */
       var mode = null; try { mode = dayClosureMode(sid, dt, DOW[new Date(dt + 'T00:00:00').getDay()]); } catch(e){ mode = null; }
       if (mode !== 'closed') miss.push(dt);   /* 営業日なのに通常の売上が無い日（0 として足さない・数えて出す） */
     });
@@ -109415,7 +109427,9 @@ function renderAnnounce(){
     }
     o.used = o.mode === 'final' ? o.cost : o.purch;
     o.rate = o.mode === 'final' ? o.final : o.flash;
-    o.state = !o.days ? 'no_period' : (o.why === 'not_loaded' ? 'not_loaded' : (!(o.sales > 0) ? 'sales_zero' : (o.mode === 'final' && !(o.cost > 0) ? 'cost_zero' : 'ok')));
+    /* 売上（分母）が欠けた営業日が 1 日でもあれば、その店の率は出さない（欠けたまま割ると高く出る）。全社・前月比・点・提出版も、
+       この店を「売上が未入力の営業日がある」で外す（Codex 2026-12-20 #295 の 2） */
+    o.state = !o.days ? 'no_period' : (o.why === 'not_loaded' ? 'not_loaded' : (o.miss.length ? 'sales_missing' : (!(o.sales > 0) ? 'sales_zero' : (o.mode === 'final' && !(o.cost > 0) ? 'cost_zero' : 'ok'))));
     return o;
   }
   /* 前月の同じ期間（今月：1 日〜同じ日数。前の月：月の全部）。日数が合わない・形（確定／速報）が違う → 比較保留 */
@@ -109439,6 +109453,7 @@ function renderAnnounce(){
     if (!pv || pv.state === 'hold') return { hold:pv && pv.hold || 'no_days' };
     if (!pv.days) return { hold:'no_days' };
     if (pv.why === 'not_loaded') return { hold:'not_loaded' };
+    if (pv.miss && pv.miss.length) return { hold:'sales_missing' };   /* 前月も、売上の欠けた日があれば比べない */
     if (!(pv.sales > 0)) return { hold:'sales_zero' };
     if (mode === 'final') {
       if (pv.mode !== 'final') return { hold:'basis' };
@@ -109507,15 +109522,18 @@ function renderAnnounce(){
   function pats(){ return (S.data && Array.isArray(S.data.patrols)) ? S.data.patrols : []; }
   function ordDesc(a, b){ return a.day < b.day ? 1 : a.day > b.day ? -1 : (String(a.created_at) < String(b.created_at) ? 1 : -1); }
   /* 確認すること＝次の確認の日がある記録。あとの記録の follow に「改善済み」があれば閉じる（mr_hc_closed と同じ）。
-     「継続」なら次の日はいちばん新しい継続の日。別の件を記録しても閉じない。月をまたいで残る */
-  function itemsOf(list){
+     「継続」なら次の日はいちばん新しい継続の日。別の件を記録しても閉じない。月をまたいで残る。
+     end（その月の末日・今月は今日）を渡すと、その日の時点で閉じていたか：サーバーの閉じた日（shut_on＝いちばん早い「改善済み」の日）か、
+     この画面の記録の「改善済み」がその日までにあるとき（閉じた記録を読み込んでいなくても、末日に開いていたかを取り違えない） */
+  function itemsOf(list, end){
     var fol = {};
     list.forEach(function(z){ (z.follow || []).forEach(function(f){ if (!f || !f.of) return; (fol[f.of] = fol[f.of] || []).push({ state:f.state, result:f.result, next:f.next_date, day:z.day, at:z.created_at, by:z.author_name, rec:z.id }); }); });
     var out = [];
     list.forEach(function(p){
       if (!p.next_date) return;
       var fs = (fol[p.id] || []).slice().sort(function(a, b){ return a.day < b.day ? -1 : a.day > b.day ? 1 : (String(a.at) < String(b.at) ? -1 : 1); });
-      var closed = fs.some(function(f){ return f.state === 'improved'; });
+      var closed = (p.shut_on && ISO_RE.test(String(p.shut_on)) ? (!end || String(p.shut_on) <= end) : false)
+        || fs.some(function(f){ return f.state === 'improved' && (!end || f.day <= end); });
       var last = fs[fs.length - 1];
       var next = (last && last.state === 'continue' && last.next) ? last.next : p.next_date;
       out.push({ id:p.id, store_id:p.store_id, day:p.day, at:p.created_at, decision:p.decision, summary:p.summary, what:p.next_what, how:p.next_how, next:next, closed:closed, follows:fs });
@@ -109527,7 +109545,7 @@ function renderAnnounce(){
     var asOf = per.full ? addDay(lastDay(ym), 1) : today();
     var list = pats().filter(function(p){ return p.store_id === sid && p.day <= end; }).sort(ordDesc);
     var latest = list[0] || null;
-    var open = itemsOf(list).filter(function(it){ return !it.closed; }).sort(function(a, b){ return a.next < b.next ? -1 : 1; });
+    var open = itemsOf(list, end).filter(function(it){ return !it.closed; }).sort(function(a, b){ return a.next < b.next ? -1 : 1; });
     return { sid:sid, latest:latest, decision:latest ? latest.decision : 'none', list:list, open:open,
       next:open[0] || null, overdue:open.filter(function(it){ return it.next < asOf; }),
       thisMonth:list.some(function(p){ return p.day.slice(0, 7) === ym; }) };
@@ -109547,21 +109565,36 @@ function renderAnnounce(){
     SCORE_DEF.forEach(function(d){ var x = items[d.k]; out.items[d.k] = x && x.rule ? { alloc:Number(x.alloc) || 0, rule:{ type:x.rule.type, full:num(x.rule.full), zero:num(x.rule.zero) } } : { alloc:d.alloc, rule:{ type:d.rule.type, full:d.rule.full, zero:d.rule.zero } }; });
     return out;
   }
-  /* その月の巡回の記録から、項目の元の数（自動で足すもの） */
+  /* 工程の独り立ち（育成）：人・工程・認定日がそろった行だけを、認定日の月に数える（巡回の日は証拠を残した日。Codex 2026-12-20 #295 の 4）。
+     同じ人の同じ工程は 1 回。そろっていない行（その月の巡回の記録にあるもの・認定日がその月のもの）は数えずに件数を出す。
+     サーバーが提出版に写す certs（mr_hc_review_submit）と同じ決まり。sid を渡すとその店の記録だけ */
+  function certOf(r){ var who = String(r && r.person || '').trim(), pr = String(r && r.process || '').trim(), d = String(r && r.day || '');
+    return { ok:!blank(who) && !blank(pr) && ISO_RE.test(d), who:who.toLowerCase(), pr:pr.toLowerCase(), day:d }; }
+  function devOf(ym, sid){
+    var o = { people:{}, procs:{}, rows:0, incomplete:0 };
+    pats().forEach(function(p){
+      if (sid && p.store_id !== sid) return;
+      ((p.extra || {}).process || []).forEach(function(r){
+        var c = certOf(r);
+        if (c.ok && c.day.slice(0, 7) === ym) { o.rows++; o.people[c.who] = 1; o.procs[c.who + '\u0001' + c.pr] = 1; }
+        else if (!c.ok && (c.day.slice(0, 7) === ym || String(p.day).slice(0, 7) === ym)) o.incomplete++;
+      });
+    });
+    return { rows:o.rows, n:Object.keys(o.people).length, procs:Object.keys(o.procs).length, incomplete:o.incomplete };
+  }
+  /* その月の巡回の記録から、項目の元の数（自動で足すもの）。育成だけは認定日の月（devOf） */
   function monthFacts(ym){
     var list = pats().filter(function(p){ return p.day.slice(0, 7) === ym; });
-    var f = { recipe:{ n:0, ok:0, rows:0 }, quality:{ n:0, ok:0, rows:0 }, purchase:{ realized:0, expected:0, rows:0, real:0 }, dev:{ people:{}, procs:0, rows:0 },
+    var f = { recipe:{ n:0, ok:0, rows:0 }, quality:{ n:0, ok:0, rows:0 }, purchase:{ realized:0, expected:0, rows:0, real:0 }, dev:devOf(ym),
       review:{ n:0, rows:0 }, loss:{ rows:0, amount:0 } };
     list.forEach(function(p){
       var x = p.extra || {};
       (x.recipe || []).forEach(function(r){ f.recipe.rows++; if (r.ok === true || r.ok === false) { f.recipe.n++; if (r.ok) f.recipe.ok++; } });
       (x.quality || []).forEach(function(r){ f.quality.rows++; if (r.ok === true || r.ok === false) { f.quality.n++; if (r.ok) f.quality.ok++; } });
       (x.purchase || []).forEach(function(r){ f.purchase.rows++; if (num(r.realized) != null) { f.purchase.realized += r.realized; f.purchase.real++; } if (num(r.expected) != null) f.purchase.expected += r.expected; });
-      (x.process || []).forEach(function(r){ f.dev.rows++; var who = String(r.person || '').trim().toLowerCase(); if (who) { f.dev.people[who] = 1; f.dev.procs++; } });
       (x.proposal || []).forEach(function(r){ f.review.rows++; if (r.hc) f.review.n++; });
       (x.loss || []).forEach(function(r){ f.loss.rows++; if (num(r.amount) != null) f.loss.amount += r.amount; });
     });
-    f.dev.n = Object.keys(f.dev.people).length;   /* 1 人が何工程でも 1 人 */
     return f;
   }
   /* 1 項目の点。state：ok（点にした）・zero（実績 0）・nodata（未入力）・unset（換算が未設定）・unconnected（未接続・未集計）・na（配点 0＝対象外）・
@@ -109602,15 +109635,19 @@ function renderAnnounce(){
       review: f.review.rows ? f.review.n : null
     };
     Object.keys(sim).forEach(function(k){ if (sim[k] !== undefined) input[k] = sim[k]; });
+    /* 根拠の文は日英の両方を持つ（提出版にもそのまま残し、見る人の言語で出す。出した人の言語で固めない） */
+    var B = function(ja, en){ return { ja:ja, en:en }; };
+    var devInc = f.dev.incomplete ? f.dev.incomplete : 0;
     var basis = {
-      cost: co.partial ? T('一部の店しか集計できていないので点にしない（全社の数字がそろってから）','Only some stores are counted, so no points (wait for the whole company)')
-        : co.diff == null ? T('全社の目標との差がまだ出ません','The company gap is not available yet') : T('全社 ' + pct(co.actT) + ' − 目標 ' + pct(co.tgt) + ' ＝ ' + pt(co.diff), 'Company ' + pct(co.actT) + ' − target ' + pct(co.tgt) + ' = ' + pt(co.diff)),
-      purchase: f.purchase.rows ? T('交渉の実現額 ' + usd(f.purchase.realized) + '・見込み額 ' + usd(f.purchase.expected) + '（' + f.purchase.rows + ' 件・見込み額は点に入れない）', 'Realized ' + usd(f.purchase.realized) + ' · expected ' + usd(f.purchase.expected) + ' (' + f.purchase.rows + '; expected not scored)') : T('仕入れ交渉の根拠がまだ記録されていません。前期間との単価の比べ（同じ規格・単位）は未接続','No negotiation evidence yet. Period price comparison is not connected'),
-      recipe: f.recipe.n ? T('適合 ' + f.recipe.ok + ' / 確認 ' + f.recipe.n + '（レシピの登録率は使わない）', 'Met ' + f.recipe.ok + ' / checked ' + f.recipe.n) : T('計測の記録がまだありません','No measurements yet'),
-      loss: T('店の廃棄の記録がまだ無いので未集計。巡回で見つけたこと ' + f.loss.rows + ' 件は補足（点に入れない）', 'No store waste records yet (not aggregated). ' + f.loss.rows + ' patrol findings kept as notes'),
-      quality: T('巡回の品質基準 ' + (f.quality.n ? '適合 ' + f.quality.ok + ' / 確認 ' + f.quality.n : '記録なし') + '・お客様の料理の評価は未接続（Google の店の評価は料理の評価に使わない）', 'Patrol standards ' + (f.quality.n ? f.quality.ok + '/' + f.quality.n : 'none') + ' · customer dish ratings not connected (Google store rating not used)'),
-      dev: f.dev.rows ? T('工程で独り立ち ' + f.dev.n + ' 人（工程 ' + f.dev.procs + '・1 人を何度も数えない）', f.dev.n + ' people independent (' + f.dev.procs + ' processes)') : T('独り立ちの記録がまだありません','No certifications yet'),
-      review: f.review.rows ? T('店長の提案を確認 ' + f.review.n + ' 件（AM の承認は別・今までの承認の経路のまま）', f.review.n + ' proposals checked (AM approval is separate)') : T('店長の提案の確認がまだ記録されていません','No proposal checks yet')
+      cost: co.partial ? B('一部の店しか集計できていないので点にしない（全社の数字がそろってから）','Only some stores are counted, so no points (wait for the whole company)')
+        : co.diff == null ? B('全社の目標との差がまだ出ません','The company gap is not available yet') : B('全社 ' + pct(co.actT) + ' − 目標 ' + pct(co.tgt) + ' ＝ ' + pt(co.diff), 'Company ' + pct(co.actT) + ' − target ' + pct(co.tgt) + ' = ' + pt(co.diff)),
+      purchase: f.purchase.rows ? B('交渉の実現額 ' + usd(f.purchase.realized) + '・見込み額 ' + usd(f.purchase.expected) + '（' + f.purchase.rows + ' 件・見込み額は点に入れない）', 'Realized ' + usd(f.purchase.realized) + ' · expected ' + usd(f.purchase.expected) + ' (' + f.purchase.rows + '; expected not scored)') : B('仕入れ交渉の根拠がまだ記録されていません。前期間との単価の比べ（同じ規格・単位）は未接続','No negotiation evidence yet. Period price comparison is not connected'),
+      recipe: f.recipe.n ? B('適合 ' + f.recipe.ok + ' / 確認 ' + f.recipe.n + '（レシピの登録率は使わない）', 'Met ' + f.recipe.ok + ' / checked ' + f.recipe.n) : B('計測の記録がまだありません','No measurements yet'),
+      loss: B('店の廃棄の記録がまだ無いので未集計。巡回で見つけたこと ' + f.loss.rows + ' 件は補足（点に入れない）', 'No store waste records yet (not aggregated). ' + f.loss.rows + ' patrol findings kept as notes'),
+      quality: B('巡回の品質基準 ' + (f.quality.n ? '適合 ' + f.quality.ok + ' / 確認 ' + f.quality.n : '記録なし') + '・お客様の料理の評価は未接続（Google の店の評価は料理の評価に使わない）', 'Patrol standards ' + (f.quality.n ? f.quality.ok + '/' + f.quality.n : 'none') + ' · customer dish ratings not connected (Google store rating not used)'),
+      dev: f.dev.rows ? B('認定日がこの月の独り立ち ' + f.dev.n + ' 人（工程 ' + f.dev.procs + '・1 人を何度も数えない）' + (devInc ? '。人・工程・認定日がそろっていない ' + devInc + ' 行は数えない' : ''), f.dev.n + ' people certified this month (' + f.dev.procs + ' processes)' + (devInc ? '; ' + devInc + ' incomplete rows not counted' : ''))
+        : B('認定日がこの月の独り立ちの記録がありません' + (devInc ? '（人・工程・認定日がそろっていない ' + devInc + ' 行は数えない）' : ''), 'No certifications dated this month' + (devInc ? ' (' + devInc + ' incomplete rows not counted)' : '')),
+      review: f.review.rows ? B('店長の提案を確認 ' + f.review.n + ' 件（AM の承認は別・今までの承認の経路のまま）', f.review.n + ' proposals checked (AM approval is separate)') : B('店長の提案の確認がまだ記録されていません','No proposal checks yet')
     };
     var src = { cost:'auto', purchase:'manual', recipe:'manual', loss:'none', quality:'part', dev:'manual', review:'manual' };
     var rows = SCORE_DEF.map(function(d){
@@ -109637,13 +109674,34 @@ function renderAnnounce(){
     if (c === 'stale_data') return T('巡回の記録か配点の設定が、数字を読み込んだあとに変わりました。最新を読み込み直したので、数字を確かめてからもう一度提出してください（下書きは残っています）','Patrol records or score settings changed after the numbers were loaded. Reloaded: check the numbers and submit again (your draft is kept)');
     return String(e && e.message || e || '');
   }
-  function load(){
-    if (S.load === 'loading') return;
-    S.load = 'loading'; var g = ++S.gen;
-    api({ action:'hc_data' }).then(function(d){ if (g !== S.gen) return; S.data = d; S.load = 'ok'; S.err = ''; S.errCode = ''; S.at = Date.now(); rer(); },
+  /* 読み込むのは 1 つの月の集合（mr_hc_data の ym：その月の記録すべて・その月末の時点の判断と確認すること・認定日がその月の育成）。
+     画面の数字・件数・点も、提出版に写す記録も、この集合から作る（Codex 2026-12-20 #295 の 1）。月を変えたら読み直す */
+  function load(ym){
+    ym = YM_RE.test(String(ym || '')) ? ym : curYm();
+    if (S.load === 'loading' && S.loadYm === ym) return;
+    S.load = 'loading'; S.loadYm = ym; var g = ++S.gen;
+    api({ action:'hc_data', ym:ym }).then(function(d){ if (g !== S.gen) return; if (d && !d.ym) d.ym = ym; S.data = d; S.load = 'ok'; S.err = ''; S.errCode = ''; S.at = Date.now(); rer(); },
       function(e){ if (g !== S.gen) return; S.load = 'err'; S.err = errText(e); S.errCode = e && e.code || ''; rer(); });
   }
+  /* その月の集合を読み終えているか。まだなら読み込みを始めて false（読み込みに失敗したその月は、もう一度を押すまで読み直さない） */
+  function need(ym){
+    if (S.data && S.data.ym === ym) {
+      /* 失敗したのがほかの月の読み込みなら、この月には関係ない（その月を開くと、もう一度読む。提出を止めたままにしない） */
+      if (S.load === 'err' && S.loadYm !== ym) { S.load = 'ok'; S.err = ''; S.errCode = ''; }
+      return true;
+    }
+    if (!(S.load === 'loading' && S.loadYm === ym) && !(S.load === 'err' && S.loadYm === ym)) load(ym);
+    return false;
+  }
   function refresh(){ S.load = ''; S.data = null; S.gen++; rer(); }
+  /* 保存・消したあとの取り直し（同じ月の集合を・同じ人・この取り直しの世代のときだけ入れる） */
+  function reloadData(){
+    var ym = S.data && S.data.ym ? S.data.ym : (S.loadYm || curYm()), g1 = ++S.gen, k1 = S.key;
+    /* ++S.gen で止めた読み込み（ほかの月）を「読み込み中」のまま残さない（その月を開くと need がもう一度読む） */
+    if (S.load === 'loading') S.load = S.data ? 'ok' : '';
+    api({ action:'hc_data', ym:ym }).then(function(d){ if (g1 !== S.gen || k1 !== S.key) return; if (d && !d.ym) d.ym = ym; S.data = d; S.load = 'ok'; S.err = ''; S.at = Date.now(); rer(); },
+      function(){ if (g1 !== S.gen || k1 !== S.key) return; if (!S.data) S.load = ''; rer(); });
+  }
   /* 送ったときと同じ人・同じ読み込み（refresh・ログインの切り替えで世代が進む）のときだけ、答えを画面の状態に入れる */
   function same(g, k){ return g === S.gen && k === S.key && !!S.data; }
   function role(){ return S.data && S.data.me ? S.data.me.role : ''; }
@@ -109658,6 +109716,7 @@ function renderAnnounce(){
   var STATE_L = {
     no_period:['まだ集計する日がありません（前日まで）','No days to count yet (through yesterday)'],
     not_loaded:['仕入れの集計を取得中・未取得','Purchase totals not fetched yet'],
+    sales_missing:['売上が未入力の営業日がある（集計できない）','Business days without sales (cannot compute)'],
     sales_zero:['売上が $0（集計できない）','Sales are $0 (cannot compute)'],
     cost_zero:['確定の原価が $0（棚卸を確かめてください）','Final cost is $0 (check the inventory)'],
     future:['先の月','Future month']
@@ -109665,6 +109724,7 @@ function renderAnnounce(){
   function stateL(s){ var x = STATE_L[s]; return x ? T(x[0], x[1]) : s; }
   var HOLD_L = { cur:['今月の率が出ない','No current rate'], no_days:['比べる日がない','No days to compare'], days:['前月に同じ日数が無い','Previous month is shorter'],
     basis:['確定と速報で形が違う','Final vs flash: different basis'], sales_zero:['前月の売上が $0','Previous sales $0'], not_loaded:['前月の仕入れが未取得','Previous purchases not fetched'],
+    sales_missing:['前月に売上が未入力の営業日がある','Previous month has business days without sales'],
     cost_zero:['前月の確定の原価が $0','Previous final cost $0'], no_period:['比べる日がない','No days to compare'],
     stores:['前月の数字がそろわない店がある（店を減らして比べない）','Some stores lack last month’s numbers (not compared on fewer stores)'] };
   function holdR(h){ var x = HOLD_L[h]; return x ? T(x[0], x[1]) : String(h || ''); }
@@ -109831,8 +109891,9 @@ function renderAnnounce(){
     h += card('<div class="hc-bt">' + T('記録（新しい順）','Records (newest first)') + '</div>' + (list.length ? list.slice(0, 60).map(patrolItem).join('') : '<div class="hc-mut">' + T('まだ記録がありません','No records yet') + '</div>') + moreNote());
     return h;
   }
-  /* 読み込むのは新しい順に 2,000 件まで（まだ閉じていない確認することとその続きは、古くても全部） */
-  function moreNote(){ return S.data && S.data.more ? '<div class="hc-small hc-mut">' + T('古い記録は、新しい順に 2,000 件まで読み込んでいます（まだ閉じていない「確認すること」とその続きの記録は、古くてもすべて）。','Older records: the newest 2,000 are loaded (open items and their follow-ups are always all loaded).') + '</div>' : ''; }
+  /* 読み込むのは新しい順に 2,000 件と、選んだ月の集合（その月の記録すべて・その月末の時点の判断・まだ閉じていない確認することと続き・認定日がその月の育成） */
+  function moreNote(){ return S.data && S.data.more ? '<div class="hc-small hc-mut">' + T('古い記録は、新しい順に 2,000 件まで読み込んでいます。選んだ月（' + ymL(S.data.ym || curYm()) + '）の記録・その月末の判断・まだ閉じていない「確認すること」とその続き・認定日がその月の育成は、古くてもすべて読み込んでいます（数字・件数・点はそこから）。',
+    'Older records: the newest 2,000 are loaded, plus everything the selected month (' + (S.data.ym || curYm()) + ') needs: its records, the decisions at its end, open items and follow-ups, and certifications dated in it (numbers, counts and scores come from these).') + '</div>' : ''; }
   function patrolItem(p, full){
     var x = p.extra || {}, h = '<div class="hc-pi"><div class="hc-pih"><span class="hc-bd">' + md(p.day) + '</span><b>' + E(storeName(p.store_id)) + '</b>' + decChip(p.decision, true)
       + '<span class="hc-mut hc-small">' + E(p.author_name || '') + (p.version > 1 ? T('・直した（第' + p.version + '版）','· edited (v' + p.version + ')') : '') + '</span>'
@@ -109866,6 +109927,9 @@ function renderAnnounce(){
     purchase:{ item:'', vendor:'', spec:'', unit:'', before:null, after:null, realized:null, expected:null, note:'' }, loss:{ what:'', amount:null, cause:'', note:'' }, proposal:{ what:'', kind:'', hc:'', note:'' } };
   function blankForm(sid){ return { cid:uuid(), id:null, ver:0, store_id:SID_RE.test(String(sid || '')) ? sid : '', day:today(), decision:'', summary:'', facts:'', done:'', next_date:'', next_what:'', next_how:'',
     follow:{}, extra:{ recipe:[], quality:[], process:[], purchase:[], loss:[], proposal:[], notes:'' }, miss:[], err:'', open:{} }; }
+  /* 開いたときから変えたか（ログアウト・ページを離れる前に聞く） */
+  function formBase(f){ try { f.base = JSON.stringify(payload(f)); } catch(e){ f.base = ''; } return f; }
+  function formTouched(f){ if (!f) return false; try { return JSON.stringify(payload(f)) !== f.base; } catch(e){ return true; } }
   function formOf(p){
     var f = blankForm(p.store_id); f.id = p.id; f.ver = p.version; f.cid = null; f.created = p.created_at || ''; f.day = p.day; f.decision = p.decision; f.summary = p.summary; f.facts = p.facts || ''; f.done = p.done || '';
     f.next_date = p.next_date || ''; f.next_what = p.next_what || ''; f.next_how = p.next_how || '';
@@ -109907,6 +109971,8 @@ function renderAnnounce(){
     }
     Object.keys(f.follow).forEach(function(id){ var x = f.follow[id]; if (!x.on) return; if (blank(x.result)) m.push('follow:' + id + ':result'); if (x.state === 'continue' && (!ISO_RE.test(x.next_date) || x.next_date < f.day)) m.push('follow:' + id + ':next'); });
     ['summary','facts','done','next_what','next_how'].forEach(function(k){ if (String(f[k] || '').length > LIM[k]) m.push(k); });
+    /* 工程の独り立ち：認定日は巡回した日まで（400 日より前は書けない・サーバーと同じ）。書いた行で人・工程・認定日の欠けは保存できるが数えない（画面で知らせる） */
+    (f.extra.process || []).forEach(function(r, i){ var d = String(r.day || ''); if (d && (!ISO_RE.test(d) || (ISO_RE.test(f.day) && (d > f.day || d < addDay(f.day, -400))))) m.push('process:' + i); });
     return m;
   }
   function payload(f){
@@ -109971,16 +110037,21 @@ function renderAnnounce(){
           if (c[3] === 'ok') return '<label class="hc-xc"><span>' + lab + '</span><select class="form-select" onchange="FHC.fx(\'' + k + '\',' + i + ',\'' + c[0] + '\',this.value)"><option value=""' + (v == null ? ' selected' : '') + '>—</option><option value="1"' + (v === true ? ' selected' : '') + '>' + T('○ 合う','○ Met') + '</option><option value="0"' + (v === false ? ' selected' : '') + '>' + T('× 合わない','× Not met') + '</option></select></label>';
           if (c[3] === 'sel') return '<label class="hc-xc"><span>' + lab + '</span><select class="form-select" onchange="FHC.fx(\'' + k + '\',' + i + ',\'' + c[0] + '\',this.value)">' + c[4].map(function(o2){ return '<option value="' + o2[0] + '"' + (v === o2[0] ? ' selected' : '') + '>' + T(o2[1], o2[2]) + '</option>'; }).join('') + '</select></label>';
           if (c[3] === 'num') return '<label class="hc-xc"><span>' + lab + '</span><input type="number" step="0.01" class="form-input" value="' + (v == null ? '' : E(v)) + '" onchange="FHC.fx(\'' + k + '\',' + i + ',\'' + c[0] + '\',this.value,\'num\')"></label>';
-          if (c[3] === 'date') return '<label class="hc-xc"><span>' + lab + '</span><input type="date" class="form-input" value="' + E(v || '') + '" onchange="FHC.fx(\'' + k + '\',' + i + ',\'' + c[0] + '\',this.value)"></label>';
+          if (c[3] === 'date') return '<label class="hc-xc' + (miss.indexOf(k + ':' + i) >= 0 ? ' hc-miss' : '') + '"><span>' + lab + '</span><input type="date" class="form-input" value="' + E(v || '') + '"' + (ISO_RE.test(f.day) ? ' max="' + E(f.day) + '"' : '') + ' onchange="FHC.fx(\'' + k + '\',' + i + ',\'' + c[0] + '\',this.value,\'\',1)"></label>';
           return '<label class="hc-xc"><span>' + lab + '</span><input class="form-input" maxlength="' + (c[3] || 60) + '" value="' + E(v || '') + '" oninput="FHC.fx(\'' + k + '\',' + i + ',\'' + c[0] + '\',this.value)"></label>';
         }).join('') + '<button type="button" class="hc-linkb hc-danger" onclick="FHC.fxDel(\'' + k + '\',' + i + ')">' + T('この行を外す','Remove') + '</button></div>';
       });
+      if (k === 'process') {
+        var inc = rows.filter(function(r){ var has = Object.keys(r).some(function(c2){ return r[c2] !== '' && r[c2] !== null; }); return has && !certOf(r).ok; }).length;
+        o += '<div class="hc-small hc-mut">' + T('認定した日（巡回した日まで）。育成の数は認定日の月に数えます（巡回した日の月ではない）。人・工程・認定日がそろった行だけ数えます。','The day it was certified (up to the patrol day). Development is counted in the month of this day, not the patrol month. Only rows with a person, a process and the day are counted.')
+          + (inc ? ' <span class="hc-warn">' + T('そろっていない行 ' + inc + '（保存はできますが数えません）',inc + ' incomplete row(s): saved but not counted') + '</span>' : '') + '</div>';
+      }
       if (rows.length < 20) o += '<button type="button" class="btn btn-secondary btn-sm" onclick="FHC.fxAdd(\'' + k + '\')"><i class="ti ti-plus"></i> ' + T('行を足す','Add a row') + '</button>';
       return o + '</details>';
     };
     body += sec('recipe', 'レシピ・計測量', 'Recipe & measured amounts', [['dish','品目','Dish',60], ['std','標準','Standard',40], ['measured','測った量','Measured',60], ['ok','基準に','Meets','ok']]);
     body += sec('quality', '品質基準の確認', 'Quality standards', [['item','項目','Item',60], ['std','基準','Standard',120], ['ok','基準に','Meets','ok'], ['note','メモ','Note',200]]);
-    body += sec('process', '工程の独り立ち認定', 'Process independence', [['person','人','Person',60], ['process','工程','Process',60], ['day','日付','Date','date']]);
+    body += sec('process', '工程の独り立ち認定', 'Process independence', [['person','人','Person',60], ['process','工程','Process',60], ['day','認定日','Certified on','date']]);
     body += sec('purchase', '仕入れ交渉の根拠', 'Purchase negotiation evidence', [['item','品目','Item',60], ['vendor','業者','Vendor',60], ['spec','規格','Spec',60], ['unit','単位','Unit',20],
       ['before','前の単価','Before','num'], ['after','新しい単価','After','num'], ['realized','実現額（$）','Realized ($)','num'], ['expected','見込み額（$）','Expected ($)','num'], ['note','メモ','Note',200]]);
     body += sec('loss', 'ロスで見つけたこと（補足・点に入れない）', 'Loss findings (notes only)', [['what','内容','What',120], ['amount','金額（$）','Amount ($)','num'], ['cause','主な原因','Main cause',120], ['note','前後（発注・仕込み）','Before/after',200]]);
@@ -110011,7 +110082,7 @@ function renderAnnounce(){
       var rl = RULE_L[r.rule.type] || [r.rule.type, r.rule.type];
       var rd = T(rl[0], rl[1]) + (r.rule.type === 'diff' ? (r.rule.full != null && r.rule.zero != null ? T('（差 ' + pt(r.rule.full) + ' 以下で満点・' + pt(r.rule.zero) + ' 以上で 0）','(≤' + pt(r.rule.full) + ' full · ≥' + pt(r.rule.zero) + ' zero)') : T('（未設定）','(not set)'))
         : (r.rule.type === 'amount' || r.rule.type === 'count') ? (r.rule.full != null ? T('（' + (r.rule.type === 'amount' ? usd(r.rule.full) : r.rule.full) + ' で満点）','(full at ' + (r.rule.type === 'amount' ? usd(r.rule.full) : r.rule.full) + ')') : T('（満点の値が未設定）','(full value not set)')) : '');
-      t += '<tr><td><b>' + r.no + ' ' + T(r.ja, r.en) + '</b></td><td class="r">' + r.alloc + '</td><td>' + T(SRC_L[r.src][0], SRC_L[r.src][1]) + '</td><td class="hc-small">' + r.basis + '</td><td class="hc-small">' + rd + '</td>'
+      t += '<tr><td><b>' + r.no + ' ' + T(r.ja, r.en) + '</b></td><td class="r">' + r.alloc + '</td><td>' + T(SRC_L[r.src][0], SRC_L[r.src][1]) + '</td><td class="hc-small">' + E(bl(r.basis)) + '</td><td class="hc-small">' + rd + '</td>'
         + '<td class="r">' + (r.pts != null ? '<b>' + (Math.round(r.pts * 10) / 10) + '</b>' : '<span class="hc-mut hc-small">' + T(ST_L[r.state][0], ST_L[r.state][1]) + '</span>') + '</td></tr>';
     });
     t += '</tbody></table></div>';
@@ -110134,15 +110205,15 @@ function renderAnnounce(){
   }
 
   /* ---------------------------------------------------------------- 10) 中間レビュー › Head Chef レビュー（月に 1 回・全店分を 1 つ） */
+  /* 店ごと：仕入れ交渉はその月の巡回の記録・育成は認定日がその月のもの（全社の点と同じ決まり＝devOf） */
   function storeFacts(ym, sid){
-    var o = { realized:0, expected:0, n:0, people:{}, procs:0 };
+    var o = { realized:0, expected:0, n:0 };
     pats().forEach(function(p){
       if (p.store_id !== sid || p.day.slice(0, 7) !== ym) return;
-      var x = p.extra || {};
-      (x.purchase || []).forEach(function(r){ o.n++; if (num(r.realized) != null) o.realized += r.realized; if (num(r.expected) != null) o.expected += r.expected; });
-      (x.process || []).forEach(function(r){ var w = String(r.person || '').trim().toLowerCase(); if (w) { o.people[w] = 1; o.procs++; } });
+      ((p.extra || {}).purchase || []).forEach(function(r){ o.n++; if (num(r.realized) != null) o.realized += r.realized; if (num(r.expected) != null) o.expected += r.expected; });
     });
-    return { realized:o.realized, expected:o.expected, n:o.n, people:Object.keys(o.people).length, procs:o.procs };
+    var d = devOf(ym, sid);
+    return { realized:o.realized, expected:o.expected, n:o.n, people:d.n, procs:d.procs, incomplete:d.incomplete };
   }
   /* 提出版に残す数字（画面の集計そのまま・丸めない）。巡回の記録・判断・配点の決まりはサーバーが足す */
   function makeSnap(ym){
@@ -110156,10 +110227,10 @@ function renderAnnounce(){
         return { id:r.id, name:r.name, act:r.rate, tgt:r.tg.v, tgt_state:r.tg.state, diff:r.diff, prev:r.prevRate, prev_diff:r.prevDiff, prev_hold:r.prevHold,
           state:r.n.state, mode:r.n.mode, pend_n:r.n.pendN, pend:r.n.pend, miss:r.n.miss.length, decision:s.decision, summary:lt ? lt.summary : '', day:lt ? lt.day : '',
           visited:s.thisMonth, next:s.next ? { date:s.next.next, what:s.next.what, how:s.next.how } : null, overdue:s.overdue.length,
-          nego:{ realized:f.realized, expected:f.expected, n:f.n }, dev:{ people:f.people, procs:f.procs } }; }),
+          nego:{ realized:f.realized, expected:f.expected, n:f.n }, dev:{ people:f.people, procs:f.procs, incomplete:f.incomplete } }; }),
       counts:counts(sts),
       score:{ total:sc.total, max:sc.max, open:sc.open, lo:sc.lo, hi:sc.hi, confirmed:sc.confirmed,
-        rows:sc.rows.map(function(r){ return { k:r.k, alloc:r.alloc, pts:r.pts, state:r.state, src:r.src, basis:String(r.basis || ''), rule:r.rule }; }) } };
+        rows:sc.rows.map(function(r){ return { k:r.k, alloc:r.alloc, pts:r.pts, state:r.state, src:r.src, basis:(r.basis && typeof r.basis === 'object') ? { ja:String(r.basis.ja || ''), en:String(r.basis.en || '') } : String(r.basis || ''), rule:r.rule }; }) } };
   }
   function rvFresh(ym){ return { ym:ym, list:null, lload:'', author:null, get:null, gload:'', ed:null, err:'', busy:'', no:0, rep:{}, dl:null, gen:0 }; }
   function canReview(r){ return ['ceo','gm','am','chef'].indexOf(r) >= 0; }
@@ -110184,9 +110255,15 @@ function renderAnnounce(){
     rv.gload = 'loading'; var g = ++rv.gen, ym = rv.ym, au = rv.author;
     api({ action:'hc_review_get', ym:ym, author:au }).then(function(x){
       if (S.rv !== rv || g !== rv.gen) return;
+      /* 保存し終えた版より古い答え（保存の前に頼んだ読み込みが、保存のあとに届いた）では、書く欄を戻さない（Codex 2026-12-20 #295 の 3a）。
+         その答えは使わずに 1 回だけ読み直す。読み直しも古ければ（そのあいだにまた保存した）、書く欄はそのままにして残りだけ使う */
+      var ed = rv.ed, xv = (x && x.review && x.review.version) || 0;
+      var newer = !!(ed && !ed.dead && ed.ym === ym && ed.key === S.key && ed.ver > xv);
+      if (newer && !rv.retried) { rv.retried = true; rv.gload = ''; rer(); return; }
+      rv.retried = false;
       rv.get = x; rv.gload = 'ok'; rv.err = '';
-      if (x.perms && x.perms.edit) { if (!edKeep(rv.ed)) rv.ed = newEd(x.body, x.review.version || 0, ym); }
-      else if (!(rv.ed && rv.ed.dirty)) rv.ed = null;   /* 確認完了になった：保存していない書きかけだけは画面に残す（写せるように） */
+      if (x.perms && x.perms.edit) { if (!edKeep(ed) && !newer) rv.ed = newEd(x.body, xv, ym); }
+      else if (!(ed && ed.dirty)) rv.ed = null;   /* 確認完了になった：保存していない書きかけだけは画面に残す（写せるように） */
       rer();
     }, function(e){ if (S.rv !== rv || g !== rv.gen) return; rv.gload = 'err'; rv.err = errText(e); rer(); });
   }
@@ -110207,14 +110284,14 @@ function renderAnnounce(){
     checkAuth();
     var ym = rvYm();
     if (!S.rv || S.rv.ym !== ym) rvSwitch(ym);
-    if (!S.data && S.load !== 'loading' && S.load !== 'err') load();
+    need(ym);   /* 数字・件数・点は、この月の集合から */
     var rv = S.rv, h = (typeof mrEnvBar === 'function') ? mrEnvBar() : '';
     if (rv.lload === 'err') return h + card('<div class="hc-err">' + E(rv.err) + '</div><div class="hc-btns"><button type="button" class="btn btn-secondary btn-sm" onclick="FHC.rvReload()">' + T('もう一度','Retry') + '</button></div>');
     if (!rv.list) { rvLoadList(); return h + card('<div class="hc-mut">' + T('読み込み中…','Loading…') + '</div>'); }
     if (!rv.author) return h + rvListHtml();
     if (rv.gload === 'err') return h + card('<div class="hc-err">' + E(rv.err) + '</div><div class="hc-btns"><button type="button" class="btn btn-secondary btn-sm" onclick="FHC.rvReload()">' + T('もう一度','Retry') + '</button></div>');
     if (!rv.get || rv.get.review.author !== rv.author) { rvLoadGet(); return h + card('<div class="hc-mut">' + T('読み込み中…','Loading…') + '</div>'); }
-    if (!S.data) return h + card('<div class="hc-mut">' + (S.load === 'err' ? E(S.err) : T('数字を読み込み中…','Loading the numbers…')) + '</div>');
+    if (!S.data || S.data.ym !== ym) return h + card('<div class="hc-mut">' + (S.load === 'err' && S.loadYm === ym ? E(S.err) + ' <button type="button" class="hc-linkb" onclick="FHC.refresh()">' + T('もう一度','Retry') + '</button>' : T('数字を読み込み中…','Loading the numbers…')) + '</div>');
     return h + rvDetailHtml();
   }
   function stChip(r){
@@ -110247,12 +110324,19 @@ function renderAnnounce(){
     });
     var kinds = []; if (P.reply) kinds.push('reply'); if (P.note) kinds.push('note'); if (P.done) kinds.push('done');
     if (kinds.length && g.review.submitted_no > 0) {
-      var d = S.rv.rep[target] || (S.rv.rep[target] = { kind:kinds[0], text:'', decision:'', due:'', cid:uuid(), open:false });
+      /* 書きかけは、書き始めたときに表示していた版と項目に結びつける（送り直しの client_id も同じ版・項目のまま）。
+         あとで別の版を表示しても、黙って付け替えない（Codex 2026-12-20 #295 の 3b） */
+      var d = S.rv.rep[target] || (S.rv.rep[target] = { kind:kinds[0], text:'', decision:'', due:'', cid:uuid(), open:false, no:0, sent:false });
       if (kinds.indexOf(d.kind) < 0) d.kind = kinds[0];
       if (!d.open) h += '<button type="button" class="hc-linkb" onclick="FHC.repOpen(\'' + E(target) + '\')"><i class="ti ti-message-plus"></i> ' + T('書く（' + kinds.map(repL).join('・') + '）','Write (' + kinds.map(repL).join(' / ') + ')') + '</button>';
       else {
-        var no = shownNo();
-        h += '<div class="hc-comp"><div class="hc-small hc-mut">' + T('第' + no + '版へ（いま表示している版）','To v' + no + ' (the version shown)') + '</div><div class="hc-radio">' + kinds.map(function(k){ return '<label><input type="radio" name="hck-' + E(target) + '"' + (d.kind === k ? ' checked' : '') + ' onchange="FHC.repV(\'' + E(target) + '\',\'kind\',\'' + k + '\',1)"> ' + repL(k) + '</label>'; }).join('') + '</div>'
+        var no = d.no || shownNo(), cur = shownNo();
+        h += '<div class="hc-comp"><div class="hc-small hc-mut">' + T('第' + no + '版へ','To v' + no) + (no === cur ? T('（いま表示している版）',' (the version shown)') : '') + '</div>'
+          + (no !== cur ? '<div class="hc-small hc-warn">' + T('この書きかけは第' + no + '版への' + repL(d.kind) + 'です（いま表示しているのは第' + cur + '版）。送るのは第' + no + '版を表示しているときだけです。',
+              'This draft is for v' + no + ' (v' + cur + ' is shown). It is sent only while v' + no + ' is shown.')
+            + ' <button type="button" class="hc-linkb" onclick="FHC.rvNo(' + no + ')">' + T('第' + no + '版を表示','Show v' + no) + '</button>'
+            + (!d.sent ? ' <button type="button" class="hc-linkb" onclick="FHC.repBind(\'' + E(target) + '\')">' + T('第' + cur + '版への' + repL(d.kind) + 'にする','Make it for v' + cur) + '</button>' : '') + '</div>' : '')
+          + '<div class="hc-radio">' + kinds.map(function(k){ return '<label><input type="radio" name="hck-' + E(target) + '"' + (d.kind === k ? ' checked' : '') + ' onchange="FHC.repV(\'' + E(target) + '\',\'kind\',\'' + k + '\',1)"> ' + repL(k) + '</label>'; }).join('') + '</div>'
           + '<textarea class="form-input" rows="2" maxlength="1000" oninput="FHC.repV(\'' + E(target) + '\',\'text\',this.value)">' + E(d.text) + '</textarea>'
           + (d.kind === 'reply' ? '<div class="hc-radio"><select class="form-select" onchange="FHC.repV(\'' + E(target) + '\',\'decision\',this.value)"><option value="">' + T('対応・判断（任意）','Decision (optional)') + '</option>' + Object.keys(DEC_L).map(function(k){ return '<option value="' + k + '"' + (d.decision === k ? ' selected' : '') + '>' + T(DEC_L[k][0], DEC_L[k][1]) + '</option>'; }).join('') + '</select>'
             + '<label class="hc-small">' + T('期限（任意）','Due (optional)') + ' <input type="date" class="form-input hc-date" value="' + E(d.due) + '" onchange="FHC.repV(\'' + E(target) + '\',\'due\',this.value)"></label></div>' : '')
@@ -110305,7 +110389,7 @@ function renderAnnounce(){
     /* 2) 総合点 */
     var so = '<div class="hc-bt">' + T('総合点','Total score') + ' ' + (scr.confirmed ? '' : '<span class="hc-chip hc-c-prov">' + T('仮','Prov.') + '</span> ') + '<b>' + (Math.round((scr.total || 0) * 10) / 10) + '</b> / ' + (scr.max || 0)
       + ' <span class="hc-small hc-mut">' + T('未確定・未入力 ' + (scr.open || 0) + ' 点','open ' + (scr.open || 0)) + '</span></div><div class="hc-tblw"><table class="hc-tbl"><tbody>'
-      + (scr.rows || []).map(function(x){ var d = SCORE_DEF.filter(function(s){ return s.k === x.k; })[0] || { no:'', ja:x.k, en:x.k }; return '<tr><td>' + d.no + ' ' + T(d.ja, d.en) + '</td><td class="r">' + (x.pts != null ? (Math.round(x.pts * 10) / 10) : '<span class="hc-mut hc-small">' + E(ST_L[x.state] ? T(ST_L[x.state][0], ST_L[x.state][1]) : x.state) + '</span>') + ' / ' + x.alloc + '</td><td class="hc-small">' + E(x.basis) + '</td></tr>'; }).join('')
+      + (scr.rows || []).map(function(x){ var d = SCORE_DEF.filter(function(s){ return s.k === x.k; })[0] || { no:'', ja:x.k, en:x.k }; return '<tr><td>' + d.no + ' ' + T(d.ja, d.en) + '</td><td class="r">' + (x.pts != null ? (Math.round(x.pts * 10) / 10) : '<span class="hc-mut hc-small">' + E(ST_L[x.state] ? T(ST_L[x.state][0], ST_L[x.state][1]) : x.state) + '</span>') + ' / ' + x.alloc + '</td><td class="hc-small">' + E(bl(x.basis)) + '</td></tr>'; }).join('')
       + '</tbody></table></div>';
     h += card(so + threadHtml('score'));
     /* 3) 所見・相談（手書き） */
@@ -110335,8 +110419,9 @@ function renderAnnounce(){
         + '<div class="hc-pk"><span>' + T('次の確認','Next check') + '</span>' + (s.next ? md(s.next.date) + ' ' + E(s.next.what) + (s.next.how ? '（' + E(s.next.how) + '）' : '') : '—') + '</div>'
         + '<div class="hc-pk"><span>' + T('前月同期間比','vs prev.') + '</span>' + (s.prev_diff != null ? diffHtml(s.prev_diff) : E(holdL(s.prev_hold))) + '</div>'
         + '<div class="hc-pk"><span>' + T('仕入れ交渉','Negotiation') + '</span>' + (s.nego && s.nego.n ? T('実現額 ' + usd(s.nego.realized) + '・見込み額 ' + usd(s.nego.expected) + '（' + s.nego.n + ' 件）','realized ' + usd(s.nego.realized) + ' · expected ' + usd(s.nego.expected)) : '—') + '</div>'
-        + '<div class="hc-pk"><span>' + T('育成','Development') + '</span>' + (s.dev && s.dev.procs ? T('独り立ち ' + s.dev.people + ' 人（工程 ' + s.dev.procs + '）', s.dev.people + ' people (' + s.dev.procs + ')') : '—') + '</div>'
-        + (recs.length ? '<div class="hc-pk"><span>' + T('この月の記録（提出時）','Records this month (as submitted)') + '</span>' + recs.map(function(p){ return md(p.day) + ' ' + E((DEC[p.decision] || DEC.none).ja) + '：' + E(p.summary); }).join('<br>') + '</div>' : '')
+        + '<div class="hc-pk"><span>' + T('育成','Development') + '</span>' + (s.dev && s.dev.procs ? T('認定日がこの月の独り立ち ' + s.dev.people + ' 人（工程 ' + s.dev.procs + '）', s.dev.people + ' certified this month (' + s.dev.procs + ')') : '—')
+          + (s.dev && s.dev.incomplete ? ' <span class="hc-small hc-mut">' + T('（そろっていない ' + s.dev.incomplete + ' 行は数えない）','(' + s.dev.incomplete + ' incomplete rows not counted)') + '</span>' : '') + '</div>'
+        + (recs.length ? '<div class="hc-pk"><span>' + T('この月の記録（提出時）','Records this month (as submitted)') + '</span>' + recs.map(function(p){ var dd = DEC[p.decision] || DEC.none; return md(p.day) + ' ' + E(T(dd.ja, dd.en)) + T('：',': ') + E(p.summary); }).join('<br>') + '</div>' : '')
         + (live && !sel ? edBox('store:' + s.id, '補足', 'Note', false, 2, note, false) : (note ? '<div class="hc-pk"><span>' + T('補足','Note') + '</span>' + E(note) + '</div>' : ''))
         + threadHtml(tg) + '</details>';
     });
@@ -110372,13 +110457,16 @@ function renderAnnounce(){
     if (act) h += card(act);
     return h;
   }
+  /* 送っていない返信・補足・実行完了の書きかけ（送っている途中も） */
+  function repUnsent(rv){ rv = rv || S.rv; var r = (rv && rv.rep) || {}; return Object.keys(r).some(function(k){ var d = r[k]; return d && (d.busy || !blank(d.text)); }); }
   function hcMissingClient(b){ b = b || {}; var o = []; if (blank(b.summary)) o.push('summary'); if (b.consult !== 'yes' && b.consult !== 'none') o.push('consult'); if (b.consult === 'yes' && blank(b.consult_text)) o.push('consult:text'); return o; }
   function edStatus(){ var ed = S.rv && S.rv.ed; if (!ed) return ''; if (S.rv.busy === 'submit') return T('提出しています…（書き足しは提出のあと）','Submitting… (edit after it is done)'); if (ed.saving) return T('保存しています…','Saving…'); if (ed.dirty) return T('まだ保存していない書きかけがあります','Unsaved changes'); if (ed.savedAt) return T('下書きを保存しました ','Draft saved ') + hst(new Date(ed.savedAt).toISOString()); return T('下書きは自動で保存されます（ほかの端末でも続きを書けます）','The draft saves automatically (continue on another device)'); }
   function edPaint(){ try { var el = document.getElementById('hc-ed-st'); if (el) el.textContent = edStatus(); } catch(e){} }
   function curEd(ed){ return !!(S.rv && S.rv.ed === ed); }
   /* 下書きを 1 回保存する（その下書きの月・その人に）。保存中ならその結果を返す。ほかの人のログインに変わったら保存しない */
   function edSaveOf(ed){
-    if (!ed || ed.dead || ed.key !== S.key) return Promise.reject(Object.assign(new Error(T('ログインが変わったので保存していません','Not saved: the login changed')), { code:'moved' }));
+    /* 書いた人のログインのままのときだけ（ログアウト・別の人のログインのあとに、前の人の下書きを今のログインで保存しない） */
+    if (!ed || ed.dead || ed.key !== S.key || ed.key !== authKey()) return Promise.reject(Object.assign(new Error(T('ログインが変わったので保存していません','Not saved: the login changed')), { code:'moved' }));
     if (ed.saving) return ed.p;
     if (!ed.dirty) return Promise.resolve();
     clearTimeout(ed.timer); ed.timer = null;
@@ -110413,12 +110501,11 @@ function renderAnnounce(){
     var a = null; try { a = (typeof mrAuthNow === 'function') ? mrAuthNow() : null; } catch(e){ a = null; }
     if (!a) return wrap(topHtml() + card('<div class="hc-mut">' + T('自分の PIN のログインが要ります。ログアウトしてログインし直してください。','A personal PIN login is needed. Log out and log in again.') + '</div>'));
     if (typeof mrPinExpired === 'function' && mrPinExpired()) return wrap(topHtml() + card('<div class="hc-mut">' + T('ログインの期限が切れました。ログアウトしてログインし直してください。','Your login expired. Log out and log in again.') + '</div>'));
-    if (!S.data) {
+    if (!S.ym || !YM_RE.test(S.ym)) S.ym = curYm();
+    if (!need(S.ym)) {
       if (S.load === 'err') return wrap(topHtml() + card('<div class="hc-err">' + E(S.err) + '</div><div class="hc-btns"><button type="button" class="btn btn-secondary btn-sm" onclick="FHC.refresh()">' + T('もう一度','Retry') + '</button></div>'));
-      load();
       return wrap(topHtml() + card('<div class="hc-mut">' + T('読み込み中…','Loading…') + '</div>'));
     }
-    if (!S.ym || !YM_RE.test(S.ym)) S.ym = curYm();
     var v = S.view, body;
     if (v === 'form' && S.form) body = formHtml();
     else if (v === 'hist' && S.hist) body = histHtml();
@@ -110581,7 +110668,12 @@ function renderAnnounce(){
     render: render,
     refresh: function(){ refresh(); },
     go: function(v){
-      if (v === 'review') { S.rvMode = true; if (typeof go === 'function') go('mid_review'); return; }
+      if (v === 'review') {
+        /* ダッシュボードの「中間レビュー」は、いつも Head Chef レビューへ（前に開いた店のページ・担当・閲覧設定には戻らない・Codex 2026-12-20 #295 の 5）。
+           そこに保存していない入力があれば、移る前に聞く */
+        try { if (typeof mrViewOpen === 'function' && mrViewOpen()) { if (typeof mrLeaveOk === 'function' && !mrLeaveOk()) return; if (typeof mrCloseView === 'function') mrCloseView(); } } catch(e){}
+        S.rvMode = true; if (typeof go === 'function') go('mid_review'); return;
+      }
       if (v === 'arch' && !canOld()) return;
       if (v === 'score') { S.set = null; S.sim = {}; S.simRaw = {}; S.split = null; }
       S.view = v; S.form = null; S.mDet = false; rer(); scrollTo(0);
@@ -110592,13 +110684,14 @@ function renderAnnounce(){
     back: function(){ S.mDet = false; rer(); scrollTo(S.y); },
     hist: function(sid){ if (!SID_RE.test(String(sid))) return; remember(); S.hist = sid; S.view = 'hist'; rer(); scrollTo(0); },
     leave: leave,
-    newPatrol: function(sid){ if (!perm('patrol')) return; remember(); S.form = blankForm(sid); S.view = 'form'; rer(); scrollTo(0); },
-    edit: function(id){ var p = pats().filter(function(x){ return x.id === id; })[0]; if (!p || !p.mine || !perm('patrol')) return; remember(); S.form = formOf(p); S.view = 'form'; rer(); scrollTo(0); },
+    newPatrol: function(sid){ if (!perm('patrol')) return; remember(); S.form = formBase(blankForm(sid)); S.view = 'form'; rer(); scrollTo(0); },
+    edit: function(id){ var p = pats().filter(function(x){ return x.id === id; })[0]; if (!p || !p.mine || !perm('patrol')) return; remember(); S.form = formBase(formOf(p)); S.view = 'form'; rer(); scrollTo(0); },
     del: function(id){
       var p = pats().filter(function(x){ return x.id === id; })[0]; if (!p || !p.mine || S.busy) return;
       if (typeof W.confirm === 'function' && !W.confirm(T('この記録を消しますか？（履歴からも見えなくなります）','Delete this record?'))) return;
       S.busy = 'del'; var g0 = S.gen, k0 = S.key;
-      api({ action:'hc_patrol_delete', id:p.id, expect_version:p.version }).then(function(){ S.busy = ''; if (same(g0, k0)) S.data.patrols = pats().filter(function(x){ return x.id !== id; }); toast(T('消しました','Deleted'), 'info'); rer(); },
+      api({ action:'hc_patrol_delete', id:p.id, expect_version:p.version }).then(function(){ S.busy = ''; if (k0 !== S.key) return; if (same(g0, k0)) S.data.patrols = pats().filter(function(x){ return x.id !== id; }); toast(T('消しました','Deleted'), 'info'); rer();
+        reloadData(); },   /* 閉じた日・印も取り直す（消した記録が閉じていた確認することは、また開く） */
         function(e){ S.busy = ''; toast(errText(e), 'danger'); rer(); });
     },
     cancel: function(){ leave(); },
@@ -110617,8 +110710,10 @@ function renderAnnounce(){
     },
     ff: function(id, k, v, re){ var f = S.form; if (!f) return; var x = f.follow[id] || (f.follow[id] = { on:false, result:'', state:'continue', next_date:'' }); if (['on','result','state','next_date'].indexOf(k) < 0) return; x[k] = k === 'on' ? !!v : String(v); if (re) rer(); },
     fo: function(k, open){ if (S.form) S.form.open[k] = !!open; },
-    fx: function(sec, i, k, v, kind){ var f = S.form; if (!f || !EXTRA_ROW[sec] || !f.extra[sec][i] || !OWN.call(EXTRA_ROW[sec], k)) return; var r = f.extra[sec][i];
-      if (k === 'ok') r.ok = v === '1' ? true : v === '0' ? false : null; else if (kind === 'num') { var n = parseFloat(v); r[k] = (v === '' || !isFinite(n)) ? null : n; } else r[k] = String(v); },
+    fx: function(sec, i, k, v, kind, re){ var f = S.form; if (!f || !EXTRA_ROW[sec] || !f.extra[sec][i] || !OWN.call(EXTRA_ROW[sec], k)) return; var r = f.extra[sec][i];
+      if (k === 'ok') r.ok = v === '1' ? true : v === '0' ? false : null; else if (kind === 'num') { var n = parseFloat(v); r[k] = (v === '' || !isFinite(n)) ? null : n; } else r[k] = String(v);
+      if (f.miss && f.miss.length) f.miss = formMissing(f).filter(function(x){ return f.miss.indexOf(x) >= 0; });
+      if (re) rer(); },
     fxAdd: function(sec){ var f = S.form; if (!f || !EXTRA_ROW[sec] || f.extra[sec].length >= 20) return; f.extra[sec].push(Object.assign({}, EXTRA_ROW[sec])); f.open[sec] = true; rer(); },
     fxDel: function(sec, i){ var f = S.form; if (!f || !EXTRA_ROW[sec]) return; f.extra[sec].splice(i, 1); rer(); },
     fxn: function(v){ if (S.form) S.form.extra.notes = String(v); },
@@ -110634,10 +110729,8 @@ function renderAnnounce(){
         if (same(g0, k0)) upsert(x);   /* 読み込み直しの途中なら、取り直しに任せる */
         toast(x && x.existing ? T('記録はもう保存されていました','Already saved') : T('記録しました','Saved'), 'success');
         var sid = f.store_id; if (S.form === f) { leave(); if (S.view === 'cost') S.sel = sid; }
-        /* 取り直し（全部の記録・印）。同じ人・この取り直しの世代のときだけ入れる */
-        var g1 = ++S.gen, k1 = S.key;
-        api({ action:'hc_data' }).then(function(d){ if (g1 !== S.gen || k1 !== S.key) return; S.data = d; S.load = 'ok'; S.err = ''; S.at = Date.now(); rer(); },
-          function(){ if (g1 !== S.gen || k1 !== S.key) return; if (!S.data) S.load = ''; rer(); });
+        /* 取り直し（同じ月の集合・印・閉じた日）。同じ人・この取り直しの世代のときだけ入れる */
+        reloadData();
       }, function(e){ S.busy = ''; if (S.form === f) { f.err = errText(e); f.errCode = e && e.code || ''; } rer(); });
     },
     /* 総合点の設定・試し（GM・CEO） */
@@ -110687,17 +110780,22 @@ function renderAnnounce(){
     onRefresh: function(){ if (!S.rvMode) return; var rv = S.rv; if (rv) { rv.gen++; rv.list = null; rv.lload = ''; rv.get = null; rv.gload = ''; rv.err = ''; } refresh(); },
     /* 中間レビューの「対象月」を変える前（mrSetYm）：書きかけを保存し終えてから。失敗したら移らない（書きかけは残る） */
     leaveOk: function(){
+      /* 送っていない返信の書きかけは、月を変えると消える：聞く */
+      if (repUnsent() && typeof W.confirm === 'function' && !W.confirm(T('送っていない返信の書きかけがあります。月を切り替えますか？（書きかけは消えます）','There is an unsent reply draft. Change the month anyway? (the draft will be lost)'))) return Promise.resolve(false);
       var ed = S.rv && S.rv.ed; if (!ed || (!ed.dirty && !ed.saving)) return Promise.resolve(true);
       return edFlush(ed).then(function(){ return true; }, function(){ toast(T('下書きを保存できなかったので、月を切り替えていません（書きかけは残しています）','The draft was not saved, so the month was not changed (your text is kept)'), 'danger'); rer(); return false; });
     },
     rvReload: function(drop){
       var rv = S.rv; if (!rv) return; var au = rv.author, ed = rv.ed;
       if (drop && ed) { clearTimeout(ed.timer); ed.dead = true; ed = null; if (S.keep) delete S.keep[rv.ym]; }   /* 「最新を読み込む（書きかけは消えます）」を押したときだけ捨てる */
-      S.rv = rvFresh(rv.ym); S.rv.author = au; if (edKeep(ed)) S.rv.ed = ed; rer();
+      S.rv = rvFresh(rv.ym); S.rv.author = au; if (edKeep(ed)) S.rv.ed = ed;
+      S.rv.rep = rv.rep || {}; S.rv.no = rv.no || 0;   /* 返信の書きかけ（版に結んだまま）と見ていた版は残す */
+      rer();
     },
     rvOpen: function(au){
       var rv = S.rv; if (!rv || rv.busy) return; if (au && !/^[0-9a-f-]{36}$/i.test(au)) return;
       var move = function(){ if (S.rv !== rv) return; rv.gen++; rv.author = au || null; rv.get = null; rv.gload = ''; rv.no = 0; rv.ed = null; rv.rep = {}; rer(); scrollTo(0); };
+      if (repUnsent(rv) && typeof W.confirm === 'function' && !W.confirm(T('送っていない返信の書きかけがあります。移りますか？（書きかけは消えます）','There is an unsent reply draft. Leave anyway? (the draft will be lost)'))) return;
       var ed = rv.ed;
       if (!ed || (!ed.dirty && !ed.saving)) return move();
       /* 一覧・ほかの人へ移る前に、書きかけを保存し終える。失敗したら移らない */
@@ -110727,7 +110825,7 @@ function renderAnnounce(){
       edFlush(ed).then(function(){
         if (S.rv !== rv || S.key !== k0) throw fail('moved', '画面かログインが変わったので提出していません', 'Not submitted: the screen or login changed');
         /* 2) 数字は読み込み終わった巡回の記録・設定から作る（読み込み直しの途中なら提出しない） */
-        if (!S.data || S.load !== 'ok' || !S.data.stamp) throw fail('data_loading', '数字を読み込み直しています。終わってからもう一度提出してください', 'The numbers are reloading. Submit again when they are shown');
+        if (!need(rv.ym) || !S.data || S.load !== 'ok' || !S.data.stamp || S.data.ym !== rv.ym) throw fail('data_loading', '数字を読み込み直しています。終わってからもう一度提出してください', 'The numbers are reloading. Submit again when they are shown');
         var snap = makeSnap(rv.ym);
         if (num(snap.score && snap.score.total) == null) throw fail('bad_score', '総合点に数にできない値があります（配点・換算の設定を確かめてください）', 'The total score is not a number (check the score settings)');
         /* 3) 保存し終えた版（expect_version）と、数字のもとの印（stamp）をつけて提出。ほかで直されていたら、何も作らない */
@@ -110756,15 +110854,19 @@ function renderAnnounce(){
       api({ action:'hc_unconfirm', ym:rv.ym, author:rv.author, expect_no:no, expect_state:g.review.state_ver || 0 }).then(function(){ rv.busy = ''; rv.get = null; rv.gload = ''; rv.list = null; rv.lload = ''; rer(); },
         function(e){ rv.busy = ''; toast(errText(e), 'danger'); rv.get = null; rv.gload = ''; rv.list = null; rv.lload = ''; rer(); });
     },
-    repOpen: function(tg){ var d = S.rv && S.rv.rep[tg]; if (d) { d.open = true; rer(); } },
+    repOpen: function(tg){ var d = S.rv && S.rv.rep[tg]; if (d) { d.open = true; if (!d.no) d.no = shownNo(); rer(); } },
+    /* まだ一度も送っていない書きかけだけ、いま表示している版に付け替える（送ったものは同じ版・同じ client_id のまま） */
+    repBind: function(tg){ var d = S.rv && S.rv.rep[tg]; if (!d || d.sent || d.busy) return; var no = shownNo(); if (!(no > 0)) return; d.no = no; d.cid = uuid(); d.err = ''; rer(); },
     repClose: function(tg){ if (S.rv) { delete S.rv.rep[tg]; rer(); } },
     repV: function(tg, k, v, re){ var d = S.rv && S.rv.rep[tg]; if (!d || ['kind','text','decision','due'].indexOf(k) < 0) return; d[k] = String(v); if (re) rer(); },
     repSend: function(tg){
       var rv = S.rv, d = rv && rv.rep[tg]; if (!d || d.busy) return;
       if (blank(d.text)) { d.err = T('本文を書いてください','Write something'); rer(); return; }
-      var no = shownNo(); if (!(no > 0)) { d.err = T('まだ提出されていません','Not submitted yet'); rer(); return; }
-      d.busy = true; d.err = ''; rer();
-      /* 返信は、いま表示している版につける（あとから新しい版が出ていても、読んだ版へ） */
+      if (!d.no) d.no = shownNo();
+      var no = d.no; if (!(no > 0)) { d.err = T('まだ提出されていません','Not submitted yet'); rer(); return; }
+      if (no !== shownNo()) { d.err = T('第' + no + '版への書きかけです。第' + no + '版を表示してから送ってください','This draft is for v' + no + '. Show v' + no + ' to send it'); rer(); return; }
+      d.busy = true; d.sent = true; d.err = ''; rer();
+      /* 返信は、書き始めたときの版につける（いま表示している版と同じときだけ送る・あとから新しい版が出ていても、読んだ版へ） */
       api({ action:'hc_post', ym:rv.ym, author:rv.author, kind:d.kind, target:tg, text:d.text, decision:d.kind === 'reply' ? d.decision : '', due:d.kind === 'reply' ? d.due : '', client_id:d.cid, sub_no:no })
         .then(function(x){ if (!x.existing) rv.get.replies.push(x); else if (!rv.get.replies.some(function(r){ return r.id === x.id; })) rv.get.replies.push(x); delete rv.rep[tg]; rer(); },
           function(e){ d.busy = false; d.err = errText(e); rer(); });   /* 届かなかったら同じ client_id で送り直す（二重にならない） */
@@ -110777,14 +110879,26 @@ function renderAnnounce(){
       api({ action:'hc_deadline_save', ym:rv.ym, deadlines:{ submit:dl.submit, reply:dl.reply }, expect_version:dl.ver }).then(function(){ rv.busy = ''; rv.dl = null; rv.get = null; rv.gload = ''; rv.list = null; rv.lload = ''; rer(); },
         function(e){ rv.busy = ''; dl.err = errText(e); rer(); });
     },
+    /* 保存していない入力があるか（ログアウト・ページを離れる前に聞く・Codex 2026-12-20 #295 の 5）：
+       Head Chef レビューの下書き（保存していない・保存中・保存に失敗）・前の月に残した下書き・送っていない返信・巡回の記録の書きかけ */
+    unsaved: function(){
+      var rv = S.rv, ed = rv && rv.ed;
+      if (ed && !ed.dead && (ed.dirty || ed.saving || ed.err)) return true;
+      if (Object.keys(S.keep || {}).some(function(k){ return S.keep[k] && edKeep(S.keep[k].ed); })) return true;
+      if (repUnsent()) return true;
+      return S.view === 'form' && formTouched(S.form);
+    },
+    /* ログアウト：下書きのタイマーを止めて、前の人の画面の状態を全部捨てる（あとの人のログインで保存しない） */
+    onLogout: function(){ reset(); S.rvMode = false; S.key = ''; },
     /* 試験用（純粋な計算だけ） */
     _: { period:period, nums:nums, prevNums:prevNums, tgtOf:tgtOf, storeRow:storeRow, company:company, rowsOf:rowsOf, itemsOf:itemsOf, storeState:storeState, counts:counts,
       scoreOf:scoreOf, itemPts:itemPts, monthFacts:monthFacts, makeSnap:makeSnap, formMissing:formMissing, payload:payload, blankForm:blankForm, hcMissingClient:hcMissingClient,
-      trend:trend, S:function(){ return S; }, setData:function(d){ S.data = d; S.load = 'ok'; }, reset:reset }
+      trend:trend, S:function(){ return S; }, setData:function(d){ if (d && !d.ym) d.ym = S.ym || curYm(); S.data = d; S.load = 'ok'; }, reset:reset, devOf:devOf, certOf:certOf, bl:bl, shownNo:function(){ return shownNo(); } }
   };
   W.FHC = X;
   try { setTimeout(retireOld, 0); } catch(e){}
   /* 画面を離れる（タブを隠す・アプリを切り替える）ときは、1.2 秒を待たずに下書きを保存する */
+  try { W.addEventListener('beforeunload', function(ev){ if (X.unsaved()) { ev.preventDefault(); ev.returnValue = ''; return ''; } }); } catch(e){}
   try { document.addEventListener('visibilitychange', function(){ if (document.visibilityState !== 'hidden') return; var ed = S.rv && S.rv.ed; if (ed && ed.dirty && !ed.saving) edSaveOf(ed).catch(function(){}); }); } catch(e){}
 })();
 /* FUNERGY_HC end */

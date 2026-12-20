@@ -4,7 +4,7 @@
 //   F04-K（Totoya Kaimuki）：$1,000 × 33.6%・目標 32.0 → +1.6pt（前の月 32.0%）
 //   F02（Tenkichi）：$2,000 × 31.8%・目標 31.0 → +0.8pt
 //   F01（ToriTon）：$1,500 × 29.6%・目標 30.0 → −0.4pt
-//   F04-P：目標なし（目標未設定）・F03-G：売上 0（売上なし）・ほかの店は目標どおり前後
+//   F04-P：目標なし（目標未設定）・F03-G：売上 0（毎日 $0）・ほかの店は目標どおり前後
 // 前の月間行動計画（読むだけの確かめ）：2026-08 のロック済みの計画と行動（作りもの）。
 import fs from 'node:fs';
 const [IN, OUT, TODAY] = process.argv.slice(2);
@@ -35,11 +35,11 @@ for (const k of st.map(r => r.key)) {
 for (const sid of SIDS) { const v = get('purchases_' + sid); if (Array.isArray(v)) put('purchases_' + sid, v.filter(p => !recent(p.date))); }
 { const v = get('ingredient_transfers'); if (Array.isArray(v)) put('ingredient_transfers', v.filter(t => !recent(t.date))); }
 for (const k of st.map(r => r.key)) if (/^fc_monthly_/.test(k) && (k.endsWith(ym) || k.endsWith(prevYm))) put(k, {});
-// 日次実績（売上 0 の店は記録なし）
+// 日次実績（売上 0 の店は毎日 $0 を入れた記録。記録の無い営業日は「売上が未入力の営業日」になり、その店を外す・v1273 の Codex 2026-12-20 #2）
 for (const sid of SIDS) {
   const da = get('daily_actuals_' + sid) || {};
   for (const k of Object.keys(da)) if (recent(k)) delete da[k];
-  if (PLAN[sid][0] > 0) for (const d of PREV.concat(CUR)) da[d] = { actual: PLAN[sid][0], guests: 50, toastSrc: true };
+  for (const d of PREV.concat(CUR)) da[d] = { actual: PLAN[sid][0], guests: PLAN[sid][0] > 0 ? 50 : 0, toastSrc: true };
   put('daily_actuals_' + sid, da);
 }
 // ログインのあと Toast の売上（toast_sales）が今月の日次実績に入るので、そちらも同じ値にする

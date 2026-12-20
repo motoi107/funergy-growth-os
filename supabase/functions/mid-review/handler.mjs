@@ -332,6 +332,8 @@ export function normHcPatrol(b) {
     follow: ARR(b.follow, 10).map(f => { f = obj(f); if (typeof f.of !== 'string' || !RID.test(f.of) || !['improved', 'continue'].includes(f.state)) throw bad();
       return { of: f.of.toLowerCase(), state: f.state, result: TS(f.result, 400), next_date: f.state === 'continue' ? DTS(f.next_date) : '' }; }),
     extra: normHcExtra(b.extra) };
+  // a certification (工程の独り立ち) is dated on or before the patrol that records it, and not more than 400 days before (the SQL checks the same)
+  for (const r of out.extra.process || []) if (r.day && (r.day > out.day || Date.parse(out.day) - Date.parse(r.day) > 400 * 86400000)) throw bad();
   if (b.id != null) { if (typeof b.id !== 'string' || !RID.test(b.id)) throw bad(); out.id = b.id.toLowerCase(); out.expect_version = HV(b.expect_version); }
   else { if (typeof b.client_id !== 'string' || !RID.test(b.client_id)) throw bad(); out.client_id = b.client_id.toLowerCase(); }
   return out;
@@ -490,7 +492,8 @@ export function createHandler(deps) {
       expect_version: b.expect_version === undefined ? undefined : VER(b.expect_version) }),   // v1122: the month's people on the version read (Codex on PR #114); none: the SQL says update_app
     chef_save: (w, b) => rpc('mr_chef_save', w, { emp_id: EMP(b.emp_id), on: b.on === true }),
     // v1273 Head Chef Dashboard・Head Chef レビュー（SQL 20270108090000）
-    hc_data: w => rpc('mr_hc_data', w, {}),
+    // the month whose set the screen counts from (its records, the decisions at its end, open items, certifications dated in it); none = this month
+    hc_data: (w, b) => rpc('mr_hc_data', w, { ym: b.ym == null || b.ym === '' ? null : (typeof b.ym === 'string' && /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(b.ym) ? b.ym : (() => { throw bad(); })()) }),
     hc_patrol_save: (w, b) => rpc('mr_hc_patrol_save', w, normHcPatrol(b.patrol)),
     hc_patrol_delete: (w, b) => { if (typeof b.id !== 'string' || !RID.test(b.id)) throw bad(); return rpc('mr_hc_patrol_delete', w, { id: b.id.toLowerCase(), expect_version: HV(b.expect_version) }); },
     hc_settings_save: (w, b) => {
