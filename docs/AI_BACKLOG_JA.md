@@ -2,7 +2,7 @@
 
 ## 2026-12-20 ワークセンターの FTM の申請：GM の承認待ちと経理への送信待ち（v1274）
 
-1. 済（Claude・ブランチ `claude/ftm-approval-sync`・本番未反映）：`wr_ftm_notices` の区分（task・link・done）と印・アプリの「要対応」「連携状況」・言葉・FTM へのリンク・前の SQL でも分ける・入れる一式・試験（`docs/FTM_WORK_CENTER_V1274_JA.md`）。
+1. 済（Claude・ブランチ `claude/ftm-approval-sync`・PR #296・本番未反映）：`wr_ftm_notices` の区分（task・link・done）と印・アプリの「要対応」「連携状況」・言葉・FTM へのリンク・前の SQL でも分ける・入れる一式・試験（`docs/FTM_WORK_CENTER_V1274_JA.md`）。
 2. 次：Codex のレビュー（最新の head）→ Moto さんの OK で `deploy/ftm-work-center-v1274/手順.md`（① 確認 → ② 関数 → ③ 確認 → ④ マージ → ⑤ GM が PC とスマホで確かめる）。
 3. 決める（Moto さん・任意）：GM から見たレシートの要確認を連携状況に置いた（GM の要対応の数に入れない）でよいか。
 4. FTM 側（Codex・別の作業）：止まっている申請の扱い・知らせを確実に届ける・`approvedAt`／`approvedBy`・送信中を承認と取下げに分ける・開いている申請の一覧を読める口（仕様の 5）。
