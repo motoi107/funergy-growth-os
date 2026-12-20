@@ -129,7 +129,7 @@ const due = E => E.asOwner(() => E.pg.query(`update invoice_app_receipts set nex
 // What it answers, or the reason it refused ({ error: 'not_held' }): checked by assertions either way.
 const reconcile = (E, r, decision, by = 'Test Accounting') =>
   E.db.rpc('invoice_app_receipt_reconcile', { store_id: r.storeId, entry_id: r.id, drive_file_id: r.driveFileId, decision, by })
-    .catch(e => ({ error: (/not_held|not_found|bad_value|conflict/.exec(String(e && e.message)) || [String(e && e.message)])[0] }));
+    .catch(e => ({ error: (/not_held|not_settled|not_found|bad_value|conflict/.exec(String(e && e.message)) || [String(e && e.message)])[0] }));
 
 test('the receipt types QuickBooks takes', () => {
   for (const m of ['image/jpeg', 'image/png', 'application/pdf', 'image/heic']) assert.ok(APP_RECEIPT_TYPES.includes(m), m);
@@ -785,6 +785,172 @@ test('Codex 2026-12-19 #292 P2: the rollback stops what only the new rules sent 
   const again = await E.asOwner(() => E.pg.exec(BACK_OFFICE));
   assert.deepEqual(again[again.length - 1].rows.map(x => [x['番号'], x['台帳']]), [[r4.id, 'unknown'], [r5.id, 'sending']]);
   assert.deepEqual((await outbox(r1.driveFileId)).map(o => o.state), ['sent']);
+});
+
+
+// Codex 2026-12-20 #292 P1/P2: what accounting was told to send by hand, and what a stop request stopped, whatever became of it since.
+// The list before and after the file (deploy/invoice-app-receipt-office/0_照合の一覧_読むだけ.sql) and the accounting list (v1266 kit, 5_).
+const LIST0 = fs.readFileSync(new URL('../deploy/invoice-app-receipt-office/0_照合の一覧_読むだけ.sql', import.meta.url), 'utf8');
+const LIST5 = fs.readFileSync(new URL('../deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql', import.meta.url), 'utf8');
+const list0 = async E => (await E.asOwner(() => E.pg.query(LIST0))).rows;
+const obOf = async (E, r) => (await E.q(`select o.id, o.state, o.last_error, o.stop_requested_at is not null stop from invoice_qb_outbox o
+  join invoice_files f on f.id = o.file_id where f.drive_file_id = $1`, [r.driveFileId]))[0];
+const lastOf = async (E, r) => { const x = (await E.q(`select reconcile from invoice_app_receipts where drive_file_id = $1`, [r.driveFileId]))[0].reconcile || [];
+  return x.length ? x[x.length - 1].decision : null; };
+// The worker that holds a send (reserved by 'synthetic'): it asks before it sends; told to stop, it records the stop (as qbSendOne does).
+const workerStops = async (E, r) => {
+  const o = await obOf(E, r);
+  const c = await E.db.rpc('invoice_qb_send_context', { id: o.id, owner: 'synthetic' });
+  assert.deepEqual(c, { ok: false, why: 'recon_cancelled' }, 'asked to stop: not sent');
+  await E.db.rpc('invoice_qb_result', { id: o.id, state: 'error', error: c.why });
+};
+const sendingOf = (E, r) => E.asOwner(() => E.pg.query(`update invoice_qb_outbox o set state = 'sending', reserved_by = 'synthetic', reserved_at = now()
+  from invoice_files f where f.id = o.file_id and f.drive_file_id = $1`, [r.driveFileId]));
+
+test('Codex 2026-12-20 #292 P1: told "send it by hand" before the file and read since (its mail failed, waiting, being sent, the answer lost, sent) — none goes by itself again, one being sent or not known is decided only once known, and all are listed', async () => {
+  const { E } = await officeSetup();
+  await E.asOwner(() => E.pg.exec(BACK_OFFICE));
+  const mk = (d, iso, tag) => E.receipt('F06', iso, d, tag);
+  const a = await mk('DRV-0000001401', '2026-12-10T07:30:00Z', 'Q1');    // its mail failed (Codex's case)
+  const b = await mk('DRV-0000001402', '2026-12-10T07:31:00Z', 'Q2');    // waiting
+  const c = await mk('DRV-0000001403', '2026-12-10T07:32:00Z', 'Q3');    // being sent: stops before it goes
+  const c2 = await mk('DRV-0000001404', '2026-12-10T07:33:00Z', 'Q4');   // being sent: it goes
+  const d = await mk('DRV-0000001405', '2026-12-10T07:34:00Z', 'Q5');    // the answer lost (unknown)
+  const e = await mk('DRV-0000001406', '2026-12-10T07:35:00Z', 'Q6');    // sent after accounting was told
+  const told = [a, b, c, c2, d, e];
+  for (const r of told) E.drive.failing.add(r.driveFileId);
+  await E.app('F06', told);
+  await runs(E, 6);
+  assert.equal((await E.q(`select count(*)::int n from invoice_qb_alerts where key like '%:late'`))[0].n, 6, 'all six told: send it by hand if needed');
+  E.drive.failing.delete(e.driveFileId);
+  await E.worker();
+  assert.deepEqual(sentIds(E), [e.driveFileId], 'read and sent before the file (as 20261231110000 does)');
+  E.drive.failing.clear();
+  const f = await mk('DRV-0000001407', '2026-12-10T07:36:00Z', 'Q7');    // nobody told: goes as usual
+  await E.app('F06', [...told, f], { updated: '2026-12-10T07:59:30Z' });
+  await due(E);
+  E.mailer.fail = true; await E.worker(); E.mailer.fail = false;
+  assert.deepEqual((await E.ledger()).map(r => r.state), ['queued', 'queued', 'queued', 'queued', 'queued', 'queued', 'queued']);
+  await E.asOwner(() => E.pg.exec(`
+    update invoice_qb_outbox o set state = 'pending', next_at = null from invoice_files f where f.id = o.file_id and f.drive_file_id = 'DRV-0000001402';
+    update invoice_qb_outbox o set state = 'unknown', last_error = 'send_unknown', next_at = null from invoice_files f where f.id = o.file_id and f.drive_file_id = 'DRV-0000001405';`));
+  await sendingOf(E, c); await sendingOf(E, c2);
+  assert.deepEqual(await Promise.all(told.map(r => obOf(E, r).then(o => o.state))), ['error', 'pending', 'sending', 'sending', 'unknown', 'sent']);
+  // The list before the file: all six told, with what the file does to each; never the one nobody was told about.
+  const before = await list0(E);
+  assert.deepEqual(before.map(x => [x['番号'], x['台帳']]), told.map((r, i) => [r.id, ['error', 'pending', 'sending', 'sending', 'unknown', 'sent'][i]]));
+  const does = x => /^この SQL で送る待ちから外して照合待ちに/.test(x) ? 'hold' : /^この SQL で止める合図/.test(x) ? 'stop' : /^もう自動で送った/.test(x) ? 'check' : x;
+  assert.deepEqual(before.map(x => does(x['すること'])), ['hold', 'hold', 'stop', 'stop', 'stop', 'check']);
+  await E.asOwner(() => E.pg.exec(MIG_OFFICE));
+  // In: waiting or failed → held, its mail set aside; being sent or not known → asked to stop; sent → checked; the untold one is left alone.
+  assert.deepEqual((await E.ledger()).map(r => [r.drive_file_id, r.state]), [[a.driveFileId, 'held'], [b.driveFileId, 'held'], [c.driveFileId, 'queued'],
+    [c2.driveFileId, 'queued'], [d.driveFileId, 'queued'], [e.driveFileId, 'queued'], [f.driveFileId, 'queued']]);
+  assert.deepEqual(await Promise.all([...told, f].map(r => obOf(E, r).then(o => [o.state, o.last_error, o.stop]))), [['cancelled', 'held', false], ['cancelled', 'held', false],
+    ['sending', 'send_failed', true], ['sending', 'send_failed', true], ['unknown', 'send_unknown', true], ['sent', null, false], ['error', 'send_failed', false]]);
+  assert.deepEqual(await Promise.all([...told, f].map(r => lastOf(E, r))), ['hold', 'hold', 'stop', 'stop', 'stop', 'check', null]);
+  const ev = async k => (await E.q(`select count(*)::int n from invoice_events where kind = $1`, [k]))[0].n;
+  assert.deepEqual([await ev('app_receipt_held'), await ev('app_receipt_stop_requested'), await ev('app_receipt_check')], [2, 3, 1]);
+  assert.deepEqual((await list0(E)).map(x => x['番号']), told.map(r => r.id), 'the list after: the same six');
+  // The accounting list shows the ones waiting for a person (③), whatever their send is doing.
+  const l5 = (await E.asOwner(() => E.pg.query(LIST5))).rows.filter(x => x['区分'].startsWith('③'));
+  assert.deepEqual(l5.map(x => [x['番号'], x['区分']]), [[a.id, '③ 照合待ち（自動では送らない）'], [b.id, '③ 照合待ち（自動では送らない）'],
+    [c.id, '③ 照合待ち（送信中・止める合図）'], [c2.id, '③ 照合待ち（送信中・止める合図）'], [d.id, '③ 照合待ち（結果不明・止める合図）'], [e.id, '③ 照合待ち（自動で送った・二重かを確かめる）']]);
+  // Codex's case: sent by hand is taken (it was refused before) and never goes.
+  assert.deepEqual(await reconcile(E, a, 'manual_sent'), { state: 'skipped', why: 'manual_sent', decision: 'manual_sent' });
+  // Being sent or not known: decided only once known (nothing changes).
+  for (const r of [c, c2, d]) for (const dec of ['manual_sent', 'not_sent']) assert.deepEqual(await reconcile(E, r, dec), { error: 'not_settled' }, r.id + ' ' + dec);
+  await workerStops(E, c);                                                                                     // stopped before it went
+  await E.db.rpc('invoice_qb_result', { id: (await obOf(E, c2)).id, state: 'sent', message_id: '<synthetic-c2@x>' });   // it had gone
+  await E.db.rpc('invoice_qb_result', { id: (await obOf(E, d)).id, state: 'pending', actor: OFFICE });       // a person: not sent → set aside, not sent again
+  assert.deepEqual(await Promise.all([c, c2, d].map(r => obOf(E, r).then(o => [o.state, o.last_error]))), [['cancelled', 'recon_cancelled'], ['sent', null],
+    ['cancelled', 'recon_cancelled']]);
+  assert.deepEqual((await list0(E)).map(x => [x['番号'], x['すること'].slice(0, 6)]), [[b.id, '照合待ち（自'], [c.id, '止めた（送る'], [c2.id, '自動で送った'],
+    [d.id, '止めた（送る'], [e.id, '自動で送った']]);
+  // Found not sent: the set aside and the stopped one go back to the ledger and go once; the one that went is not sent again.
+  assert.deepEqual(await reconcile(E, b, 'not_sent'), { state: 'queued', why: null, decision: 'not_sent' });
+  assert.deepEqual(await reconcile(E, c, 'not_sent'), { state: 'queued', why: null, decision: 'not_sent' });
+  assert.deepEqual(await obOf(E, c).then(o => [o.state, o.stop]), ['pending', false]);
+  assert.deepEqual(await reconcile(E, c2, 'not_sent'), { state: 'queued', why: null, decision: 'not_sent' });
+  assert.deepEqual(await reconcile(E, d, 'manual_sent'), { state: 'skipped', why: 'manual_sent', decision: 'manual_sent' });
+  // Sent by hand after it went by itself: QuickBooks has it twice (accounting removes one); nothing is sent again.
+  assert.deepEqual(await reconcile(E, e, 'manual_sent'), { state: 'queued', why: null, decision: 'manual_sent', double: true });
+  assert.deepEqual(await list0(E), [], 'nothing left to decide');
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set next_at = now() - interval '1 second' where state in ('error', 'pending')`));
+  await E.worker(); await E.worker();
+  assert.deepEqual(sentIds(E).slice(1).sort(), [b.driveFileId, c.driveFileId, f.driveFileId].sort(), 'only the ones found not sent, and the one nobody was told about');
+  assert.equal(new Set(sentIds(E)).size, E.sent.length, 'none twice');
+  assert.deepEqual(await Promise.all([a, d].map(r => obOf(E, r).then(o => o.state))), ['cancelled', 'cancelled'], 'sent by hand: never by this system');
+  // Back and in again (the file then looks at what was told once more): what a person decided stays decided — nothing is held, asked to
+  // stop or checked again.
+  await E.asOwner(() => E.pg.exec(BACK_OFFICE));
+  await E.asOwner(() => E.pg.exec(MIG_OFFICE));
+  assert.deepEqual([await ev('app_receipt_held'), await ev('app_receipt_stop_requested'), await ev('app_receipt_check')], [2, 3, 1]);
+  assert.deepEqual(await list0(E), []);
+});
+
+test('Codex 2026-12-20 #292 P2: one being sent when the rollback stops it and stopped before it went is listed and goes once when found not sent; one that went, or is not known yet, is not sent again', async () => {
+  const { E } = await officeSetup();
+  const r1 = await E.receipt('OFFICE', '2026-12-10T07:30:00Z', 'DRV-0000001501', 'P1');   // stopped before it went
+  const r2 = await E.receipt('OFFICE', '2026-12-10T07:31:00Z', 'DRV-0000001502', 'P2');   // it went
+  const r3 = await E.receipt('OFFICE', '2026-12-10T07:32:00Z', 'DRV-0000001503', 'P3');   // its answer lost
+  await E.app('OFFICE', [r1, r2, r3]);
+  E.mailer.fail = true; await E.worker(); E.mailer.fail = false;
+  await sendingOf(E, r1); await sendingOf(E, r2);
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox o set state = 'unknown', last_error = 'send_unknown' from invoice_files f where f.id = o.file_id
+    and f.drive_file_id = $1`, [r3.driveFileId]));
+  const res = await E.asOwner(() => E.pg.exec(BACK_OFFICE));
+  const list = res[res.length - 1].rows;
+  assert.deepEqual(list.map(x => [x['番号'], x['台帳']]), [[r1.id, 'sending'], [r2.id, 'sending'], [r3.id, 'unknown']]);
+  assert.match(list[2]['したこと・すること'], /結果不明：止める合図（送ったと分かるまで送り直さない）/);
+  assert.deepEqual(await Promise.all([r1, r2, r3].map(r => obOf(E, r).then(o => [o.state, o.stop]))), [['sending', true], ['sending', true], ['unknown', true]]);
+  assert.deepEqual(await Promise.all([r1, r2, r3].map(r => lastOf(E, r))), ['stop', 'stop', 'stop'], 'each waits for a person on its row');
+  assert.deepEqual((await E.ledger()).map(r => r.state), ['queued', 'queued', 'queued']);
+  await workerStops(E, r1);                                                                                     // (Codex's case)
+  await E.db.rpc('invoice_qb_result', { id: (await obOf(E, r2)).id, state: 'sent', message_id: '<synthetic-r2@x>' });
+  // The rollback run again lists them as they are now; nothing is asked twice.
+  const again = await E.asOwner(() => E.pg.exec(BACK_OFFICE));
+  assert.deepEqual(again[again.length - 1].rows.map(x => [x['番号'], x['台帳'], x['したこと・すること'].slice(0, 6)]),
+    [[r1.id, 'cancelled', '止めた（送る'], [r2.id, 'sent', '送った：経理'], [r3.id, 'unknown', '結果不明：送']]);
+  assert.equal((await E.q(`select count(*)::int n from invoice_events where kind = 'app_receipt_stop_requested'`))[0].n, 3);
+  // The file again: all three listed; the one not known is decided only once known; the stopped one goes once; the one that went does not.
+  await E.asOwner(() => E.pg.exec(MIG_OFFICE));
+  assert.deepEqual((await list0(E)).map(x => [x['番号'], x['台帳']]), [[r1.id, 'cancelled（recon_cancelled）'], [r2.id, 'sent'], [r3.id, 'unknown・止める合図']]);
+  assert.deepEqual(await reconcile(E, r3, 'not_sent'), { error: 'not_settled' });
+  assert.deepEqual(await reconcile(E, r1, 'not_sent'), { state: 'queued', why: null, decision: 'not_sent' });
+  assert.deepEqual(await reconcile(E, r2, 'not_sent'), { state: 'queued', why: null, decision: 'not_sent' });
+  await E.worker(); await E.worker();
+  assert.deepEqual(sentIds(E), [r1.driveFileId], 'the stopped one, once; the one that went: not again; the one not known: not');
+  // Found later in the sent mail: it went; decided not sent by hand, it stays as it was sent.
+  await E.db.rpc('invoice_qb_result', { id: (await obOf(E, r3)).id, state: 'sent', actor: OFFICE });
+  assert.deepEqual(await reconcile(E, r3, 'not_sent'), { state: 'queued', why: null, decision: 'not_sent' });
+  assert.deepEqual(await list0(E), []);
+  await E.worker();
+  assert.deepEqual(sentIds(E), [r1.driveFileId]);
+  // A queued one nobody asked about: "unknown" stops it first (set aside, or asked to stop while it is being sent).
+  const r4 = await E.receipt('F06', '2026-12-10T07:33:00Z', 'DRV-0000001504', 'P4');
+  await E.app('F06', [r4]);
+  E.mailer.fail = true; await E.worker(); E.mailer.fail = false;
+  assert.deepEqual(await reconcile(E, r4, 'not_sent'), { error: 'not_held' }, 'nothing to release');
+  assert.deepEqual(await reconcile(E, r4, 'unknown'), { state: 'held', why: null, decision: 'unknown' });
+  assert.deepEqual(await obOf(E, r4).then(o => [o.state, o.last_error]), ['cancelled', 'held']);
+  assert.deepEqual(await reconcile(E, r4, 'not_sent'), { state: 'queued', why: null, decision: 'not_sent' });
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set next_at = now() - interval '1 second' where state = 'pending'`));
+  await E.worker();
+  assert.deepEqual(sentIds(E), [r1.driveFileId, r4.driveFileId]);
+  // One being sent when accounting says "not known": asked to stop (it never goes before a person finds it was not sent).
+  const r5 = await E.receipt('F06', '2026-12-10T07:34:00Z', 'DRV-0000001505', 'P5');
+  await E.app('F06', [r5]);
+  E.mailer.fail = true; await E.worker(); E.mailer.fail = false;
+  await sendingOf(E, r5);
+  assert.deepEqual(await reconcile(E, r5, 'unknown'), { state: 'queued', why: null, decision: 'unknown' });
+  assert.deepEqual(await obOf(E, r5).then(o => [o.state, o.stop]), ['sending', true], 'asked to stop while it is being sent');
+  assert.deepEqual(await reconcile(E, r5, 'not_sent'), { error: 'not_settled' }, 'decided only once its send is known');
+  await workerStops(E, r5);
+  assert.deepEqual(await obOf(E, r5).then(o => [o.state, o.last_error]), ['cancelled', 'recon_cancelled']);
+  assert.deepEqual(await reconcile(E, r5, 'not_sent'), { state: 'queued', why: null, decision: 'not_sent' });
+  await E.asOwner(() => E.pg.query(`update invoice_qb_outbox set next_at = now() - interval '1 second' where state = 'pending'`));
+  await E.worker();
+  assert.deepEqual(sentIds(E), [r1.driveFileId, r4.driveFileId, r5.driveFileId], 'it goes once, after it was found not sent');
 });
 
 test('Codex 2026-12-19 #292 P2: a receipt saved without a store is told and listed with all its stores, up to the last one', async () => {

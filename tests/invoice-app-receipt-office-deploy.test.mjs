@@ -106,26 +106,54 @@ test('the SQL: stops before 20261231110000 or on an unknown version; holds what 
       insert into public.invoice_qb_alerts(key, kind, data) values
       ('app_receipt_not_sent:OFFICE:inv1796000000001:DRV-0000000101', 'app_receipt_not_sent', '{"held":true}'),
       ('app_receipt_not_sent:F06:inv1796000000002:DRV-0000000102:late', 'app_receipt_not_sent', '{"late":true}');`);
-    assert.deepEqual((await pg.query(LIST)).rows.map(x => [x['店（ID）'], x['番号'], x['状態'], x['理由']]), [
-      ['F06', 'inv1796000000002', 'retry', 'drive_no_access'], ['F06', 'inv1796000000003', 'retry', 'drive_unavailable'], ['OFFICE', 'inv1796000000001', 'retry', 'other_store_upload']],
-      'the list before: what accounting was told is not sent and can still go by itself');
+    // Codex 2026-12-20 #292 P1: told late, then read and queued before the file — its mail failed, being sent, or sent; and one queued that
+    // nobody was told about.
+    const queued = async (n, ob, { told = true } = {}) => {
+      const d = 'DRV-000000010' + n, k = 'inv179600000000' + n;
+      const f = (await pg.query(`insert into public.invoice_files(drive_file_id, store_id, source, original_name, current_name, intake_status)
+        values ($1, 'F06', 'app', $1, $1, 'archived') returning id`, [d])).rows[0].id;
+      const o = (await pg.query(`insert into public.invoice_qb_outbox(file_id, sha256, to_address, route, attempt_key, state, reserved_by, reserved_at)
+        values ($1, md5($2) || md5($2), 'qb@example.test', 'invoice-intake', 'qb-' || $2, $3, case when $3 = 'sending' then 'synthetic' end,
+        case when $3 = 'sending' then now() end) returning id`, [f, d, ob])).rows[0].id;
+      await pg.query(`insert into public.invoice_app_receipts(store_id, entry_id, drive_file_id, image_path, registered_at, state, file_id, outbox_id)
+        values ('F06', $1, $2, 'LaLa/2026-12/inv_' || $3 || '.pdf', (select min(registered_at) from public.invoice_app_receipts), 'queued', $4, $5)`, [k, d, n, f, o]);
+      if (told) await pg.query(`insert into public.invoice_qb_alerts(key, kind, data) values ($1, 'app_receipt_not_sent', '{"late":true}')`,
+        ['app_receipt_not_sent:F06:' + k + ':' + d + ':late']);
+    };
+    await queued(5, 'error'); await queued(6, 'sending'); await queued(7, 'sent'); await queued(8, 'pending', { told: false });
+    assert.deepEqual((await pg.query(LIST)).rows.map(x => [x['店（ID）'], x['番号'], x['状態'], x['台帳']]), [
+      ['F06', 'inv1796000000002', 'retry', '—'], ['F06', 'inv1796000000003', 'retry', '—'], ['F06', 'inv1796000000005', 'queued', 'error'],
+      ['F06', 'inv1796000000006', 'queued', 'sending'], ['F06', 'inv1796000000007', 'queued', 'sent'], ['OFFICE', 'inv1796000000001', 'retry', '—']],
+      'the list before: what accounting was told is not sent, whatever became of it since (never the one nobody was told about)');
     await pg.exec(M);
     const held = async () => (await pg.query(`select drive_file_id, state, why, next_at is null nx, reconcile->0->>'by' by from public.invoice_app_receipts order by drive_file_id`)).rows
       .map(x => [x.drive_file_id, x.state, x.why, x.nx, x.by]);
     const once = [['DRV-0000000101', 'held', 'other_store_upload', true, '20270106090000'], ['DRV-0000000102', 'held', 'drive_no_access', true, '20270106090000'],
-      ['DRV-0000000103', 'held', 'drive_unavailable', true, '20270106090000'], ['DRV-0000000104', 'retry', 'drive_unavailable', false, null]];
+      ['DRV-0000000103', 'held', 'drive_unavailable', true, '20270106090000'], ['DRV-0000000104', 'retry', 'drive_unavailable', false, null],
+      ['DRV-0000000105', 'held', null, true, '20270106090000'], ['DRV-0000000106', 'queued', null, true, '20270106090000'],
+      ['DRV-0000000107', 'queued', null, true, '20270106090000'], ['DRV-0000000108', 'queued', null, true, null]];
     assert.deepEqual(await held(), once, 'held: the ones told (or about to be told) "not sent"; the one nobody was told about goes on');
-    assert.equal((await pg.query(`select count(*)::int n from public.invoice_events where kind = 'app_receipt_held'`)).rows[0].n, 3);
+    const ev = async k => (await pg.query(`select count(*)::int n from public.invoice_events where kind = $1`, [k])).rows[0].n;
+    assert.deepEqual([await ev('app_receipt_held'), await ev('app_receipt_stop_requested'), await ev('app_receipt_check')], [4, 1, 1]);
+    const sends = async () => (await pg.query(`select f.drive_file_id d, o.state, o.last_error, o.stop_requested_at is not null stop, r.reconcile->-1->>'decision' last
+      from public.invoice_app_receipts r join public.invoice_qb_outbox o on o.id = r.outbox_id join public.invoice_files f on f.id = r.file_id order by 1`)).rows
+      .map(x => [x.d, x.state, x.last_error, x.stop, x.last]);
+    const sendsOnce = [['DRV-0000000105', 'cancelled', 'held', false, 'hold'], ['DRV-0000000106', 'sending', null, true, 'stop'], ['DRV-0000000107', 'sent', null, false, 'check'],
+      ['DRV-0000000108', 'pending', null, false, null]];
+    assert.deepEqual(await sends(), sendsOnce, 'failed: set aside; being sent: asked to stop; sent: checked; the untold one: as it was');
     // Run again (what is told after it says not to send by hand what can still go): nothing more is held.
     await pg.exec(`insert into public.invoice_qb_alerts(key, kind, data) values ('app_receipt_not_sent:F06:inv1796000000004:DRV-0000000104:late', 'app_receipt_not_sent', '{"late":true}')`);
     await pg.exec(M);
     assert.deepEqual(await held(), once, 'run again: the same');
-    assert.equal((await pg.query(`select count(*)::int n from public.invoice_events where kind = 'app_receipt_held'`)).rows[0].n, 3);
+    assert.deepEqual([await ev('app_receipt_held'), await ev('app_receipt_stop_requested'), await ev('app_receipt_check')], [4, 1, 1]);
+    assert.deepEqual(await sends(), sendsOnce);
     c = await check();
     assert.deepEqual([c['1'], c['2'], c['3'], c['4']], ['true', 'true', 'false', '（店舗の指定なし） 1/0・F06 1/1・OFFICE 1/0']);
-    assert.equal(c['6'], 'drive_no_access 1・drive_unavailable 1・other_store_upload 1');
-    // the list after: the held ones, and one not read for two hours (it still goes by itself; it can be stopped before a hand send)
-    assert.deepEqual((await pg.query(LIST)).rows.map(x => [x['番号'], x['状態']]), [['inv1796000000002', 'held'], ['inv1796000000003', 'held'], ['inv1796000000004', 'retry'], ['inv1796000000001', 'held']]);
+    assert.equal(c['6'], 'drive_no_access 1・drive_unavailable 1・other_store_upload 1・送る待ちから外した 1');
+    assert.equal(c['7'], 'check:sent 1・stop:sending 1');
+    // the list after: the ones waiting for a person, and one not read for two hours (it still goes by itself; it can be stopped before a hand send)
+    assert.deepEqual((await pg.query(LIST)).rows.map(x => [x['番号'], x['状態']]), [['inv1796000000002', 'held'], ['inv1796000000003', 'held'], ['inv1796000000004', 'retry'],
+      ['inv1796000000005', 'held'], ['inv1796000000006', 'queued'], ['inv1796000000007', 'queued'], ['inv1796000000001', 'held']]);
     const after = await fns(pg);
     assert.deepEqual(after.map(f => f.proname).sort(), [...before.map(f => f.proname), 'invoice_app_receipt_reconcile'].sort(), 'one function added: the decision on a held one');
     const was = Object.fromEntries(before.map(f => [f.proname, f]));
@@ -133,15 +161,16 @@ test('the SQL: stops before 20261231110000 or on an unknown version; holds what 
     assert.deepEqual(after.filter(f => was[f.proname]).map(f => f.acl), before.map(f => f.acl), 'the same grants');
     assert.ok(!/(^|[{,])(anon|authenticated)=/.test(after.find(f => f.proname === 'invoice_app_receipt_reconcile').acl || ''), 'the browser keys cannot decide');
     assert.equal(await md5Of(pg, 'public.invoice_app_receipt_put(jsonb)'), 'e6a1297b543bd8fdd263736eba89ab3d');
-    assert.equal(await md5Of(pg, 'public.invoice_app_receipt_reconcile(jsonb)'), '6acad76b6f42089d43117bb5b82c1318');
+    assert.equal(await md5Of(pg, 'public.invoice_app_receipt_reconcile(jsonb)'), '806c01ff8ca8fcc31acf4d7376d2e7e0');
     // The template as it is (the < > not filled in) changes nothing.
     await assert.rejects(pg.exec(TEMPLATE), /bad_value/);
     assert.deepEqual(await held(), once);
     // The rollback: the 20261231110000 versions back, exactly (the decision on a held one stays: held ones never go by themselves); then the
     // file again puts this one back.
     const res = await pg.exec(BACK);
-    assert.deepEqual(res[res.length - 1].rows.map(x => [x['番号'], x['台帳']]), [['inv1796000000002', '—'], ['inv1796000000003', '—'], ['inv1796000000001', '—']],
-      'the held ones are listed (they stay held)');
+    assert.deepEqual(res[res.length - 1].rows.map(x => [x['番号'], x['台帳']]), [['inv1796000000002', '—'], ['inv1796000000003', '—'], ['inv1796000000005', 'cancelled'],
+      ['inv1796000000006', 'sending'], ['inv1796000000007', 'sent'], ['inv1796000000001', '—']], 'the ones waiting for a person are listed (they stay so)');
+    assert.deepEqual(await sends(), sendsOnce, 'the old rules send F06\'s own folder: the rollback stops nothing more');
     const back = await fns(pg);
     assert.deepEqual(back.filter(f => f.proname !== 'invoice_app_receipt_reconcile'), before);
     assert.equal((await check())['1'], 'false');
@@ -151,6 +180,7 @@ test('the SQL: stops before 20261231110000 or on an unknown version; holds what 
     // Put in again after the rollback: what was told "not sent" by then is held too (the rollback's words said to send it by hand if needed).
     await pg.exec(M);
     assert.deepEqual(await fns(pg), after);
-    assert.deepEqual(await held(), [...once.slice(0, 3), ['DRV-0000000104', 'held', 'drive_unavailable', true, '20270106090000']]);
+    assert.deepEqual(await held(), [...once.slice(0, 3), ['DRV-0000000104', 'held', 'drive_unavailable', true, '20270106090000'], ...once.slice(4)]);
+    assert.deepEqual(await sends(), sendsOnce, 'what was already looked at is not looked at again');
   } finally { await pg.close(); await early.close(); await odd.close(); }
 });

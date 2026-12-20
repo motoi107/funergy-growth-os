@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+## 2026-12-20 06:1x〜 HST　#292 の Codex の再レビュー（`34af5bc`・要修正）の直し（Claude・ブランチ `claude/app-receipt-office`・本番未反映）
+
+- 依頼：Moto さん 12/20 06:04 HST（Codex の結果を貼る）。対象：[7889795882](https://github.com/motoi107/funergy-growth-os/pull/292#issuecomment-7889795882)（P1：前の版で手で送るよう知らせたあと、入れる前に Drive が戻って送る待ち（`queued`／メールは `error`）になったレシートが、照合の一覧に出ず `manual_sent` も `not_held` で断られ、次の回に自動で送られる／P2：送信中に戻す SQL を流し、送る前に止まった（`cancelled`／`recon_cancelled`）レシートが、入れ直しても一覧に出ず `not_sent` も断られる）。
+- 直し（仕様 `docs/APP_RECEIPT_QB_V1266_JA.md` の「Codex の再レビュー（2026-12-20・#292 `34af5bc`・要修正）への直し」）：入れたときの 1 回だけの処理は、知らせたもの（ほかの店のフォルダ・送れていない知らせ・作れずに残っている知らせ）を今の状態にかかわらず見る（台帳に無い・送る待ち・失敗 → 送らずに止めて照合待ち／送信中・結果不明 → 止める合図と「人が決める」の印／送った → 照合で確かめる）。照合の一覧も同じものを出す。照合の関数は、送信中・結果不明は決まるまで断る（`not_settled`）・「分からない」で送信中のものに止める合図・止まった送信（止める合図つき・この行の印）は `not_sent` で台帳に戻して 1 回だけ送る・送ったものは送り直さない。戻す SQL は送信中・結果不明にも止める合図と印。関数 invoice-intake は変えていない（1 ファイルは前と同じ sha256 `301d45ec…`）。
+- 試験（合成データ・PGlite・本物の invoice-intake・模擬の Drive とメール）：`invoice-app-receipt-qb` に 2（Codex の 2 つの手順。直す前の `34af5bc` では 2 つとも落ちる）・`invoice-app-receipt-office-deploy` に送る待ちの 4 通り。invoice・ftm-expense・ftm-reimburse の 40 ファイル 510/510（skip 0）。書き換え試験は関係する 24 ケースすべてで意図した試験の assertion が気づく（最初の回で気づかなかった 1 つ＝送信中のものに「分からない」で止める合図を付けない、は試験にその場面が無かった → 足して流し直した）。static pass（アプリは変えていない・1272）。本番の Drive・メール・QuickBooks では確かめていない。
+- これは直しの報告で、最新の head へのレビューではない。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で本番（`deploy/invoice-app-receipt-office/手順.md`：0 照合の一覧を経理と → 1 確認 → 2 SQL → 3 関数 → 4 照合の結果 → 5 確認）→ マージ。
+
 ## 2026-12-20 00:3x〜01:2x HST　#292 の Codex のレビュー（`505c175`・要修正）の直し（Claude・ブランチ `claude/app-receipt-office`・本番未反映）
 
 - 依頼：Moto さん 12/19 23:35 HST（Codex の結果を貼る）。対象：[7884157481](https://github.com/motoi107/funergy-growth-os/pull/292#issuecomment-7884157481)（P1：経理が手で送った OFFICE のレシートが、入れたあと自動でまた送られる／P2：戻す SQL が台帳に積んだ分を止めない／P2：知らせの店が 30 文字で切れる・経理の一覧の店が空／記録・文書に本番の件数）。この記録は直しの報告で、最新の head へのレビューではない。

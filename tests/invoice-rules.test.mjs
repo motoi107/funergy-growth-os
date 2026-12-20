@@ -624,8 +624,8 @@ test('each migration changes only what it says', async () => {
     "alter table public.invoice_app_receipts add constraint invoice_app_receipts_state_check check (state in ('retry','queued','skipped','superseded','held'));",
     'alter table public.invoice_app_receipts add column if not exists reconcile jsonb;'], "only the held state and the decisions' column");
   assert.ok(!/^\s*(delete |drop |truncate |insert into public\.invoice_settings)/im.test(ofRest), 'nothing deleted, no setting');
-  assert.ok(ofRest.includes("if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)')) = '9910e483035899cdf2be787e52cd63f4' then\n  with h as (\n   update public.invoice_app_receipts r set state = 'held'"),
-    'the ones told before are held only while the put is still the version before');
+  assert.ok(ofRest.includes("if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)')) = '9910e483035899cdf2be787e52cd63f4' then\n  for r in select e.* from public.invoice_app_receipts e\n    where e.state in ('retry', 'queued')"),
+    'the ones told before are held (or their send asked to stop, or checked) only while the put is still the version before (Codex 2026-12-20 #292 P1)');
   const arFns = Object.fromEntries([...ar.matchAll(fn)].map(m => [m[1], m[0]]));
   assert.deepEqual([...ofBack.matchAll(fn)].map(m => m[0]), [arFns.invoice_app_receipt_put, arFns.invoice_app_receipt_sent_notice], 'the rollback is the 20261231110000 versions');
   assert.ok(!/^(create table|alter |drop |insert |update |delete )/im.test(ofBack.replace(fn, '').replace(/^--.*\n/gm, '')), 'the rollback changes no table (it stops sends in a do block)');

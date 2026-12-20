@@ -4,10 +4,12 @@
 -- 店の名前と違うフォルダの写真＝OFFICE など）のうち、まだ送っていないものを止めて照合待ちにする。ほかの店の送信は止めない：
 --  * 待っている・失敗してやり直し待ち（pending・error）：送らずに外し（cancelled 'held'）、そのレシートを照合待ち（held 'office_rollback'）に。
 --    照合のあと「送っていない」なら台帳に戻して送る（invoice_app_receipt_reconcile 'not_sent'）・「手で送った」なら送らない。
---  * 送信中（sending）：止める合図（stop_requested_at）。まだ送っていなければ送らずに外れ、もう送っていれば送信済みになる。一覧に出す。
---  * 結果不明（unknown）：一覧に出す（Invoice取込の「Gmail の送信済みを調べる」か経理との照合）。
+--  * 送信中（sending）・結果不明（unknown）：止める合図（stop_requested_at）。まだ送っていなければ送らずに外れ（cancelled 'recon_cancelled'）、
+--    もう送っていれば送信済みになる。結果不明は、送ったと分かるまで送り直さない（人が「送っていない」とすると外れる）。そのレシートは照合を
+--    待つ印を付けて一覧に出す（reconcile 'stop'・Codex 2026-12-20 #292 P2）。決まったあと、送らずに外れたものは「送っていない」で台帳に戻して
+--    送れる（invoice_app_receipt_reconcile 'not_sent'）。送ったもの・まだ分からないものは送り直さない。
 --  * 送信済み（sent）：そのまま（もう届いている）。
--- 最後に、止めたもの・止める合図を付けたもの・結果不明のものを一覧で出す（店・番号・Drive の写真・台帳の状態だけ。名前や金額は出さない）。
+-- 最後に、止めたもの・止める合図を付けたもの・ほかの照合待ちを一覧で出す（店・番号・Drive の写真・台帳の状態だけ。名前や金額は出さない）。
 -- 戻したあと、OFFICE のレシートはまた止まり（other_store_upload・経理に 1 回知らせ）、店舗の指定なしのレシートはまた送らない。
 -- 照合待ち（held）のレシートは、戻したあとも自動では送らない（照合の関数 invoice_app_receipt_reconcile は残す）。
 -- どちらかの関数がこの 2 つの版のどちらでもなければ、何も変えずに止まる。2 回流しても同じ。
@@ -39,23 +41,39 @@ do $$ declare r record; v_label text; v_sname text; v_folder text; v_old boolean
   if o.state in ('pending', 'error') then
    update public.invoice_qb_outbox set state = 'cancelled', last_error = 'held', next_at = null, reserved_by = null, reserved_at = null, updated_at = now() where id = o.id;
    update public.invoice_app_receipts set state = 'held', why = 'office_rollback', next_at = null,
-    reconcile = coalesce(reconcile, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('decision', 'hold', 'by', 'rollback', 'at', now(), 'why_before', r.why, 'outbox_state', o.state)),
+    reconcile = coalesce(reconcile, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('decision', 'hold', 'by', 'rollback', 'at', now(), 'why_before', r.why,
+     'outbox_id', o.id, 'outbox_state', o.state)),
     updated_at = now()
    where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id;
    perform public.invoice_event(null, r.file_id, 'system', 'app_receipt_held', jsonb_build_object('store', r.store_id, 'entry', r.entry_id, 'why', 'office_rollback', 'outbox_state', o.state));
    insert into office_rollback_list values (r.store_id, r.entry_id, r.drive_file_id, o.state, '止めて照合待ちに（送っていない）');
-  elsif o.state = 'sending' then
+  elsif o.state in ('sending', 'unknown') and not exists(select 1 from jsonb_array_elements(coalesce(r.reconcile, '[]'::jsonb)) x
+     where x->>'decision' in ('stop', 'unknown') and x->>'outbox_id' = o.id::text) then
+   -- (Codex 2026-12-20 #292 P2) asked to stop, and the receipt waits for a person on its row: once the ledger shows it stopped (cancelled),
+   -- it can be found not sent and go; one that went, or is not known yet, is not sent again
    update public.invoice_qb_outbox set stop_requested_at = coalesce(stop_requested_at, now()), updated_at = now() where id = o.id;
-   insert into office_rollback_list values (r.store_id, r.entry_id, r.drive_file_id, o.state, '送信中：止める合図（送っていなければ外れる・送っていれば送信済み）。あとで台帳の状態を確かめる');
-  elsif o.state = 'unknown' then
-   insert into office_rollback_list values (r.store_id, r.entry_id, r.drive_file_id, o.state, '結果不明：Gmail の送信済みを調べるか、経理と照合する');
+   update public.invoice_app_receipts set reconcile = coalesce(reconcile, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('decision', 'stop', 'by', 'rollback',
+     'at', now(), 'why', r.why, 'why_before', r.why, 'outbox_id', o.id, 'outbox_state', o.state)), updated_at = now()
+   where store_id = r.store_id and entry_id = r.entry_id and drive_file_id = r.drive_file_id;
+   perform public.invoice_event(null, r.file_id, 'system', 'app_receipt_stop_requested', jsonb_build_object('store', r.store_id, 'entry', r.entry_id, 'why', 'office_rollback',
+    'outbox_state', o.state));
+   insert into office_rollback_list values (r.store_id, r.entry_id, r.drive_file_id, o.state, case when o.state = 'sending'
+    then '送信中：止める合図（送っていなければ外れる・送っていれば送信済み）。決まってから照合'
+    else '結果不明：止める合図（送ったと分かるまで送り直さない）。Invoice取込で Gmail の送信済みを調べてから照合' end);
   end if;
  end loop;
- -- ほかの照合待ちも一覧に出す（前に戻したときに止めたもの・入れたときに止めたもの・写真の置き場所が違うもの）。戻したあとも自動では送らない
+ -- ほかの照合待ちも一覧に出す（前に戻したときに止めたもの・入れたときに止めたもの・写真の置き場所が違うもの・送ったかを確かめるもの）。
+ -- 戻したあとも自動では送らない
  insert into office_rollback_list select e.store_id, e.entry_id, e.drive_file_id, coalesce(o2.state, '—'),
-   '照合待ち（' || coalesce(e.why, '') || '）：経理と照合して 4_照合の結果_ひな形.sql で決める'
+   case when o2.state = 'sending' then '送信中：止める合図を付けた。決まってから照合'
+    when o2.state = 'unknown' then '結果不明：送ったと分かるまで送り直さない。Gmail の送信済みを調べてから照合'
+    when o2.state = 'sent' then '送った：経理も手で送っていたら二重（4_照合の結果_ひな形.sql で決める）'
+    when o2.state = 'cancelled' and o2.last_error = 'recon_cancelled' and e.state = 'queued' then '止めた（送る前に外れた・送っていない）：経理と照合して 4_照合の結果_ひな形.sql で決める'
+    else '照合待ち' || coalesce('（' || e.why || '）', '（送る待ちから外した）') || '：経理と照合して 4_照合の結果_ひな形.sql で決める' end
   from public.invoice_app_receipts e left join public.invoice_qb_outbox o2 on o2.id = e.outbox_id
-  where e.state = 'held' and not exists(select 1 from office_rollback_list l where l.store_id = e.store_id and l.entry_id = e.entry_id and l.drive_file_id = e.drive_file_id);
+  where (e.state = 'held' or (e.state = 'queued' and (select x->>'decision' from jsonb_array_elements(coalesce(e.reconcile, '[]'::jsonb)) with ordinality t(x, n)
+     order by n desc limit 1) in ('stop', 'check', 'unknown')))
+   and not exists(select 1 from office_rollback_list l where l.store_id = e.store_id and l.entry_id = e.entry_id and l.drive_file_id = e.drive_file_id);
 end $$;
 
 
@@ -250,5 +268,5 @@ revoke all on function public.invoice_app_receipt_sent_notice(uuid) from public,
 grant execute on function public.invoice_app_receipt_put(jsonb) to service_role;
 grant execute on function public.invoice_app_receipt_sent_notice(uuid) to service_role;
 
--- 止めたもの・止める合図を付けたもの・結果不明のもの（店・番号・Drive の写真・台帳の状態だけ）。照合は deploy/invoice-app-receipt-office/手順.md の「戻す」
+-- 止めたもの・止める合図を付けたもの・ほかの照合待ち（店・番号・Drive の写真・台帳の状態だけ）。照合は deploy/invoice-app-receipt-office/手順.md の「戻す」
 select store_id as "店", entry_id as "番号", drive_file_id as "Drive の写真", outbox_state as "台帳", done as "したこと・すること" from office_rollback_list order by store_id, entry_id, drive_file_id;
