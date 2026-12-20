@@ -53860,7 +53860,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1273';
+const APP_VERSION = '1274';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -122508,7 +122508,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   function setLiveSeen(v, at, s2){ liveMem = { live:!!v, at:at || new Date().toISOString(), s2:!!(v && s2) }; try{ localStorage.setItem(LIVE_KEY, JSON.stringify(liveMem)); }catch(e){} }
 
   function fresh(){ return { authKey:'', me:null, live:null, rate:null, settingsRev:1, view:'todo', rows:null, counts:null, load:'', err:'', errCode:'',
-    flt:{ kind:'', store:'', who:'' }, sel:{}, att:{}, bulk:null, acct:null, gen:0, busy:'', d:null, dErr:'', ask:null, form:null, keys:{}, openCode:'', people:null, pp:null, views:{}, vw:null, tipForm:null, tipApply:null, claims:{}, pend:{}, tipDone:{}, seen:{}, s2:false, fn:0, sql:0 }; }
+    flt:{ kind:'', store:'', who:'' }, sel:{}, att:{}, bulk:null, acct:null, gen:0, busy:'', d:null, dErr:'', ask:null, form:null, keys:{}, openCode:'', people:null, pp:null, views:{}, vw:null, tipForm:null, tipApply:null, claims:{}, pend:{}, tipDone:{}, seen:{}, s2:false, fn:0, sql:0,
+    ftmView:'', ftmMore:{}, ftmPg:{}, ftmNote:'' }; }
   var S = fresh();
   W._wrState = function(){ return S; };
   /* v1190（UI案93）：承認・閲覧設定の画面（FUNERGY_AR）が同じ入り方・言葉で話す */
@@ -122637,12 +122638,13 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     });
   }
   // Poll only the FTM status feed while a reviewer is looking at the queue.
-  // Never refresh underneath a claim, edit or bulk selection.
+  // Never refresh underneath a claim, edit or bulk selection, or while the reviewer has opened more FTM rows (v1274・Codex #296 3:
+  // a refresh starts again from the first page, so the list would shrink under the reader; 「最新」 still refreshes).
   var ftmPolling=false;
   function canPollFtm(){
     return onWrTab() && !document.hidden && S.load==='done' && S.live && S.me &&
       (S.me.role==='gm'||S.me.role==='office') && S.ftm && S.view!=='mine' && !S.busy &&
-      !S.form && !S.ask && !S.pp && !S.bulk && !Object.keys(S.sel||{}).length &&
+      !S.form && !S.ask && !S.pp && !S.bulk && !Object.keys(S.sel||{}).length && !ftmOpen() &&
       !document.getElementById('wr-detail') && !document.getElementById('wr-form') &&
       !document.querySelector('input:focus,textarea:focus,select:focus,[contenteditable=true]:focus');
   }
@@ -122662,41 +122664,183 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     W.setInterval(pollFtm,60000);
     document.addEventListener('visibilitychange',pollFtm);
   }
+  /* v1274（FTM の承認待ちと経理への送信待ちを分ける・2026-12-20）：行ごとの区分 lane はサーバー（wr_ftm_notices）が決める。
+     task＝あなたの対応（GM：休暇・ガソリン代・立替の承認待ち／要確認。経理：通常レシートの要確認）。要対応の数（todo）と同じ行。
+     link＝連携状況（送信中＝承認とは限らない・取下げの途中もある／受付後 24 時間のレシート／GM から見たレシートの要確認）。数に入れない。
+     done＝終わったもの。送信の状態から承認を推し量らない。古い承認待ちを時間だけで外さない（新しい版が届いたときだけ変わる）。
+     行の区別はサーバーの key（申請 ID から作った重ならない印）。#code（先頭 8 文字）は人が見るためだけ。
+     lane の無い前の SQL の答えでも、同じ決まりで分ける（入れる順に関係なく壊れない）
+     Codex #296 の 2・3（2026-12-20）：数（todo・linked・done）はサーバーがその人の役割で数えた全体で、どのタブでも同じ（行から数え直さない）。
+     箱ごとに「全 N 件中 k 件」と「さらに表示」（200 件ずつ・画面にある最後の行から）。前の SQL（v1268・page の無い答え）に戻したときの todo は
+     GM から見たレシートの要確認も数えるので、画面の行で全部分かるとき（要対応・チームで 500 行に満たない）だけ行から数え、分からなければ
+     「件数未確認」（経理は同じ決まりなのでそのまま）。前の SQL・前の関数では続きを開けないので「残りは FTM で確認」 */
+  var FTM_REVIEW = 'https://ftm-crew.m-kubota1984.chatgpt.site/#mypage/review';
+  var FTM_OLD_PAGE = 500;   /* 前の SQL（v1268）の 1 ページ */
+  function ftmLane(r){
+    if (r && (r.lane === 'task' || r.lane === 'link' || r.lane === 'done')) return r.lane;
+    var role = S.me && S.me.role;
+    if ((r.state === 'pending' || r.state === 'attention') && ((role === 'gm' && r.kind !== 'receipt') || (role === 'office' && r.kind === 'receipt'))) return 'task';
+    if (r.state === 'sending' || r.state === 'attention' || (r.kind === 'receipt' && r.state === 'received' && Number(r.at) >= Date.now() - 864e5)) return 'link';
+    return 'done';
+  }
+  function ftmStateL(r, lane){
+    if (r.state === 'pending') return T('GM承認待ち','GM approval needed');
+    if (r.state === 'attention') return lane === 'task' ? T('要確認','Needs review') : T('連携状況を確認','Check the link status');
+    if (r.state === 'sending') return r.kind === 'leave' ? T('Funergy＋への反映待ち','Waiting to reach Funergy+') : T('経理への送信待ち','Waiting to reach accounting');
+    var states={approved:T('承認済み','Approved'),rejected:T('却下','Rejected'),returned:T('差し戻し','Returned'),withdrawn:T('取下げ','Withdrawn'),received:T('経理受付','Received'),duplicate:T('重複','Duplicate')};
+    return states[r.state] || String(r.state || '');
+  }
+  function ftmRow(r){
+    var lane = ftmLane(r);
+    var labels={leave:T('休暇申請','Time off'),gas:T('ガソリン代','Mileage'),reimburse:T('立替経費','Reimbursement'),receipt:T('経費レシート','Company receipt')};
+    var at = Number.isFinite(Number(r.at)) ? new Date(Number(r.at)).toLocaleString('en-US',{timeZone:'Pacific/Honolulu',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '—';
+    var link = '';
+    if (S.me && S.me.role === 'gm') {
+      if (r.kind === 'gas' || r.kind === 'reimburse') link = '<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="'+FTM_REVIEW+'">'+T('FTMで最新状況を確認','Check the latest in FTM')+'</a>';
+      else if (r.kind === 'leave') link = '<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://ftm-crew.m-kubota1984.chatgpt.site/#mypage/review-leave">'+T('FTMで確認','Open in FTM')+'</a>';
+    }
+    var color = lane === 'task' ? 'var(--red)' : lane === 'link' ? 'var(--yellow,#b7791f)' : 'var(--muted)';
+    return '<div class="ftm-row" data-ftm-key="'+esc(typeof r.key === 'string' ? r.key : '')+'" data-ftm-lane="'+lane+'" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border);margin-top:6px">'
+      +'<div style="flex:1;min-width:145px;overflow-wrap:anywhere"><strong>'+esc(labels[r.kind] || r.kind)+'</strong> · '+esc(r.requester_name||'—')
+      +'<div style="font-size:12px;color:var(--muted)">'+T('最終更新（HST）','Last update (HST)')+' '+esc(at)+' · #'+esc(r.code)+'</div></div>'
+      +'<span style="font-size:14px;font-weight:600;color:'+color+'">'+esc(ftmStateL(r, lane))+'</span>'+link+'</div>';
+  }
+  /* 画面にある FTM の行：最初のページと「さらに表示」で開いた行（key で 1 回ずつ・サーバーの順のまま） */
+  function ftmLoaded(){
+    var seen = Object.create(null), out = [], more = S.ftmMore || {};
+    var add = function(r){ if (!r || typeof r !== 'object') return; var k = typeof r.key === 'string' ? r.key : ''; if (k) { if (seen[k]) return; seen[k] = 1; } out.push(r); };
+    (S.ftm && Array.isArray(S.ftm.rows) ? S.ftm.rows : []).forEach(add);
+    ['task','link','done','all'].forEach(function(l){ (more[l] || []).forEach(add); });
+    return out;
+  }
+  function ftmNum(n){ return Number.isSafeInteger(n) && n >= 0; }
+  /* 箱（task・link・done・all）の全体の数。分からなければ null＝「件数未確認」。task はタイル・タブの数にも使う */
+  function ftmTotal(lane){
+    var f = S.ftm;
+    if (!f || f.unavailable) return null;
+    if (f.page) {
+      if (lane === 'task') return ftmNum(f.todo) ? f.todo : null;
+      if (lane === 'link') return ftmNum(f.linked) ? f.linked : null;
+      if (lane === 'done') return ftmNum(f.done) ? f.done : null;
+      return ftmNum(f.todo) && ftmNum(f.linked) && ftmNum(f.done) ? f.todo + f.linked + f.done : null;
+    }
+    var rows = Array.isArray(f.rows) ? f.rows : [], whole = rows.length < FTM_OLD_PAGE, v = S.ftmView || S.view;
+    var every = whole && (v === 'todo' || v === 'team');   /* 前の SQL の要対応・チームは、500 行に満たなければ開いている申請が全部ある */
+    if (lane === 'task') {
+      if (!ftmNum(f.todo)) return null;
+      if (f.todo === 0 || (S.me && S.me.role === 'office')) return f.todo;
+      return every ? rows.filter(function(r){ return ftmLane(r) === 'task'; }).length : null;
+    }
+    if (lane === 'link') return every ? rows.filter(function(r){ return ftmLane(r) === 'link'; }).length : null;
+    return whole ? rows.length : null;
+  }
+  /* 「さらに表示」で開いた行がある・読み込み中（自動の読み直しをしない） */
+  function ftmOpen(){
+    var m = S.ftmMore || {}, p = S.ftmPg || {};
+    return Object.keys(m).some(function(l){ return (m[l] || []).length > 0; }) || Object.keys(p).some(function(l){ return !!(p[l] && p[l].busy); });
+  }
   function ftmInbox(){
     if (!S.ftm || S.view==='mine' || S.flt.store || (S.view==='history' && S.flt.old)) return '';
     if (S.ftm.unavailable) return '<div class="alert alert-danger">'+T('FTMの申請を取得できません。「最新」で再読み込みしてください。','FTM requests could not be loaded. Select Latest to retry.')+'</div>';
-    var labels={leave:T('休暇申請','Time off'),gas:T('ガソリン代','Mileage'),reimburse:T('立替経費','Reimbursement'),receipt:T('経費レシート','Company receipt')};
-    var states={pending:T('GM承認待ち','GM approval needed'),attention:T('要確認','Needs review'),sending:T('送信中','Sending'),approved:T('承認済み','Approved'),rejected:T('却下','Rejected'),returned:T('差し戻し','Returned'),withdrawn:T('取下げ','Withdrawn'),received:T('経理受付','Received'),duplicate:T('重複','Duplicate')};
-    var rows=byWho(S.ftm.rows).filter(function(r){ return !S.flt.kind || S.flt.kind===(r.kind==='gas'?'mileage':r.kind); });
-    if (!rows.length) return '';
-    var out='<section class="card" style="margin-bottom:10px;padding:12px"><strong>FTM · '+T('申請','Requests')+' ('+rows.length+')</strong>';
-    rows.forEach(function(r){
-      var at = new Date(r.at).toLocaleString('en-US',{timeZone:'Pacific/Honolulu',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-      var review = r.kind==='leave' ? 'review-leave' : 'review-receipts';
-      var link = r.kind==='receipt' || S.me.role!=='gm' ? '' : '<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://ftm-crew.m-kubota1984.chatgpt.site/#mypage/'+review+'">'+T('FTMで確認','Open in FTM')+'</a>';
-      out+='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border);margin-top:6px"><div style="flex:1;min-width:145px;overflow-wrap:anywhere"><strong>'+esc(labels[r.kind])+'</strong> · '+esc(r.requester_name||'—')+'<div style="font-size:12px;color:var(--muted)">'+esc(at)+' HST · #'+esc(r.code)+'</div></div><span style="font-size:14px;font-weight:600;color:'+(['pending','attention'].includes(r.state)?'var(--red)':'var(--muted)')+'">'+esc(states[r.state])+'</span>'+link+'</div>';
-    });
-    return out+'</section>';
+    var all = ftmLoaded(), filtered = !!(S.flt.kind || S.flt.who);
+    var keep = function(list){ return byWho(list).filter(function(r){ return !S.flt.kind || S.flt.kind===(r.kind==='gas'?'mileage':r.kind); }); };
+    var box = function(title, n, inner, note){ return '<section class="card ftm-box" style="margin-bottom:10px;padding:12px"><strong>'+title+' ('+n+')</strong>'+(note ? '<div style="font-size:12px;color:var(--muted);margin-top:4px">'+note+'</div>' : '')+inner+'</section>'; };
+    /* (N)＝箱の行が全部出ている・「全 N 件中 k 件」＝続きがある・「件数未確認」＝サーバーが数えられない（前の SQL）。絞り込み中は該当の数も */
+    var count = function(total, loaded, shown){
+      var m = filtered ? T('・該当 '+shown+' 件',', '+shown+' match') : '';
+      if (total === null) return T('件数未確認・'+loaded+' 件を表示','count unknown, showing '+loaded) + m;
+      if (loaded >= total) return String(filtered ? shown : loaded);
+      return T('全 '+total+' 件中 '+loaded+' 件','showing '+loaded+' of '+total) + m;
+    };
+    var more = function(lane, total, loaded){
+      if (total !== null && loaded >= total) return '';
+      var pg = (S.ftmPg || {})[lane] || {};
+      if (!S.ftm.page || pg.nopage) return '<div class="ftm-more" style="font-size:12px;color:var(--muted);margin-top:8px">'
+        + T('残りは FTM で確認してください（このサーバーでは続きを表示できません）。','Check the rest in FTM (this server cannot show more here).') + '</div>';
+      if (total === null) return '';
+      return '<div class="ftm-more" style="margin-top:8px">' + (pg.err ? '<div style="font-size:12px;color:var(--red);margin-bottom:4px">' + T('続きを読み込めませんでした','Could not load more') + '（' + esc(pg.err) + '）</div>' : '')
+        + '<button type="button" class="btn btn-secondary btn-sm" data-ftm-more="' + lane + '"' + (pg.busy ? ' disabled aria-busy="true"' : '') + ' onclick="wrFtmMore(\'' + lane + '\')">'
+        + (pg.busy ? T('読み込み中…','Loading…') : T('さらに表示（残り ' + (total - loaded) + ' 件）','Show more (' + (total - loaded) + ' left)')) + '</button></div>';
+    };
+    var out = S.ftmNote ? '<div class="alert ftm-note" style="font-size:12px;margin-bottom:8px">' + esc(S.ftmNote) + '</div>' : '';
+    if (S.view !== 'todo') {
+      var lane = S.view === 'team' ? 'all' : 'done', tot = ftmTotal(lane), shown = keep(all);
+      if (!shown.length && (tot === null ? !all.length : all.length >= tot)) return out;
+      return out + box('FTM · '+T('申請','Requests'), count(tot, all.length, shown.length), shown.map(ftmRow).join('') + more(lane, tot, all.length));
+    }
+    var tAll = all.filter(function(r){ return ftmLane(r) === 'task'; }), lAll = all.filter(function(r){ return ftmLane(r) === 'link'; });
+    var tTot = ftmTotal('task'), lTot = ftmTotal('link'), tasks = keep(tAll), links = keep(lAll);
+    if (tasks.length || (tTot === null ? S.ftm.todo > 0 : tAll.length < tTot)) {
+      var part = tTot === null || tAll.length < tTot;
+      var wait = tasks.filter(function(r){ return r.state === 'pending'; }), look = tasks.filter(function(r){ return r.state !== 'pending'; });
+      var sub = function(t, list){ return list.length ? '<div class="ftm-sub" style="font-size:12px;font-weight:600;margin-top:8px">'+t+' ('+(part ? T('表示中 ','showing ') : '')+list.length+')</div>'+list.map(ftmRow).join('') : ''; };
+      out += box('FTM · '+T('要対応','To do'), count(tTot, tAll.length, tasks.length), sub(T('GM承認待ち','Waiting for GM approval'), wait) + sub(T('要確認','Needs review'), look) + more('task', tTot, tAll.length));
+    }
+    if (links.length || lTot === null || lAll.length < lTot) out += box('FTM · '+T('連携状況','Link status'), count(lTot, lAll.length, links.length), links.map(ftmRow).join('') + more('link', lTot, lAll.length),
+      T('FTM から Funergy＋ への連携の状態です（承認の作業ではありません）。送信待ちには承認のほか取下げの連携も含まれます。最終更新から時間がたっているときは FTM で最新状況を確認してください。',
+        'Where each FTM request stands on its way to Funergy+ (not an approval task). A pending send can be an approval or a withdrawal. If the last update is old, check the latest in FTM.'));
+    return out;
   }
   async function loadList(g){
+    var view = S.view;
     var scope = S.view === 'history' ? 'team' : S.view;
     var state = S.view === 'history' ? 'closed' : S.view === 'team' ? 'all' : 'open';
     if (S.view === 'mine') state = 'all';
     var j = await api({ action:'list', ftm:true, scope:scope, state:state, kind:S.flt.kind || null, store:S.flt.store || null, limit:500 });
     if (g != null && g !== S.gen) return;
     S.rows = j.rows || []; S.counts = j.counts || {}; S.me = j.me || S.me;
-    S.ftm = j.ftm || null;
-    if (S.ftm && Number.isSafeInteger(S.ftm.todo)) S.counts.todo = (S.counts.todo || 0) + S.ftm.todo;
+    S.ftm = j.ftm || null; S.ftmView = view; S.ftmMore = {}; S.ftmPg = {};
+    /* v1274（Codex #296 の 2）：要対応の数＝FTM の「要対応」（task）の全体。サーバーの数をどのタブでも同じに使う（行から数え直さない）。
+       分からないとき（前の SQL で行から決められない・FTM を読めない）は数に足さず「件数未確認」。S.ftm は書き換えない
+       （自動の読み直しが同じ答えを「変わった」と見ないように） */
+    var ftmTodo = ftmTotal('task');
+    S.counts.ftmUnknown = !!S.ftm && ftmTodo === null;
+    if (ftmTodo !== null) S.counts.todo = (S.counts.todo || 0) + ftmTodo;
     S.live = !!j.live; if (typeof j.s2 === 'boolean') S.s2 = j.s2 && S.live;
     if (S.openCode) { var c = S.openCode; S.openCode = ''; var hit = S.rows.find(function(x){ return x.code === c; }); if (hit) setTimeout(function(){ W.wrOpen(hit.id); }, 0); }
   }
   function reloadList(){ var g = ++S.gen; S.load = 'loading'; loadList(g).then(function(){ if (g === S.gen) S.load = 'done'; }, function(e){ if (g === S.gen) { S.load = 'err'; S.err = String(e && e.message || e); S.errCode = e && e.code || ''; } }).then(function(){ if (g === S.gen) rerender(); }); }
-  W.wrRefresh = function(){ S.load = ''; S.me = null; MY.at = 0; load(true); rerender(); };
-  W.wrSetView = function(v){ if (['todo','mine','team','history'].indexOf(v) < 0) return; S.view = v; S.rows = null; S.sel = {}; reloadList(); rerender(); };
+  W.wrRefresh = function(){ S.load = ''; S.me = null; S.ftmNote = ''; MY.at = 0; load(true); rerender(); };
+  W.wrSetView = function(v){ if (['todo','mine','team','history'].indexOf(v) < 0) return; S.view = v; S.rows = null; S.sel = {}; S.ftmNote = ''; reloadList(); rerender(); };
+  /* v1274（Codex #296 の 3）：FTM の箱の続き。画面にある最後の行（時刻・key、チームは区分も）から 200 件ずつ。
+     サーバーが続きを返せない（前の関数・前の SQL＝page.lane が違う）ときは「残りは FTM で確認」。読むあいだに数が変わっていたら
+     （行が箱のあいだを動いたかもしれない）最初から読み直す。別の人・別の一覧・新しい読み込みに変わったら答えを捨てる */
+  W.wrFtmMore = async function(lane){
+    checkAuth();
+    if (['task','link','done','all'].indexOf(lane) < 0 || !S.ftm || S.ftm.unavailable || !S.ftm.page) return;
+    var want = lane === 'all' ? 'team' : lane === 'done' ? 'history' : 'todo';
+    if (S.view !== want || S.ftmView !== want || ((S.ftmPg || {})[lane] || {}).busy) return;
+    var list = ftmLoaded().filter(function(r){ return lane === 'all' || ftmLane(r) === lane; }), last = list[list.length - 1];
+    S.ftmNote = '';
+    if (!last || typeof last.key !== 'string' || !/^[0-9a-f]{32}$/.test(last.key) || !Number.isSafeInteger(Number(last.at)) || Number(last.at) < 0) {
+      S.ftmPg[lane] = { nopage:true }; rerender(); return;
+    }
+    var g = S.gen, key = authKey(), base = S.ftm;
+    var req = { action:'ftm_notices', tab:want, lane:lane, after_ms:Number(last.at), after_key:last.key };
+    if (lane === 'all') req.after_lane = ftmLane(last);
+    var mark = { busy:true }; S.ftmPg[lane] = mark; rerender();
+    var j = null, err = '';
+    try { j = await api(req, key); } catch(e) { err = String(e && e.message || e); }
+    if (g !== S.gen || key !== authKey() || base !== S.ftm || S.view !== want) {
+      if (S.ftmPg && S.ftmPg[lane] === mark) { S.ftmPg[lane] = {}; rerender(); }   /* 捨てた答えの「読み込み中」を残さない */
+      return;
+    }
+    if (err) { S.ftmPg[lane] = { err:err }; rerender(); return; }
+    if (!j || !j.page || j.page.lane !== lane || !Array.isArray(j.rows)) { S.ftmPg[lane] = { nopage:true }; rerender(); return; }
+    if (j.todo !== base.todo || j.linked !== base.linked || j.done !== base.done) {
+      S.ftmNote = T('FTM の申請が更新されたため、最初から表示し直しました。','FTM requests changed, so the list was shown again from the top.');
+      reloadList(); rerender(); return;
+    }
+    var seen = Object.create(null); ftmLoaded().forEach(function(r){ if (r && typeof r.key === 'string') seen[r.key] = 1; });
+    var add = j.rows.filter(function(r){ return r && typeof r.key === 'string' && /^[0-9a-f]{32}$/.test(r.key) && !seen[r.key] && (lane === 'all' || r.lane === lane); });
+    S.ftmMore[lane] = (S.ftmMore[lane] || []).concat(add);
+    S.ftmPg[lane] = add.length ? {} : { nopage:true };
+    rerender();
+  };
   /* v1154（UI案71 の A 案）：絞り込みを変えたら選択を外す（見えていない申請を承認しないため）。申請した人はこの端末で絞る（読み直さない） */
   W.wrSetFilter = function(k, v){
     if (k !== 'kind' && k !== 'store' && k !== 'who' && k !== 'old') return;
-    S.flt[k] = v || ''; S.sel = {};
+    S.flt[k] = v || ''; S.sel = {}; S.ftmNote = '';
     if (k === 'who' || k === 'old') { rerender(); return; }
     S.rows = null; reloadList(); rerender();
   };
@@ -122715,12 +122859,12 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     S.openCode = typeof n.refId === 'string' ? n.refId : '';
     S.rows = null; S.load = '';
   };
-  W.wrTabBadge = function(){ checkAuth(); var c = S.counts && S.counts.todo; return c ? ' <span class="tag tag-red" style="font-size:8px">' + c + '</span>' : ''; };
+  W.wrTabBadge = function(){ checkAuth(); var c = S.counts && S.counts.todo, u = !!(S.counts && S.counts.ftmUnknown); return (c || u) ? ' <span class="tag tag-red" style="font-size:8px">' + (c || 0) + (u ? '+?' : '') + '</span>' : ''; };
   W.wrTodayTile = function(){
     checkAuth();
     if (!liveSeen()) return '';
-    var c = S.counts ? (S.counts.todo || 0) : null;
-    return '<div style="cursor:pointer" onclick="setWorkTab(\'wr\')">' + kpi(T('申請の対応待ち','Requests to handle'), c == null ? '—' : c + T('件',''), c ? T('タップで処理へ','Tap to handle') : T('申請のタブ','Requests tab'), c ? 'var(--red)' : 'var(--green)') + '</div>';
+    var c = S.counts ? (S.counts.todo || 0) : null, u = !!(S.counts && S.counts.ftmUnknown);
+    return '<div style="cursor:pointer" onclick="setWorkTab(\'wr\')">' + kpi(T('申請の対応待ち','Requests to handle'), c == null ? '—' : c + T('件',''), u ? T('ほかに FTM（件数未確認）','plus FTM (count unknown)') : c ? T('タップで処理へ','Tap to handle') : T('申請のタブ','Requests tab'), (c || u) ? 'var(--red)' : 'var(--green)') + '</div>';
   };
 
   /* ---------------------------------------------------------------- 画面 */
@@ -122829,12 +122973,12 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       + '<div style="margin-left:auto;display:flex;gap:6px"><button class="btn btn-secondary btn-sm" onclick="wrRefresh()"><i class="ti ti-refresh"></i> ' + T('最新','Latest') + '</button>'
       + '<button class="btn btn-primary btn-sm" onclick="wrNew()"><i class="ti ti-plus"></i> ' + T('新しい申請','New request') + '</button></div></div>';
     h2 += '<div class="kpi-grid" style="margin-bottom:10px">'
-      + tile(T('あなたの対応待ち','Waiting for you'), c.todo, T('承認・確認・精算・修正','approve / check / pay / fix'), c.todo ? 'var(--red)' : 'var(--green)', "wrSetView('todo')")
+      + tile(T('あなたの対応待ち','Waiting for you'), c.todo, c.ftmUnknown ? T('ほかに FTM（件数未確認）','plus FTM (count unknown)') : T('承認・確認・精算・修正','approve / check / pay / fix'), (c.todo || c.ftmUnknown) ? 'var(--red)' : 'var(--green)', "wrSetView('todo')")
       + tile(T('差し戻し中','Returned'), c.returned, T('本人の修正待ち','waiting for the requester'), c.returned ? 'var(--yellow)' : 'var(--green)', "wrSetView('team')")
       + tile(T('精算の待ち','Waiting for payment'), c.waiting_pay, T('経理の確認・精算','accounting check / payment'), c.waiting_pay ? 'var(--blue,#2b6cb0)' : 'var(--green)', "wrSetView('team')")
       + tile(T('7 日以上止まっている','Stuck 7+ days'), c.stuck7, T('だれの対応待ちかは一覧で','see who in the list'), c.stuck7 ? 'var(--red)' : 'var(--green)', "wrSetView('team')")
       + '</div>';
-    var tabs = [['todo', T('要対応','To do') + (c.todo ? ' ' + c.todo : '')], ['mine', T('自分の申請','My requests') + (c.mine_open ? ' ' + c.mine_open : '')], ['team', T('チーム／全件','Team / all')], ['history', T('履歴','History')]];
+    var tabs = [['todo', T('要対応','To do') + (c.ftmUnknown ? ' ' + (c.todo || 0) + '+?' : c.todo ? ' ' + c.todo : '')], ['mine', T('自分の申請','My requests') + (c.mine_open ? ' ' + c.mine_open : '')], ['team', T('チーム／全件','Team / all')], ['history', T('履歴','History')]];
     h2 += '<!--wr-v--><div class="phase-tabs" style="margin-bottom:8px">' + tabs.map(function(tb){ return '<div class="phase-tab' + (S.view === tb[0] ? ' active' : '') + '" onclick="wrSetView(\'' + tb[0] + '\')">' + esc(tb[1]) + '</div>'; }).join('') + '</div>';
     h2 += '<!--wr-f--><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:11px">'
       + '<select onchange="wrSetFilter(\'kind\',this.value)"><option value="">' + T('種別：すべて','Kind: all') + '</option>' + kindsAll().map(function(k){ return '<option value="' + k + '"' + (S.flt.kind === k ? ' selected' : '') + '>' + esc(kindL(k)) + '</option>'; }).join('') + '</select>'

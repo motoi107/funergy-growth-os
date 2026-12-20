@@ -419,8 +419,18 @@ export function createHandler(deps) {
     // v1184 から fn 12（経費の申請の権限：exp_grant_list・exp_grant_save。SQL は 20261204090000 から＝whoami の exp_grants。無ければ grant_old）
     // v1190 から fn 13（承認・閲覧の共通ルール：ar_*・bulk_approve。SQL は 20261209090000 から＝whoami の ar・sql 8。無ければ ar_old）
     // v1202 から fn 14（紛失届 lost を受ける。SQL は 20261213090000 から＝sql 9。SQL が前の版なら SQL が lost を bad_value で断る）
-    ftm_notices: (w,b) => db.rpc('wr_ftm_notices',{emp_id:w.emp_id,
-      tab:['todo','team','history'].includes(b.tab) ? b.tab : 'todo'}),
+    // v1274（Codex #296 の 3）：続き（lane）は、画面にある最後の行（after_ms・after_key、チームは after_lane も）から 200 行ずつ。
+    //   lane の無い問い合わせ（自動の読み直し・list）は今までどおり最初のページ。SQL が lane と画面のタブの組み合わせも確かめる
+    ftm_notices: (w,b) => {
+      const tab = ['todo','team','history'].includes(b.tab) ? b.tab : 'todo';
+      if (b.lane == null) return db.rpc('wr_ftm_notices',{emp_id:w.emp_id,tab});
+      const lane = ['task','link','done','all'].includes(b.lane) ? b.lane : null;
+      const ms = Number.isSafeInteger(b.after_ms) && b.after_ms >= 0 ? b.after_ms : null;
+      const key = typeof b.after_key === 'string' && /^[0-9a-f]{32}$/.test(b.after_key) ? b.after_key : null;
+      const after = lane === 'all' ? (['task','link','done'].includes(b.after_lane) ? b.after_lane : null) : undefined;
+      if (!lane || ms == null || !key || after === null) throw bad();
+      return db.rpc('wr_ftm_notices',{emp_id:w.emp_id,tab,lane,after_ms:ms,after_key:key,...(after ? {after_lane:after} : {})});
+    },
     benefits_self: (w, b) => {
       if (!Number.isInteger(b.year) || b.year < 2000 || b.year > 2100) throw bad();
       if (b.day !== undefined && (typeof b.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.day) || Number(b.day.slice(0,4)) !== b.year)) throw bad();
