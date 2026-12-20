@@ -1,12 +1,23 @@
 # Claude / Codex 共通記録
 
+## 2026-12-20 09:0x〜 HST　v1274 ワークセンターの FTM の申請：GM の承認待ちと経理への送信待ちを分ける（Claude・ブランチ `claude/ftm-approval-sync`・main `810727a` の上・本番未反映）
+
+- 依頼：Moto さん 12/20 08:30 HST の添付（マージのあとに。Funergy＋ の表示と数だけ・FTM 側の送り方と止まっている申請を戻すことは別。本番の申請・承認・会計のデータに書かない・再送・再承認・精算・本番反映はしない）。仕様：`docs/FTM_WORK_CENTER_V1274_JA.md`。
+- 原因（Funergy＋ 側）：`wr_ftm_notices`（v1268）の要対応の数は承認待ち＋要確認だけなのに、要対応の画面は送信中と受付 24 時間のレシートも 1 つの箱に混ぜ、送信中を「送信中」と出していた（数と一覧が合わない・送信中が GM の作業に見える）。ガソリン代・立替のリンクはレシートの確認の画面（`review-receipts`）。本番の関数の本体は v1268 のファイルと同じ（md5 `34d322c7…`）。
+- 直し：SQL は `wr_ftm_notices` だけ（行ごとに区分 task・link・done と印 `key`＝申請 ID の md5・`todo`＝task・`linked`＝link・要対応のタブは task → link の順で 500 行でも task はページに入る）。`wr_ftm_notices_put`（版の優先・送り直し・権限）と二重に出さない決まり・レシートの見える人と期間は変えていない。アプリ 1274：「FTM · 要対応」（GM承認待ち／要確認）と「FTM · 連携状況」（承認の作業ではない・取下げも含む）・送信中は「経理への送信待ち」（休暇は「Funergy＋への反映待ち」）・GM から見たレシートの要確認は「連携状況を確認」・「最終更新（HST）」・ガソリン代と立替に「FTMで最新状況を確認」（`#mypage/review`）・`data-ftm-key`・前の SQL の答えでも同じ決まりで分けて数える。
+- Claude が決めたこと：GM から見たレシートの要確認は連携状況（GM の要対応の数に入れない。v1268 は入れていた）。違えば直す。
+- 試験（合成データ）：`ftm-work-center` 9（事故の再現＝承認待ち 1・送信中 2 → 要対応 1・連携状況 2 ほか）・`ftm-work-center-deploy-v1274` 4・`ftm-benefits` 14（3 ファイルを CI に）。本物のブラウザ `tests/e2e-ftm/work-center-v1274.mjs`（GM と経理・PC 1440 とスマホ 390・日英）35/35・pageerror 0、`MIXED=1`（アプリだけ先）35/35、`BEFORE=1`（前のアプリと前の SQL）で事故を再現 10/10。わざと壊す 21/21。関係する前からの試験 22 ファイル 272/272。static pass／1274。
+- 入れる一式：`deploy/ftm-work-center-v1274/`（① 確認 → ② 関数 1 つ（前の版のときだけ・違えば STOP）→ ③ 確認 → ④ マージ → ⑤ GM が確かめる・`戻す.sql`）。本番の SQL は入れていない（Moto さんの OK のあと）。
+- 表示の限界と FTM に要る項目（仕様の 5）：知らせが届かなければ古い状態のまま・送信中が承認か取下げか分からない・承認した人と時刻が届かない。FTM 側に、知らせを送り箱で確実に届ける・`approvedAt`／`approvedBy`・送信中を承認と取下げに分ける・開いている申請の一覧を読める口（案）。
+- 次：Codex のレビュー（最新の head）→ Moto さんの OK で `deploy/ftm-work-center-v1274/手順.md` → マージ → GM が PC とスマホで確かめる。FTM 側（Codex）：止まっている申請の扱いと上の項目。
+
 ## 2026-12-20 08:3x〜 HST　「全部マージ」：#291・#292・#277・#295 を本番に入れてマージ（Claude・Moto さん 08:30 HST）
 
 - 依頼：Moto さん 12/20 08:30 HST「全部マージしてください」（そのあと FTM の承認待ちと経理への送信待ちの表示の直し）。本番の SQL の実行は自動モードが止めたので、範囲を書いて聞き、Moto さんが 08:4x HST に「両方入れてマージ」（#292・#295）・「#277 も入れてマージ」・「#293・#223・古い下書き 5 つはマージしない」と答えた。**Codex の最新の head（#292 `b203dbc`・#295 `e13e139`・#277 `cf21dc2`）への再レビューは無いまま**（Moto さんの判断）。
 - #291（記録だけ）：08:33 HST にマージ（main `2109b5a`）。
 - #292（OFFICE と店舗の指定なしのレシート）：入れる前の照合の一覧（読むだけ）は空＝照合待ちにするもの・経理と確かめるものは無し。確認の 1 は false（前の版）→ SQL（Supabase の SQL Editor で、GitHub の `b203dbc` の `20270106090000_invoice_app_receipt_office.sql` を sha256 `ebbb73f4…` を確かめてから流した・migration の履歴には残らない）→ 確認の 1・2 true・スイッチは true のまま・照合待ち 0（3 関数の本体の md5 が一致）→ 08:45 HST invoice-intake **v32**（Supabase の画面で `b203dbc` の `3_関数_invoice-intake_index.ts`（sha256 `301d45ec…`）を貼り Deploy。入れる前の v31 は `07fc369b…`。読み戻して同じ sha256・Verify JWT OFF）。08:50 HST の取り込みは v32 で ok（エラーなし）。08:48 HST にマージ（main `f3b22c8`）。
-- #277（pg_cron の実行記録を 7 日）：postgres が `cron.job_run_details` を消せることを確かめてから apply_migration（履歴 `20261220184854 cron_history_retention`・中身はリポジトリのファイルと同じ）→ cron `cron-history-retention`（jobid 67・毎時 3・18・33・48 分・active・postgres）。main を取り込み（CI の段の衝突だけ・両方残した）→ マージ。
-- #295（Head Chef・アプリ 1273）：入れる前は mr_hc_* の表・関数なし・中間レビューの土台あり。SQL は apply_migration（履歴 `20261220185008 mr_head_chef`）：本番の DB が pg_net で GitHub の `e13e139` の `20270108090000_mr_head_chef.sql` を取り、SQL の中で sha256 `266f60cb…` を確かめたときだけ実行（書き写していない）。確認の 1〜6 OK・7 は 0。31 関数の本体の md5 と 6 つの表の列が、同じファイルを PGlite に入れたものと 31/31・6/6 一致。→ 08:51 HST mid-review **v16**（非公開の入口の handler の固定を `2be54595` → `e13e1396` に変えただけ・PIN と FTM の印の確かめは前のまま・読み戻して 2 ファイルの sha256 が手元と一致・Verify JWT OFF）。ログインなしの hc_data は 401。→ main を取り込み（記録の衝突だけ・両方残した）→ CI → マージ（アプリ 1273）。
+- #277（pg_cron の実行記録を 7 日）：postgres が `cron.job_run_details` を消せることを確かめてから apply_migration（履歴 `20261220184854 cron_history_retention`・中身はリポジトリのファイルと同じ）→ cron `cron-history-retention`（jobid 67・毎時 3・18・33・48 分・active・postgres）。main を取り込み（CI の段の衝突だけ・両方残した）→ CI 18 成功 → 09:28 HST にマージ（main `59167d1`）。09:03・09:18 HST の回はどちらも成功し、1 回の上限まで消した（7 日より前の残りは減っている・数はチャット）。
+- #295（Head Chef・アプリ 1273）：入れる前は mr_hc_* の表・関数なし・中間レビューの土台あり。SQL は apply_migration（履歴 `20261220185008 mr_head_chef`）：本番の DB が pg_net で GitHub の `e13e139` の `20270108090000_mr_head_chef.sql` を取り、SQL の中で sha256 `266f60cb…` を確かめたときだけ実行（書き写していない）。確認の 1〜6 OK・7 は 0。31 関数の本体の md5 と 6 つの表の列が、同じファイルを PGlite に入れたものと 31/31・6/6 一致。→ 08:51 HST mid-review **v16**（非公開の入口の handler の固定を `2be54595` → `e13e1396` に変えただけ・PIN と FTM の印の確かめは前のまま・読み戻して 2 ファイルの sha256 が手元と一致・Verify JWT OFF）。ログインなしの hc_data は 401。→ main を取り込み（記録の衝突だけ・両方残した）→ CI 18 成功 → #277 のあとの main と合わせて手元で static pass／1273・migration を読む試験 265/265 → 09:32 HST にマージ（main `810727a`・アプリ 1273）。
 - マージしていない：#293（FTM の棚卸し・12/19 の指示のまま）・#223（Cursor・Codex blocked）・#279・#275・#268・#266・#170（下書き）。
 - 次：GM が中間レビューの「担当・閲覧設定」で Head Chef を選ぶ → Head Chef が PC とスマホで Head Chef Dashboard を開く・日英の実機。#277 は次の回から 7 日より前の記録が減るか（読むだけ）。Codex のレビュー（マージした中身）。
 

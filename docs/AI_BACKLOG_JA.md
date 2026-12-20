@@ -1,5 +1,12 @@
 # 改修・自動化の作業記録
 
+## 2026-12-20 ワークセンターの FTM の申請：GM の承認待ちと経理への送信待ち（v1274）
+
+1. 済（Claude・ブランチ `claude/ftm-approval-sync`・本番未反映）：`wr_ftm_notices` の区分（task・link・done）と印・アプリの「要対応」「連携状況」・言葉・FTM へのリンク・前の SQL でも分ける・入れる一式・試験（`docs/FTM_WORK_CENTER_V1274_JA.md`）。
+2. 次：Codex のレビュー（最新の head）→ Moto さんの OK で `deploy/ftm-work-center-v1274/手順.md`（① 確認 → ② 関数 → ③ 確認 → ④ マージ → ⑤ GM が PC とスマホで確かめる）。
+3. 決める（Moto さん・任意）：GM から見たレシートの要確認を連携状況に置いた（GM の要対応の数に入れない）でよいか。
+4. FTM 側（Codex・別の作業）：止まっている申請の扱い・知らせを確実に届ける・`approvedAt`／`approvedBy`・送信中を承認と取下げに分ける・開いている申請の一覧を読める口（仕様の 5）。
+
 ## 2026-12-19 Head Chef Dashboard と Head Chef 専用の中間レビュー（v1273）
 
 1. 済（Claude・ブランチ `claude/headchef-dashboard-1273`・本番未反映）：月間行動計画の置き換え・原価管理・巡回記録・総合点（7 項目）・Head Chef レビュー・SQL・関数・入れる一式・試験（`docs/HEAD_CHEF_V1273_JA.md`）。
@@ -8,7 +15,7 @@
 2. 次：Codex の再レビュー（最新の head）→ Moto さんの OK で `deploy/head-chef-v1273/手順.md`（SQL → 関数（非公開の 1 ファイル）→ マージ）→ GM が中間レビューの「担当・閲覧設定」で Head Chef を選ぶ → PC とスマホで確かめる。
 3. 決める（GM・CEO）：未確定の採点ルール（② 満点の額・⑤ 換算と料理の評価の元・⑥ 満点の人数・⑦ 満点の件数・④ 廃棄の記録・① 0 点の幅・配点）。酒類の invoice が原価率の範囲に入っているか。
 4. あとで：見本の 3 点が届いたら画面を見比べて直す。
-5. 済（Claude 12/20 08:4x〜 HST・Moto さんの OK「両方入れてマージ」）：SQL（履歴 `20261220185008 mr_head_chef`・31 関数と 6 表が一致）→ mid-review v16（handler を `e13e1396` に）→ マージ（アプリ 1273）。次：GM が Head Chef を選ぶ → PC とスマホ・日英で確かめる・Codex のレビュー（マージした中身）。
+5. 済（Claude 12/20 08:4x〜09:32 HST・Moto さんの OK「両方入れてマージ」）：SQL（履歴 `20261220185008 mr_head_chef`・31 関数と 6 表が一致）→ mid-review v16（handler を `e13e1396` に）→ マージ（main `810727a`・アプリ 1273）。次：GM が Head Chef を選ぶ → PC とスマホ・日英で確かめる・Codex のレビュー（マージした中身）。
 
 ## 2026-12-20 #292 OFFICE と店舗の指定なしのレシート（Codex のレビュー `505c175` の直し）
 
@@ -144,7 +151,7 @@
 1. 済（Claude・読むだけ）：原因＝compute が Nano（0.5 GB）で DB 1.1 GB に小さすぎる（OOM の再起動 6 回・Disk IO の枠）。引き金・大きい表：`docs/DB_HEALTH_20261209_JA.md`。
 2. 済（Moto さん 12/9 14:5x HST）：compute を Micro に。次：しばらく様子を見る（再起動・文の時間切れ・Disk IO の枠）。落ち着かなければ Small。
 3. 次（Claude）：定期実行の記録（`cron.job_run_details`）を 7 日分だけ残す PR → Codex → 本番は Moto さんの OK のあと。
-3b. 済（Claude 12/20 08:48 HST・Moto さんの OK「#277 も入れてマージ」）：#277 を本番に（履歴 `20261220184854`・cron jobid 67）→ マージ。次：7 日より前の記録が回ごとに減るか（読むだけ）。
+3b. 済（Claude 12/20 08:48〜09:28 HST・Moto さんの OK「#277 も入れてマージ」）：#277 を本番に（履歴 `20261220184854`・cron jobid 67）→ マージ（main `59167d1`）。09:03・09:18 HST の回は成功し、7 日より前の記録は減っている（数はチャット）。次：しばらくあとに残りが 0 に近づいたか（読むだけ）。
 4. 次（Claude・試験とあわせて・Codex のレビュー）：Invoice の仕入れの集計（`invoice_purchase_publish`）を変わった月だけ計算し直す。集計が読むもの（設定・名前・アプリの写し）の変わり方を見分ける。
 5. 相談（Codex と）：財務の保存の記録（`financial_web_private.ledger`・731 MB）を差分だけにする／古いものを別に移す。Realtime の対象から `app_state` を外す。
 

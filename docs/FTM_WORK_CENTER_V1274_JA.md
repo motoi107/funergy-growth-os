@@ -58,7 +58,8 @@ Funergy＋ が何かを取り消した跡は無い（依頼の添付による）
   - `MIXED=1`（アプリだけ先・前の SQL）も 35/35。アプリの数の決まり（行から数える）を外すと 2 つ落ちる。
   - `BEFORE=1`（前のアプリと前の SQL）：要対応に「FTM · 申請 (3)」・送信中は「送信中」・数は 1・ガソリン代のリンクは `review-receipts` を再現（10/10）。
 - わざと壊す：SQL 11・アプリ 10 の 21 通りすべてで、意図した試験が assertion で落ちる。
-- `python3 scripts/check-static-release.py`：pass。
+- 関係する前からの試験（ワークセンター・経理・申請・Head Chef・画面の表示など 22 ファイル）272/272。
+- `python3 scripts/check-static-release.py`：pass／1274（main `810727a` を取り込んだ上）。
 
 ## 4. 入れる手順
 
