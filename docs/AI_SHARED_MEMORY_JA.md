@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-19 19:3x〜21:4x HST　v1273 Head Chef Dashboard と Head Chef 専用の中間レビュー（Claude・ブランチ `claude/headchef-dashboard-1273`・main `9262196` の上・本番未反映）
+
+- 依頼：Moto さん 12/19 19:15 HST の添付「Funergy＋ 実装依頼｜Head Chef Dashboard と Head Chef 専用の中間レビュー」（UI案は採用済み・実装・試験・PR まで）。見本の 3 点（PNG 2・HTML 1）は届いていないので依頼の文に沿って作った。仕様：`docs/HEAD_CHEF_V1273_JA.md`。
+- 作った：アプリ 1273（ナビの「月間行動計画」→「Head Chef Dashboard」・入口 3 つ（原価管理・巡回記録・中間レビュー）・前の計画は読むだけ）・SQL `20270108090000_mr_head_chef`（表 6・関数 30・service_role だけ）・関数 mid-review の `hc_*`（入り方は中間レビューと同じ PIN の印）・確認と戻しの SQL・入れる一式 `deploy/head-chef-v1273/`（関数の 1 ファイルは非公開・Moto さんに直接）。
+- 数字：今までの部品を読むだけ（速報＝`mdFcDayMap` の仕入れ ÷ 売上・確定＝`foodCostOf` の棚卸法）。全社＝Σ原価 ÷ Σ売上・目標＝KPI設定の店の目標の売上の重み。7 項目は自動 1（①）・手入力 4（②③⑥⑦）・一部 1（⑤）・未接続 1（④）。換算が決まっていない項目は点にしない（満点に寄せない・暫定）。Career Score・給与・賞与には入れない。
+- 前の月間行動計画（本番を読むだけ・12/19）：2026-08 の計画 1（ロック）・行動 47（結果あり 33）・2026-09 の行動 9・承認待ち 0。承認・却下・削除はしていない。
+- 試験（合成データ）：server・app・deploy 26/26・skipped 0（CI に足した）・本物のブラウザ 67/67・pageerror 0（Head Chef・GM・AM・店長・Crew・PC 1440 とスマホ 390・日英）・static pass／1273。ナビの入口は本当の役割で出す（店長＝G4 は `ROLE_ALIAS` で AM 扱いだが出さない。通しの試験で見つけて直した・`hcCanSee`）。関係する前からの試験 33 ファイルの失敗は main と同じ `specialist-career` の 2 件だけ（`loc-app-v1196` は置き換えに合わせて期待を直した）。スマホ 390px の上のバー（ロゴ）の 4px のはみ出しは main でも同じ（このログイン）＝Head Chef の画面の中は 390px に収まる。
+- コードは `b5d98f0`。PR は下書き。
+- 次：Codex のレビュー → Moto さんの OK で `deploy/head-chef-v1273/手順.md`（確認 → SQL → 確認 → 関数 → マージ）→ GM が Head Chef を選ぶ → Head Chef が PC とスマホで開く。決めること（GM・CEO）：未確定の採点ルール（仕様の 4）・酒類の invoice が原価率の範囲に入っているか（仕様の 8）。
+
 ## 2026-12-18 23:4x HST　#290 と #281 をマージ（Claude・Moto さん 23:47 HST「２８１も２９０もマージしてください」）
 
 - #290（PL の表示名・アプリ 1272）：head `58e7a89`（CI 18 成功）→ main `3be46b3`。SQL・関数なし。次：CEO・GM が PC とスマホで PL 画面の名前と数を確かめる。Codex のレビューはマージのあと。
