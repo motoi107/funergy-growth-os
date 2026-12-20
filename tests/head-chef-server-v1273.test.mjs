@@ -49,7 +49,9 @@ async function setup({ apply = true, chefs = ['E10', 'E11'] } = {}) {
   const q = async (sql, p = []) => { await pg.exec('reset role'); try { return (await pg.query(sql, p)).rows; } finally { await pg.exec('set role service_role'); } };
   // The GM chooses the Head Chefs in 担当・閲覧設定 (the mid-review's own way)
   for (const e of chefs) await ok('E2', { action: 'chef_save', emp_id: e, on: true });
-  return { pg, h, call, ok, q };
+  // the mark of the records and settings the screen read (hc_data); a submission carries it
+  const stamp = async (emp = 'E10') => (await ok(emp, { action: 'hc_data' })).stamp;
+  return { pg, h, call, ok, q, stamp };
 }
 const patrol = (o = {}) => ({ client_id: randomUUID(), store_id: 'F04-K', day: '2026-12-15', decision: 'change',
   summary: '盛り付け前に計量へ変更', facts: '標準 80g・10 食の平均 86g', done: '計量台を盛り付け台の横に移した', next_date: '2026-12-22',
@@ -180,24 +182,25 @@ test('the score settings: GM and CEO only, on the version read, confirmed with w
 });
 
 test('the Head Chef review: draft on the version read, the missing items, submit, records copied into the version, resubmit makes a new version, the old one is kept', async () => {
-  const { call, ok } = await setup();
+  const { call, ok, stamp } = await setup();
   const YM = '2026-12';
   const p1 = await ok('E10', { action: 'hc_patrol_save', patrol: patrol() });
   const body = { summary: '', consult: '', stores: { 'F04-K': { note: '計量を始めた' } } };
   const s1 = await ok('E10', { action: 'hc_review_save', ym: YM, expect_version: 0, body });
   assert.equal(s1.version, 1);
   assert.equal((await call('E10', { action: 'hc_review_save', ym: YM, expect_version: 0, body })).status, 409, 'another tab saved first');
-  const miss = await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 1, snapshot: snap() });
+  const miss = await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 1, stamp: await stamp(), snapshot: snap() });
   assert.equal(miss.status, 422); assert.deepEqual(miss.body.missing, ['summary', 'consult']);
   assert.deepEqual(hcMissing({ summary: '', consult: '' }), ['summary', 'consult'], 'the handler (and the screen) use the same rule');
   await ok('E10', { action: 'hc_review_save', ym: YM, expect_version: 1, body: { ...body, summary: '全社は目標に近い。Kaimuki は量の超過', consult: 'yes', consult_text: '' } });
-  assert.deepEqual((await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 2, snapshot: snap() })).body.missing, ['consult:text']);
+  assert.deepEqual((await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 2, stamp: await stamp(), snapshot: snap() })).body.missing, ['consult:text']);
   await ok('E10', { action: 'hc_review_save', ym: YM, expect_version: 2, body: { ...body, summary: '全社は目標に近い。Kaimuki は量の超過', consult: 'none' } });
-  assert.equal((await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 3, snapshot: snap({ ym: '2026-11' }) })).status, 400, 'the numbers of another month');
-  const sub = await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 3, snapshot: snap() });
+  assert.equal((await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 3, stamp: await stamp(), snapshot: snap({ ym: '2026-11' }) })).status, 400, 'the numbers of another month');
+  assert.equal((await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 3, snapshot: snap() })).status, 400, 'no stamp: the screen must say which records it read');
+  const sub = await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 3, stamp: await stamp(), snapshot: snap() });
   assert.equal(sub.submitted_no, 1);
   // a double tap / the same content again: no new version
-  const dup = await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 3, snapshot: snap({ at: '2026-12-18T20:00:05Z' }) });
+  const dup = await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 3, stamp: await stamp(), snapshot: snap({ at: '2026-12-18T20:00:05Z' }) });
   assert.equal(dup.status, 409); assert.equal(dup.body.error, 'unchanged');
   // the record is edited later: version 1 keeps what it was
   await ok('E10', { action: 'hc_patrol_save', patrol: { ...patrol(), client_id: undefined, id: p1.id, expect_version: 1, summary: 'あとで直した' } });
@@ -210,7 +213,7 @@ test('the Head Chef review: draft on the version read, the missing items, submit
   await ok('E10', { action: 'hc_review_save', ym: YM, expect_version: 3, body: { ...body, summary: '書き直した所見', consult: 'none' } });
   assert.equal((await ok('E2', { action: 'hc_review_get', ym: YM, author: g1.review.author })).body.summary, '全社は目標に近い。Kaimuki は量の超過');
   assert.equal((await ok('E10', { action: 'hc_review_get', ym: YM })).review.edited, true);
-  const sub2 = await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 4, snapshot: snap({ company: { act: 31.0, tgt: 31.0, diff: 0 } }) });
+  const sub2 = await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 4, stamp: await stamp(), snapshot: snap({ company: { act: 31.0, tgt: 31.0, diff: 0 } }) });
   assert.equal(sub2.submitted_no, 2);
   const g2 = await ok('E2', { action: 'hc_review_get', ym: YM, author: g1.review.author });
   assert.deepEqual(g2.submissions.map(s => s.no), [2, 1]);
@@ -225,15 +228,15 @@ test('the Head Chef review: draft on the version read, the missing items, submit
 });
 
 test('replies, done and confirm: the managers reply, the Head Chef adds notes, both mark done, AM/GM/CEO confirm on the version they saw, GM/CEO take it back', async () => {
-  const { call, ok } = await setup();
+  const { call, ok, stamp } = await setup();
   const YM = '2026-12', me = (await ok('E10', { action: 'hc_data' })).me.user;
-  const post = (emp, o) => call(emp, { action: 'hc_post', ym: YM, author: me, kind: 'reply', target: 'store:F04-K', text: '確認しました', client_id: randomUUID(), ...o });
+  const post = (emp, o) => call(emp, { action: 'hc_post', ym: YM, author: me, kind: 'reply', target: 'store:F04-K', text: '確認しました', client_id: randomUUID(), sub_no: 1, ...o });
   await ok('E10', { action: 'hc_review_save', ym: YM, expect_version: 0, body: { summary: '所見', consult: 'none' } });
   assert.equal((await post('E5')).status, 409, 'nothing submitted yet');
-  await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 1, snapshot: snap() });
+  await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 1, stamp: await stamp(), snapshot: snap() });
   const cid = randomUUID();
   const r1 = await post('E5', { client_id: cid, decision: 'followup', due: '2026-12-22' });
-  assert.equal(r1.status, 200); assert.equal(r1.body.role, 'am');
+  assert.equal(r1.status, 200); assert.equal(r1.body.role, 'am'); assert.equal(r1.body.sub_no, 1);
   assert.equal((await post('E5', { client_id: cid })).body.existing, true, 'the same client_id is one reply');
   assert.equal((await post('E10')).status, 403, 'the Head Chef does not reply to their own report');
   assert.equal((await post('E10', { kind: 'note', text: '補足：来週もう一度量る' })).status, 200);
@@ -242,21 +245,153 @@ test('replies, done and confirm: the managers reply, the Head Chef adds notes, b
   assert.equal((await post('E2', { kind: 'done', text: '本部で確認' })).status, 200);
   assert.equal((await post('E5', { kind: 'note', decision: 'modify' })).status, 403);
   assert.equal((await post('E5', { sub_no: 2 })).status, 400, 'a version that does not exist');
+  assert.equal((await post('E5', { sub_no: undefined })).status, 400, 'the version on the screen is always sent');
+  assert.equal((await post('E5', { sub_no: 0 })).status, 400);
   assert.equal((await post('E5', { target: 'store:F04-K<' })).status, 400);
   // confirm on the version seen; a newer one arrived → new_version
   await ok('E10', { action: 'hc_review_save', ym: YM, expect_version: 1, body: { summary: '所見 2', consult: 'none' } });
-  await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 2, snapshot: snap() });
-  const c1 = await call('E5', { action: 'hc_confirm', ym: YM, author: me, expect_no: 1 });
+  const s2 = await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 2, stamp: await stamp(), snapshot: snap() });
+  assert.equal(s2.state_ver, 2);
+  const c1 = await call('E5', { action: 'hc_confirm', ym: YM, author: me, expect_no: 1, expect_state: 1 });
   assert.equal(c1.status, 409); assert.equal(c1.body.error, 'new_version');
-  assert.equal((await call('E10', { action: 'hc_confirm', ym: YM, author: me, expect_no: 2 })).status, 403, 'the Head Chef does not confirm');
-  const c2 = await ok('E5', { action: 'hc_confirm', ym: YM, author: me, expect_no: 2 });
-  assert.equal(c2.status, 'confirmed'); assert.equal(c2.confirmed_by, 'AM Test');
+  assert.equal((await call('E5', { action: 'hc_confirm', ym: YM, author: me, expect_no: 2 })).status, 400, 'the state read is always sent');
+  assert.equal((await call('E10', { action: 'hc_confirm', ym: YM, author: me, expect_no: 2, expect_state: 2 })).status, 403, 'the Head Chef does not confirm');
+  const c2 = await ok('E5', { action: 'hc_confirm', ym: YM, author: me, expect_no: 2, expect_state: 2 });
+  assert.equal(c2.status, 'confirmed'); assert.equal(c2.confirmed_by, 'AM Test'); assert.equal(c2.confirmed_no, 2);
+  assert.equal((await ok('E5', { action: 'hc_confirm', ym: YM, author: me, expect_no: 2, expect_state: 2 })).unchanged, true, 'a double tap changes nothing');
   assert.equal((await call('E10', { action: 'hc_review_save', ym: YM, expect_version: 2, body: { summary: 'x', consult: 'none' } })).status, 409, 'locked after confirm');
-  assert.equal((await call('E5', { action: 'hc_unconfirm', ym: YM, author: me })).status, 403);
-  assert.equal((await ok('E1', { action: 'hc_unconfirm', ym: YM, author: me })).status, 'submitted');
+  assert.equal((await call('E5', { action: 'hc_unconfirm', ym: YM, author: me, expect_no: 2, expect_state: c2.state_ver })).status, 403);
+  assert.equal((await call('E1', { action: 'hc_unconfirm', ym: YM, author: me })).status, 400, 'the confirmed version and the state read are always sent');
+  assert.equal((await ok('E1', { action: 'hc_unconfirm', ym: YM, author: me, expect_no: 2, expect_state: c2.state_ver })).status, 'submitted');
   const g = await ok('E2', { action: 'hc_review_get', ym: YM, author: me });
   assert.equal(g.replies.length, 4); assert.ok(g.replies.every(x => x.sub_no === 1), 'the replies stay with the version they answered');
   assert.equal(g.perms.reply, true); assert.equal(g.perms.edit, false);
+  assert.deepEqual([g.review.confirmed_no, g.review.state_ver], [null, 4]);
+});
+
+test('an old screen: a reply stays with the version shown, it cannot confirm a newer version, and it cannot take back a confirmation made later on another device', async () => {
+  const { call, ok, stamp } = await setup();
+  const YM = '2026-12', me = (await ok('E10', { action: 'hc_data' })).me.user;
+  const save = async (ver, summary) => ok('E10', { action: 'hc_review_save', ym: YM, expect_version: ver, body: { summary, consult: 'none' } });
+  const submit = async ver => ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: ver, stamp: await stamp(), snapshot: snap() });
+  await save(0, '第 1 版の所見'); await submit(1);
+  // the AM opens version 1; the GM confirms it; the CEO opens the confirmed version 1 (an old screen kept open)
+  const am = await ok('E5', { action: 'hc_review_get', ym: YM, author: me });
+  assert.deepEqual([am.review.submitted_no, am.review.state_ver, am.perms.confirm], [1, 1, true]);
+  const c = await ok('E2', { action: 'hc_confirm', ym: YM, author: me, expect_no: 1, expect_state: 1 });
+  const ceo = await ok('E1', { action: 'hc_review_get', ym: YM, author: me });
+  assert.deepEqual([ceo.review.status, ceo.review.confirmed_no, ceo.review.state_ver], ['confirmed', 1, c.state_ver]);
+  // the GM takes it back, the Head Chef writes version 2, the GM confirms version 2 on another device
+  await ok('E2', { action: 'hc_unconfirm', ym: YM, author: me, expect_no: 1, expect_state: c.state_ver });
+  await save(1, '第 2 版の所見'); const v2 = await submit(2);
+  assert.equal(v2.submitted_no, 2);
+  // the AM's old screen still shows version 1: its reply goes to version 1, its confirm is refused (version 2 was not read)
+  const r = await ok('E5', { action: 'hc_post', ym: YM, author: me, kind: 'reply', target: 'review', text: '第 1 版について', client_id: randomUUID(), sub_no: am.review.submitted_no });
+  assert.equal(r.sub_no, 1);
+  const c1 = await call('E5', { action: 'hc_confirm', ym: YM, author: me, expect_no: am.review.submitted_no, expect_state: am.review.state_ver });
+  assert.deepEqual([c1.status, c1.body.error], [409, 'new_version']);
+  const gm = await ok('E2', { action: 'hc_review_get', ym: YM, author: me });
+  const c2 = await ok('E2', { action: 'hc_confirm', ym: YM, author: me, expect_no: 2, expect_state: gm.review.state_ver });
+  assert.equal(c2.confirmed_no, 2);
+  // the CEO's old screen (version 1 confirmed) cannot take back the confirmation of version 2
+  const u1 = await call('E1', { action: 'hc_unconfirm', ym: YM, author: me, expect_no: ceo.review.confirmed_no, expect_state: ceo.review.state_ver });
+  assert.deepEqual([u1.status, u1.body.error], [409, 'stale']);
+  const now = await ok('E1', { action: 'hc_review_get', ym: YM, author: me });
+  assert.deepEqual([now.review.status, now.review.confirmed_no], ['confirmed', 2], 'version 2 stays confirmed');
+  // a confirm from a screen read before someone else confirmed and took it back is refused too
+  const before = now.review.state_ver;
+  await ok('E1', { action: 'hc_unconfirm', ym: YM, author: me, expect_no: 2, expect_state: before });
+  const late = await call('E5', { action: 'hc_confirm', ym: YM, author: me, expect_no: 2, expect_state: gm.review.state_ver });
+  assert.deepEqual([late.status, late.body.error], [409, 'stale'], 'the GM took it back after the AM read it');
+});
+
+test('a submission carries the mark of the records and settings it was made from: a patrol saved, edited or deleted, or a setting saved in between → stale_data, nothing written', async () => {
+  const { call, ok, stamp } = await setup();
+  const YM = '2026-12';
+  await ok('E10', { action: 'hc_review_save', ym: YM, expect_version: 0, body: { summary: '所見', consult: 'none' } });
+  const s0 = await stamp();
+  assert.match(s0, /^[0-9a-f]{32}$/); assert.equal(await stamp('E5'), s0, 'the same mark for every viewer');
+  const p = await ok('E10', { action: 'hc_patrol_save', patrol: patrol() });
+  const s1 = await stamp();
+  assert.notEqual(s1, s0, 'a new record');
+  const old = await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 1, stamp: s0, snapshot: snap() });
+  assert.deepEqual([old.status, old.body.error], [409, 'stale_data']);
+  assert.equal((await ok('E10', { action: 'hc_review_get', ym: YM })).review.submitted_no, 0, 'nothing submitted');
+  await ok('E10', { action: 'hc_patrol_save', patrol: { ...patrol(), client_id: undefined, id: p.id, expect_version: 1, summary: '直した' } });
+  const s2 = await stamp(); assert.notEqual(s2, s1, 'an edit');
+  await ok('E2', { action: 'hc_settings_save', key: 'split', value: { stores: { F01: { food: 25, bev: 6 } } }, expect_version: 0 });
+  const s3 = await stamp(); assert.notEqual(s3, s2, 'a setting');
+  await ok('E10', { action: 'hc_patrol_delete', id: p.id, expect_version: 2 });
+  const s4 = await stamp(); assert.notEqual(s4, s3, 'a deletion');
+  assert.equal((await call('E10', { action: 'hc_review_submit', ym: YM, expect_version: 1, stamp: s3, snapshot: snap() })).body.error, 'stale_data');
+  assert.equal((await ok('E10', { action: 'hc_review_submit', ym: YM, expect_version: 1, stamp: s4, snapshot: snap() })).submitted_no, 1);
+  // the deadline of the month is not part of the numbers: it does not change the mark
+  await ok('E2', { action: 'hc_deadline_save', ym: YM, deadlines: { submit: '2026-12-20', reply: '' }, expect_version: 0 });
+  assert.equal(await stamp(), s4);
+});
+
+test('the score rules: each item has the conversions its number can use (a count for the recipe would make NaN) — refused by the handler and by the SQL; a total that is not a number is never submitted', async () => {
+  const { call, ok, pg, stamp } = await setup();
+  const bad = async (k, type) => (await call('E2', { action: 'hc_settings_save', key: 'score', value: { items: { [k]: { alloc: 10, rule: { type, full: 4 } } } }, expect_version: 0 })).status;
+  assert.equal(await bad('recipe', 'count'), 400, 'recipe = met ÷ checked, not a count');
+  assert.equal(await bad('quality', 'amount'), 400);
+  assert.equal(await bad('cost', 'ratio'), 400);
+  assert.equal(await bad('dev', 'diff'), 400);
+  assert.equal(await bad('loss', 'amount'), 400, 'food loss is not connected yet');
+  for (const [k, type] of [['recipe', 'ratio'], ['recipe', 'none'], ['dev', 'count'], ['review', 'count'], ['purchase', 'amount'], ['cost', 'diff'], ['loss', 'none']])
+    assert.equal((await pg.query(`select public.mr_hc_score_ok($1::jsonb) as v`, [JSON.stringify({ items: { [k]: { alloc: 10, rule: { type, full: 4, zero: null } } } })])).rows[0].v, true, k + ' ' + type);
+  assert.equal((await pg.query(`select public.mr_hc_score_ok($1::jsonb) as v`, [JSON.stringify({ items: { recipe: { alloc: 15, rule: { type: 'count', full: 4 } } } })])).rows[0].v, false, 'the SQL refuses it too (a call that skips the handler)');
+  await ok('E10', { action: 'hc_review_save', ym: '2026-12', expect_version: 0, body: { summary: '所見', consult: 'none' } });
+  const sub = async sn => (await call('E10', { action: 'hc_review_submit', ym: '2026-12', expect_version: 1, stamp: await stamp(), snapshot: sn })).status;
+  assert.equal(await sub(snap({ score: { total: null, max: 100 } })), 400, 'NaN arrives as null: refused');
+  assert.equal(await sub(snap({ score: { total: '25', max: 100 } })), 400);
+  assert.equal(await sub(snap({ score: { total: 25, max: 100, rows: [{ k: 'recipe', pts: 'x' }] } })), 400);
+  assert.equal(await sub(snap({ company: { act: '31.2' } })), 400);
+  assert.equal((await pg.query(`select public.mr_hc_snap_ok($1::jsonb, '2026-12') as v`, [JSON.stringify(snap({ score: { total: null, max: 100 } }))])).rows[0].v, false, 'the SQL refuses it too');
+  assert.equal(await sub(snap({ score: { total: 25, max: 100, rows: [{ k: 'recipe', pts: null, state: 'nodata' }, { k: 'cost', pts: 7.5, state: 'ok' }] } })), 200);
+});
+
+test('a record that later records follow: its next check stays (not emptied, not moved after them); the follow-up can still be corrected after the item was closed', async () => {
+  const { call, ok } = await setup();
+  const parent = await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ day: '2026-12-01', next_date: '2026-12-08' }) });
+  const kid = await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ day: '2026-12-05', decision: 'keep', summary: '続いている', next_date: '', next_what: '', next_how: '',
+    follow: [{ of: parent.id, state: 'continue', result: '84g', next_date: '2026-12-12' }] }) });
+  const edit = (x, o) => call('E10', { action: 'hc_patrol_save', patrol: { ...patrol(), client_id: undefined, id: x.id, expect_version: x.version, day: x.day, decision: x.decision,
+    summary: x.summary, next_date: x.next_date || '', next_what: x.next_what, next_how: x.next_how, follow: x.follow, ...o } });
+  const r1 = await edit(parent, { decision: 'keep', next_date: '', next_what: '', next_how: '' });
+  assert.deepEqual([r1.status, r1.body.error], [409, 'referenced'], 'emptying the next check would drop the item from the list');
+  const r2 = await edit(parent, { day: '2026-12-06', next_date: '2026-12-09' });
+  assert.deepEqual([r2.status, r2.body.error], [409, 'referenced'], 'not after the record that follows it');
+  const r3 = await edit(parent, { next_date: '2026-12-10', summary: '日を直した' });
+  assert.equal(r3.status, 200, 'another date is fine');
+  // the item is closed by a third record; the follow-up record can still be corrected (summary only)
+  await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ day: '2026-12-16', decision: 'keep', summary: '戻った', next_date: '', next_what: '', next_how: '',
+    follow: [{ of: parent.id, state: 'improved', result: '80.2g' }] }) });
+  const r4 = await edit(kid, { summary: '続いている（要約だけ直した）' });
+  assert.equal(r4.status, 200, JSON.stringify(r4.body));
+  assert.equal(r4.body.follow[0].of, parent.id);
+  // a new record still cannot follow the closed item
+  const r5 = await call('E10', { action: 'hc_patrol_save', patrol: patrol({ follow: [{ of: parent.id, state: 'continue', result: 'x', next_date: '2026-12-20' }] }) });
+  assert.deepEqual([r5.status, r5.body.error], [409, 'closed']);
+});
+
+test('the dashboard data: the newest 2,000 records, plus every open item (and its follow-ups) however old; the list says when older records were left out', async () => {
+  const { ok, q } = await setup();
+  const me = (await ok('E10', { action: 'hc_data' })).me.user;
+  const old = await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ store_id: 'F02', day: '2026-01-10', next_date: '2026-01-20', summary: '古い確認すること' }) });
+  const oldCont = await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ store_id: 'F02', day: '2026-01-20', decision: 'keep', summary: '古い続き', next_date: '', next_what: '', next_how: '',
+    follow: [{ of: old.id, state: 'continue', result: 'まだ', next_date: '2026-02-01' }] }) });
+  const closed = await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ store_id: 'F01', day: '2026-01-11', next_date: '2026-01-21', summary: '古い閉じたもの' }) });
+  await ok('E10', { action: 'hc_patrol_save', patrol: patrol({ store_id: 'F01', day: '2026-01-21', decision: 'keep', summary: '閉じた', next_date: '', next_what: '', next_how: '',
+    follow: [{ of: closed.id, state: 'improved', result: 'ok' }] }) });
+  await q(`insert into mr_hc_patrols(store_id, day, decision, summary, author, created_at)
+    select 'F04-K', date '2026-12-10', 'keep', 'synthetic ' || g, $1::uuid, now() + g * interval '1 second' from generate_series(1, 2001) g`, [me]);
+  const d = await ok('E5', { action: 'hc_data' });
+  const ids = new Set(d.patrols.map(x => x.id));
+  assert.equal(d.more, true);
+  assert.ok(ids.has(old.id) && ids.has(oldCont.id), 'the old open item and its follow-up are there');
+  assert.ok(!ids.has(closed.id), 'an old closed item is not');
+  assert.equal(d.patrols.length, 2000 + 2);
 });
 
 test('deadlines: the store reviews’ date for the month when the Head Chef review has none; the GM/CEO may set its own; overdue by Hawaii today', async () => {

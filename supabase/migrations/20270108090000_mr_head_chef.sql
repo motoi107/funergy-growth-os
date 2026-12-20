@@ -59,11 +59,17 @@ create table if not exists public.mr_hc_reviews(
   submitted_no integer not null default 0,
   confirmed_at timestamptz,
   confirmed_by text,
+  confirmed_no integer,                          -- 確認完了にした提出版の番号（取り消しはこの版が画面と同じときだけ）
+  state_ver integer not null default 0,          -- 提出・確認・取り消しのたびに進む（古い画面からの確認・取り消しを断る）
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   updated_by text not null default '',
   primary key (ym, author)
 );
+-- 前の下書き（この SQL の前の版）を入れた DB でも同じ形にする（2 回流しても同じ）
+alter table public.mr_hc_reviews add column if not exists confirmed_no integer;
+alter table public.mr_hc_reviews add column if not exists state_ver integer not null default 0;
+update public.mr_hc_reviews set confirmed_no = submitted_no where status = 'confirmed' and confirmed_no is null;
 
 -- 提出版（出したときの本文・数字・巡回の記録・判断・配点の決まり。あとで変わらない）
 create table if not exists public.mr_hc_submissions(
@@ -204,7 +210,7 @@ language plpgsql volatile security invoker set search_path=public,pg_temp as $$
 declare m public.mr_members := public.mr_auth(nullif(p->>'actor','')::uuid, array['chef'], false);
  v_sid text := p->>'store_id'; v_dec text := p->>'decision'; v_day date; v_next date; v_today date := public.mr_today('live');
  v_id uuid; v_cid uuid; x public.mr_hc_patrols; y public.mr_hc_patrols; f jsonb; e jsonb; v_of uuid; v_seen uuid[] := '{}';
- v_fnext date; v_created timestamptz; v_follow jsonb := '[]'; v_name text := public.mr_actor_name(m); i integer;
+ v_fnext date; v_created timestamptz; v_follow jsonb := '[]'; v_name text := public.mr_actor_name(m); i integer; v_had boolean; v_kid date;
 begin
  if v_dec is null or v_dec not in ('change','check','keep') then raise exception 'bad_value'; end if;
  if not public.mr_hc_store_ok(v_sid) then raise exception 'bad_value'; end if;
@@ -233,6 +239,10 @@ begin
   if public.mr_hc_ver(p->'expect_version') is null then raise exception 'bad_value'; end if;
   if x.version <> public.mr_hc_ver(p->'expect_version') then raise exception 'conflict'; end if;
   if x.store_id <> v_sid then raise exception 'bad_value'; end if;
+  -- あとの記録がこの「確認すること」の結果を書いているあいだは、次の確認の日を消さない・その記録より後の日にしない
+  -- （消すと確認することの一覧から消え、あとの記録も直せなくなる）
+  select min(z.day) into v_kid from public.mr_hc_patrols z, jsonb_array_elements(z.follow) fe where not z.deleted and z.id <> x.id and fe->>'of' = x.id::text;
+  if v_kid is not null and (v_next is null or v_day > v_kid) then raise exception 'referenced'; end if;
   v_created := x.created_at;
  else
   begin v_cid := (p->>'client_id')::uuid; exception when others then raise exception 'bad_value'; end;
@@ -258,8 +268,14 @@ begin
   elsif coalesce(e->>'next_date', '') <> '' then raise exception 'bad_value';
   end if;
   select * into y from public.mr_hc_patrols z where z.id = v_of;
-  if y.id is null or y.deleted or y.store_id <> v_sid or y.created_at >= v_created or y.day > v_day or y.next_date is null then raise exception 'bad_value'; end if;
-  if public.mr_hc_closed(v_of, x.id) then raise exception 'closed'; end if;
+  if y.id is null or y.deleted or y.store_id <> v_sid or y.created_at >= v_created or y.day > v_day then raise exception 'bad_value'; end if;
+  -- 新しくつなぐ確認すること：次の確認の日があり、まだ閉じていないものだけ。直す記録がもう書いていた結果（同じ of）は、
+  -- そのあとにほかの記録が閉じていても書き直せる（要約だけの訂正が止まらない）
+  v_had := x.id is not null and exists(select 1 from jsonb_array_elements(x.follow) o where o->>'of' = v_of::text);
+  if not v_had then
+   if y.next_date is null then raise exception 'bad_value'; end if;
+   if public.mr_hc_closed(v_of, x.id) then raise exception 'closed'; end if;
+  end if;
   v_follow := v_follow || jsonb_build_array(jsonb_build_object('of', v_of, 'state', e->>'state', 'result', e->>'result',
    'next_date', case when v_fnext is null then '' else to_char(v_fnext, 'YYYY-MM-DD') end));
  end loop;
@@ -327,6 +343,10 @@ begin
   if jsonb_typeof(r) <> 'object' then return false; end if;
   for f in select jsonb_object_keys(r) loop if f not in ('type','full','zero') then return false; end if; end loop;
   if coalesce(r->>'type', '') not in ('diff','amount','ratio','count','none') then return false; end if;
+  -- 項目ごとに使える換算だけ（元の数の形と合わない換算は点にできない：画面と関数 mid-review の HC_RULES と同じ）
+  if not ((k = 'cost' and r->>'type' in ('diff','none')) or (k = 'purchase' and r->>'type' in ('amount','none'))
+       or (k in ('recipe','quality') and r->>'type' in ('ratio','none')) or (k = 'loss' and r->>'type' = 'none')
+       or (k in ('dev','review') and r->>'type' in ('count','none'))) then return false; end if;
   if not public.mr_hc_num(r->'full', -1e7, 1e7) or not public.mr_hc_num(r->'zero', -1e7, 1e7) then return false; end if;
  end loop;
  return true;
@@ -385,10 +405,26 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- 5) 画面のデータ（Head Chef Dashboard）
+-- 巡回の記録（消した印を含む）と配点・内訳の設定の、いまの印。画面は読んだときの印を提出に付け、違えば提出しない（stale_data）
+create or replace function public.mr_hc_stamp() returns text
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select md5(coalesce((select string_agg(z.id::text || ':' || z.version::text, ',' order by z.id) from public.mr_hc_patrols z), '')
+  || '|' || coalesce((select string_agg(s.key || ':' || s.version::text, ',' order by s.key) from public.mr_hc_settings s where s.key in ('score','split')), ''));
+$$;
+
 create or replace function public.mr_hc_data(p jsonb) returns jsonb
 language plpgsql stable security invoker set search_path=public,pg_temp as $$
-declare m public.mr_members := public.mr_auth(nullif(p->>'actor','')::uuid, array['ceo','gm','am','chef'], false);
+declare m public.mr_members := public.mr_auth(nullif(p->>'actor','')::uuid, array['ceo','gm','am','chef'], false); v_ids uuid[]; v_more boolean;
 begin
+ -- 記録は新しい順に 2,000 件まで。まだ閉じていない「確認すること」とその続きの記録は、それより古くても全部（一覧から消えない）
+ select array_agg(q.id) into v_ids from (
+  (select y.id from public.mr_hc_patrols y where not y.deleted order by y.day desc, y.created_at desc limit 2000)
+  union
+  (select y.id from public.mr_hc_patrols y where not y.deleted and y.next_date is not null and not public.mr_hc_closed(y.id, null))
+  union
+  (select z.id from public.mr_hc_patrols z, jsonb_array_elements(z.follow) e, public.mr_hc_patrols o
+    where not z.deleted and not o.deleted and o.next_date is not null and e->>'of' = o.id::text and not public.mr_hc_closed(o.id, null))) q;
+ select count(*) > 2000 into v_more from public.mr_hc_patrols y where not y.deleted;
  return jsonb_build_object(
   'me', jsonb_build_object('role', m.role, 'name', public.mr_actor_name(m), 'emp_id', m.emp_id, 'user', m.user_id),
   'perms', jsonb_build_object('patrol', m.role = 'chef', 'review', m.role = 'chef', 'settings', m.role in ('gm','ceo'),
@@ -397,7 +433,9 @@ begin
   'stores', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name) order by s.id), '[]'::jsonb)
              from public.stores s where coalesce(s.active, true) and s.id::text ~ '^[A-Za-z0-9_-]{1,24}$'),
   'patrols', (select coalesce(jsonb_agg(public.mr_hc_patrol_json(z) || jsonb_build_object('mine', z.author = m.user_id) order by z.day desc, z.created_at desc), '[]'::jsonb)
-              from (select * from public.mr_hc_patrols y where not y.deleted order by y.day desc, y.created_at desc limit 2000) z),
+              from public.mr_hc_patrols z where z.id = any(coalesce(v_ids, '{}'::uuid[]))),
+  'more', v_more,
+  'stamp', public.mr_hc_stamp(),
   'chefs', (select coalesce(jsonb_agg(jsonb_build_object('user', y.user_id, 'name', public.mr_actor_name(y)) order by y.user_id), '[]'::jsonb)
             from public.mr_members y where y.enabled and public.mr_member_role(y) = 'chef'),
   'settings', jsonb_build_object('score', public.mr_hc_setting_json('score'), 'split', public.mr_hc_setting_json('split')));
@@ -436,7 +474,11 @@ create or replace function public.mr_hc_snap_ok(s jsonb, p_ym text) returns bool
 language sql immutable security invoker set search_path=public,pg_temp as $$
  select jsonb_typeof(s) = 'object' and length(s::text) <= 60000 and s->>'v' = '1' and s->>'ym' = p_ym
   and jsonb_typeof(s->'company') = 'object' and jsonb_typeof(s->'stores') = 'array' and jsonb_array_length(s->'stores') <= 40
-  and jsonb_typeof(s->'score') = 'object' and jsonb_typeof(s->'period') = 'object' and coalesce(s->>'mode', '') in ('flash','final');
+  and jsonb_typeof(s->'score') = 'object' and jsonb_typeof(s->'period') = 'object' and coalesce(s->>'mode', '') in ('flash','final')
+  -- 総合点は数（計算できない値は画面で「未集計」にする。null・文字のまま提出版にしない）
+  and jsonb_typeof(s->'score'->'total') = 'number' and jsonb_typeof(s->'score'->'max') = 'number'
+  and not exists(select 1 from jsonb_array_elements(case when jsonb_typeof(s->'score'->'rows') = 'array' then s->'score'->'rows' else '[]'::jsonb end) x
+                 where coalesce(jsonb_typeof(x->'pts'), 'null') not in ('number','null'));
 $$;
 
 -- 期限：GM・CEO が Head Chef レビューに決めた期限。無ければ、同じ月の店舗別レビュー（中間レビュー）の期限（いちばん多い日）
@@ -461,6 +503,7 @@ begin
  select exists(select 1 from public.mr_hc_replies x where x.ym = r.ym and x.author = r.author and x.sub_no = r.submitted_no and x.kind = 'reply') into v_replied;
  return jsonb_build_object('ym', r.ym, 'author', r.author, 'author_name', r.author_name, 'status', r.status, 'version', r.version,
   'submitted_no', r.submitted_no, 'confirmed_at', r.confirmed_at, 'confirmed_by', r.confirmed_by, 'updated_at', r.updated_at, 'updated_by', r.updated_by,
+  'confirmed_no', r.confirmed_no, 'state_ver', r.state_ver,
   'edited', r.submitted_no > 0 and v_last is distinct from r.body,
   'deadlines', d,
   'overdue', jsonb_build_object(
@@ -515,7 +558,7 @@ begin
   select * into y from public.mr_members z where z.user_id = v_author and z.enabled;
   if y.user_id is null or public.mr_member_role(y) is distinct from 'chef' then raise exception 'not_found'; end if;
   return jsonb_build_object('review', jsonb_build_object('ym', v_ym, 'author', v_author, 'author_name', public.mr_actor_name(y), 'status', 'none',
-     'version', 0, 'submitted_no', 0, 'deadlines', public.mr_hc_deadlines(v_ym), 'edited', false,
+     'version', 0, 'submitted_no', 0, 'confirmed_no', null, 'state_ver', 0, 'deadlines', public.mr_hc_deadlines(v_ym), 'edited', false,
      'overdue', jsonb_build_object('submit', coalesce(public.mr_hc_deadlines(v_ym)->>'submit', '') <> '' and (public.mr_hc_deadlines(v_ym)->>'submit')::date < public.mr_today('live'), 'reply', false)),
     'body', case when v_mine then '{}'::jsonb end, 'submissions', '[]'::jsonb, 'replies', '[]'::jsonb, 'today', public.mr_today('live'),
     'perms', jsonb_build_object('edit', v_mine, 'submit', v_mine, 'reply', false, 'note', false, 'done', false, 'confirm', false, 'unconfirm', false,
@@ -562,9 +605,12 @@ begin
  if not public.mr_hc_ym_ok(v_ym) then raise exception 'bad_value'; end if;
  if public.mr_hc_ver(p->'expect_version') is null then raise exception 'bad_value'; end if;
  if not public.mr_hc_snap_ok(s, v_ym) then raise exception 'bad_value'; end if;
+ if coalesce(p->>'stamp', '') !~ '^[0-9a-f]{32}$' then raise exception 'bad_value'; end if;
  r := public.mr_hc_review_row(v_ym, m);
  if r.status = 'confirmed' then raise exception 'locked'; end if;
  if r.version <> public.mr_hc_ver(p->'expect_version') then raise exception 'conflict'; end if;
+ -- 画面が数字を作ったときの巡回の記録・設定と、いまのものが同じときだけ（古い集計と新しい記録を 1 つの版に混ぜない）
+ if public.mr_hc_stamp() <> p->>'stamp' then raise exception 'stale_data'; end if;
  v_miss := public.mr_hc_missing(r.body);
  if cardinality(v_miss) > 0 then raise exception 'incomplete %', array_to_string(v_miss, ','); end if;
  v_end := (to_date(v_ym || '-01', 'YYYY-MM-DD') + interval '1 month - 1 day')::date;
@@ -582,10 +628,11 @@ begin
  select * into v_last from public.mr_hc_submissions x where x.ym = r.ym and x.author = r.author order by x.no desc limit 1;
  if v_last.no is not null and v_last.body = r.body and (v_last.snapshot - 'at' - 'server_at') = (s - 'at' - 'server_at') then raise exception 'unchanged'; end if;
  insert into public.mr_hc_submissions(ym, author, no, body, snapshot, by_name) values (r.ym, r.author, r.submitted_no + 1, r.body, s, v_name);
- update public.mr_hc_reviews set submitted_no = submitted_no + 1, status = 'submitted', updated_at = now(), updated_by = v_name
+ update public.mr_hc_reviews set submitted_no = submitted_no + 1, status = 'submitted', confirmed_no = null, state_ver = state_ver + 1,
+  updated_at = now(), updated_by = v_name
   where ym = r.ym and author = r.author returning * into r;
  perform public.mr_hc_event(m.user_id::text, 'submit', jsonb_build_object('ym', r.ym, 'no', r.submitted_no, 'by', v_name));
- return jsonb_build_object('submitted_no', r.submitted_no, 'status', r.status, 'version', r.version);
+ return jsonb_build_object('submitted_no', r.submitted_no, 'status', r.status, 'version', r.version, 'state_ver', r.state_ver);
 end $$;
 
 create or replace function public.mr_hc_post(p jsonb) returns jsonb
@@ -613,9 +660,9 @@ begin
  if v_kind = 'reply' and m.role not in ('am','gm','ceo') then raise exception 'forbidden'; end if;
  if v_kind = 'note' and not v_mine then raise exception 'forbidden'; end if;
  if v_kind = 'done' and not (v_mine or m.role in ('am','gm','ceo')) then raise exception 'forbidden'; end if;
- if p->'sub_no' is null or jsonb_typeof(p->'sub_no') = 'null' then v_no := r.submitted_no;
- elsif public.mr_hc_ver(p->'sub_no') is null or public.mr_hc_ver(p->'sub_no') < 1 or public.mr_hc_ver(p->'sub_no') > r.submitted_no then raise exception 'bad_value';
- else v_no := public.mr_hc_ver(p->'sub_no'); end if;
+ -- 画面に出していた提出版（必ず送る）。あとから新しい版が出ていても、読んだ版につく
+ v_no := public.mr_hc_ver(p->'sub_no');
+ if v_no is null or v_no < 1 or v_no > r.submitted_no then raise exception 'bad_value'; end if;
  if v_kind <> 'reply' and (coalesce(p->>'decision', '') <> '' or coalesce(p->>'due', '') <> '') then raise exception 'bad_value'; end if;
  if coalesce(p->>'decision', '') <> '' and p->>'decision' not in ('as_proposed','modify','followup','escalate','consult','no_action') then raise exception 'bad_value'; end if;
  if coalesce(p->>'due', '') <> '' then
@@ -633,34 +680,48 @@ end $$;
 create or replace function public.mr_hc_confirm(p jsonb) returns jsonb
 language plpgsql volatile security invoker set search_path=public,pg_temp as $$
 declare m public.mr_members := public.mr_auth(nullif(p->>'actor','')::uuid, array['am','gm','ceo'], true); v_author uuid; r public.mr_hc_reviews; v_name text := public.mr_actor_name(m);
+ v_no integer := public.mr_hc_ver(p->'expect_no'); v_st integer := public.mr_hc_ver(p->'expect_state');
 begin
  if not public.mr_hc_ym_ok(p->>'ym') then raise exception 'bad_value'; end if;
  begin v_author := (p->>'author')::uuid; exception when others then raise exception 'bad_value'; end;
+ -- 画面に出していた版（expect_no）と、画面を読んだときの状態（expect_state）を必ず送る
+ if v_no is null or v_st is null then raise exception 'bad_value'; end if;
  select * into r from public.mr_hc_reviews y where y.ym = p->>'ym' and y.author = v_author for update;
  if r.author is null then raise exception 'not_found'; end if;
  if r.submitted_no < 1 then raise exception 'not_submitted'; end if;
- if r.status = 'confirmed' then return jsonb_build_object('status', r.status, 'confirmed_at', r.confirmed_at, 'confirmed_by', r.confirmed_by, 'unchanged', true); end if;
- if public.mr_hc_ver(p->'expect_no') is null then raise exception 'bad_value'; end if;
- if public.mr_hc_ver(p->'expect_no') <> r.submitted_no then raise exception 'new_version'; end if;
- update public.mr_hc_reviews set status = 'confirmed', confirmed_at = now(), confirmed_by = v_name, updated_at = now(), updated_by = v_name
+ -- 同じ版がもう確認完了（二度押し・送り直し）：そのまま
+ if r.status = 'confirmed' and r.confirmed_no = v_no then
+  return jsonb_build_object('status', r.status, 'confirmed_at', r.confirmed_at, 'confirmed_by', r.confirmed_by, 'confirmed_no', r.confirmed_no, 'state_ver', r.state_ver, 'unchanged', true);
+ end if;
+ -- 確認できるのは最新の提出版を出しているときだけ
+ if v_no <> r.submitted_no then raise exception 'new_version'; end if;
+ -- 画面を読んだあとに、ほかの人が確認・取り消し・出し直しをした
+ if r.state_ver <> v_st then raise exception 'stale'; end if;
+ update public.mr_hc_reviews set status = 'confirmed', confirmed_at = now(), confirmed_by = v_name, confirmed_no = r.submitted_no, state_ver = state_ver + 1,
+  updated_at = now(), updated_by = v_name
   where ym = r.ym and author = r.author returning * into r;
  perform public.mr_hc_event(m.user_id::text, 'confirm', jsonb_build_object('ym', r.ym, 'author', r.author, 'no', r.submitted_no, 'by', v_name));
- return jsonb_build_object('status', r.status, 'confirmed_at', r.confirmed_at, 'confirmed_by', r.confirmed_by);
+ return jsonb_build_object('status', r.status, 'confirmed_at', r.confirmed_at, 'confirmed_by', r.confirmed_by, 'confirmed_no', r.confirmed_no, 'state_ver', r.state_ver);
 end $$;
 
 create or replace function public.mr_hc_unconfirm(p jsonb) returns jsonb
 language plpgsql volatile security invoker set search_path=public,pg_temp as $$
 declare m public.mr_members := public.mr_auth(nullif(p->>'actor','')::uuid, array['gm','ceo'], true); v_author uuid; r public.mr_hc_reviews; v_name text := public.mr_actor_name(m);
+ v_no integer := public.mr_hc_ver(p->'expect_no'); v_st integer := public.mr_hc_ver(p->'expect_state');
 begin
  if not public.mr_hc_ym_ok(p->>'ym') then raise exception 'bad_value'; end if;
  begin v_author := (p->>'author')::uuid; exception when others then raise exception 'bad_value'; end;
+ if v_no is null or v_st is null then raise exception 'bad_value'; end if;
  select * into r from public.mr_hc_reviews y where y.ym = p->>'ym' and y.author = v_author for update;
  if r.author is null then raise exception 'not_found'; end if;
  if r.status <> 'confirmed' then raise exception 'not_confirmed'; end if;
- update public.mr_hc_reviews set status = 'submitted', confirmed_at = null, confirmed_by = null, updated_at = now(), updated_by = v_name
+ -- 取り消すのは、画面に出していた「確認完了の版」と状態がいまと同じときだけ（古い画面から、あとで確認した別の版を取り消さない）
+ if r.confirmed_no is distinct from v_no or r.state_ver <> v_st then raise exception 'stale'; end if;
+ update public.mr_hc_reviews set status = 'submitted', confirmed_at = null, confirmed_by = null, confirmed_no = null, state_ver = state_ver + 1,
+  updated_at = now(), updated_by = v_name
   where ym = r.ym and author = r.author returning * into r;
- perform public.mr_hc_event(m.user_id::text, 'unconfirm', jsonb_build_object('ym', r.ym, 'author', r.author, 'by', v_name));
- return jsonb_build_object('status', r.status);
+ perform public.mr_hc_event(m.user_id::text, 'unconfirm', jsonb_build_object('ym', r.ym, 'author', r.author, 'no', v_no, 'by', v_name));
+ return jsonb_build_object('status', r.status, 'state_ver', r.state_ver);
 end $$;
 
 -- Head Chef レビューの期限（GM・CEO。月ごとに 1 つ・全員の Head Chef レビューに効く）。空にすると店舗別レビューの期限に戻る
@@ -688,7 +749,7 @@ end $$;
 do $grant$ declare f text; begin
  foreach f in array array['mr_hc_ym_ok(text)','mr_hc_str(jsonb,integer,boolean)','mr_hc_num(jsonb,numeric,numeric)','mr_hc_store_ok(text)','mr_hc_ver(jsonb)',
   'mr_hc_event(text,text,jsonb)','mr_hc_extra_ok(jsonb)','mr_hc_closed(uuid,uuid)','mr_hc_patrol_json(public.mr_hc_patrols)','mr_hc_patrol_save(jsonb)',
-  'mr_hc_patrol_delete(jsonb)','mr_hc_score_ok(jsonb)','mr_hc_split_ok(jsonb)','mr_hc_setting_json(text)','mr_hc_settings_save(jsonb)','mr_hc_data(jsonb)',
+  'mr_hc_patrol_delete(jsonb)','mr_hc_score_ok(jsonb)','mr_hc_split_ok(jsonb)','mr_hc_setting_json(text)','mr_hc_settings_save(jsonb)','mr_hc_stamp()','mr_hc_data(jsonb)',
   'mr_hc_body_ok(jsonb)','mr_hc_missing(jsonb)','mr_hc_snap_ok(jsonb,text)','mr_hc_deadlines(text)','mr_hc_review_info(public.mr_hc_reviews)',
   'mr_hc_review_row(text,public.mr_members)','mr_hc_review_list(jsonb)','mr_hc_review_get(jsonb)','mr_hc_review_save(jsonb)','mr_hc_review_submit(jsonb)',
   'mr_hc_post(jsonb)','mr_hc_confirm(jsonb)','mr_hc_unconfirm(jsonb)','mr_hc_deadline_save(jsonb)'] loop

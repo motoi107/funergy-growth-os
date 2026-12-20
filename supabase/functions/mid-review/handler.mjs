@@ -293,6 +293,9 @@ export function demoData(ym) {
 export const HC_DECISIONS = ['change', 'check', 'keep'];
 export const HC_SCORE_KEYS = ['cost', 'purchase', 'recipe', 'loss', 'quality', 'dev', 'review'];
 export const HC_RULE_TYPES = ['diff', 'amount', 'ratio', 'count', 'none'];
+// The conversions each item can use (its source number has one shape: a gap, an amount, met ÷ checked or a count).
+// The screen offers only these and the SQL (mr_hc_score_ok) refuses the rest, so a setting never makes the total NaN.
+export const HC_RULES = { cost: ['diff', 'none'], purchase: ['amount', 'none'], recipe: ['ratio', 'none'], loss: ['none'], quality: ['ratio', 'none'], dev: ['count', 'none'], review: ['count', 'none'] };
 const SID = /^[A-Za-z0-9_-]{1,24}$/;
 const HV = v => { if (!(Number.isInteger(v) && v >= 0 && v <= 999999999)) throw bad(); return v; };
 const HN = (v, lo, hi) => { if (v === undefined || v === null || v === '') return null; if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad(); return v; };
@@ -353,14 +356,20 @@ export function hcMissing(b) {
   return out;
 }
 // The numbers the screen made (the app's own sums). Only the shape and the size are checked; the SQL adds the records.
+// The total score and every item's points are numbers (an item that cannot be computed is null with its state, never NaN or text).
+const FIN = v => typeof v === 'number' && Number.isFinite(v);
 export function normHcSnap(s, ym) {
   s = obj(s);
   if (s.v !== 1 || s.ym !== ym || !['flash', 'final'].includes(s.mode)) throw bad();
-  const keep = ['v', 'ym', 'at', 'mode', 'period', 'company', 'stores', 'counts', 'score', 'split', 'stage'];
+  const keep = ['v', 'ym', 'at', 'mode', 'partial', 'period', 'company', 'stores', 'counts', 'score', 'split', 'stage'];
   const out = {};
   for (const k of keep) if (s[k] !== undefined) out[k] = s[k];
   if (!out.period || typeof out.period !== 'object' || !out.company || typeof out.company !== 'object' || Array.isArray(out.company)
     || !Array.isArray(out.stores) || out.stores.length > 40 || !out.score || typeof out.score !== 'object') throw bad();
+  const sc = out.score;
+  if (!FIN(sc.total) || !FIN(sc.max) || (sc.open !== undefined && !FIN(sc.open)) || (sc.rows !== undefined && !Array.isArray(sc.rows))) throw bad();
+  for (const r of sc.rows || []) if (!r || typeof r !== 'object' || (r.pts !== null && r.pts !== undefined && !FIN(r.pts))) throw bad();
+  for (const k of ['act', 'tgt', 'diff', 'act_t', 'prev', 'prev_diff']) if (out.company[k] !== undefined && out.company[k] !== null && !FIN(out.company[k])) throw bad();
   const txt = JSON.stringify(out);
   if (txt.length > 60000) throw bad();
   return JSON.parse(txt);
@@ -371,7 +380,7 @@ export function normHcScore(v) {
   for (const k of Object.keys(it)) {
     if (!HC_SCORE_KEYS.includes(k)) throw bad();
     const x = obj(it[k]), r = obj(x.rule);
-    if (!Number.isInteger(x.alloc) || x.alloc < 0 || x.alloc > 100 || !HC_RULE_TYPES.includes(r.type)) throw bad();
+    if (!Number.isInteger(x.alloc) || x.alloc < 0 || x.alloc > 100 || !HC_RULE_TYPES.includes(r.type) || !HC_RULES[k].includes(r.type)) throw bad();
     items[k] = { alloc: x.alloc, rule: { type: r.type, full: HN(r.full, -1e7, 1e7), zero: HN(r.zero, -1e7, 1e7) } };
   }
   return { items, confirmed: v.confirmed === true, note: TS(v.note, 400) };
@@ -491,17 +500,23 @@ export function createHandler(deps) {
     hc_review_list: (w, b) => rpc('mr_hc_review_list', w, { ym: str(b.ym, 8) }),
     hc_review_get: (w, b) => rpc('mr_hc_review_get', w, { ym: str(b.ym, 8), author: b.author == null ? null : (typeof b.author === 'string' && RID.test(b.author) ? b.author.toLowerCase() : (() => { throw bad(); })()) }),
     hc_review_save: (w, b) => rpc('mr_hc_review_save', w, { ym: str(b.ym, 8), expect_version: HV(b.expect_version), body: normHcBody(b.body) }),
-    hc_review_submit: (w, b) => { const ym = str(b.ym, 8); return rpc('mr_hc_review_submit', w, { ym, expect_version: HV(b.expect_version), snapshot: normHcSnap(b.snapshot, ym) }); },
+    // stamp: the patrol records and settings the screen made the numbers from (hc_data's stamp); the SQL refuses a changed one (stale_data)
+    hc_review_submit: (w, b) => { const ym = str(b.ym, 8); if (typeof b.stamp !== 'string' || !/^[0-9a-f]{32}$/.test(b.stamp)) throw bad();
+      return rpc('mr_hc_review_submit', w, { ym, expect_version: HV(b.expect_version), stamp: b.stamp, snapshot: normHcSnap(b.snapshot, ym) }); },
     hc_post: (w, b) => {
       const kind = KINDS.includes(b.kind) ? b.kind : null;
       if (!kind || typeof b.author !== 'string' || !RID.test(b.author) || typeof b.client_id !== 'string' || !RID.test(b.client_id) || typeof b.text !== 'string'
         || typeof b.target !== 'string' || !/^(review|company|score|consult|store:[A-Za-z0-9_-]{1,24})$/.test(b.target)) throw bad();
       const decision = kind === 'reply' && b.decision != null && b.decision !== '' ? (DECISIONS.includes(b.decision) ? b.decision : (() => { throw bad(); })()) : null;
       return rpc('mr_hc_post', w, { ym: str(b.ym, 8), author: b.author.toLowerCase(), kind, target: b.target, text: TS(b.text, LIMITS.text), decision,
-        due: kind === 'reply' ? DTS(b.due) : '', client_id: b.client_id.toLowerCase(), sub_no: b.sub_no == null ? null : NO(b.sub_no) ?? (() => { throw bad(); })() });
+        // the submitted version on the screen (always sent: a reply stays with the version that was read)
+        due: kind === 'reply' ? DTS(b.due) : '', client_id: b.client_id.toLowerCase(), sub_no: NO(b.sub_no) || (() => { throw bad(); })() });
     },
-    hc_confirm: (w, b) => rpc('mr_hc_confirm', w, { ym: str(b.ym, 8), author: typeof b.author === 'string' && RID.test(b.author) ? b.author.toLowerCase() : null, expect_no: HV(b.expect_no) }),
-    hc_unconfirm: (w, b) => rpc('mr_hc_unconfirm', w, { ym: str(b.ym, 8), author: typeof b.author === 'string' && RID.test(b.author) ? b.author.toLowerCase() : null }),
+    // the version on the screen and the state read (both always sent: an old screen neither confirms a newer version nor takes back a later confirmation)
+    hc_confirm: (w, b) => rpc('mr_hc_confirm', w, { ym: str(b.ym, 8), author: typeof b.author === 'string' && RID.test(b.author) ? b.author.toLowerCase() : null,
+      expect_no: HV(b.expect_no), expect_state: HV(b.expect_state) }),
+    hc_unconfirm: (w, b) => rpc('mr_hc_unconfirm', w, { ym: str(b.ym, 8), author: typeof b.author === 'string' && RID.test(b.author) ? b.author.toLowerCase() : null,
+      expect_no: HV(b.expect_no), expect_state: HV(b.expect_state) }),
     hc_deadline_save: (w, b) => rpc('mr_hc_deadline_save', w, { ym: str(b.ym, 8), deadlines: { submit: DTS(obj(b.deadlines).submit), reply: DTS(obj(b.deadlines).reply) }, expect_version: HV(b.expect_version) }),
     demo_reset: async w => {
       const x = await rpc('mr_whoami', w, {});
@@ -513,7 +528,7 @@ export function createHandler(deps) {
   const GONE = ['reply_save', 'reply_delete', 'reply_send', 'complete', 'result_save'];
   const ERR = { forbidden: 403, disabled: 403, email_required: 403, actor_required: 401, pin_check_missing: 503, conflict: 409, not_found: 404, bad_value: 400, bad_key: 400,
     bad_candidate: 400, not_available: 409, locked: 409, incomplete: 422, unchanged: 409, new_version: 409, legacy: 409, not_submitted: 409,
-    not_confirmed: 409, role_exists: 409, member_stopped: 409, gone: 410, update_app: 409, referenced: 409, closed: 409 };
+    not_confirmed: 409, role_exists: 409, member_stopped: 409, gone: 410, update_app: 409, referenced: 409, closed: 409, stale: 409, stale_data: 409 };
 
   return async function handle(req) {
     const origin = req.headers.get('origin');

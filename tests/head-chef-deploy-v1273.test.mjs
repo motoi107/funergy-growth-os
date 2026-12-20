@@ -75,7 +75,7 @@ test('the rollback: stops with a record and drops nothing; drops only the v1273 
   assert.deepEqual([before.t, before.f], [0, 0]);
   await pg.exec(HC);
   const on = await hcObjects(pg);
-  assert.ok(on.t >= 6 && on.f === 30, JSON.stringify(on));
+  assert.ok(on.t >= 6 && on.f === 31, JSON.stringify(on));
   await pg.query(`insert into public.mr_hc_patrols(store_id, day, decision, summary, author, client_id)
     values ('F04-K', date '2026-12-15', 'keep', 'synthetic', '00000000-0000-4000-8000-0000000000aa', '00000000-0000-4000-8000-0000000000ab')`);
   await assert.rejects(pg.exec(ROLLBACK), /巡回の記録があるので止めました/);
@@ -90,4 +90,23 @@ test('the rollback: stops with a record and drops nothing; drops only the v1273 
   await pg.exec(HC);
   const again = await check(pg);
   for (const n of [1, 2, 3, 4, 5, 6]) assert.equal(again[n][0], 'OK', n);
+});
+
+test('the rollback: a setting saved before any record (and its history) also stops it — the GM’s settings and the audit trail are not dropped', async () => {
+  const pg = await base();
+  await pg.exec(HC);
+  const on = await hcObjects(pg);
+  // the GM saved the score rule first: one settings row and one event, no patrol or review yet
+  await pg.exec(`insert into public.mr_hc_settings(key, value, version, updated_by) values ('score', '{"items":{},"confirmed":false,"note":""}', 1, 'GM Test')`);
+  await pg.exec(`insert into public.mr_hc_events(actor, kind, data) values ('00000000-0000-4000-8000-0000000000c2', 'settings', '{"key":"score","version":1}')`);
+  await assert.rejects(pg.exec(ROLLBACK), /設定（配点・内訳・期限）があるので止めました/);
+  assert.deepEqual(await hcObjects(pg), on, 'nothing was dropped');
+  assert.equal((await pg.query(`select count(*)::int n from public.mr_hc_settings`)).rows[0].n, 1);
+  // the setting alone was taken out by hand: the history still stops it
+  await pg.exec(`delete from public.mr_hc_settings`);
+  await assert.rejects(pg.exec(ROLLBACK), /操作の記録があるので止めました/);
+  assert.equal((await pg.query(`select count(*)::int n from public.mr_hc_events`)).rows[0].n, 1, 'the audit trail stays');
+  await pg.exec(`delete from public.mr_hc_events`);
+  await pg.exec(ROLLBACK);
+  assert.deepEqual([(await hcObjects(pg)).t, (await hcObjects(pg)).f], [0, 0]);
 });

@@ -13,7 +13,7 @@ with t(name) as (
 ), fn(sig) as (
   values ('mr_hc_ym_ok(text)'),('mr_hc_str(jsonb,integer,boolean)'),('mr_hc_num(jsonb,numeric,numeric)'),('mr_hc_store_ok(text)'),('mr_hc_ver(jsonb)'),
    ('mr_hc_event(text,text,jsonb)'),('mr_hc_extra_ok(jsonb)'),('mr_hc_closed(uuid,uuid)'),('mr_hc_patrol_json(public.mr_hc_patrols)'),('mr_hc_patrol_save(jsonb)'),
-   ('mr_hc_patrol_delete(jsonb)'),('mr_hc_score_ok(jsonb)'),('mr_hc_split_ok(jsonb)'),('mr_hc_setting_json(text)'),('mr_hc_settings_save(jsonb)'),('mr_hc_data(jsonb)'),
+   ('mr_hc_patrol_delete(jsonb)'),('mr_hc_score_ok(jsonb)'),('mr_hc_split_ok(jsonb)'),('mr_hc_setting_json(text)'),('mr_hc_settings_save(jsonb)'),('mr_hc_stamp()'),('mr_hc_data(jsonb)'),
    ('mr_hc_body_ok(jsonb)'),('mr_hc_missing(jsonb)'),('mr_hc_snap_ok(jsonb,text)'),('mr_hc_deadlines(text)'),('mr_hc_review_info(public.mr_hc_reviews)'),
    ('mr_hc_review_row(text,public.mr_members)'),('mr_hc_review_list(jsonb)'),('mr_hc_review_get(jsonb)'),('mr_hc_review_save(jsonb)'),('mr_hc_review_submit(jsonb)'),
    ('mr_hc_post(jsonb)'),('mr_hc_confirm(jsonb)'),('mr_hc_unconfirm(jsonb)'),('mr_hc_deadline_save(jsonb)')
@@ -38,12 +38,12 @@ select * from (
   case when (select count(*) from tb where open_to_browser is false and service_ok) = 6 then 'OK' else 'NG' end,
   coalesce((select string_agg(name, ', ' order by name) from tb where open_to_browser is not false or service_ok is not true), '')
  union all
- select 4, '4 functions (30)',
-  case when (select count(*) from f where oid is not null) = 30 then 'OK' else 'NG' end,
-  (select count(*) from f where oid is not null)::text || ' / 30' || coalesce(' missing: ' || (select string_agg(sig, ', ' order by sig) from f where oid is null), '')
+ select 4, '4 functions (31)',
+  case when (select count(*) from f where oid is not null) = 31 then 'OK' else 'NG' end,
+  (select count(*) from f where oid is not null)::text || ' / 31' || coalesce(' missing: ' || (select string_agg(sig, ', ' order by sig) from f where oid is null), '')
  union all
  select 5, '5 functions: only service_role can run them',
-  case when (select count(*) from f where open_to_browser is false and service_ok) = 30 then 'OK' else 'NG' end,
+  case when (select count(*) from f where open_to_browser is false and service_ok) = 31 then 'OK' else 'NG' end,
   coalesce((select string_agg(sig, ', ' order by sig) from f where open_to_browser is not false or service_ok is not true), '')
  union all
  select 6, '6 the mid-review base is there (20261102090000)',

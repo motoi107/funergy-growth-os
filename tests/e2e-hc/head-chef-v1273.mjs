@@ -209,6 +209,15 @@ await page.locator('input[name=hc-consult]').nth(1).evaluate(el => el.click());
 await waitFor(() => page.evaluate(() => /下書きを保存しました/.test((document.getElementById('hc-ed-st') || {}).textContent || '')), 15000);
 const d1 = await q1(`select status, body->>'summary' s, body->>'consult' c, version from mr_hc_reviews`);
 ok('下書きをサーバーに保存（下書き・手書きの所見）', d1 && d1.status === 'draft' && /計量の順/.test(d1.s) && d1.c === 'none', d1);
+// 書いた直後（自動保存の 1.2 秒より前）に、中間レビューの「対象月」を前の月へ：この月の下書きに保存し終えてから移る
+await page.locator('textarea[oninput*="edV(\'summary\'"]').first().evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, 'Kaimuki は計量の順を変えた。Tenkichi は海老の在庫を確かめる。（追記）');
+await page.selectOption('.mr-envbar select', HC.prevYm);
+await waitFor(() => page.evaluate(ym => _mr.ym === ym, HC.prevYm), 15000);
+const dm = await MR.q(`select ym, body->>'summary' s from mr_hc_reviews order by ym`);
+ok('書いた直後に月を切り替えても、その月の下書きに保存してから移る（前の月には書かない）', dm.length === 1 && dm[0].ym === HC.ym && /（追記）/.test(dm[0].s), dm);
+await page.selectOption('.mr-envbar select', HC.ym);
+await waitFor(() => page.evaluate(() => /（追記）/.test((document.querySelector('textarea[oninput*="edV(\'summary\'"]') || {}).value || '')), 30000);
+ok('月を戻すと、保存した下書き', await page.evaluate(() => /（追記）/.test((document.querySelector('textarea[oninput*="edV(\'summary\'"]') || {}).value || '')));
 await shot(page, '07-pc-review-draft-ja', true);
 
 // ================= 2) 同じ Head Chef の別の端末（スマホ 390）
@@ -272,6 +281,12 @@ await sp.ctx.close();
 // ================= 3) 提出 → あとで直す → 前の版が残る → 出し直す（PC）
 await page.evaluate(() => { FHC.rvReload(); mrRerender(); });
 await waitFor(() => page.evaluate(() => !!document.getElementById('hc-submit')), 30000);
+// スマホで巡回を記録したあとなので、この PC が読み込んだ巡回の記録は古い：提出しない・最新を読み込み直す（下書きは残る）
+await tap(page, '#hc-submit');
+await waitFor(() => page.evaluate(() => /巡回の記録か配点の設定が、数字を読み込んだあとに変わりました/.test(document.getElementById('main-content').innerText)), 30000);
+ok('古い巡回の記録で作った数字は提出しない（stale_data）・読み込み直す・下書きは残る', (await q1(`select count(*)::int n from mr_hc_submissions`)).n === 0
+  && await page.evaluate(() => /（追記）/.test((document.querySelector('textarea[oninput*="edV(\'summary\'"]') || {}).value || '')));
+await waitFor(() => page.evaluate(() => !!document.getElementById('hc-submit') && !!FHC._.S().data), 30000);
 await tap(page, '#hc-submit');
 await waitFor(async () => (await q1(`select count(*)::int n from mr_hc_submissions`)).n === 1, 20000);
 const s1 = await q1(`select no, snapshot->'counts' c, jsonb_array_length(snapshot->'records') rec, body->>'summary' s from mr_hc_submissions order by no`);
@@ -286,6 +301,10 @@ await tap(page, '#hc-submit');
 await waitFor(async () => (await q1(`select count(*)::int n from mr_hc_submissions`)).n === 2, 20000);
 const subs = await MR.q(`select no, body->>'summary' s from mr_hc_submissions order by no`);
 ok('出し直し：第 2 版・第 1 版はそのまま残る', subs.length === 2 && !subs[0].s.includes('ToriTon') && subs[1].s.includes('ToriTon'), subs);
+// 第 1 版の数字は、スマホの記録（Tenkichi の続き）を読み込み直したあとの記録で作った（古い集計と新しい記録を混ぜない）
+const sv = await q1(`select snapshot->'counts' c, (select count(*)::int from jsonb_array_elements(snapshot->'records')) rec from mr_hc_submissions where no = 1`);
+const live = await q1(`select count(*)::int n from mr_hc_patrols where not deleted and to_char(day, 'YYYY-MM') = $1`, [HC.ym]);
+ok('提出版の記録の数＝その月の巡回の記録の数（画面の数字も同じ記録から）', sv.rec === live.n && sv.c.check >= 1, { sv, live });
 await waitFor(() => page.evaluate(() => [...document.querySelectorAll('.hc-verbar option')].length >= 3), 20000);
 await page.selectOption('.hc-verbar select', '1'); await sleep(500);
 t = await main(page);
@@ -324,10 +343,15 @@ await gm.page.evaluate(() => FHC.repOpen('company')); await sleep(300);
 await gm.page.locator('.hc-comp textarea').first().fill('Kaimuki の計量は来週の会議で結果を聞きます');
 await tap(gm.page, '.hc-comp button', '送る');
 await waitFor(async () => (await q1(`select count(*)::int n from mr_hc_replies`)).n === 1, 15000);
-ok('GM：項目ごとに返信（全社の数字へ）', (await q1(`select target, kind, sub_no from mr_hc_replies`)).target === 'company');
+const rep1 = await q1(`select target, kind, sub_no from mr_hc_replies`);
+ok('GM：項目ごとに返信（全社の数字へ・表示している第 2 版に）', rep1.target === 'company' && rep1.sub_no === 2, rep1);
+// 第 1 版を表示すると、確認完了のボタンは出ない（最新の版を出しているときだけ）
+await gm.page.selectOption('.hc-verbar select', '1'); await sleep(400);
+ok('GM：第 1 版を表示しているあいだは確認完了のボタンが無い', await gm.page.evaluate(() => !document.querySelector('[onclick="FHC.rvConfirm()"]')) && /最新の第2版を表示しているときだけ/.test(await main(gm.page)));
+await gm.page.selectOption('.hc-verbar select', '2'); await sleep(400);
 await tap(gm.page, 'button', '確認完了（第2版）');
 await waitFor(async () => (await q1(`select status from mr_hc_reviews`)).status === 'confirmed', 15000);
-ok('GM：確認完了（第 2 版）', (await q1(`select status from mr_hc_reviews`)).status === 'confirmed');
+ok('GM：確認完了（第 2 版）', (await q1(`select status, confirmed_no from mr_hc_reviews where ym = $1`, [HC.ym])).confirmed_no === 2);
 await shot(gm.page, '17-pc-review-gm-ja', true);
 await tap(gm.page, '.hc-togb', '店舗別レビュー'); await sleep(1500);
 t = await main(gm.page);
