@@ -611,6 +611,24 @@ test('each migration changes only what it says', async () => {
   const kinds = "('first_sent','unknown','error_final','content_changed','backlog','auth','intake_error','rename_error','app_receipt_correction','app_receipt_not_sent')";
   assert.ok(ar.includes('check (kind in ' + kinds + ')') && read('db/invoice-intake.sql').includes('check (kind in ' + kinds + ')'));
   assert.ok(/'app_receipt_qb', jsonb_build_object\('enabled', false, 'since', null, 'until', '2027-01-01T10:00:00Z', 'line', false\)\)\non conflict \(key\) do nothing;/.test(arRest), 'off (LINE off too), and an existing one is kept');
+  // OFFICE と店舗の指定なしのレシートも送る (20270106090000, Moto 2026-12-19; Codex 2026-12-19 #292): the two app-receipt functions replaced
+  // and the decision on a held one added; the held state and the decisions' column; the ones told "not sent" before held once, only while
+  // the put is still 20261231110000's (a do block); no setting (the switch is not touched), nothing deleted. The rollback puts back the
+  // 20261231110000 versions of the same two (the decision stays) and stops, in a do block, what only the new rules sent; no table changed.
+  const of = read('supabase/migrations/20270106090000_invoice_app_receipt_office.sql'), ofBack = read('db/invoice-app-receipt-office-rollback.sql');
+  assert.deepEqual([...of.matchAll(fn)].map(m => m[1]), ['invoice_app_receipt_put', 'invoice_app_receipt_sent_notice', 'invoice_app_receipt_reconcile']);
+  assert.ok([...of.matchAll(fn)].every(m => m[0].startsWith('create or replace function')), 'running it twice changes nothing');
+  const ofRest = of.replace(fn, '').replace(/^--.*\n/gm, '');
+  assert.deepEqual([...ofRest.matchAll(/^(create table[^\n]*|alter table [^\n]+|insert into [^\n(]+|update [^\n]+|delete [^\n]+|drop [^\n]+)/gm)].map(m => m[1]), [
+    'alter table public.invoice_app_receipts drop constraint if exists invoice_app_receipts_state_check;',
+    "alter table public.invoice_app_receipts add constraint invoice_app_receipts_state_check check (state in ('retry','queued','skipped','superseded','held'));",
+    'alter table public.invoice_app_receipts add column if not exists reconcile jsonb;'], "only the held state and the decisions' column");
+  assert.ok(!/^\s*(delete |drop |truncate |insert into public\.invoice_settings)/im.test(ofRest), 'nothing deleted, no setting');
+  assert.ok(ofRest.includes("if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.invoice_app_receipt_put(jsonb)')) = '9910e483035899cdf2be787e52cd63f4' then\n  for r in select e.* from public.invoice_app_receipts e\n    where e.state in ('retry', 'queued')"),
+    'the ones told before are held (or their send asked to stop, or checked) only while the put is still the version before (Codex 2026-12-20 #292 P1)');
+  const arFns = Object.fromEntries([...ar.matchAll(fn)].map(m => [m[1], m[0]]));
+  assert.deepEqual([...ofBack.matchAll(fn)].map(m => m[0]), [arFns.invoice_app_receipt_put, arFns.invoice_app_receipt_sent_notice], 'the rollback is the 20261231110000 versions');
+  assert.ok(!/^(create table|alter |drop |insert |update |delete )/im.test(ofBack.replace(fn, '').replace(/^--.*\n/gm, '')), 'the rollback changes no table (it stops sends in a do block)');
   // the revert puts back the 段階 3 version of the function, and nothing else
   const rv = read('db/invoice-purchase-posted-revert.sql'), mf3 = read('supabase/migrations/20261021090000_invoice_multi_file.sql');
   const pm3 = [...mf3.matchAll(fn)].find(m => m[1] === 'invoice_purchase_month')[0];
@@ -630,7 +648,7 @@ test('each migration changes only what it says', async () => {
     'supabase/migrations/20261029100000_invoice_purchase_posted.sql', 'supabase/migrations/20261101100000_invoice_vendor_seed_skip_deleted.sql',
     'supabase/migrations/20261103090000_invoice_price_compare.sql', 'supabase/migrations/20261203211532_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203212104_invoice_drive_id_projection.sql', 'supabase/migrations/20261216090000_invoice_qb_reconcile.sql',
     'supabase/migrations/20261228090000_invoice_complete_known.sql', 'supabase/migrations/20261229090000_invoice_ftm_receipts.sql',
-    'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql'])
+    'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'supabase/migrations/20270106090000_invoice_app_receipt_office.sql'])
     for (const m of read(f).matchAll(fn)) latest[m[1]] = m[0].replace('create or replace function', 'create function');
   assert.deepEqual(Object.keys(inFull).sort(), Object.keys(latest).sort());
   for (const k of Object.keys(latest)) assert.equal(inFull[k], latest[k], k);

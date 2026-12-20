@@ -1,5 +1,30 @@
 # Claude / Codex 共通記録
 
+## 2026-12-20 06:1x〜 HST　#292 の Codex の再レビュー（`34af5bc`・要修正）の直し（Claude・ブランチ `claude/app-receipt-office`・本番未反映）
+
+- 依頼：Moto さん 12/20 06:04 HST（Codex の結果を貼る）。対象：[7889795882](https://github.com/motoi107/funergy-growth-os/pull/292#issuecomment-7889795882)（P1：前の版で手で送るよう知らせたあと、入れる前に Drive が戻って送る待ち（`queued`／メールは `error`）になったレシートが、照合の一覧に出ず `manual_sent` も `not_held` で断られ、次の回に自動で送られる／P2：送信中に戻す SQL を流し、送る前に止まった（`cancelled`／`recon_cancelled`）レシートが、入れ直しても一覧に出ず `not_sent` も断られる）。
+- 直し（仕様 `docs/APP_RECEIPT_QB_V1266_JA.md` の「Codex の再レビュー（2026-12-20・#292 `34af5bc`・要修正）への直し」）：入れたときの 1 回だけの処理は、知らせたもの（ほかの店のフォルダ・送れていない知らせ・作れずに残っている知らせ）を今の状態にかかわらず見る（台帳に無い・送る待ち・失敗 → 送らずに止めて照合待ち／送信中・結果不明 → 止める合図と「人が決める」の印／送った → 照合で確かめる）。照合の一覧も同じものを出す。照合の関数は、送信中・結果不明は決まるまで断る（`not_settled`）・「分からない」で送信中のものに止める合図・止まった送信（止める合図つき・この行の印）は `not_sent` で台帳に戻して 1 回だけ送る・送ったものは送り直さない。戻す SQL は送信中・結果不明にも止める合図と印。関数 invoice-intake は変えていない（1 ファイルは前と同じ sha256 `301d45ec…`）。
+- 試験（合成データ・PGlite・本物の invoice-intake・模擬の Drive とメール）：`invoice-app-receipt-qb` に 2（Codex の 2 つの手順。直す前の `34af5bc` では 2 つとも落ちる）・`invoice-app-receipt-office-deploy` に送る待ちの 4 通り。invoice・ftm-expense・ftm-reimburse の 40 ファイル 510/510（skip 0）。書き換え試験は関係する 24 ケースすべてで意図した試験の assertion が気づく（最初の回で気づかなかった 1 つ＝送信中のものに「分からない」で止める合図を付けない、は試験にその場面が無かった → 足して流し直した）。static pass（アプリは変えていない・1272）。本番の Drive・メール・QuickBooks では確かめていない。
+- これは直しの報告で、最新の head へのレビューではない。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で本番（`deploy/invoice-app-receipt-office/手順.md`：0 照合の一覧を経理と → 1 確認 → 2 SQL → 3 関数 → 4 照合の結果 → 5 確認）→ マージ。
+
+## 2026-12-20 00:3x〜01:2x HST　#292 の Codex のレビュー（`505c175`・要修正）の直し（Claude・ブランチ `claude/app-receipt-office`・本番未反映）
+
+- 依頼：Moto さん 12/19 23:35 HST（Codex の結果を貼る）。対象：[7884157481](https://github.com/motoi107/funergy-growth-os/pull/292#issuecomment-7884157481)（P1：経理が手で送った OFFICE のレシートが、入れたあと自動でまた送られる／P2：戻す SQL が台帳に積んだ分を止めない／P2：知らせの店が 30 文字で切れる・経理の一覧の店が空／記録・文書に本番の件数）。この記録は直しの報告で、最新の head へのレビューではない。
+- #291（記録から件数を消した・`684d6e1`）を取り込んだ（衝突はバックログの 2f〜2h だけ・両方残した）。
+- 直し（仕様 `docs/APP_RECEIPT_QB_V1266_JA.md` の 0d「Codex のレビュー」）：照合待ち（`held`）と関数 `invoice_app_receipt_reconcile`（`manual_sent` 送らない・`not_sent` 送る・`unknown` 待つ・決めたことは行の `reconcile` と `invoice_events`）。写真の置き場所が店の名前と違うものは照合待ち（知らせ「自動では送りません・手で送ったか Moto さんに」）。入れる前に「送れていません（必要なら手で送って）」と知らせたもの（`other_store_upload`・2 時間以上読めていないもの）は、入れたときに 1 回だけ照合待ち（put がまだ 20261231110000 の版のときだけ・worker と同じロックを取る）。2 時間以上の知らせは「手では送らない・急ぐときは先に Moto さんに伝えて止める」（まだ読み直しているものも `manual_sent`・`unknown` で止められる）。戻す SQL：前の決まりで送らないもののうち、待っている・失敗したものは外して照合待ち（`office_rollback`）・送信中は止める合図・結果不明は一覧・ほかの店は止めない・照合の関数は残す。知らせの店は 300 文字まで・経理の一覧（`deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql`）の店は按分の店。関数 invoice-intake は知らせの言葉だけ変えた 1 ファイル（`deploy/invoice-app-receipt-office/3_関数_invoice-intake_index.ts`・sha256 `301d45ec…`・本番 v31 との違いは `invoice/notices.mjs` だけ。同じ手順で v31 のソースを束ねると `07fc369b…` に一致）。入れる一式に `0_照合の一覧_読むだけ.sql`・`4_照合の結果_ひな形.sql`。postcheck に `app_receipt_office`（関数 151）。件数は記録・文書から消した（前のコミットと PR 本文の編集履歴には残る）。
+- 試験（合成データ）：`invoice-app-receipt-qb` 33/33（足した 4：入れる前に知らせたものが入れたとき照合待ちになり自動では送らない・流し直しで増えない／人が決める 3 通りと決められないもの・まだ読み直しているものを止める／戻す SQL が止めるもの・止めないもの・照合で台帳に戻す／按分の店を最後まで（知らせと経理の一覧）。直した 3：写真の置き場所が違うものは照合待ち）・`-office-deploy` 2/2・`-qb-deploy` 2/2（v31 の 1 ファイルは sha256 で固定）・invoice の 35 ファイルと FTM の経費の 5 ファイル 508/508（postcheck に `app_receipt_office`・関数 151）。書き換え試験に 15 ケースを足し、前の 10 ケースと合わせた 25 ケースはすべて意図した試験の assertion で気づく（最初の回で気づかなかった 3 つ＝照合の関数の書き換え：試験が入れる migration の版で上書きされていた・断られたときに assertion でなくエラーになっていた → 両方の版を書き換え、答えを assertion で見る形に直して流し直した）。static pass。
+- 次：Codex の再レビュー（最新の head）→ Moto さんの OK で本番（`deploy/invoice-app-receipt-office/手順.md`：0 照合の一覧を経理と → 1 確認 → 2 SQL → 3 関数 → 4 照合の結果 → 5 確認）→ マージ。
+
+## 2026-12-19 01:1x〜 HST　OFFICE と店舗の指定なしのレシートも QuickBooks へ（Claude・ブランチ `claude/app-receipt-office`・本番未反映）
+
+- 依頼：Moto さん 12/19 01:15 HST「オフィスのレシートもお願いします」（下の節の気づきへの答え）。仕様：`docs/APP_RECEIPT_QB_V1266_JA.md` の 0d。入れる一式：`deploy/invoice-app-receipt-office/`。
+- 本番を読むだけ（12/19 01:2x HST・数はチャットで報告）：OFFICE は取り込みにあり（label `Office`）、店舗マスターに行が無い → アプリは写真を `OFFICE/…`（店の ID）に置く → 今の SQL は `other_store_upload` で止める。**もう 1 つ**：店舗の欄が空のまま保存されたレシート（一覧 `spl_invoices_`・写真 `store/…`・按分の店 `splitStores` は入っている・主に AM と Store Leader）は、SQL が店の空欄を `bad_value` で断るので、処理のたびにエラー・送らない・記録も知らせもない。`OFFICE`・`store` のフォルダを持つほかの店は無い。
+- 直し（SQL `20270106090000_invoice_app_receipt_office`・2 つの関数だけ）：`invoice_app_receipt_put`（店舗マスターに行の無い店は店の ID をアプリと同じ決まりで変えたフォルダも受ける・ほかの店が同じフォルダを持っていないときだけ／店の空欄を受け、原本は按分の最初の店（取り込みにある店）に置く・知らせは按分の店を全部「（店舗の指定なし）」／どれも取り込みに無ければ `store_unknown`）と `invoice_app_receipt_sent_notice`（訂正の知らせも按分の店）。前の版（md5 `9910e483…`・`295e64d8…`）でなければ何も変えずに止まる。戻す：`db/invoice-app-receipt-office-rollback.sql`。関数 invoice-intake・アプリ・スイッチは変えない。
+- 試験（合成データ・PGlite・本物の invoice-intake）：`invoice-app-receipt-qb` 29/29（足した 3 つは直す前の SQL で 3 つとも落ちる）・新しい `invoice-app-receipt-office-deploy` 2/2（CI に足した）・invoice の 35 ファイル 464/464。書き換え 7 ケースを足し、7 つとも意図した試験の assertion で気づく。後ろに新しい migration が来たので、migration の並びを見る試験（migrations・rules・vendor-register・vendor-merge・item-link・complete-known-deploy・ftm-receipts-deploy・app-receipt-qb-deploy）を直した。
+- 本番で確認の SQL（読むだけ・入れる前）：1 false（今は 20261231110000 の版）・スイッチ true・4（新しい決まりで今月の写真の置き場所）は OFFICE と店舗の指定なしを含めて全店で合わないものなし（数はチャット）。
+- 次：Codex のレビュー → Moto さんの OK で SQL（`deploy/invoice-app-receipt-office/手順.md`）→ マージ。アプリが店舗の欄を空のまま保存する原因は分かっていない（アプリは変えていない）。
+
 ## 2026-12-19 00:4x〜00:5x HST　#281（アプリのレシート → QuickBooks）を本番に（Claude・Moto さん 12/19 00:38 HST「はい進めてください」）
 
 - 依頼：Claude の問い「#281 を本番（SQL → invoice-intake → スイッチ ON）に入れてよいですか？」への答え。**Codex の `a561d664` 以降の再レビューは無いまま**（マージも本番も Moto さんの判断）。

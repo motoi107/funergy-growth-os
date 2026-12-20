@@ -28,7 +28,7 @@ test('deploy/invoice-ftm-receipts-v1262: the copy, the two bundles of today\'s s
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(),
     ['1_追加のSQL_FTMのレシート.sql', '2_確認のSQL_読むだけ.sql', '3_関数_invoice-intake_index.ts', '4_関数_ftm-expense_index.ts', 'source.json', '手順.md'].sort());
   assert.ok(rd(D + '1_追加のSQL_FTMのレシート.sql').equals(rd('supabase/migrations/' + MIG)));
-  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20261231110000_invoice_app_receipt_qb.sql'], 'what came after it');
+  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20261231110000_invoice_app_receipt_qb.sql', '20270106090000_invoice_app_receipt_office.sql'], 'what came after it');
   const src = JSON.parse(rd(D + 'source.json'));
   assert.equal(src.migration, 'supabase/migrations/' + MIG);
   // Any source edited after the bundle was made fails here: build again (esbuild 0.28.2, the options in source.json's note).
@@ -42,7 +42,8 @@ test('deploy/invoice-ftm-receipts-v1262: the copy, the two bundles of today\'s s
     // ftm-expense moved on with 段階 3 (立替・ガソリン代: deploy/ftm-reimburse-v1264 is built from the current sources). This bundle
     // is 段階 2 alone, and the function to go back to from v1264.
     if (key === 'ftm_expense') { assert.equal(src[key].bundle_sha256, FTM_V1262_BUNDLE, 'the 段階 2 bundle'); continue; }
-    // invoice-intake moved on with アプリのレシート → QuickBooks (deploy/invoice-app-receipt-qb-v1266 is built from the current sources).
+    // invoice-intake moved on with アプリのレシート → QuickBooks (deploy/invoice-app-receipt-qb-v1266, then deploy/invoice-app-receipt-office,
+    // which is built from the current sources).
     // This bundle is production's v30 (2026-12-09), the function to go back to from v1266.
     if (key === 'intake') { assert.equal(src[key].bundle_sha256, INTAKE_V1262_BUNDLE, 'production v30'); continue; }
     for (const [f, h] of Object.entries(src[key].sources)) assert.equal(sha(rd(f)), h, `${f} changed after ${file} was built`);
