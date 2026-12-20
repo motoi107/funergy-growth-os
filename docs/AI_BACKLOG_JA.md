@@ -1,5 +1,11 @@
 # 改修・自動化の作業記録
 
+## 2026-12-19 HST　棚卸し連携 #293（Codex・検証のみ）
+
+1. 済　`3671b028bda6fa3402fb87bb0f6e0da345d8de85` の[独立レビュー](https://github.com/motoi107/funergy-growth-os/pull/293#issuecomment-7881183496)、FTM 送信側と日英画面の隔離検証。[照合記録](FTM_STOCKTAKE_CODEX_REVIEW_JA.md)。
+2. 未　Claude が P1・P2 を修正し、6 時間の境界と確定後の close の契約を明文化。修正後の最新 head で Codex が再検証する。実 PostgreSQL の複数接続での競合、端末での操作・復帰も要確認。
+3. 本番未反映。明示の許可があるまで連携と確定の有効化、公開、実送信は行わない。
+
 ## 2026-12-18 年間業績推移（PL）の表示名（v1272）
 
 1. 済（Claude・ブランチ `claude/pl-label-rename`・本番未反映）：営業利益 → 店舗利益・純利益 → 経常利益（率も・英語も）を PL 画面の表示だけ・前後の比べ（256 の表示・日英）・試験（`docs/PL_LABELS_V1272_JA.md`）。
