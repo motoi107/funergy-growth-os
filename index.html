@@ -109541,7 +109541,21 @@ function renderAnnounce(){
         st:set ? judge(pl.rate, tg.v) : 'none', diff:set ? r1(pl.rate - tg.v) : null };
     }
     var per = period(ym), n = nums(sid, ym, per.days);
+    /* Waikiki（F03・F03-G）は会計 PL が 2 店で 1 つ（'F03+F03-G'）。会議タブと同じく店ごとの確定値は作らず「合算」（灰色・良し悪しなし）。
+       全社のマスには合算の行を 1 回だけ入れる（coCell）。合算の行が無い月は「会計待ち」のまま */
+    if (ym < cy && COMB_IDS.indexOf(sid) >= 0) { var cb = combOf(ym); if (cb) return { ym:ym, kind:'comb', rate:n.state === 'ok' ? n.flash : null, n:n, per:per, tg:tg, prov:cb.prov }; }
     return { ym:ym, kind:ym === cy ? 'part' : 'wait', rate:n.state === 'ok' ? n.flash : null, n:n, per:per, tg:tg };
+  }
+  var COMB_IDS = ['F03', 'F03-G'];
+  function combOf(ym){
+    try {
+      var r = null, p = (typeof ls === 'function') ? ls('pl_public', null) : null;
+      if (p && p[ym] && p[ym]['F03+F03-G']) r = p[ym]['F03+F03-G'];
+      if (!r) { var a = (typeof ls === 'function') ? ls('pl_actual', null) : null; if (a && a[ym] && a[ym]['F03+F03-G']) r = a[ym]['F03+F03-G']; }
+      if (!r) return null;
+      var s = Number(r.sales) || 0, c = Number(r.cogs);
+      return s > 0 && isFinite(c) ? { sales:s, cogs:c, prov:!!r.prov } : null;
+    } catch(e){ return null; }
   }
   /* 全社のマス：対象の店（KPI設定で対象外・開店前を除く）が全部会計 PL のときだけ確定（Σ原価 ÷ Σ売上・目標は売上で重み付け）。
      そろわない月は、その月の途中の数字（仕入れ ÷ 売上・集計できた店だけ）を灰色で */
@@ -109550,13 +109564,20 @@ function renderAnnounce(){
     if (ym > cy) return { ym:ym, kind:'future' };
     var el = rows.filter(function(r){ var c = r.cells[ym]; return c && c.tg.state !== 'off' && c.kind !== 'pre' && c.kind !== 'future'; });
     if (!el.length) return { ym:ym, kind:'none' };
-    var fin = el.filter(function(r){ return r.cells[ym].kind === 'final'; });
-    if (fin.length === el.length) {
-      var c = 0, s = 0, tw = 0, ts = 0, tn = 0;
+    var fin = el.filter(function(r){ return r.cells[ym].kind === 'final'; }), cmb = el.filter(function(r){ return r.cells[ym].kind === 'comb'; });
+    if (fin.length + cmb.length === el.length) {
+      var c = 0, s = 0, tw = 0, ts = 0, tn = 0, pv = fin.some(function(r){ return r.cells[ym].prov; });
       fin.forEach(function(r){ var x = r.cells[ym]; c += x.cogs; s += x.sales; if (x.tg.state === 'set') { tw += x.tg.v * x.sales; ts += x.sales; tn++; } });
+      /* Waikiki の合算の行は 1 回だけ（2 店を足すと二重になる）。目標はその 2 店の目標の平均で、合算の売上で重み付け */
+      var cb = cmb.length ? combOf(ym) : null;
+      if (cb) {
+        c += cb.cogs; s += cb.sales; pv = pv || cb.prov;
+        var tv = cmb.map(function(r){ return r.cells[ym].tg; }).filter(function(t){ return t.state === 'set'; }).map(function(t){ return t.v; });
+        if (tv.length) { tw += tv.reduce(function(a, v){ return a + v; }, 0) / tv.length * cb.sales; ts += cb.sales; tn += tv.length; }
+      }
       var rate = s > 0 ? r1(c * 100 / s) : null, tgt = ts > 0 ? tw / ts : null;
-      return { ym:ym, kind:'final', rate:rate, tgt:tgt, tgtN:tn, n:fin.length, st:(rate != null && tgt != null) ? judge(rate, tgt) : 'none',
-        diff:(rate != null && tgt != null) ? r1(rate - tgt) : null, prov:fin.some(function(r){ return r.cells[ym].prov; }) };
+      return { ym:ym, kind:'final', rate:rate, tgt:tgt, tgtN:tn, n:fin.length + cmb.length, comb:cmb.map(function(r){ return r.id; }), st:(rate != null && tgt != null) ? judge(rate, tgt) : 'none',
+        diff:(rate != null && tgt != null) ? r1(rate - tgt) : null, prov:pv };
     }
     var c2 = 0, s2 = 0, out = [];
     el.forEach(function(r){ var x = r.cells[ym], n = x.n || nums(r.id, ym, period(ym).days); if (n.state === 'ok') { c2 += n.purch; s2 += n.sales; } else out.push({ id:r.id, why:n.state }); });
@@ -109871,7 +109892,9 @@ function renderAnnounce(){
      数字は会議タブと同じ（締めた月＝会計 PL・良し悪しの線も同じ）。今月の途中は灰色で、良し悪しは付けない。
      Head Chef の画面には、速報・pt・前月同期間比・比較保留・総合点を出さない（総合点は GM・CEO の画面と中間レビュー・答え 6A） */
   function jChip(st){ var x = JL[st]; return x ? '<span class="hc-j hc-j-' + st + '">' + x[0] + ' ' + T(x[1], x[2]) + '</span>' : ''; }
-  function grayChip(kind){ return '<span class="hc-j hc-j-gray">' + (kind === 'wait' ? T('会計待ち','Awaiting PL') : T('途中','In progress')) + '</span>'; }
+  function grayChip(kind){
+    if (kind === 'comb') return '<span class="hc-j hc-j-gray" title="' + E(T('Waikiki の会計 PL は 2 店で 1 つ（合算）。店ごとの良し悪しは付けません（会議タブと同じ）。数字はアプリの仕入れ ÷ 売上','Waikiki’s accounting PL covers both stores together. No per-store judgment (as in the meeting tab). The figure is the app’s purchases ÷ sales')) + '">' + T('合算','Combined') + '</span>';
+    return '<span class="hc-j hc-j-gray">' + (kind === 'wait' ? T('会計待ち','Awaiting PL') : T('途中','In progress')) + '</span>'; }
   function provChip(){ return '<span class="hc-chip hc-c-prov">' + T('暫定','Prelim.') + '</span>'; }
   function diffWords(d){ d = num(d); if (d == null) return ''; if (d === 0) return T('目標どおり','On the target'); var a = Math.abs(d).toFixed(1); return d > 0 ? T('目標より ' + a + ' 高い', a + ' above target') : T('目標より ' + a + ' 低い', a + ' below target'); }
   function mLabel(ym){ return (+ym.slice(5, 7)) + T('月', ''); }
@@ -109881,7 +109904,7 @@ function renderAnnounce(){
     if (!c || c.kind === 'future') return '';
     if (c.kind === 'pre') return '<span class="hc-mut">—</span>' + (big ? ' <span class="hc-small hc-mut">' + T('開店前','Before opening') + '</span>' : '');
     if (c.kind === 'final') return '<b class="hc-cv">' + pct(c.rate) + '</b> ' + (c.tg.state === 'set' ? jChip(c.st) : '<span class="hc-small hc-mut">' + (c.tg.state === 'off' ? T('対象外','Excluded') : T('目標なし','No target')) + '</span>') + (c.prov ? ' ' + provChip() : '');
-    if (c.rate == null) return '<span class="hc-mut">—</span> <span class="hc-small hc-mut">' + E(stateL(c.n ? c.n.state : 'no_period')) + '</span>';
+    if (c.rate == null) return '<span class="hc-mut">—</span> <span class="hc-small hc-mut hc-cst">' + E(stateL(c.n ? c.n.state : 'no_period')) + '</span>';
     return '<span class="hc-cv hc-gray">' + pct(c.rate) + '</span> ' + grayChip(c.kind);
   }
   function coHtml(c){
@@ -109912,7 +109935,7 @@ function renderAnnounce(){
     if (res) {
       var nOk = names('ok'), nWarn = names('warn'), nMiss = names('miss');
       h += '<div class="hc-sect">' + T(mLabelL(res) + 'の結果（締めた月・会計 PL）', ymL(res) + ' result (closed month, accounting PL)') + '</div><div class="hc-tiles">'
-        + tile(T('全社','Company'), coHtml(rc), rc && rc.kind === 'final' ? (rc.tgt != null ? T('目標 ' + pct(rc.tgt) + '（店の目標を売上で重み付け）・', 'Target ' + pct(rc.tgt) + ' (sales-weighted) · ') + diffWords(rc.diff) : T('目標の入った店がありません（KPI設定）','No targets (KPI settings)'))
+        + tile(T('全社','Company'), coHtml(rc), rc && rc.kind === 'final' ? (rc.tgt != null ? T('目標 ' + pct(rc.tgt) + '（店の目標を売上で重み付け）・', 'Target ' + pct(rc.tgt) + ' (sales-weighted) · ') + diffWords(rc.diff) + (rc.comb && rc.comb.length ? T('・Waikiki は 2 店合算の PL を 1 回だけ',' · Waikiki: the combined PL, once') : '') : T('目標の入った店がありません（KPI設定）','No targets (KPI settings)'))
           : T('会計 PL がまだそろっていない店があります（そろうまで灰色の目安）','Some stores have no accounting PL yet (grey estimate until then)'), 'hc-tile-co')
         + tile(T('◎ 目標内','◎ On target'), nOk.length + '<span class="hc-tmax"> ' + T('店','stores') + '</span>', nOk.join('・') || '—', 'hc-tile-ok')
         + tile(T('△ 少し高い','△ A little high'), nWarn.length + '<span class="hc-tmax"> ' + T('店','stores') + '</span>', nWarn.join('・') || '—', 'hc-tile-warn')
@@ -109954,14 +109977,18 @@ function renderAnnounce(){
         + '<td class="hc-small">' + actsLine(x) + '</td><td class="hc-small">' + (x.patrolled ? md(x.lastPat.day) : '<span class="hc-warn">' + T('まだ','Not yet') + '</span>') + '</td></tr>';
     });
     t += '</tbody></table></div>';
-    t += '<div class="hc-sp">' + ord.map(function(r){ var x = W2[r.id], why = whyOf(r, x);
+    t += '<div class="hc-sp">' + ord.map(function(r){ var x = W2[r.id], why = whyOf(r, x), ln = [];
+      /* 赤い理由の文と同じことを 2 回書かない（やることがない・未巡回は理由の文だけ） */
+      if (why.indexOf('none') < 0) ln.push(actsLine(x));
+      if (why.indexOf('nopat') < 0) ln.push(x.patrolled ? T('巡回 ' + md(x.lastPat.day), 'Visited ' + md(x.lastPat.day)) : '<span class="hc-warn">' + T('今月まだ巡回していない','Not visited this month') + '</span>');
       return '<button type="button" class="hc-sc' + (why.length ? ' hc-sc-bad' : '') + '" onclick="FHC.pick(\'' + E(r.id) + '\')"><div class="hc-sch"><b>' + E(r.name) + '</b><i class="ti ti-chevron-right"></i></div>'
         + '<div class="hc-scv">' + (r.res ? '<span class="hc-rk">' + E(mLabelL(r.res.ym)) + '</span>' + cellHtml(r.res) : '') + '<span class="hc-rk">' + E(mLabelL(cy)) + '</span>' + cellHtml(r.cur) + '</div>'
         + (r.streak >= 2 ? '<div class="hc-small hc-bad">' + E(streakTxt(r)) + '</div>' : '')
-        + '<div class="hc-small">' + actsLine(x) + ' · ' + (x.patrolled ? T('巡回 ' + md(x.lastPat.day), 'Visited ' + md(x.lastPat.day)) : '<span class="hc-warn">' + T('今月まだ巡回していない','Not visited this month') + '</span>') + '</div>'
+        + (ln.length ? '<div class="hc-small">' + ln.join(' · ') + '</div>' : '')
         + (why.length ? '<div class="hc-small hc-bad">' + E(whyTxt(why)) + '</div>' : '') + '</button>'; }).join('') + '</div>';
     t += '<div class="hc-legend hc-small hc-mut">' + T('◎ 目標以下・△ 目標の ' + thr().y + '% まで・✕ それより上（会議タブと同じ線）。灰色＝途中・会計待ち（良し悪しは付けない）。—＝開店前・数字なし。暫定＝暫定版の会計 PL。',
-        '◎ at or below target · △ up to ' + thr().y + '% of target · ✕ above (same as the meeting tab). Grey = in progress / awaiting PL (not judged). — = before opening / no figures. Prelim. = preliminary PL.') + '</div>';
+        '◎ at or below target · △ up to ' + thr().y + '% of target · ✕ above (same as the meeting tab). Grey = in progress / awaiting PL (not judged). — = before opening / no figures. Prelim. = preliminary PL.')
+      + (G.rows.some(function(r){ return G.months.some(function(y){ return r.cells[y].kind === 'comb'; }); }) ? T('合算＝Waikiki の会計 PL は 2 店で 1 つ（店ごとの良し悪しは付けない・全社には 1 回だけ入れる）。',' Combined = Waikiki’s PL covers both stores (no per-store judgment; counted once for the company).') : '') + '</div>';
     h += card(t);
     /* 総合点（仮）は GM・CEO の画面だけ（6A）。Head Chef は中間レビューで見る */
     if (isBoss()) {
@@ -109996,6 +110023,9 @@ function renderAnnounce(){
       top += '<div class="hc-big"><span class="hc-rk">' + E(T(mLabelL(c.ym) + '（締めた月・会計 PL）', ymL(c.ym) + ' (closed, PL)')) + '</span><div class="hc-bigv">' + pct(c.rate) + ' ' + (c.tg.state === 'set' ? jChip(c.st) : '') + (c.prov ? ' ' + provChip() : '') + '</div>'
         + '<div class="hc-small">' + (c.tg.state === 'set' ? T('目標 ' + pct(c.tg.v) + '・', 'Target ' + pct(c.tg.v) + ' · ') + diffWords(c.diff) : (c.tg.state === 'off' ? T('原価率は KPI設定で対象外','Food cost is excluded in KPI settings') : T('目標が未設定です（KPI設定）','No target (KPI settings)')))
         + (r.streak >= 2 ? ' · <b class="hc-bad">' + E(streakTxt(r)) + '</b>' : '') + '</div></div>';
+    } else if (c && c.kind === 'comb') {
+      top += '<div class="hc-big hc-big-gray"><span class="hc-rk">' + E(T(mLabelL(c.ym) + '（締めた月）', ymL(c.ym) + ' (closed)')) + '</span><div class="hc-bigv hc-gray">' + (c.rate != null ? pct(c.rate) : '—') + ' ' + grayChip('comb') + '</div>'
+        + '<div class="hc-small hc-mut">' + T('Waikiki の会計 PL は 2 店で 1 つなので、店ごとの良し悪しは付けません（会議タブと同じ）。数字はアプリの仕入れ ÷ 売上。全社のマスには合算の PL を入れています。','Waikiki’s accounting PL covers both stores together, so there is no per-store judgment (as in the meeting tab). The figure is the app’s purchases ÷ sales; the company cell uses the combined PL.') + '</div></div>';
     } else top += '<div class="hc-big"><span class="hc-rk">' + T('締めた月','Closed month') + '</span><div class="hc-small hc-mut">' + T('会計 PL がまだありません','No accounting PL yet') + '</div></div>';
     top += '<div class="hc-big hc-big-gray"><span class="hc-rk">' + E(T(mLabelL(cy) + '（途中）', ymL(cy) + ' (in progress)')) + '</span><div class="hc-bigv hc-gray">' + (cur && cur.rate != null ? pct(cur.rate) : '—') + '</div>'
       + '<div class="hc-small hc-mut">' + (cur && cur.rate != null ? E(upTo(cur)) + T('・仕入れ ÷ 売上。良し悪しは月が締まってから', ' · purchases ÷ sales. Judged once the month closes') : E(stateL(cur && cur.n ? cur.n.state : 'no_period'))) + '</div></div>';
@@ -110042,8 +110072,8 @@ function renderAnnounce(){
     if (!vals.length) return '<div class="hc-small hc-mut">' + T('棒を描く数字がありません','No figures to chart') + '</div>';
     var top = Math.max(40, Math.ceil((Math.max.apply(null, vals) + 4) / 10) * 10);
     var cls = function(c){ return c.kind === 'final' ? (c.tg.state === 'set' ? 'hc-b-' + c.st : 'hc-b-none') : 'hc-b-gray'; };
-    var lab = function(c){ return c.kind === 'final' ? (JL[c.st] ? JL[c.st][0] : '') : (c.kind === 'part' ? T('途中','to date') : c.kind === 'wait' ? T('会計待ち','await') : ''); };
-    var tip = function(y, c){ return mLabelL(y) + ' ' + (c.rate != null ? pct(c.rate) : '—') + (c.kind === 'final' ? T('（会計 PL）',' (PL)') : c.kind === 'part' ? T('（途中）',' (to date)') : c.kind === 'wait' ? T('（会計待ち）',' (awaiting PL)') : '') + (c.tg && c.tg.state === 'set' ? T('・目標 ',' · target ') + pct(c.tg.v) : '') + (JL[c.st] && c.kind === 'final' ? '・' + JL[c.st][0] + ' ' + T(JL[c.st][1], JL[c.st][2]) : ''); };
+    var lab = function(c){ return c.kind === 'final' ? (JL[c.st] ? JL[c.st][0] : '') : (c.kind === 'part' ? T('途中','to date') : c.kind === 'wait' ? T('会計待ち','await') : c.kind === 'comb' ? T('合算','comb.') : ''); };
+    var tip = function(y, c){ return mLabelL(y) + ' ' + (c.rate != null ? pct(c.rate) : '—') + (c.kind === 'final' ? T('（会計 PL）',' (PL)') : c.kind === 'part' ? T('（途中）',' (to date)') : c.kind === 'wait' ? T('（会計待ち）',' (awaiting PL)') : c.kind === 'comb' ? T('（会計 PL は 2 店合算・アプリの数字）',' (combined PL; app figure)') : '') + (c.tg && c.tg.state === 'set' ? T('・目標 ',' · target ') + pct(c.tg.v) : '') + (JL[c.st] && c.kind === 'final' ? '・' + JL[c.st][0] + ' ' + T(JL[c.st][1], JL[c.st][2]) : ''); };
     var Wd = 520, Ht = 210, L = 30, Rm = 6, Tp = 18, B = 34, slot = (Wd - L - Rm) / months.length, bw = Math.min(46, slot - 14);
     var Y = function(v){ return Tp + (top - Math.min(v, top)) / top * (Ht - Tp - B); };
     var s = '<svg class="hc-svg hc-pc" viewBox="0 0 ' + Wd + ' ' + Ht + '" role="img" aria-label="' + E(T('月ごとの原価率','Food cost by month')) + '">';
@@ -110055,7 +110085,7 @@ function renderAnnounce(){
       if (c.rate == null) { s += '<text x="' + cx + '" y="' + (Y(0) - 4) + '" class="hc-ax" text-anchor="middle">—</text>'; return; }
       var y0 = Y(0), y1 = Y(c.rate), hh = Math.max(1, y0 - y1);
       s += '<g><title>' + E(tip(y, c)) + '</title><path d="M' + (cx - bw / 2) + ' ' + y0 + ' V' + (y1 + 4) + ' Q' + (cx - bw / 2) + ' ' + y1 + ' ' + (cx - bw / 2 + 4) + ' ' + y1 + ' H' + (cx + bw / 2 - 4) + ' Q' + (cx + bw / 2) + ' ' + y1 + ' ' + (cx + bw / 2) + ' ' + (y1 + 4) + ' V' + y0 + ' Z" class="hc-bar ' + cls(c) + '"' + (hh < 5 ? ' style="opacity:.9"' : '') + '/>'
-        + '<text x="' + cx + '" y="' + (Math.max(y1, Tp) - 4) + '" class="hc-bv" text-anchor="middle">' + (c.rate > top ? '↑' : '') + pct(c.rate) + '</text></g>';
+        + '<text x="' + cx + '" y="' + (Math.max(c.tg && c.tg.state === 'set' && Y(c.tg.v) < y1 && y1 - Y(c.tg.v) < 14 ? Y(c.tg.v) - 2 : y1, Tp) - 4) + '" class="hc-bv" text-anchor="middle">' + (c.rate > top ? '↑' : '') + pct(c.rate) + '</text></g>';
       s += '<text x="' + cx + '" y="' + (Ht - 5) + '" class="hc-ax hc-axj hc-axj-' + (c.kind === 'final' ? c.st : 'gray') + '" text-anchor="middle">' + E(lab(c)) + '</text>';
       if (c.tg && c.tg.state === 'set') s += '<line x1="' + (cx - slot / 2 + 3) + '" x2="' + (cx + slot / 2 - 3) + '" y1="' + Y(c.tg.v) + '" y2="' + Y(c.tg.v) + '" class="hc-tgt"/>';
     });
@@ -110621,16 +110651,17 @@ function renderAnnounce(){
   function shownNo(){ var x = rvSel(); return x.sel ? x.sel.no : ((S.rv.get.review || {}).submitted_no || 0); }
   /* v1275 の提出版・今の数字：ダッシュボードと同じ数え方（締めた月＝会計 PL と良し悪し・今月は灰色の途中） */
   function rvNumsHtml(sn, c, ct, nm){
+    /* 1 行＝見出し（左）と中身（右の 1 つの箱）。中身を 1 つの div にまとめる（.hc-pk は 2 列の grid） */
     var r = c.res, cu = c.cur || {}, o = '<div class="hc-bt">' + T('数字（自動・ダッシュボードと同じ）','Numbers (auto, same as the dashboard)') + '</div>';
     if (r) {
-      o += '<div class="hc-pk"><span>' + E(T(mLabelL(r.ym) + 'の結果（会計 PL）', ymL(r.ym) + ' result (PL)')) + '</span>'
+      o += '<div class="hc-pk"><span>' + E(T(mLabelL(r.ym) + 'の結果（会計 PL）', ymL(r.ym) + ' result (PL)')) + '</span><div>'
         + (r.kind === 'final' ? '<b>' + pct(r.act) + '</b> ' + (r.tgt != null ? jChip(r.st) + ' ' + T('目標 ' + pct(r.tgt) + '・', 'target ' + pct(r.tgt) + ' · ') + E(diffWords(r.diff)) : '') + (r.prov ? ' ' + provChip() : '')
           : '<span class="hc-gray">' + pct(r.act) + '</span> ' + grayChip('wait'))
-        + '<div class="hc-small">' + ['ok','warn','miss'].map(function(k){ var a = r[k] || []; return JL[k][0] + ' ' + T(JL[k][1], JL[k][2]) + ' ' + a.length + (a.length ? T('（' + a.map(nm).join('・') + '）', ' (' + a.map(nm).join(', ') + ')') : ''); }).join('　') + '</div></div>';
-    } else o += '<div class="hc-pk"><span>' + T('締めた月','Closed month') + '</span><span class="hc-mut">' + T('会計 PL がまだありません','No accounting PL yet') + '</span></div>';
-    o += '<div class="hc-pk"><span>' + E(T(mLabelL(cu.ym || sn.ym) + (cu.kind === 'final' ? '（会計 PL）' : cu.kind === 'wait' ? '（会計待ち）' : '（途中）'), ymL(cu.ym || sn.ym) + (cu.kind === 'final' ? ' (PL)' : ' (to date)'))) + '</span>'
+        + '<div class="hc-small">' + ['ok','warn','miss'].map(function(k){ var a = r[k] || []; return JL[k][0] + ' ' + T(JL[k][1], JL[k][2]) + ' ' + a.length + (a.length ? T('（' + a.map(nm).join('・') + '）', ' (' + a.map(nm).join(', ') + ')') : ''); }).join('　') + '</div></div></div>';
+    } else o += '<div class="hc-pk"><span>' + T('締めた月','Closed month') + '</span><div class="hc-mut">' + T('会計 PL がまだありません','No accounting PL yet') + '</div></div>';
+    o += '<div class="hc-pk"><span>' + E(T(mLabelL(cu.ym || sn.ym) + (cu.kind === 'final' ? '（会計 PL）' : cu.kind === 'wait' ? '（会計待ち）' : '（途中）'), ymL(cu.ym || sn.ym) + (cu.kind === 'final' ? ' (PL)' : ' (to date)'))) + '</span><div>'
       + (cu.act == null ? '<span class="hc-mut">—</span>' : (cu.kind === 'final' ? '<b>' + pct(cu.act) + '</b>' : '<span class="hc-gray">' + pct(cu.act) + '</span> ' + grayChip(cu.kind)) + (cu.some ? ' <span class="hc-small hc-mut">' + T('一部の店','some stores') + '</span>' : ''))
-      + (cu.kind !== 'final' ? '<div class="hc-small hc-mut">' + T('仕入れ ÷ 売上。良し悪しは月が締まって会計 PL が入ってから','Purchases ÷ sales; judged once the PL is in') + '</div>' : '') + '</div>';
+      + (cu.kind !== 'final' ? '<div class="hc-small hc-mut">' + T('仕入れ ÷ 売上。良し悪しは月が締まって会計 PL が入ってから','Purchases ÷ sales; judged once the PL is in') + '</div>' : '') + '</div></div>';
     o += '<div class="hc-small">' + T('巡回の判断：変える ' + (ct.change || 0) + '・確認する ' + (ct.check || 0) + '・続ける ' + (ct.keep || 0) + '・未記録 ' + (ct.none || 0) + '／今月未巡回 ' + (ct.unpatrolled || 0) + '・再確認の期限切れ ' + (ct.overdue || 0),
         'Patrol decisions: change ' + (ct.change || 0) + ' · check ' + (ct.check || 0) + ' · keep ' + (ct.keep || 0) + ' · no record ' + (ct.none || 0) + ' / not visited ' + (ct.unpatrolled || 0) + ' · overdue ' + (ct.overdue || 0)) + '</div>'
       + (c.pend_n ? '<div class="hc-small hc-warn">' + T('確認待ちの invoice ' + c.pend_n + ' 件 ' + usd(c.pend) + ' はまだ入っていない','Pending invoices ' + c.pend_n + ' not included yet') + '</div>' : '');
@@ -110652,14 +110683,14 @@ function renderAnnounce(){
   }
   function rvStoreWork(au, sid, sel){
     var w = au.work || {}, o = '';
-    if (au.res) o += '<div class="hc-pk"><span>' + E(T(mLabelL(au.res.ym) + '（会計 PL）', ymL(au.res.ym) + ' (PL)')) + '</span>' + pct(au.res.act) + ' ' + jChip(au.res.st) + ' ' + E(diffWords(au.res.diff)) + (au.streak >= 2 ? ' <b class="hc-bad">' + E(T(au.streak + ' か月続けて', au.streak + ' months in a row')) + '</b>' : '') + '</div>';
+    if (au.res) o += '<div class="hc-pk"><span>' + E(T(mLabelL(au.res.ym) + '（会計 PL）', ymL(au.res.ym) + ' (PL)')) + '</span><div>' + pct(au.res.act) + ' ' + jChip(au.res.st) + ' ' + E(diffWords(au.res.diff)) + (au.streak >= 2 ? ' <b class="hc-bad">' + E(T(au.streak + ' か月続けて', au.streak + ' months in a row')) + '</b>' : '') + '</div></div>';
     if (!w.on) return o;
-    o += '<div class="hc-pk"><span>' + T('やること','Actions') + '</span>' + T('やっている ' + w.doing + '・まだ ' + w.todo + '・できた ' + w.done, 'doing ' + w.doing + ' · not started ' + w.todo + ' · done ' + w.done) + (w.over ? ' <span class="hc-warn">' + T('（期限切れ ' + w.over + '）', ' (' + w.over + ' overdue)') + '</span>' : '')
-      + ((w.why || []).length ? '<div class="hc-small hc-bad">' + E(whyTxt(w.why)) + '</div>' : '') + '</div>';
+    o += '<div class="hc-pk"><span>' + T('やること','Actions') + '</span><div>' + T('やっている ' + w.doing + '・まだ ' + w.todo + '・できた ' + w.done, 'doing ' + w.doing + ' · not started ' + w.todo + ' · done ' + w.done) + (w.over ? ' <span class="hc-warn">' + T('（期限切れ ' + w.over + '）', ' (' + w.over + ' overdue)') + '</span>' : '')
+      + ((w.why || []).length ? '<div class="hc-small hc-bad">' + E(whyTxt(w.why)) + '</div>' : '') + '</div></div>';
     var list = sel && Array.isArray(sel.snapshot.actions) ? sel.snapshot.actions.filter(function(a){ return a.store_id === sid; }) : [];
-    if (list.length) o += '<div class="hc-pk"><span>' + T('やること（提出時）','Actions (as submitted)') + '</span>' + list.map(function(a){
+    if (list.length) o += '<div class="hc-pk"><span>' + T('やること（提出時）','Actions (as submitted)') + '</span><div>' + list.map(function(a){
         var stL = { todo:['まだ','not started'], doing:['やっている','doing'], done:['できた','done'], dropped:['やめた','dropped'] }[a.status] || [a.status, a.status];
-        return E(T(stL[0], stL[1])) + T('：', ': ') + E(aTitle(a)) + (a.status === 'done' && a.result ? ' ' + (a.result === 'better' ? T('（よくなった）',' (better)') : T('（変わらない）',' (no change)')) : '') + (a.status !== 'done' && a.status !== 'dropped' ? ' ' + T('・確かめる日 ', ' · check ') + md(a.due) : ''); }).join('<br>') + '</div>';
+        return '<div>' + E(T(stL[0], stL[1])) + T('：', ': ') + E(aTitle(a)) + (a.status === 'done' && a.result ? ' ' + (a.result === 'better' ? T('（よくなった）',' (better)') : T('（変わらない）',' (no change)')) : '') + (a.status !== 'done' && a.status !== 'dropped' ? ' ' + T('・確かめる日 ', ' · check ') + md(a.due) : '') + '</div>'; }).join('') + '</div></div>';
     return o;
   }
   function rvDetailHtml(){
@@ -110990,6 +111021,7 @@ function renderAnnounce(){
       '.hc-work{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}',
       '.hc-wl{margin:8px 0}.hc-wh{font-weight:800;font-size:13px;display:flex;align-items:center;gap:5px;margin-bottom:4px}.hc-wh-bad{color:var(--hc-ms)}.hc-wh-good{color:var(--hc-ok)}',
       '.hc-wi{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px 10px;margin:0 0 6px;font-size:13px;line-height:1.55;cursor:pointer;color:var(--text);min-height:44px;overflow-wrap:anywhere}',
+      '.hc-mtbl .hc-cst{display:inline-block;max-width:8em;white-space:normal;vertical-align:middle;line-height:1.25}',
       '.hc-mtbl td,.hc-mtbl th{white-space:nowrap}.hc-mtbl td:first-child{white-space:normal;min-width:120px}.hc-mrow{cursor:pointer}.hc-mrow:hover td{background:var(--surface2,rgba(0,0,0,.03))}.hc-co td{background:var(--surface2,rgba(0,0,0,.03))}',
       '.hc-sp{display:none}',
       '.hc-sc{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:0 0 8px;cursor:pointer;color:var(--text);overflow-wrap:anywhere}.hc-sc-bad{border-left:4px solid var(--hc-ms)}',

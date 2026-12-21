@@ -381,3 +381,42 @@ test('stage 3: a submitted version shows the actions the server copied (as they 
   assert.ok(h2.includes('全社の数字（自動）') && h2.includes('30.1%'), 'the v1273 version as it was');
   assert.ok(!/NaN|undefined|\[object Object\]/.test(h2));
 });
+
+test('Waikiki (F03・F03-G): the accounting PL is one sheet for both stores, so each store is “combined” (grey, no judgment, like the meeting tab) and the company counts the combined PL once', () => {
+  const c = scene(); data(c);
+  run(c, `STORES_ALL.push({ id:'F03', name:'Five Star Poke', active:true }, { id:'F03-G', name:'Garlic Shack', active:true });`);
+  target(c, 'F03', 30); target(c, 'F03-G', 28);
+  month(c, 'F03', '2026-11', 1000, 310); month(c, 'F03-G', '2026-11', 500, 140);
+  month(c, 'F03', '2026-12', 1000, 300); month(c, 'F03-G', '2026-12', 500, 150);
+  // no combined sheet yet: the month waits for the PL, and the company waits too
+  let G = grid(c);
+  assert.deepEqual([row(G, 'F03').cells['2026-11'].kind, G.co['2026-11'].kind], ['wait', 'wait']);
+  // the combined sheet arrives (the PL import keeps Waikiki under 'F03+F03-G'), as the meeting tab reads it
+  pl(c, '2026-11', { 'F03+F03-G': { sales: 45000, cogs: 13050 } });
+  assert.deepEqual([run(c, `_meetPlKpi('F03', '2026-11')`), run(c, `_meetPlKpi('F03-G', '2026-11')`)], [null, null], 'the meeting tab has no per-store figure either');
+  G = grid(c);
+  const f3 = row(G, 'F03').cells['2026-11'], f3g = row(G, 'F03-G').cells['2026-11'];
+  assert.deepEqual([f3.kind, f3.rate, f3.st, f3g.kind, f3g.rate.toFixed(1)], ['comb', 31, undefined, 'comb', '28.0'], 'grey on the app’s purchases ÷ sales, not judged');
+  const co = G.co['2026-11'];
+  const cogs = 11000 + 12800 + 9900 + 5400 + 2800 + 13050, sales = 150000 + 45000;
+  const tgt = (24 * 50000 + 29.5 * 40000 + 32 * 30000 + 25 * 20000 + 25 * 10000 + 29 * 45000) / sales;
+  assert.deepEqual([co.kind, co.rate, co.n, co.comb], ['final', Math.round(cogs * 1000 / sales) / 10, 7, ['F03', 'F03-G']], 'the combined PL once (not twice), the company is final');
+  assert.equal(co.tgt.toFixed(4), tgt.toFixed(4), 'the two stores’ targets averaged, weighted by the combined sales');
+  // not judged, no streak, not “not acting” (nothing to judge), not counted in ◎ △ ✕
+  const r3 = row(G, 'F03');
+  assert.deepEqual([r3.streak, plain(run(c, `FHC._.whyOf(FHC._.gridOf().rows.filter(function(r){ return r.id === 'F03'; })[0], FHC._.workOf('F03'))`))], [0, []]);
+  const h = run(c, `FHC._.homeHtml()`);
+  assert.ok(h.includes('合算') && h.includes('Waikiki の会計 PL は 2 店で 1 つ') && h.includes('Waikiki は 2 店合算の PL を 1 回だけ'));
+  assert.ok(!/Five Star Poke（|・Five Star Poke/.test(h.split('月ごとの原価率')[0].replace(/まだ：[^<]*/g, '')), 'not among ◎ △ ✕');
+  const s = run(c, `FHC._.storeHtml('F03')`);
+  assert.ok(s.includes('合算') && s.includes('店ごとの良し悪しは付けません') && !/会計 PL がまだありません/.test(s));
+  assert.ok(!/NaN|undefined/.test(h + s));
+  // English
+  run(c, `curLang = 'en'`);
+  const he = run(c, `FHC._.homeHtml()`);
+  assert.ok(he.includes('Combined') && he.includes('counted once for the company') && !/合算/.test(he));
+  // the closed month is also what the review keeps for Waikiki: no result line (not judged), this month in grey
+  run(c, `curLang = 'ja'`);
+  const au = plain(run(c, `FHC._.makeSnap('2026-12')`)).stores.find(x => x.id === 'F03').auto;
+  assert.deepEqual([au.res, au.cur.kind], [null, 'part']);
+});
