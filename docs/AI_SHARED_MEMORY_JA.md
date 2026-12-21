@@ -1,5 +1,13 @@
 # Claude / Codex 共通記録
 
+## 2026-12-20 19:3x HST　#297（v1275 Head Chef Dashboard）をマージ（Claude・Moto さん 19:34 HST「マージしてください」）
+
+- head `c2ae477`（CI 18 成功・review は skipped）→ 19:35 HST にマージ（main `2433052`）。**Codex のレビューは無いまま**（PR にレビュー・コメントなし。Moto さんの判断）。
+- 公開：merge commit の pages build and deployment は成功。funergy-plus.com の `sw.js` は `SW_BUILD = '1275'`（19:4x HST に読んで確かめた）。
+- 本番の SQL（`20270109090000_mr_head_chef_actions`）と mid-review の非公開の入口の固定は**まだ**（答えはマージだけ）。それまでの見え方：数字・月のマス・取り組めていない（巡回の理由だけ）・中間レビューは使える。やることボードは「サーバーの更新のあとに使えます」と出し、数えない（v1275 の試験で確かめた形）。本番の mid-review は v16（handler `e13e1396`）のまま。
+- #296（v1274）は、マージする前に main を取り込み、版を 1276 にする（1275 より下げない）。
+- 次：Moto さんの OK で `deploy/head-chef-v1275/手順.md` の 0 → 1 SQL → 2 確認 → 3 mid-review の入口の固定を #297 のコミット（`c2ae477`）に → Head Chef・GM・CEO が PC とスマホで見る。Codex のレビュー（マージした中身）。
+
 ## 2026-12-20 17:0x〜 HST　UI案119 の答え → v1275 Head Chef Dashboard（Claude・ブランチ `claude/head-chef-ui119`・main `810727a` の上・PR #297・本番未反映）
 
 - 依頼：Moto さん 12/20 17:05 HST「１ A ２ A ３ A ４ A GMとCEOも何を入力するのか見えるようにしてください ５ A ６ A ７ B ８ A」（UI案119 の決めること 1〜8）。仕様：`docs/HEAD_CHEF_V1275_JA.md`。
