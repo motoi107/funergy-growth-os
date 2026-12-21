@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-20 19:4x HST　v1275 を本番に（SQL・mid-review v17）（Claude・Moto さん 19:42 HST「関数もアップデートしてください」）
+
+- 依頼：Moto さん 12/20 19:42 HST「関数もアップデートしてください」。Claude の問い「本番の Supabase に #297 の SQL（20270109090000）を入れ、mid-review の関数を #297 のコミット（`c2ae477`）に差し替えてよいですか？」への答えで、SQL と関数の両方と読んだ。**Codex のレビューは無いまま**。
+- 0 確認（読むだけ・`deploy/head-chef-v1275/2_確認_読むだけ.sql`）：1 OK・2〜6 NG・7 は「-」（表なし）。v1273 の 3 関数（mr_hc_data・mr_hc_review_submit・mr_hc_stamp）の本体の md5 がリポジトリの v1273 と一致。
+- 1 SQL（19:44 HST）：apply_migration（履歴 `20261221054405 mr_head_chef_actions`）。本番の DB が pg_net で GitHub の `c2ae477` の `20270109090000_mr_head_chef_actions.sql` を取り、SQL の中で sha256 `9193e303…` を確かめたときだけ実行（書き写していない）。
+- 2 確認：1〜6 OK・7 は 0／0／0／0。5 関数（mr_hc_action・mr_hc_action_json・mr_hc_data・mr_hc_review_submit・mr_hc_stamp）の本体の md5 と表の列が、同じファイルを PGlite に入れたものと一致。
+- 3 mid-review **v17**（19:46 HST）：非公開の入口の handler の固定を `e13e1396` → `c2ae477` に変えただけ（PIN と FTM の印の確かめは前のまま・リポジトリには入れていない）。読み戻して 2 ファイルが手元と同じ・Verify JWT OFF・起動 20ms。ログインなしの `hc_action`・`hc_data` は 401（前の handler なら `hc_action` は 400）・知らない action は 400。そのあとも `mr_hc_actions` は 0 行（何も書いていない）。
+- 次：Head Chef がやることボードを PC とスマホで使う（書くのは Head Chef だけ）→ GM・CEO が同じ画面で見る・日英の実機。Codex のレビュー（マージした中身）。#296 はマージの前に main を取り込み、版を 1276 に。戻すときは `deploy/head-chef-v1275/手順.md`（入口を `e13e1396` に戻す → `戻す.sql`）。
+
 ## 2026-12-20 19:3x HST　#297（v1275 Head Chef Dashboard）をマージ（Claude・Moto さん 19:34 HST「マージしてください」）
 
 - head `c2ae477`（CI 18 成功・review は skipped）→ 19:35 HST にマージ（main `2433052`）。**Codex のレビューは無いまま**（PR にレビュー・コメントなし。Moto さんの判断）。
