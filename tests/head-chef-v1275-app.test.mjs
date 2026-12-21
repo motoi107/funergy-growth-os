@@ -189,14 +189,21 @@ test('3A: this month is the app’s purchases ÷ sales to yesterday, grey and no
   assert.deepEqual([m.rate, m.n.state], [null, 'sales_missing']);
   run(c, `FHC.pick('F02')`);
   assert.ok(run(c, `FHC.render()`).includes('売上が未入力の営業日がある（集計できない）'));
-  // no judgment on this month anywhere: the PC table’s December cells, the phone cards and the store’s big grey number
+  // no judgment on this month anywhere: the table (behind “表で見る”, v1277), each card’s December cell and “to date” box, and the store’s big grey number
+  run(c, `FHC.tbl()`);
   const H = run(c, `FHC._.homeHtml()`);
   const rows = H.split('<tr class="hc-mrow"').slice(1).map(x => x.split('</tr>')[0]);
   assert.equal(rows.length, 5);
   for (const r of rows) { const td = r.split('<td>'); assert.ok(td[7] && !/hc-j-(ok|warn|miss)/.test(td[7]), 'December cell: ' + td[7]); }
-  const sp = H.split('<span class="hc-rk">12月</span>').slice(1).map(x => x.split('</div>')[0]);
-  assert.equal(sp.length, 5);
-  for (const x of sp) assert.ok(!/hc-j-(ok|warn|miss)/.test(x), 'phone card, December: ' + x);
+  const cards = H.split('<article class="hc-k ').slice(1);
+  assert.equal(cards.length, 6, 'the company card and five stores');
+  for (const k of cards) {
+    const dec = k.split('<span class="hc-kmm">').slice(1)[5].split('</div>')[0];
+    assert.ok(dec.startsWith('12月') && !/hc-kc-(ok|warn|miss)|[◎△✕]/.test(dec), 'card, December: ' + dec);
+    const part = k.split('hc-kx hc-kx-part">')[1].split('</div>')[0];
+    assert.ok(!/hc-kc-(ok|warn|miss)|[◎△✕]/.test(part) && (part.includes('良し悪しなし') || part.includes('売上が未入力の営業日がある')), 'card, to date: ' + part);
+  }
+  run(c, `FHC.tbl()`);
   for (const sid of ['F01', 'F02', 'F04-K', 'F05', 'F06']) {
     const big = run(c, `FHC._.storeHtml(${J(sid)})`).split('hc-big hc-big-gray')[1].split('</div></div>')[0];
     assert.ok(!/hc-j-(ok|warn|miss)/.test(big), sid + ' big December: ' + big);
@@ -230,14 +237,18 @@ test('5A: not acting = last result △ or ✕ and (no action · past its check d
   const w = plain(run(c, `FHC._.workOf('F02')`));
   assert.deepEqual([w.todo.length, w.doing.length, w.done.length, w.over.length, w.recent.length, w.active, w.none, w.patrolled], [1, 1, 2, 1, 1, true, false, true]);
   assert.equal(plain(run(c, `FHC._.workOf('F01')`)).todo.length, 0, 'a dropped action is not counted');
+  // v1277（UI案120 の 4A）：上の一覧はやめて、理由はそれぞれの店のカードの中に、やることの名前と日付で
   const h = run(c, `FHC._.homeHtml()`);
-  assert.ok(h.includes('5 か月続けて ✕ 高い。期限を過ぎたやることがあります。まだ始めていないやることがあります。'));
-  assert.ok(h.includes('3 か月続けて目標より高い。やることがありません。'));
-  assert.ok(h.includes('まだ始めていないやることがあります。今月まだ巡回していません。'));
-  assert.ok(/取り組めている[\s\S]*Tenkichi[\s\S]*Marujuu/.test(h), 'acting: Tenkichi (doing) and Marujuu (doing)');
-  assert.ok(h.includes('巡回した店') && h.includes('3<span class="hc-tmax"> / 5'), '3 of 5 stores visited this month');
-  assert.ok(h.includes('できた 0・やっている 2・まだ 2'), 'this month: done 0, doing 2, not started 2');
-  assert.ok(h.includes('期限を過ぎた 1（Tenkichi）'));
+  const cardOf = name => h.split('<article class="hc-k ').find(k => k.includes('<h3 class="hc-kn">' + name + '</h3>'));
+  assert.ok(cardOf('Tenkichi').includes('5 か月続けて ✕ 高い') && cardOf('Tenkichi').includes('<b>取り組めていない</b>　「ランチの小鉢の量を見直す」が期限（12/15）を過ぎ、まだ始めていません。'));
+  assert.ok(cardOf('Totoya Kaimuki').includes('3 か月続けて目標より高い') && cardOf('Totoya Kaimuki').includes('<b>取り組めていない</b>　やることがありません。') && cardOf('Totoya Kaimuki').includes("FHC.actNew('F04-K')"));
+  assert.ok(cardOf('LaLa').includes('<b>取り組めていない</b>　まだ始めていないやることがあります（「仕込みの量を決める」）。今月まだ巡回していません。'));
+  assert.ok(cardOf('Tenkichi').includes('<b>取り組めている</b>　「天ぷらの衣の量を量る」（12/8 から）') && cardOf('Marujuu').includes('<b>取り組めている</b>　「教える」（12/10 から）'), 'acting: Tenkichi and Marujuu (doing)');
+  assert.ok(cardOf('Tenkichi').includes('<b>できた</b>　「レシピを直す」（11/5）（12月が締まったら、そのあとの原価率が出ます）'), 'done last month, its result after the next close');
+  assert.ok(!cardOf('Marujuu').includes('<b>取り組めていない</b>') && !cardOf('ToriTon').includes('<b>取り組めていない</b>') && cardOf('ToriTon').includes('巡回がまだでも「取り組めていない」には入れません'));
+  assert.ok(h.includes('今月の巡回') && h.includes('3<span class="hc-tmax"> / 5'), '3 of 5 stores visited this month');
+  assert.ok(h.includes('できた 1・やっている 2・まだ 2') && h.includes('期限切れ 1'), 'done this or last month 1, doing 2, not started 2, overdue 1');
+  assert.ok(/取り組めていない<\/div><div class="hc-ktv">3</.test(h) && h.includes("FHC.cf('bad')"), 'three stores not acting, and a button to see only them');
 });
 
 test('an older server (no actions yet): the board says it waits for the update, nothing is counted as missing, and only the visit is judged', () => {
@@ -324,17 +335,22 @@ test('changing an action: the version read goes along; a refusal (changed elsewh
   assert.equal(run(c, `FHC._.S().data`), null, 'nothing of the previous login comes back');
 });
 
-test('the screens: PC table and phone cards (most worrying first), the store’s bars from 0% with the target line and words, English; no NaN or undefined; no flash / pt / prev-month / held words', () => {
+test('the screens (v1277 cards): the company card first, then the stores most worrying first; bars from 0% on one scale with the target line and words; the table folded; English; no NaN or undefined; no flash / pt / prev-month / held words', () => {
   for (const lang of ['ja', 'en']) {
     const c = scene({ lang }); data(c);
     const h = run(c, `FHC.render()`);
     assert.ok(!/NaN|undefined|\[object Object\]/.test(h), lang);
     for (const s of lang === 'ja' ? ['速報', 'pt', '前月同期間比', '比較保留'] : ['Flash', 'pt', 'prev. month', 'Held']) assert.ok(!h.includes(s), lang + ' not ' + s);
-    assert.ok(h.includes('class="hc-tblw hc-pc"') && h.includes('class="hc-sp"'), 'both layouts');
-    const phone = h.slice(h.indexOf('<div class="hc-sp">'));
-    const order = ['LaLa', 'Tenkichi', 'Totoya Kaimuki', 'Marujuu', 'ToriTon'].map(n => phone.indexOf(n));
-    assert.deepEqual(order.slice().sort((a, b) => a - b), order, lang + ': phone cards by attention (not acting ✕, not acting △, then △, ◎)');
-    assert.ok(h.includes(lang === 'ja' ? '△ 目標の 108% まで' : 'up to 108% of target'), 'the line, in words');
+    assert.ok(!h.includes('<table') && h.includes('aria-expanded="false" onclick="FHC.tbl()"'), lang + ': the table starts folded (2A)');
+    const names = [...h.matchAll(/<h3 class="hc-kn">([^<]+)<\/h3>/g)].map(m => m[1]);
+    assert.deepEqual(names, [lang === 'ja' ? '全社（5 店）' : 'Company (5 stores)', 'LaLa', 'Tenkichi', 'Totoya Kaimuki', 'Marujuu', 'ToriTon'], lang + ': company first, then not acting ✕, not acting △, △, ◎ (3A)');
+    assert.ok(h.includes(lang === 'ja' ? '△ 目標の 108% まで' : 'Up to 108% of target'), 'the line, in words');
+    assert.ok(h.includes(lang === 'ja' ? '棒は 0〜40%（どの店も同じ目盛り）' : 'Bars 0–40% (same scale for every store)'), 'one scale from 0 (1A)');
+    const ten = h.split('<article class="hc-k ').find(k => k.includes('>Tenkichi</h3>'));
+    assert.ok(ten.includes('class="hc-kb hc-kb-miss" style="height:80.0%"') && ten.includes('class="hc-kt2" style="bottom:73.8%"') && ten.includes('class="hc-kb hc-kb-gray"'), 'November ✕ 32/40 from 0, the target 29.5 dashed, this month grey');
+    assert.ok(ten.includes(lang === 'ja' ? 'Tenkichi 12月：30.0%（途中・良し悪しなし）・目標 29.5%' : 'Tenkichi 2026-12: 30.0% (to date, not judged) · target 29.5%'), 'the hover text');
+    run(c, `FHC.tbl()`);
+    assert.ok(run(c, `FHC.render()`).includes('<table class="hc-tbl hc-mtbl">'), 'the table opens');
     run(c, `FHC.pick('F02')`);
     const d = run(c, `FHC.render()`);
     assert.ok(!/NaN|undefined|\[object Object\]/.test(d), lang + ' store');
