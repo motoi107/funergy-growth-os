@@ -1,5 +1,12 @@
 # 改修・自動化の作業記録
 
+## 2026-12-20 Head Chef Dashboard を分かりやすく（UI案119・提案だけ）
+
+1. 済（Claude・ブランチ `claude/head-chef-ui119`）：目標と実績の出どころの確認・会議タブとずれる理由・UI案119（https://claude.ai/artifact/Dn9eyjwcYZwc6iWRFDRiXS ・`docs/HEAD_CHEF_UI119_JA.md`）。
+2. 待ち（Moto さん）：決めること 1〜8（文書の 3）。
+3. 次（Claude・答えのあと）：段階 1（確定した月は会計 PL・月のマス・言葉・アプリだけ）→ 段階 2（やることボード・巡回の記録に状態と結果・SQL と関数 mid-review）→ 段階 3（中間レビューの自動の欄）。
+4. 別に決める：8〜9 月の invoice の重なり・10 月の集計保留・棚卸の月ずれ（文書の 5）。
+
 ## 2026-12-19 Head Chef Dashboard と Head Chef 専用の中間レビュー（v1273）
 
 1. 済（Claude・ブランチ `claude/headchef-dashboard-1273`・本番未反映）：月間行動計画の置き換え・原価管理・巡回記録・総合点（7 項目）・Head Chef レビュー・SQL・関数・入れる一式・試験（`docs/HEAD_CHEF_V1273_JA.md`）。
