@@ -189,6 +189,18 @@ test('3A: this month is the app’s purchases ÷ sales to yesterday, grey and no
   assert.deepEqual([m.rate, m.n.state], [null, 'sales_missing']);
   run(c, `FHC.pick('F02')`);
   assert.ok(run(c, `FHC.render()`).includes('売上が未入力の営業日がある（集計できない）'));
+  // no judgment on this month anywhere: the PC table’s December cells, the phone cards and the store’s big grey number
+  const H = run(c, `FHC._.homeHtml()`);
+  const rows = H.split('<tr class="hc-mrow"').slice(1).map(x => x.split('</tr>')[0]);
+  assert.equal(rows.length, 5);
+  for (const r of rows) { const td = r.split('<td>'); assert.ok(td[7] && !/hc-j-(ok|warn|miss)/.test(td[7]), 'December cell: ' + td[7]); }
+  const sp = H.split('<span class="hc-rk">12月</span>').slice(1).map(x => x.split('</div>')[0]);
+  assert.equal(sp.length, 5);
+  for (const x of sp) assert.ok(!/hc-j-(ok|warn|miss)/.test(x), 'phone card, December: ' + x);
+  for (const sid of ['F01', 'F02', 'F04-K', 'F05', 'F06']) {
+    const big = run(c, `FHC._.storeHtml(${J(sid)})`).split('hc-big hc-big-gray')[1].split('</div></div>')[0];
+    assert.ok(!/hc-j-(ok|warn|miss)/.test(big), sid + ' big December: ' + big);
+  }
 });
 
 test('streak: ✕ counts the ✕ months in a row; △ counts the months above the target in a row (△ or ✕); it stops at a month without a PL', () => {
@@ -198,6 +210,10 @@ test('streak: ✕ counts the ✕ months in a row; △ counts the months above th
   assert.equal(row(G, 'F04-K').streak, 3, 'Kaimuki △ in November after ✕ October, △ September; August was on target');
   assert.equal(row(G, 'F06').streak, 3, 'LaLa ✕ since it opened');
   assert.equal(row(G, 'F01').streak, 0, 'on target');
+  // ✕ counts only the ✕ months: Kaimuki ✕ in November and October after △ in September → 2, not 3
+  pl(c, '2026-11', { 'F04-K': { sales: 30000, cogs: 10500 } });
+  assert.deepEqual([row(grid(c), 'F04-K').res.st, row(grid(c), 'F04-K').streak], ['miss', 2]);
+  pl(c, '2026-11', { 'F04-K': { sales: 30000, cogs: 9900 } });
   const p = run(c, `ls('pl_public', {})`); delete p['2026-09']['F02']; set(c, 'pl_public', p);
   assert.equal(row(grid(c), 'F02').streak, 2, 'stops at September without a PL');
   assert.ok(run(c, `FHC._.homeHtml()`).includes('2 か月続けて ✕ 高い'));
@@ -226,11 +242,11 @@ test('5A: not acting = last result △ or ✕ and (no action · past its check d
 
 test('an older server (no actions yet): the board says it waits for the update, nothing is counted as missing, and only the visit is judged', () => {
   const c = scene(); data(c, { actions: undefined, perms: { patrol: true, review: true } });
-  const h = run(c, `FHC._.homeHtml()`);
+  let h; assert.doesNotThrow(() => { h = run(c, `FHC._.homeHtml()`); }, 'the home screen draws without actions');
   assert.ok(h.includes('やることは、サーバーの更新のあとに使えます'));
   assert.ok(!h.includes('やることがありません'), 'no “no action” while the server cannot tell');
   run(c, `FHC.pick('F06')`);
-  const d = run(c, `FHC.render()`);
+  let d; assert.doesNotThrow(() => { d = run(c, `FHC.render()`); }, 'the store screen draws without actions');
   assert.ok(d.includes('サーバーの更新のあとに使えます')); assert.ok(!d.includes('FHC.actNew'));
 });
 

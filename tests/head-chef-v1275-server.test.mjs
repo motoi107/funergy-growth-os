@@ -121,6 +121,12 @@ test('adding: the store in the master, a kind of the 6, a check date from today 
   // the SQL refuses the same things when called without the handler
   await assert.rejects(q(`select public.mr_hc_action($1::jsonb)`, [JSON.stringify({ actor: (await q(`select user_id from mr_members where emp_id = 'E10'`))[0].user_id, op: 'add', client_id: randomUUID(),
     store_id: 'F02', kind: 'measure', note: 1, due: '2026-12-25', start: 'later' })]), /bad_value/, 'a note that is not text');
+  const me = (await q(`select user_id from mr_members where emp_id = 'E10'`))[0].user_id;
+  for (const [o, why] of [[{ note: 'x'.repeat(121) }, 'a note too long is refused, not cut'], [{ kind: 'cook' }, 'a kind not offered'], [{ start: 'soon' }, 'start']]) {
+    const b = Object.assign({ actor: me, op: 'add', client_id: randomUUID(), store_id: 'F02', kind: 'measure', note: '', due: '2026-12-25', start: 'later' }, o);
+    await assert.rejects(q(`select public.mr_hc_action($1::jsonb)`, [JSON.stringify(b)]), /bad_value/, why);
+  }
+  assert.equal((await q(`select count(*)::int as n from mr_hc_actions where length(note) >= 120`))[0].n, 0, 'nothing was written cut');
 });
 
 test('the states: not started → doing → done (+ result, back to doing); drop from not started or doing; other moves are refused; an old version writes nothing', async () => {
@@ -215,7 +221,9 @@ test('the handler shapes: only the 6 kinds and the ops, ids are UUIDs, a version
   assert.deepEqual(normHcAction({ op: 'result', id, expect_version: 3, result: 'same', result_note: 'ok', note: 'dropped' }), { op: 'result', id, expect_version: 3, result: 'same', result_note: 'ok' });
   assert.deepEqual(normHcAction({ op: 'start', id, expect_version: 1, result: 'better' }), { op: 'start', id, expect_version: 1 });
   for (const b of [{ op: 'delete', id, expect_version: 1 }, { op: 'start', id: 'x', expect_version: 1 }, { op: 'start', id, expect_version: '1' }, { op: 'add', client_id: cid, store_id: 'F 2', kind: 'measure', due: '2026-12-25', start: 'now' },
-    { op: 'add', client_id: cid, store_id: 'F02', kind: 'measure', due: '2026-12-25', start: 'now', note: 'x'.repeat(121) }, { op: 'result', id, expect_version: 1, result: 'good' }])
+    { op: 'add', client_id: cid, store_id: 'F02', kind: 'measure', due: '2026-12-25', start: 'now', note: 'x'.repeat(121) }, { op: 'result', id, expect_version: 1, result: 'good' },
+    { op: 'add', client_id: cid, store_id: 'F02', kind: 'cook', due: '2026-12-25', start: 'now' }, { op: 'add', client_id: cid, store_id: 'F02', kind: 'measure', due: '2026-12-25', start: 'soon' },
+    { op: 'result', id, expect_version: 1, result: 'better', result_note: 'x'.repeat(201) }])
     assert.throws(() => normHcAction(b), /bad_value/, JSON.stringify(b).slice(0, 60));
   const s = normHcSnap({ v: 1, ym: '2026-12', mode: 'flash', period: {}, company: {}, stores: [], score: { total: 1, max: 100 }, actions: [{ id: 'x' }] }, '2026-12');
   assert.equal(s.actions, undefined);
