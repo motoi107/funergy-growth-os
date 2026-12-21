@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-20 19:5x〜 HST　UI案120 Head Chef Dashboard を店ごとのカードに（Claude・ブランチ `claude/head-chef-ui120`・main `2433052` の上・提案だけ）
+
+- 依頼：Moto さん 12/20 19:54 HST「各店の推移やグラフカード１枚で見れる仕様が良いです（ManagementDB）みたいな感じにUIを提案してください」。まとめ：`docs/HEAD_CHEF_UI120_JA.md`。UI案（Design・PC とスマホ・5 枚）：https://claude.ai/artifact/447e455ujiq6xUCYWswXvd 。アプリ・関数・SQL・本番は変えていない。
+- 前提：v1275 は本番（12/20 19:4x HST・SQL `20261221054405 mr_head_chef_actions`・mid-review v17。記録は PR #298）。
+- 提案：ホームの「月ごとの原価率」の表を、ManagementDB の店舗カード（`mdStoreCardHtml`）と同じ形の店ごとのカードに。1 枚に締めた月の原価率と目標・何か月続けて・7〜12 月の棒（0% から・どの店も同じ目盛り・目標の点線・今月は灰色）・月のマス・今月の途中・やること・巡回・取り組めていない／取り組めている。数字の決まり（v1275 の `streakOf`・`whyOf`・並びの `attn`・線は `getMeetThreshold('fc')`）は変えない。今の表は「表で見る」でたたむ。
+- 数字：原価率と目標は UI案119 と同じ 12/20 の本番の値（デザインの中だけ・リポジトリには書かない）。やること・巡回は例。
+- 見え方の確かめ（Claude）：5 枚とも描けた・はみ出しなし（途中で Main と Decide の高さ・スマホの絞り込みの折り返し・タイルの文の折れ方を直した）。絞り込みのボタンを押した動きは確かめていない。色の確かめ（dataviz の `validate_palette.js`）で黄と緑の差が警告 → 色だけで伝えず ◎ △ ✕ と言葉をいつも一緒に。
+- 次：Moto さんの答え（決めること 1〜5・文書の 3）→ アプリだけで作る（#296 の 1276 のあと）→ 合成データの試験・PC とスマホ・日英 → Codex → Moto さんの OK でマージ。
+
 ## 2026-12-20 17:0x〜 HST　UI案119 の答え → v1275 Head Chef Dashboard（Claude・ブランチ `claude/head-chef-ui119`・main `810727a` の上・PR #297・本番未反映）
 
 - 依頼：Moto さん 12/20 17:05 HST「１ A ２ A ３ A ４ A GMとCEOも何を入力するのか見えるようにしてください ５ A ６ A ７ B ８ A」（UI案119 の決めること 1〜8）。仕様：`docs/HEAD_CHEF_V1275_JA.md`。

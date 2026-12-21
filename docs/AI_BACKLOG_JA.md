@@ -1,5 +1,11 @@
 # 改修・自動化の作業記録
 
+## 2026-12-20 Head Chef Dashboard を店ごとのカードに（UI案120）
+
+1. 済（Claude・ブランチ `claude/head-chef-ui120`・提案だけ）：ManagementDB の店舗カードと v1275 のホームの確認・UI案120（https://claude.ai/artifact/447e455ujiq6xUCYWswXvd ・`docs/HEAD_CHEF_UI120_JA.md`）。
+2. 待ち（Moto さん）：決めること 1〜5（グラフの形・今の表・カードの並び・上の一覧・全社のカード）。
+3. 次（Claude・答えのあと）：アプリだけで作る（#296 の 1276 のあと）→ 合成データの試験・PC とスマホ・日英 → Codex → Moto さんの OK でマージ。
+
 ## 2026-12-20 Head Chef Dashboard を分かりやすく（UI案119 → v1275）
 
 1. 済（Claude・ブランチ `claude/head-chef-ui119`）：目標と実績の出どころの確認・会議タブとずれる理由・UI案119（https://claude.ai/artifact/Dn9eyjwcYZwc6iWRFDRiXS ・`docs/HEAD_CHEF_UI119_JA.md`）。
