@@ -110455,19 +110455,41 @@ function renderAnnounce(){
     var d = devOf(ym, sid);
     return { realized:o.realized, expected:o.expected, n:o.n, people:d.n, procs:d.procs, incomplete:d.incomplete };
   }
-  /* 提出版に残す数字（画面の集計そのまま・丸めない）。巡回の記録・判断・配点の決まりはサーバーが足す */
+  /* v1275：中間レビューの自動の欄（ダッシュボードと同じ数え方・UI案119 の 3）。結果の月＝レビューの月より前で会計 PL のあるいちばん新しい月。
+     取り組み（やること・巡回）は提出したときのもの（やることの記録そのものはサーバーが提出版に写す） */
+  function autoOf(ym){
+    var rows = storesAll().map(function(st){ var r = { id:st.id, name:st.name, cells:{} }; r.cells[ym] = cellOf(st.id, ym); return r; });
+    var res = null;
+    for (var i = 1; i <= 6 && !res; i++) { var y = addYm(ym, -i); rows.forEach(function(r){ r.cells[y] = cellOf(r.id, y); }); if (rows.some(function(r){ return r.cells[y].kind === 'final'; })) res = y; }
+    var months = []; if (res) for (var k = 5; k >= 0; k--) { var m = addYm(res, -k); months.push(m); rows.forEach(function(r){ if (!r.cells[m]) r.cells[m] = cellOf(r.id, m); }); }
+    rows.forEach(function(r){ r.res = res ? r.cells[res] : null; r.streak = streakOf(r, months, res); r.w = workOf(r.id); r.why = whyOf(r, r.w); });
+    var rc = res ? coCell(res, rows) : null, cc = coCell(ym, rows), on = actsOn();
+    var ids = function(st){ return rows.filter(function(r){ return r.res && r.res.kind === 'final' && r.res.st === st; }).map(function(r){ return r.id; }); };
+    var sum = function(k){ var n = 0; rows.forEach(function(r){ n += r.w[k].length; }); return n; };
+    return { res:res, rows:rows,
+      company:{ res:rc ? { ym:res, kind:rc.kind, act:num(rc.rate), tgt:num(rc.tgt), st:rc.st || 'none', diff:num(rc.diff), prov:!!rc.prov, ok:ids('ok'), warn:ids('warn'), miss:ids('miss') } : null,
+        cur:{ ym:ym, kind:cc.kind, act:num(cc.rate), some:!!(cc.out && cc.out.length) },
+        work:{ on:on, todo:sum('todo'), doing:sum('doing'), done:sum('doneCy'), over:sum('over'),
+          bad:rows.filter(function(r){ return r.why.length; }).map(function(r){ return { id:r.id, why:r.why, streak:r.streak }; }), good:rows.filter(function(r){ return r.w.active; }).map(function(r){ return r.id; }) } },
+      store:function(sid){ var r = rows.filter(function(x){ return x.id === sid; })[0]; if (!r) return null; var c = r.cells[ym];
+        return { res:r.res && r.res.kind === 'final' ? { ym:r.res.ym, act:num(r.res.rate), st:r.res.st, diff:num(r.res.diff), prov:!!r.res.prov } : null,
+          cur:{ ym:ym, kind:c.kind, act:num(c.rate), state:c.n ? c.n.state : (c.kind === 'final' ? 'ok' : '') }, streak:r.streak,
+          work:{ on:on, todo:r.w.todo.length, doing:r.w.doing.length, done:r.w.recent.length, over:r.w.over.length, why:r.why } }; } };
+  }
+  /* 提出版に残す数字（画面の集計そのまま・丸めない）。巡回の記録・判断・配点の決まり・やることはサーバーが足す */
   function makeSnap(ym){
-    var R = rowsOf(ym), per = R.per, co = R.co, sts = R.rows.map(function(r){ return storeState(r.id, ym, per); }), sc = scoreOf(ym, R);
+    var R = rowsOf(ym), per = R.per, co = R.co, sts = R.rows.map(function(r){ return storeState(r.id, ym, per); }), sc = scoreOf(ym, R), AU = autoOf(ym);
     return { v:1, ym:ym, at:new Date().toISOString(), mode:co.mode,
       period:{ from:per.from || '', to:per.to || '', days:per.days.length, full:per.full },
       partial:co.partial,
       company:{ act:num(co.act), tgt:num(co.tgt), diff:num(co.diff), act_t:num(co.actT), prev:num(co.prev), prev_diff:num(co.prevDiff), prev_n:co.prevN, prev_hold:co.prevHold, prev_miss:co.prevMiss,
-        n:co.n, of:co.of, tgt_n:co.tgtN, no_tgt:co.noTgt, final_n:co.finalN, partial:co.partial, pend_n:co.pendN, pend:co.pend, out:co.out },
+        n:co.n, of:co.of, tgt_n:co.tgtN, no_tgt:co.noTgt, final_n:co.finalN, partial:co.partial, pend_n:co.pendN, pend:co.pend, out:co.out,
+        res:AU.company.res, cur:AU.company.cur, work:AU.company.work },
       stores:R.rows.map(function(r, i){ var s = sts[i], lt = s.latest, f = storeFacts(ym, r.id);
         return { id:r.id, name:r.name, act:r.rate, tgt:r.tg.v, tgt_state:r.tg.state, diff:r.diff, prev:r.prevRate, prev_diff:r.prevDiff, prev_hold:r.prevHold,
           state:r.n.state, mode:r.n.mode, pend_n:r.n.pendN, pend:r.n.pend, miss:r.n.miss.length, decision:s.decision, summary:lt ? lt.summary : '', day:lt ? lt.day : '',
           visited:s.thisMonth, next:s.next ? { date:s.next.next, what:s.next.what, how:s.next.how } : null, overdue:s.overdue.length,
-          nego:{ realized:f.realized, expected:f.expected, n:f.n }, dev:{ people:f.people, procs:f.procs, incomplete:f.incomplete } }; }),
+          nego:{ realized:f.realized, expected:f.expected, n:f.n }, dev:{ people:f.people, procs:f.procs, incomplete:f.incomplete }, auto:AU.store(r.id) }; }),
       counts:counts(sts),
       score:{ total:sc.total, max:sc.max, open:sc.open, lo:sc.lo, hi:sc.hi, confirmed:sc.confirmed,
         rows:sc.rows.map(function(r){ return { k:r.k, alloc:r.alloc, pts:r.pts, state:r.state, src:r.src, basis:(r.basis && typeof r.basis === 'object') ? { ja:String(r.basis.ja || ''), en:String(r.basis.en || '') } : String(r.basis || ''), rule:r.rule }; }) } };
@@ -110597,6 +110619,49 @@ function renderAnnounce(){
   }
   /* 返信・補足・実行完了をつける版＝画面に出している提出版（下書きを見ているときは、読み込んだときの最新の提出版）。あとから新しい版が出ても変わらない */
   function shownNo(){ var x = rvSel(); return x.sel ? x.sel.no : ((S.rv.get.review || {}).submitted_no || 0); }
+  /* v1275 の提出版・今の数字：ダッシュボードと同じ数え方（締めた月＝会計 PL と良し悪し・今月は灰色の途中） */
+  function rvNumsHtml(sn, c, ct, nm){
+    var r = c.res, cu = c.cur || {}, o = '<div class="hc-bt">' + T('数字（自動・ダッシュボードと同じ）','Numbers (auto, same as the dashboard)') + '</div>';
+    if (r) {
+      o += '<div class="hc-pk"><span>' + E(T(mLabelL(r.ym) + 'の結果（会計 PL）', ymL(r.ym) + ' result (PL)')) + '</span>'
+        + (r.kind === 'final' ? '<b>' + pct(r.act) + '</b> ' + (r.tgt != null ? jChip(r.st) + ' ' + T('目標 ' + pct(r.tgt) + '・', 'target ' + pct(r.tgt) + ' · ') + E(diffWords(r.diff)) : '') + (r.prov ? ' ' + provChip() : '')
+          : '<span class="hc-gray">' + pct(r.act) + '</span> ' + grayChip('wait'))
+        + '<div class="hc-small">' + ['ok','warn','miss'].map(function(k){ var a = r[k] || []; return JL[k][0] + ' ' + T(JL[k][1], JL[k][2]) + ' ' + a.length + (a.length ? T('（' + a.map(nm).join('・') + '）', ' (' + a.map(nm).join(', ') + ')') : ''); }).join('　') + '</div></div>';
+    } else o += '<div class="hc-pk"><span>' + T('締めた月','Closed month') + '</span><span class="hc-mut">' + T('会計 PL がまだありません','No accounting PL yet') + '</span></div>';
+    o += '<div class="hc-pk"><span>' + E(T(mLabelL(cu.ym || sn.ym) + (cu.kind === 'final' ? '（会計 PL）' : cu.kind === 'wait' ? '（会計待ち）' : '（途中）'), ymL(cu.ym || sn.ym) + (cu.kind === 'final' ? ' (PL)' : ' (to date)'))) + '</span>'
+      + (cu.act == null ? '<span class="hc-mut">—</span>' : (cu.kind === 'final' ? '<b>' + pct(cu.act) + '</b>' : '<span class="hc-gray">' + pct(cu.act) + '</span> ' + grayChip(cu.kind)) + (cu.some ? ' <span class="hc-small hc-mut">' + T('一部の店','some stores') + '</span>' : ''))
+      + (cu.kind !== 'final' ? '<div class="hc-small hc-mut">' + T('仕入れ ÷ 売上。良し悪しは月が締まって会計 PL が入ってから','Purchases ÷ sales; judged once the PL is in') + '</div>' : '') + '</div>';
+    o += '<div class="hc-small">' + T('巡回の判断：変える ' + (ct.change || 0) + '・確認する ' + (ct.check || 0) + '・続ける ' + (ct.keep || 0) + '・未記録 ' + (ct.none || 0) + '／今月未巡回 ' + (ct.unpatrolled || 0) + '・再確認の期限切れ ' + (ct.overdue || 0),
+        'Patrol decisions: change ' + (ct.change || 0) + ' · check ' + (ct.check || 0) + ' · keep ' + (ct.keep || 0) + ' · no record ' + (ct.none || 0) + ' / not visited ' + (ct.unpatrolled || 0) + ' · overdue ' + (ct.overdue || 0)) + '</div>'
+      + (c.pend_n ? '<div class="hc-small hc-warn">' + T('確認待ちの invoice ' + c.pend_n + ' 件 ' + usd(c.pend) + ' はまだ入っていない','Pending invoices ' + c.pend_n + ' not included yet') + '</div>' : '');
+    return o;
+  }
+  function rvWorkHtml(w, nm, sel){
+    w = w || {};
+    var o = '<div class="hc-bt">' + T('取り組み（自動・' + (sel ? '提出したとき' : '今') + '）', 'Work (auto, ' + (sel ? 'as submitted' : 'now') + ')') + '</div>';
+    if (!w.on) return o + '<div class="hc-small hc-mut">' + T('やることは、サーバーの更新のあとに出ます','Actions appear after the server update') + '</div>';
+    o += '<div class="hc-small">' + T('やること：できた（今月）' + w.done + '・やっている ' + w.doing + '・まだ ' + w.todo + (w.over ? '・期限を過ぎた ' + w.over : ''), 'Actions: done (this month) ' + w.done + ' · doing ' + w.doing + ' · not started ' + w.todo + (w.over ? ' · past date ' + w.over : '')) + '</div>';
+    o += '<div class="hc-wh hc-wh-bad"><i class="ti ti-alert-triangle"></i>' + T('取り組めていない','Not acting yet') + '</div>'
+      + ((w.bad || []).length ? w.bad.map(function(b){ return '<div class="hc-small">・<b>' + E(nm(b.id)) + '</b> ' + (b.streak >= 2 ? E(T(b.streak + ' か月続けて目標より高い。', b.streak + ' months above target. ')) : '') + E(whyTxt(b.why || [])) + '</div>'; }).join('') : '<div class="hc-small hc-mut">' + T('ありません','None') + '</div>');
+    o += '<div class="hc-wh hc-wh-good"><i class="ti ti-circle-check"></i>' + T('取り組めている','Acting') + '</div><div class="hc-small">' + ((w.good || []).length ? w.good.map(function(id){ return E(nm(id)); }).join('・') : '<span class="hc-mut">' + T('ありません','None') + '</span>') + '</div>';
+    return o;
+  }
+  function rvStoreNums(au){
+    var r = au.res, cu = au.cur || {};
+    return '<span class="hc-small">' + (r ? E(mLabelL(r.ym)) + ' <b>' + pct(r.act) + '</b> ' + jChip(r.st) : '') + ' ' + E(mLabelL(cu.ym || '')) + ' ' + (cu.act != null ? '<span class="hc-gray">' + pct(cu.act) + '</span>' : '—') + '</span>';
+  }
+  function rvStoreWork(au, sid, sel){
+    var w = au.work || {}, o = '';
+    if (au.res) o += '<div class="hc-pk"><span>' + E(T(mLabelL(au.res.ym) + '（会計 PL）', ymL(au.res.ym) + ' (PL)')) + '</span>' + pct(au.res.act) + ' ' + jChip(au.res.st) + ' ' + E(diffWords(au.res.diff)) + (au.streak >= 2 ? ' <b class="hc-bad">' + E(T(au.streak + ' か月続けて', au.streak + ' months in a row')) + '</b>' : '') + '</div>';
+    if (!w.on) return o;
+    o += '<div class="hc-pk"><span>' + T('やること','Actions') + '</span>' + T('やっている ' + w.doing + '・まだ ' + w.todo + '・できた ' + w.done, 'doing ' + w.doing + ' · not started ' + w.todo + ' · done ' + w.done) + (w.over ? ' <span class="hc-warn">' + T('（期限切れ ' + w.over + '）', ' (' + w.over + ' overdue)') + '</span>' : '')
+      + ((w.why || []).length ? '<div class="hc-small hc-bad">' + E(whyTxt(w.why)) + '</div>' : '') + '</div>';
+    var list = sel && Array.isArray(sel.snapshot.actions) ? sel.snapshot.actions.filter(function(a){ return a.store_id === sid; }) : [];
+    if (list.length) o += '<div class="hc-pk"><span>' + T('やること（提出時）','Actions (as submitted)') + '</span>' + list.map(function(a){
+        var stL = { todo:['まだ','not started'], doing:['やっている','doing'], done:['できた','done'], dropped:['やめた','dropped'] }[a.status] || [a.status, a.status];
+        return E(T(stL[0], stL[1])) + T('：', ': ') + E(aTitle(a)) + (a.status === 'done' && a.result ? ' ' + (a.result === 'better' ? T('（よくなった）',' (better)') : T('（変わらない）',' (no change)')) : '') + (a.status !== 'done' && a.status !== 'dropped' ? ' ' + T('・確かめる日 ', ' · check ') + md(a.due) : ''); }).join('<br>') + '</div>';
+    return o;
+  }
   function rvDetailHtml(){
     var rv = S.rv, g = rv.get, r = g.review, P = g.perms || {}, ed = rv.ed, ym = rv.ym;
     var X0 = rvSel(), subs = X0.subs, live = X0.live, sel = X0.sel, busyS = rv.busy === 'submit';
@@ -110618,7 +110683,10 @@ function renderAnnounce(){
     if (!sn) return h + card('<div class="hc-mut">' + T('まだ提出されていません。','Not submitted yet.') + '</div>');
     var c = sn.company || {}, ct = sn.counts || {}, scr = sn.score || {};
     var miss = (ed && ed.miss) || [];
-    /* 1) 全社の数字（自動） */
+    var nm = function(id){ var x = (sn.stores || []).filter(function(z){ return z.id === id; })[0]; return x ? x.name : storeName(id); };
+    if (c.cur) { h += card(rvNumsHtml(sn, c, ct, nm) + threadHtml('company')) + card(rvWorkHtml(c.work, nm, sel)); }
+    else {
+    /* 1) 全社の数字（自動）：v1273 の提出版（前の数え方のまま見せる） */
     var co = '<div class="hc-bt">' + T('全社の数字（自動）','Company numbers (auto)') + ' ' + modeChip(sn.mode, sn.partial || c.partial) + ' <span class="hc-small hc-mut">' + md(sn.period && sn.period.from) + '〜' + md(sn.period && sn.period.to) + '</span></div>'
       + '<div class="hc-nums"><div><span class="hc-rk">' + T('全社原価率','Company') + '</span><b>' + pct(c.act) + '</b> <span class="hc-small">' + T(c.n + '/' + c.of + ' 店', c.n + '/' + c.of) + '</span></div><div><span class="hc-rk">' + T('目標','Target') + '</span>' + pct(c.tgt) + '</div>'
       + '<div><span class="hc-rk">' + T('目標との差','Gap') + '</span>' + diffHtml(c.diff) + '</div><div><span class="hc-rk">' + T('前月同期間比','vs prev.') + '</span>' + (c.prev_diff != null || !c.prev_hold ? diffHtml(c.prev_diff) : '<span class="hc-mut hc-small">' + E(holdL(c.prev_hold)) + '</span>') + '</div></div>'
@@ -110626,6 +110694,7 @@ function renderAnnounce(){
         'Change ' + (ct.change || 0) + ' · Check ' + (ct.check || 0) + ' · Keep ' + (ct.keep || 0) + ' · No record ' + (ct.none || 0) + ' / not visited ' + (ct.unpatrolled || 0) + ' · overdue ' + (ct.overdue || 0)) + '</div>'
       + (c.pend_n ? '<div class="hc-small hc-warn">' + T('確認待ちの invoice ' + c.pend_n + ' 件 ' + usd(c.pend) + ' は入っていない','Pending invoices ' + c.pend_n + ' not included') + '</div>' : '');
     h += card(co + threadHtml('company'));
+    }
     /* 2) 総合点 */
     var so = '<div class="hc-bt">' + T('総合点','Total score') + ' ' + (scr.confirmed ? '' : '<span class="hc-chip hc-c-prov">' + T('仮','Prov.') + '</span> ') + '<b>' + (Math.round((scr.total || 0) * 10) / 10) + '</b> / ' + (scr.max || 0)
       + ' <span class="hc-small hc-mut">' + T('未確定・未入力 ' + (scr.open || 0) + ' 点','open ' + (scr.open || 0)) + '</span></div><div class="hc-tblw"><table class="hc-tbl"><tbody>'
@@ -110653,11 +110722,12 @@ function renderAnnounce(){
       var note = (body.stores && body.stores[s.id] && body.stores[s.id].note) || '';
       var recs = (sel && sel.snapshot.records || []).filter(function(p){ return p.store_id === s.id; });
       var tg = 'store:' + s.id, nRep = (g.replies || []).filter(function(x){ return x.target === tg; }).length;
-      stH += '<details class="hc-sec hc-sst"' + (rv.open && rv.open[s.id] ? ' open' : '') + ' ontoggle="FHC.rvFold(\'' + E(s.id) + '\',this.open)"><summary><b>' + E(s.name) + '</b> ' + decChip(s.decision, true) + ' <span class="hc-small">' + (s.act != null ? pct(s.act) : E(stateL(s.state))) + ' / ' + (s.tgt != null ? pct(s.tgt) : (s.tgt_state === 'off' ? T('対象外','excl.') : T('目標未設定','no target'))) + ' ' + diffHtml(s.diff) + '</span>'
+      var au = s.auto;
+      stH += '<details class="hc-sec hc-sst"' + (rv.open && rv.open[s.id] ? ' open' : '') + ' ontoggle="FHC.rvFold(\'' + E(s.id) + '\',this.open)"><summary><b>' + E(s.name) + '</b> ' + decChip(s.decision, true) + (au ? ' ' + rvStoreNums(au) : ' <span class="hc-small">' + (s.act != null ? pct(s.act) : E(stateL(s.state))) + ' / ' + (s.tgt != null ? pct(s.tgt) : (s.tgt_state === 'off' ? T('対象外','excl.') : T('目標未設定','no target'))) + ' ' + diffHtml(s.diff) + '</span>')
         + (s.visited ? '' : ' <span class="hc-chip hc-c-warn">' + T('未巡回','Not visited') + '</span>') + (s.overdue ? ' <span class="hc-chip hc-c-bad">' + T('期限切れ','Overdue') + '</span>' : '') + (note ? ' <i class="ti ti-note" title="' + E(T('補足あり','Has a note')) + '"></i>' : '') + (nRep ? ' <span class="hc-small">💬' + nRep + '</span>' : '') + '</summary>'
         + '<div class="hc-pk"><span>' + T('巡回','Patrol') + '</span>' + (s.day ? md(s.day) + ' ' + E(s.summary) : T('記録なし','No record')) + '</div>'
         + '<div class="hc-pk"><span>' + T('次の確認','Next check') + '</span>' + (s.next ? md(s.next.date) + ' ' + E(s.next.what) + (s.next.how ? '（' + E(s.next.how) + '）' : '') : '—') + '</div>'
-        + '<div class="hc-pk"><span>' + T('前月同期間比','vs prev.') + '</span>' + (s.prev_diff != null ? diffHtml(s.prev_diff) : E(holdL(s.prev_hold))) + '</div>'
+        + (au ? rvStoreWork(au, s.id, sel) : '<div class="hc-pk"><span>' + T('前月同期間比','vs prev.') + '</span>' + (s.prev_diff != null ? diffHtml(s.prev_diff) : E(holdL(s.prev_hold))) + '</div>')
         + '<div class="hc-pk"><span>' + T('仕入れ交渉','Negotiation') + '</span>' + (s.nego && s.nego.n ? T('実現額 ' + usd(s.nego.realized) + '・見込み額 ' + usd(s.nego.expected) + '（' + s.nego.n + ' 件）','realized ' + usd(s.nego.realized) + ' · expected ' + usd(s.nego.expected)) : '—') + '</div>'
         + '<div class="hc-pk"><span>' + T('育成','Development') + '</span>' + (s.dev && s.dev.procs ? T('認定日がこの月の独り立ち ' + s.dev.people + ' 人（工程 ' + s.dev.procs + '）', s.dev.people + ' certified this month (' + s.dev.procs + ')') : '—')
           + (s.dev && s.dev.incomplete ? ' <span class="hc-small hc-mut">' + T('（そろっていない ' + s.dev.incomplete + ' 行は数えない）','(' + s.dev.incomplete + ' incomplete rows not counted)') + '</span>' : '') + '</div>'

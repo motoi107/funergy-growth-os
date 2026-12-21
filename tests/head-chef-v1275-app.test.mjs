@@ -329,3 +329,55 @@ test('the screens: PC table and phone cards (most worrying first), the store’s
     run(c, `FHC.actNew('F02')`); assert.ok(!/NaN|undefined/.test(run(c, `FHC.render()`)), lang + ' add');
   }
 });
+
+// ---------------------------------------------------------------- stage 3: the Head Chef review (中間レビュー) shows the dashboard’s numbers and the work
+const ME = '00000000-0000-4000-8000-0000000000e1';
+const review = (o = {}) => Object.assign({ ym: '2026-12', author: ME, author_name: 'Chef Test', status: 'draft', version: 3, submitted_no: 0, state_ver: 0, confirmed_no: null, deadlines: {}, overdue: {} }, o);
+async function openReview(c, get) {
+  run(c, `FHC.mode(true); FHC.reviewHtml()`);
+  let [, i] = last(c, 'hc_review_list');
+  await answer(c, i, { ym: '2026-12', role: 'chef', me: ME, deadlines: {}, reviews: [review(get.review || {})] });
+  run(c, `FHC.reviewHtml()`);
+  [, i] = last(c, 'hc_review_get');
+  await answer(c, i, Object.assign({ review: review(), body: { v: 1, summary: '', consult: '' }, submissions: [], replies: [], perms: { edit: true, submit: true } }, get));
+  return run(c, `FHC.reviewHtml()`);
+}
+
+test('stage 3: the live review shows the closed month on the PL with its judgment, this month in grey, and the work (not acting / acting); no flash or prev-month words; the version carries them', async () => {
+  const c = scene(); data(c);
+  const h = await openReview(c, {});
+  for (const s of ['数字（自動・ダッシュボードと同じ）', '11月の結果（会計 PL）', '27.9%', '△ 少し高い', '目標 27.3%・目標より 0.6 高い', '◎ 目標内 1（ToriTon）', '✕ 高い 2（Tenkichi・LaLa）', '12月（途中）',
+    '取り組み（自動・今）', '期限を過ぎた 1', '取り組めていない', 'Totoya Kaimuki', 'やることがありません', '取り組めている', '総合点'])
+    assert.ok(h.includes(s), s);
+  assert.ok(!/速報|前月同期間比|比較保留/.test(h), 'no old words in the live review');
+  assert.ok(!/NaN|undefined|\[object Object\]/.test(h));
+  const sn = plain(run(c, `FHC._.makeSnap('2026-12')`));
+  assert.deepEqual([sn.company.res.ym, sn.company.res.act, sn.company.res.st, sn.company.res.miss, sn.company.cur.kind], ['2026-11', 27.9, 'warn', ['F02', 'F06'], 'part']);
+  assert.deepEqual(sn.company.work.bad.map(b => b.id), ['F02', 'F04-K', 'F06']);
+  const t2 = sn.stores.find(s => s.id === 'F02').auto;
+  assert.deepEqual([t2.res.act, t2.res.st, t2.streak, t2.work.why], [32, 'miss', 5, ['over', 'todo']]);
+  // the server keeps company and stores whole (the handler’s shape), so these go into the version as they are
+  const { normHcSnap } = await import('../supabase/functions/mid-review/handler.mjs');
+  const kept = normHcSnap(sn, '2026-12');
+  assert.deepEqual([kept.company.res.act, kept.stores.find(s => s.id === 'F02').auto.work.why], [27.9, ['over', 'todo']]);
+});
+
+test('stage 3: a submitted version shows the actions the server copied (as they were), and an older v1273 version keeps its own numbers', async () => {
+  const c = scene(); data(c);
+  const sn = plain(run(c, `FHC._.makeSnap('2026-12')`));
+  sn.actions = [{ id: 'a1', store_id: 'F02', kind: 'measure', note: '天ぷらの衣の量を量る', status: 'doing', due: '2026-12-22' }, { id: 'a2', store_id: 'F02', kind: 'vendor', note: '', status: 'done', result: 'better', due: '2026-12-01' }];
+  const sub = { no: 1, at: '2026-12-15T20:00:00Z', by: 'Chef Test', body: { v: 1, summary: '所見', consult: 'none' }, snapshot: sn };
+  let h = await openReview(c, { review: review({ status: 'submitted', submitted_no: 1 }), submissions: [sub], perms: { edit: true, submit: true } });
+  run(c, `FHC.rvNo(1); FHC.rvFold('F02', true)`); h = run(c, `FHC.reviewHtml()`);
+  assert.ok(h.includes('取り組み（自動・提出したとき）'));
+  assert.ok(h.includes('やること（提出時）') && h.includes('やっている：天ぷらの衣の量を量る') && h.includes('できた：仕入れ先・値段 （よくなった）'), 'the copied actions, as submitted');
+  // a v1273 version (no auto fields) keeps the numbers it was made with
+  const c2 = scene(); data(c2);
+  const old = { no: 1, at: '2026-12-10T20:00:00Z', by: 'Chef Test', body: { v: 1, summary: '前の版', consult: 'none' },
+    snapshot: { v: 1, ym: '2026-12', mode: 'flash', period: { from: '2026-12-01', to: '2026-12-09' }, company: { act: 30.1, tgt: 29.0, diff: 1.1, n: 5, of: 5, prev_hold: 'no_days' }, stores: [{ id: 'F02', name: 'Tenkichi', act: 31, tgt: 29.5, diff: 1.5, decision: 'check' }], counts: {}, score: { total: 10, max: 100, rows: [] } } };
+  await openReview(c2, { review: review({ status: 'submitted', submitted_no: 1 }), submissions: [old], perms: { edit: false, submit: false } });
+  run(c2, `FHC.rvNo(1)`);
+  const h2 = run(c2, `FHC.reviewHtml()`);
+  assert.ok(h2.includes('全社の数字（自動）') && h2.includes('30.1%'), 'the v1273 version as it was');
+  assert.ok(!/NaN|undefined|\[object Object\]/.test(h2));
+});
