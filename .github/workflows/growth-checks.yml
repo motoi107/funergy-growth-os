@@ -350,6 +350,11 @@ jobs:
           set -o pipefail
           node --test --test-concurrency=1 tests/head-chef-v1275-server.test.mjs tests/head-chef-v1275-app.test.mjs tests/head-chef-deploy-v1275.test.mjs | tee /tmp/head-chef-1275.txt
           grep -q '^# skipped 0$' /tmp/head-chef-1275.txt
+      - name: Check v1277 Head Chef Dashboard store cards (one item switch with food cost first and four items coming, bars from 0 on one scale, the table folded, cards most worrying first, the reason inside each card, the company card first; the screen module in a VM; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 tests/head-chef-v1277-app.test.mjs | tee /tmp/head-chef-1277.txt
+          grep -q '^# skipped 0$' /tmp/head-chef-1277.txt
       - name: Check v1267 usage recording with two real PostgreSQL connections (the same person's two sends never pass 6,000 segments a week; a temporary server; synthetic data; no skipped test)
         run: |
           set -o pipefail

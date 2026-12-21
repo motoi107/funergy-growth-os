@@ -277,8 +277,9 @@ test('the screens (v1275): all stores now, a store, the patrol form; English too
     pl(c, '2026-11', { 'F04-K': { sales: 80000, cogs: 28000 }, F02: { sales: 60000, cogs: 19000 }, F01: { sales: 45000, cogs: 13000 }, F05: { sales: 24000, cogs: 8000 } });
     target(c, 'F04-K', '2026-11', 32.0); target(c, 'F02', '2026-11', 31.0); target(c, 'F01', '2026-11', 30.0);
     const h = run(c, `FHC.render()`);
-    for (const s of lang === 'ja' ? ['原価管理', '巡回記録', '中間レビュー', '11月の結果（締めた月・会計 PL）', '全社', '◎ 目標内', '△ 少し高い', '✕ 高い', '12月（途中）', 'Head Chef の取り組み（12月）', '巡回した店', '取り組めていない', '取り組めている', '月ごとの原価率', '会議タブと同じ線']
-      : ['Food cost', 'Patrols', 'Mid-month review', 'result (closed month, accounting PL)', 'Company', 'On target', 'A little high', 'High', '(in progress)', 'Head Chef’s work', 'Stores visited', 'Not acting yet', 'Acting', 'Food cost by month', 'same as the meeting tab'])
+    // v1277（UI案120）：ホームは店ごとのカード（見る項目・上の数字 4 つ・絞り込み・全社のカード・店のカード）
+    for (const s of lang === 'ja' ? ['原価管理', '巡回記録', '中間レビュー', '見る項目', '11月の結果（確定・会計 PL・', '全社（', '◎ 目標内', '△ 少し高い', '✕ 高い', '12月（途中）', '今月の巡回', '取り組めていない', '店ごとの原価率と取り組み', '月ごとの原価率', '線は会議タブと同じ']
+      : ['Food cost', 'Patrols', 'Mid-month review', 'Show', 'result (closed, accounting PL', 'Company (', 'On target', 'A little high', 'High', '(to date)', 'Visited this month', 'Not acting', 'Food cost and work by store', 'Food cost by month', 'The lines are the meeting tab’s'])
       assert.ok(h.includes(s), lang + ': ' + s);
     for (const s of lang === 'ja' ? ['速報', 'pt', '前月同期間比', '比較保留', '総合点'] : ['Flash', 'pt', 'prev. month', 'Held', 'Total score']) assert.ok(!h.includes(s), lang + ': not ' + s);
     assert.ok(!/NaN|undefined|\[object Object\]/.test(h), lang + ': no broken values');
