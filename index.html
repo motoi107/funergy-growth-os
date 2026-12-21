@@ -53860,7 +53860,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1273';
+const APP_VERSION = '1275';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -109353,7 +109353,7 @@ function renderAnnounce(){
     try { var eds = []; if (S.rv && S.rv.ed) eds.push(S.rv.ed); Object.keys(S.keep || {}).forEach(function(k){ if (S.keep[k] && S.keep[k].ed) eds.push(S.keep[k].ed); });
       eds.forEach(function(ed){ clearTimeout(ed.timer); ed.dead = true; }); } catch(e){}
     S.gen++; var ym = S.ym; S = { gen:S.gen, key:'', data:null, load:'', err:'', errCode:'', at:0, ym:ym, view:'cost', flt:'all', sel:null, mDet:false, y:0,
-    form:null, back:null, hist:null, arch:null, set:null, sim:{}, busy:'', rv:null, keep:{}, retired:S.retired }; }
+    form:null, back:null, hist:null, arch:null, set:null, sim:{}, busy:'', busyAct:'', add:null, rv:null, keep:{}, retired:S.retired }; }
 
   /* ---------------------------------------------------------------- 小さな道具 */
   function today(){ return (typeof bizToday === 'function') ? bizToday() : new Date().toISOString().slice(0, 10); }
@@ -109410,36 +109410,44 @@ function renderAnnounce(){
     });
     return { sales:s + ev, reg:s, ev:ev, miss:miss };
   }
-  /* その店・その月の、その日々の数字。full（月の全部）で期末棚卸があれば確定（棚卸法）・無ければ速報（仕入れ ÷ 売上） */
-  function nums(sid, ym, days, full){
+  /* その店・その月の、その日々の途中の数字（仕入れ ÷ 売上・アプリの集計）。v1275 から棚卸法（foodCostOf）の確定は使わない：
+     締めた月は会計 PL（numsPl・会議タブと同じ）。12/20 に会計 PL と月ごとに比べ、棚卸法は invoice の重なり・集計保留・棚卸の月ずれでずれていた */
+  function nums(sid, ym, days){
     var map = null; try { map = mdFcDayMap(sid, ym); } catch(e){ map = null; }
     map = map || { inv:{}, buy:{}, tr:{}, recN:{}, pend:{}, pendN:{}, held:{}, heldN:{}, why:'' };
     var sl = salesOf(sid, days);
     var o = { days:(days || []).length, sales:sl.sales, ev:sl.ev, miss:sl.miss, inv:sumDays(map.inv, days), buy:sumDays(map.buy, days), tr:sumDays(map.tr, days),
       recN:sumDays(map.recN, days), pend:sumDays(map.pend, days), pendN:sumDays(map.pendN, days), held:sumDays(map.held, days), heldN:sumDays(map.heldN, days),
-      why:map.why || '', mode:'flash', cost:null, final:null, noEnd:false };
+      why:map.why || '', mode:'flash', cost:null, final:null };
     o.purch = o.inv + o.buy + o.tr;
     o.flash = o.sales > 0 ? o.purch * 100 / o.sales : null;   /* 掛けてから割る */
-    if (full && o.days) {
-      var fc = null; try { fc = foodCostOf(sid, ym, o.sales); } catch(e){ fc = null; }
-      if (fc && fc.hasEnd) { o.mode = 'final'; o.cost = Number(fc.cost) || 0; o.begin = fc.begin; o.end = fc.end; o.final = o.sales > 0 ? o.cost * 100 / o.sales : null; }
-      else o.noEnd = true;
-    }
-    o.used = o.mode === 'final' ? o.cost : o.purch;
-    o.rate = o.mode === 'final' ? o.final : o.flash;
-    /* 売上（分母）が欠けた営業日が 1 日でもあれば、その店の率は出さない（欠けたまま割ると高く出る）。全社・前月比・点・提出版も、
+    o.used = o.purch;
+    o.rate = o.flash;
+    /* 売上（分母）が欠けた営業日が 1 日でもあれば、その店の率は出さない（欠けたまま割ると高く出る）。全社・点・提出版も、
        この店を「売上が未入力の営業日がある」で外す（Codex 2026-12-20 #295 の 2） */
-    o.state = !o.days ? 'no_period' : (o.why === 'not_loaded' ? 'not_loaded' : (o.miss.length ? 'sales_missing' : (!(o.sales > 0) ? 'sales_zero' : (o.mode === 'final' && !(o.cost > 0) ? 'cost_zero' : 'ok'))));
+    o.state = !o.days ? 'no_period' : (o.why === 'not_loaded' ? 'not_loaded' : (o.miss.length ? 'sales_missing' : (!(o.sales > 0) ? 'sales_zero' : 'ok')));
     return o;
   }
-  /* 前月の同じ期間（今月：1 日〜同じ日数。前の月：月の全部）。日数が合わない・形（確定／速報）が違う → 比較保留 */
+  /* 月の全部（full）で会計 PL があれば確定（会計 PL の原価 ÷ 会計 PL の売上）。無ければ途中の数字のまま（noPl）。
+     会計 PL は会議タブ・KPI設定と同じもの（_meetPlKpi）・率も同じ 0.1 の丸め（良し悪しを同じにする） */
+  function numsPl(sid, ym, days, full){
+    var o = nums(sid, ym, days);
+    if (!full) return o;
+    var pl = plOf(sid, ym);
+    if (!pl) { o.noPl = true; return o; }
+    o.mode = 'final'; o.cost = pl.cogs; o.fsales = pl.sales; o.final = pl.rate; o.prov = pl.prov;
+    o.used = pl.cogs; o.rate = pl.rate;
+    o.state = !(pl.cogs > 0) ? 'cost_zero' : 'ok';   /* 会計 PL が正：アプリの売上の欠けた日は問わない */
+    return o;
+  }
+  /* 前月の同じ期間（今月：1 日〜同じ日数。前の月：月の全部）。日数が合わない・形（確定／途中）が違う → 比べない */
   function prevNums(sid, ym, per){
     var py = prevYm(ym), pall = daysIn(py);
-    if (per.full) return nums(sid, py, pall, true);
+    if (per.full) return numsPl(sid, py, pall, true);
     var d = per.days.length;
     if (!d) return { state:'hold', hold:'no_days' };
     if (d > pall.length) return { state:'hold', hold:'days' };
-    return nums(sid, py, pall.slice(0, d), false);
+    return nums(sid, py, pall.slice(0, d));
   }
   function tgtOf(sid, ym){
     var on = true; try { on = (typeof k2On === 'function') ? k2On(sid, ym, 'foodCost') : true; } catch(e){ on = true; }
@@ -109448,22 +109456,22 @@ function renderAnnounce(){
     v = (v == null || v === '') ? null : Number(v);
     return (v == null || !isFinite(v)) ? { state:'unset', v:null } : { state:'set', v:v };
   }
-  /* 前月を「今と同じ数え方」で：速報＝仕入れ ÷ 売上（前月に期末棚卸があっても速報どうしで比べる）・確定＝前月も確定のときだけ */
+  /* 前月を「今と同じ数え方」で：途中＝仕入れ ÷ 売上（前月に会計 PL があっても途中どうしで比べる）・確定＝前月も会計 PL のときだけ */
   function prevBasis(pv, mode){
     if (!pv || pv.state === 'hold') return { hold:pv && pv.hold || 'no_days' };
     if (!pv.days) return { hold:'no_days' };
-    if (pv.why === 'not_loaded') return { hold:'not_loaded' };
-    if (pv.miss && pv.miss.length) return { hold:'sales_missing' };   /* 前月も、売上の欠けた日があれば比べない */
-    if (!(pv.sales > 0)) return { hold:'sales_zero' };
     if (mode === 'final') {
       if (pv.mode !== 'final') return { hold:'basis' };
       if (!(pv.cost > 0)) return { hold:'cost_zero' };
-      return { rate:pv.final, cost:pv.cost, sales:pv.sales };
+      return { rate:pv.final, cost:pv.cost, sales:pv.fsales };
     }
+    if (pv.why === 'not_loaded') return { hold:'not_loaded' };
+    if (pv.miss && pv.miss.length) return { hold:'sales_missing' };   /* 前月も、売上の欠けた日があれば比べない */
+    if (!(pv.sales > 0)) return { hold:'sales_zero' };
     return { rate:pv.flash, cost:pv.purch, sales:pv.sales };
   }
   function storeRow(st, ym, per){
-    var n = nums(st.id, ym, per.days, per.full), tg = tgtOf(st.id, ym), pv = prevNums(st.id, ym, per);
+    var n = numsPl(st.id, ym, per.days, per.full), tg = tgtOf(st.id, ym), pv = prevNums(st.id, ym, per);
     var r = { id:st.id, name:st.name, n:n, tg:tg, pv:pv, rate:n.state === 'ok' ? n.rate : null, tgt:tg.v, mode:n.mode };
     r.diff = (r.rate != null && tg.state === 'set') ? r.rate - tg.v : null;
     r.prevRate = null; r.prevHold = '';
@@ -109481,12 +109489,13 @@ function renderAnnounce(){
     var partial = inc.length < tgtRows.length;
     var allFinal = !partial && inc.length > 0 && inc.every(function(r){ return r.n.mode === 'final'; });
     var basis = function(x){ return allFinal ? x.cost : x.purch; };
-    var c = 0, s = 0; inc.forEach(function(r){ c += basis(r.n); s += r.n.sales; });
+    var sal = function(x){ return allFinal ? x.fsales : x.sales; };   /* 確定は会計 PL の売上・途中はアプリの売上（同じ数え方どうしで割る） */
+    var c = 0, s = 0; inc.forEach(function(r){ c += basis(r.n); s += sal(r.n); });
     var o = { n:inc.length, of:rows.length, mode:allFinal ? 'final' : 'flash', partial:partial, finalN:inc.filter(function(r){ return r.n.mode === 'final'; }).length,
       cost:c, sales:s, act:s > 0 ? c * 100 / s : null, out:[], pend:0, pendN:0 };
     rows.forEach(function(r){ if (inc.indexOf(r) < 0) o.out.push({ id:r.id, why:r.tg.state === 'off' ? 'off' : r.n.state }); o.pend += r.n.pend; o.pendN += r.n.pendN; });
     var wt = inc.filter(function(r){ return r.tg.state === 'set'; });
-    var ts = 0, tw = 0, tc = 0; wt.forEach(function(r){ ts += r.n.sales; tw += r.tg.v * r.n.sales; tc += basis(r.n); });
+    var ts = 0, tw = 0, tc = 0; wt.forEach(function(r){ ts += sal(r.n); tw += r.tg.v * sal(r.n); tc += basis(r.n); });
     o.tgtN = wt.length; o.noTgt = inc.length - wt.length;
     o.tgt = ts > 0 ? tw / ts : null;
     o.actT = ts > 0 ? tc * 100 / ts : null;   /* 目標と比べるのは、目標のある店の同じ数え方の率 */
@@ -109506,16 +109515,116 @@ function renderAnnounce(){
     var rows = storesAll().map(function(st){ return storeRow(st, ym, per); });
     return { per:per, rows:rows, co:company(rows) };
   }
-  /* 店の推移（6 か月）：月ごとの率（前の月は確定があれば確定・無ければ速報）と目標。今月は前日までと前月の同じ期間を別の点に */
-  function trend(sid, ym){
-    var out = [];
-    for (var i = 5; i >= 0; i--) {
-      var y = addYm(ym, -i), per = period(y);
-      if (per.state === 'future') { out.push({ ym:y, rate:null, tgt:tgtOf(sid, y).v, state:'future' }); continue; }
-      var n = nums(sid, y, per.days, per.full);
-      out.push({ ym:y, rate:n.state === 'ok' ? n.rate : null, mode:n.mode, tgt:tgtOf(sid, y).v, state:n.state, part:!per.full });
+  /* ---------------------------------------------------------------- 1b) v1275：月ごとのマス（UI案119 の答え 1A・2A・3A。Moto さん 12/20 17:05 HST）
+     ・締めた月＝会計 PL（pl_public の原価 ÷ 売上・会議タブと同じ _meetPlKpi の 0.1 に丸めた率）。暫定の会計 PL も会議タブと同じに使う（「暫定」と出す）。
+     ・良し悪しは会議タブと同じ線（_meetStatus('fc')：目標以下 ◎・目標の 1.08 倍まで △・それより上 ✕。しきい値は会議タブの設定）。
+     ・今月は前日までの仕入れ ÷ 売上を灰色の「途中」、終わったのに会計 PL がまだの月は「会計待ち」で出し、良し悪しは付けない。
+     ・開店の月より前は「—」（開店前）。目標は KPI設定（tgtOf）。 */
+  function plOf(sid, ym){
+    var k = null; try { k = (typeof _meetPlKpi === 'function') ? _meetPlKpi(sid, ym) : null; } catch(e){ k = null; }
+    if (!k || !(k.sales > 0) || num(k.cogs) == null || num(k.fcRate) == null) return null;
+    var prov = false; try { prov = (typeof _meetPlProv === 'function') ? !!_meetPlProv(sid, ym) : false; } catch(e){ prov = false; }
+    return { sales:k.sales, cogs:k.cogs, rate:k.fcRate, prov:prov };
+  }
+  /* ok（◎ 目標内）・warn（△ 少し高い）・miss（✕ 高い）・none（目標が無い・数が無い） */
+  function judge(rate, tgt){ var st = 'none'; try { st = (typeof _meetStatus === 'function') ? _meetStatus('fc', rate, tgt, true) : 'none'; } catch(e){ st = 'none'; } return (st === 'ok' || st === 'warn' || st === 'miss') ? st : 'none'; }
+  var JL = { ok:['◎','目標内','On target'], warn:['△','少し高い','A little high'], miss:['✕','高い','High'] };
+  function r1(v){ return Math.round(v * 10) / 10; }
+  function cellOf(sid, ym){
+    var cy = curYm(), tg = tgtOf(sid, ym), od = openOf(sid);
+    if (ym > cy) return { ym:ym, kind:'future', tg:tg };
+    if (od && od.slice(0, 7) > ym) return { ym:ym, kind:'pre', tg:tg };
+    var pl = ym < cy ? plOf(sid, ym) : null;
+    if (pl) {
+      var set = tg.state === 'set';
+      return { ym:ym, kind:'final', rate:pl.rate, cogs:pl.cogs, sales:pl.sales, prov:pl.prov, tg:tg,
+        st:set ? judge(pl.rate, tg.v) : 'none', diff:set ? r1(pl.rate - tg.v) : null };
     }
-    return out;
+    var per = period(ym), n = nums(sid, ym, per.days);
+    return { ym:ym, kind:ym === cy ? 'part' : 'wait', rate:n.state === 'ok' ? n.flash : null, n:n, per:per, tg:tg };
+  }
+  /* 全社のマス：対象の店（KPI設定で対象外・開店前を除く）が全部会計 PL のときだけ確定（Σ原価 ÷ Σ売上・目標は売上で重み付け）。
+     そろわない月は、その月の途中の数字（仕入れ ÷ 売上・集計できた店だけ）を灰色で */
+  function coCell(ym, rows){
+    var cy = curYm();
+    if (ym > cy) return { ym:ym, kind:'future' };
+    var el = rows.filter(function(r){ var c = r.cells[ym]; return c && c.tg.state !== 'off' && c.kind !== 'pre' && c.kind !== 'future'; });
+    if (!el.length) return { ym:ym, kind:'none' };
+    var fin = el.filter(function(r){ return r.cells[ym].kind === 'final'; });
+    if (fin.length === el.length) {
+      var c = 0, s = 0, tw = 0, ts = 0, tn = 0;
+      fin.forEach(function(r){ var x = r.cells[ym]; c += x.cogs; s += x.sales; if (x.tg.state === 'set') { tw += x.tg.v * x.sales; ts += x.sales; tn++; } });
+      var rate = s > 0 ? r1(c * 100 / s) : null, tgt = ts > 0 ? tw / ts : null;
+      return { ym:ym, kind:'final', rate:rate, tgt:tgt, tgtN:tn, n:fin.length, st:(rate != null && tgt != null) ? judge(rate, tgt) : 'none',
+        diff:(rate != null && tgt != null) ? r1(rate - tgt) : null, prov:fin.some(function(r){ return r.cells[ym].prov; }) };
+    }
+    var c2 = 0, s2 = 0, out = [];
+    el.forEach(function(r){ var x = r.cells[ym], n = x.n || nums(r.id, ym, period(ym).days); if (n.state === 'ok') { c2 += n.purch; s2 += n.sales; } else out.push({ id:r.id, why:n.state }); });
+    return { ym:ym, kind:ym === cy ? 'part' : 'wait', rate:s2 > 0 ? c2 * 100 / s2 : null, n:el.length - out.length, of:el.length, out:out, finN:fin.length };
+  }
+  function monthsBack(n){ var cy = curYm(), a = []; for (var i = n - 1; i >= 0; i--) a.push(addYm(cy, -i)); return a; }
+  /* 6 か月（今月まで）× 店のマスと全社。res＝結果を出す月（今月より前で、会計 PL のある店があるいちばん新しい月） */
+  function gridOf(){
+    var cy = curYm(), months = monthsBack(6);
+    var rows = storesAll().map(function(st){ var cells = {}; months.forEach(function(y){ cells[y] = cellOf(st.id, y); }); return { id:st.id, name:st.name, cells:cells }; });
+    var co = {}; months.forEach(function(y){ co[y] = coCell(y, rows); });
+    var res = null;
+    for (var i = months.length - 2; i >= 0 && !res; i--) { var y = months[i]; if (rows.some(function(r){ return r.cells[y].kind === 'final'; })) res = y; }
+    rows.forEach(function(r){ r.res = res ? r.cells[res] : null; r.streak = streakOf(r, months, res); r.cur = r.cells[cy]; });
+    return { cy:cy, months:months, rows:rows, co:co, res:res };
+  }
+  /* 何か月続けて：結果の月が ✕ なら ✕ が続いた月、△ なら目標より上（△ か ✕）が続いた月。会計 PL の無い月で止める */
+  function streakOf(r, months, res){
+    if (!res) return 0;
+    var c = r.cells[res]; if (!c || c.kind !== 'final' || (c.st !== 'warn' && c.st !== 'miss')) return 0;
+    var ok = c.st === 'miss' ? ['miss'] : ['warn','miss'], n = 0;
+    for (var i = months.indexOf(res); i >= 0; i--) { var x = r.cells[months[i]]; if (x && x.kind === 'final' && ok.indexOf(x.st) >= 0) n++; else break; }
+    return n;
+  }
+
+  /* ---------------------------------------------------------------- 1c) v1275：やること（UI案119 の答え 4A・5A・7B）
+     状態：todo（まだ）・doing（やっている）・done（できた）・dropped（やめた）。結果：better（よくなった）・same（変わらない）・任意のひとこと。
+     書くのは Head Chef だけ（サーバーの mr_hc_action も chef だけ）。GM・CEO・AM は見るだけ。確かめる日の知らせは送らない（7B）。
+     サーバーが古く actions を返さないあいだは、やることは「サーバーの更新待ち」と出して数えない */
+  var AK = { measure:['ti-scale','量を量る','Measure portions'], recipe:['ti-notes','レシピを直す','Fix the recipe'], vendor:['ti-truck','仕入れ先・値段','Supplier & price'],
+    prep:['ti-trash','仕込みの量・ロス','Prep amount & waste'], teach:['ti-school','教える','Teach the team'], other:['ti-dots','その他','Other'] };
+  var AKEYS = ['measure','recipe','vendor','prep','teach','other'];
+  function actsOn(){ return !!(S.data && Array.isArray(S.data.actions)); }
+  function acts(){ return actsOn() ? S.data.actions : []; }
+  function aTitle(a){ return blank(a.note) ? T(AK[a.kind] ? AK[a.kind][1] : a.kind, AK[a.kind] ? AK[a.kind][2] : a.kind) : String(a.note); }
+  function aOver(a){ return (a.status === 'todo' || a.status === 'doing') && ISO_RE.test(String(a.due || '')) && String(a.due) < today(); }
+  /* 店の今の取り組み。recent＝今月か前の月にできたもの（取り組めている・やることが無いの判断に使う） */
+  function workOf(sid){
+    var cy = curYm(), pm = prevYm(cy);
+    var o = { todo:[], doing:[], done:[], over:[], recent:[], doneCy:[] };
+    acts().forEach(function(a){
+      if (a.store_id !== sid || a.status === 'dropped') return;
+      if (a.status === 'todo') o.todo.push(a); else if (a.status === 'doing') o.doing.push(a);
+      else if (a.status === 'done') { o.done.push(a); var dm = String(a.done_on || '').slice(0, 7); if (dm >= pm) o.recent.push(a); if (dm === cy) o.doneCy.push(a); }
+      if (aOver(a)) o.over.push(a);
+    });
+    var by = function(k){ return function(a, b){ return String(a[k] || '') < String(b[k] || '') ? -1 : String(a[k] || '') > String(b[k] || '') ? 1 : 0; }; };
+    o.todo.sort(by('due')); o.doing.sort(by('due')); o.done.sort(function(a, b){ return by('done_on')(b, a); });
+    var ps = pats().filter(function(p){ return p.store_id === sid && String(p.day).slice(0, 7) === cy; }).sort(ordDesc);
+    o.patrolled = ps.length > 0; o.lastPat = ps[0] || null;
+    o.none = !o.todo.length && !o.doing.length && !o.recent.length;
+    o.active = o.doing.length > 0 || o.recent.length > 0;
+    return o;
+  }
+  /* 取り組めていない（5A）：結果の月（会計 PL）が △ か ✕ の店で、やることが無い・期限を過ぎた・まだ始めていない・今月まだ巡回していない のどれか */
+  function whyOf(r, w){
+    var c = r.res; if (!c || c.kind !== 'final' || (c.st !== 'warn' && c.st !== 'miss')) return [];
+    var why = [];
+    if (actsOn()) { if (w.none) why.push('none'); if (w.over.length) why.push('over'); if (w.todo.length) why.push('todo'); }
+    if (!w.patrolled) why.push('nopat');
+    return why;
+  }
+  /* できたあとの原価率：できた月より後で会計 PL のある月を、できる前の月（できた月の前の月）と並べる */
+  function afterOf(sid, a){
+    var dm = String(a.done_on || '').slice(0, 7); if (!YM_RE.test(dm)) return null;
+    var before = plOf(sid, prevYm(dm)), out = [];
+    for (var i = 1; i <= 3; i++) { var y = addYm(dm, i); if (y >= curYm()) break; var p = plOf(sid, y); if (p) out.push({ ym:y, rate:p.rate }); }
+    return { bym:prevYm(dm), before:before ? before.rate : null, after:out, next:addYm(dm, 1) };
   }
 
   /* ---------------------------------------------------------------- 2) 巡回の記録から：判断・確認すること（サーバーと同じ決まり） */
@@ -109665,7 +109774,7 @@ function renderAnnounce(){
   function api(p){ if (typeof mrAPI !== 'function') return Promise.reject(Object.assign(new Error('no api'), { code:'network' })); return mrAPI(p); }
   function errText(e){
     var c = e && e.code;
-    if (c === 'unknown_action') return T('サーバーの関数（mid-review）がまだ v1273 になっていません（Moto さんに知らせてください）','The server function (mid-review) is not on v1273 yet (tell Moto)');
+    if (c === 'unknown_action') return T('サーバーの関数（mid-review）がまだ新しい版になっていません（Moto さんに知らせてください）','The server function (mid-review) is not updated yet (tell Moto)');
     if (c === 'forbidden') return T('Head Chef Dashboard を開けません。Head Chef は、中間レビューの「担当・閲覧設定」で GM・CEO が選びます（在籍・役職もサーバーが確かめます）。','You cannot open the Head Chef Dashboard. The GM or CEO chooses the Head Chef in the mid-month review access settings.');
     if (c === 'referenced') return T('あとの記録がこの「確認すること」の結果を書いているので、消す・次の確認の日を空にする・その記録より後の日にすることはできません','A later record follows this item: it cannot be deleted, its next check cannot be emptied, and its date cannot move after that record');
     if (c === 'closed') return T('この確認することは、ほかの記録で「改善済み」になっています。読み込み直してください','This item was already closed as improved. Reload');
@@ -109733,10 +109842,10 @@ function renderAnnounce(){
   function wrap(inner){ return '<div class="hc">' + inner + '</div>'; }
   function canOld(){ try { return !(typeof curStoreLogin !== 'undefined' && curStoreLogin) && typeof ccCanSeePlan === 'function' && ccCanSeePlan() && (typeof curRole === 'undefined' || curRole !== 'am'); } catch(e){ return false; } }
   function topHtml(){
-    var v = S.view === 'form' || S.view === 'hist' ? 'patrols' : S.view;
+    var v = S.view === 'form' || S.view === 'hist' ? 'patrols' : (S.view === 'store' || S.view === 'add' || S.view === 'score' ? 'cost' : S.view);
     var b = function(id, ic, ja, en, on){ return '<button type="button" class="hc-entb' + (on ? ' on' : '') + '" onclick="FHC.go(\'' + id + '\')"><i class="ti ' + ic + '"></i><span>' + T(ja, en) + '</span></button>'; };
     return '<div class="hc-top"><div class="hc-title"><i class="ti ti-chef-hat"></i>Head Chef Dashboard</div>'
-      + '<div class="hc-ent" role="tablist">' + b('cost', 'ti-chart-line', '原価管理', 'Food cost', v === 'cost' || v === 'score')
+      + '<div class="hc-ent" role="tablist">' + b('cost', 'ti-chart-line', '原価管理', 'Food cost', v === 'cost')
       + b('patrols', 'ti-walk', '巡回記録', 'Patrols', v === 'patrols') + b('review', 'ti-clipboard-text', '中間レビュー', 'Mid-month review', false) + '</div>'
       + '<div class="hc-topr"><button type="button" class="btn btn-secondary btn-sm" onclick="FHC.refresh()"><i class="ti ti-refresh"></i> ' + T('更新','Refresh') + '</button>'
       + (canOld() ? '<button type="button" class="btn btn-secondary btn-sm" onclick="FHC.go(\'arch\')"><i class="ti ti-archive"></i> ' + T('過去の月間行動計画','Past monthly plans') + '</button>' : '')
@@ -109758,125 +109867,256 @@ function renderAnnounce(){
     return s;
   }
 
-  /* ---------------------------------------------------------------- 6) 原価コントロール */
-  function costHtml(){
-    var ym = S.ym || curYm(), R = rowsOf(ym), per = R.per, co = R.co;
-    var states = R.rows.map(function(r){ return storeState(r.id, ym, per); });
-    var st = {}; states.forEach(function(s){ st[s.sid] = s; });
-    var c = counts(states), sc = scoreOf(ym, R);
-    var h = '<div class="hc-head"><div><div class="hc-h1">' + T('原価コントロール','Food cost control') + '</div><div class="hc-sub">' + E(ymL(ym)) + ' · ' + E(periodLine(R)) + '</div></div>' + monthSel() + '</div>';
-    /* 上の段：全社原価率・目標・目標との差・前月同期間比・総合点 */
-    var tile = function(lab, val, sub, cls, click){ return '<div class="hc-tile' + (cls ? ' ' + cls : '') + '"' + (click ? ' role="button" tabindex="0" onclick="' + click + '"' : '') + '><div class="hc-tl">' + lab + '</div><div class="hc-tv">' + val + '</div><div class="hc-ts">' + sub + '</div></div>'; };
-    var scope = T('対象 ' + co.n + '/' + co.of + ' 店','Stores ' + co.n + '/' + co.of) + (co.out.length ? '<br>' + co.out.map(function(o){ return E(storeName(o.id)) + '：' + E(o.why === 'off' ? T('対象外','excluded') : stateL(o.why)); }).join('<br>') : '');
-    h += '<div class="hc-tiles">'
-      + tile(T('全社原価率','Company food cost'), pct(co.act) + ' ' + modeChip(co.mode, co.partial), scope + (co.pendN ? '<br><span class="hc-warn">' + T('確認待ちの invoice ' + co.pendN + ' 件 ' + usd(co.pend) + ' は入っていません','Pending invoices ' + co.pendN + ' (' + usd(co.pend) + ') not included') + '</span>' : ''))
-      + tile(T('目標','Target'), pct(co.tgt), co.tgt == null ? T('目標の入った店がありません（KPI設定）','No store targets (KPI settings)') : T('店の目標を売上で重み付け（' + co.tgtN + ' 店）','Store targets weighted by sales (' + co.tgtN + ')') + (co.noTgt ? '<br><span class="hc-warn">' + T('目標未設定 ' + co.noTgt + ' 店は差から外す','No target: ' + co.noTgt + ' excluded') + '</span>' : ''))
-      + tile(T('目標との差','Gap to target'), diffHtml(co.diff), co.diff == null ? T('比べられません','Cannot compare') : T('目標のある店の同じ数え方の率 ' + pct(co.actT),'Rate of stores with targets ' + pct(co.actT)))
-      + tile(T('前月同期間比','vs prev. month, same days'), diffHtml(co.prevDiff), co.prevDiff == null ? E(holdL(co.prevHold))
-          + (co.prevMiss && co.prevMiss.length ? '<br>' + co.prevMiss.map(function(o){ return E(storeName(o.id)) + '：' + E(holdR(o.why)); }).join('<br>') : '')
-        : T('前月 ' + pct(co.prev) + '（同じ ' + co.prevN + ' 店・同じ数え方）','Prev. ' + pct(co.prev) + ' (same ' + co.prevN + ' stores, same basis)'))
-      + tile(T('総合点','Total score'), (sc.confirmed ? '' : '<span class="hc-chip hc-c-prov">' + T('仮','Prov.') + '</span> ') + Math.round(sc.total * 10) / 10 + '<span class="hc-tmax"> / ' + sc.max + '</span>',
-          T('計算できた点。未確定・未入力・未接続 ' + sc.open + ' 点（' + Math.round(sc.lo * 10) / 10 + '〜' + Math.round(sc.hi * 10) / 10 + '）','Computed. Open ' + sc.open + ' (' + Math.round(sc.lo * 10) / 10 + '–' + Math.round(sc.hi * 10) / 10 + ')') + '<br><b class="hc-link">' + T('7 項目の内訳 ›','7-item breakdown ›') + '</b>', 'hc-tile-click', "FHC.go('score')")
-      + '</div>';
-    /* 絞り込み */
-    var f = function(k, ja, en){ var n = k === 'all' ? c.all : c[k]; return '<button type="button" class="hc-fb' + (S.flt === k ? ' on' : '') + (k !== 'all' ? ' hc-fb-' + k : '') + '" onclick="FHC.flt(\'' + k + '\')">' + (k !== 'all' ? '<i class="ti ' + DEC[k].icon + '"></i>' : '') + T(ja, en) + ' <b>' + n + '</b></button>'; };
-    h += '<div class="hc-fbar">' + f('all', 'すべて', 'All') + f('change', '変える', 'Change') + f('check', '確認する', 'Check') + f('keep', '続ける', 'Keep')
-      + '<span class="hc-fnote">' + T('未記録 ' + c.none + '・今月未巡回 ' + c.unpatrolled + '・再確認の期限切れ ' + c.overdue,'No record ' + c.none + ' · not visited this month ' + c.unpatrolled + ' · overdue ' + c.overdue) + '</span></div>';
-    var rows = R.rows.filter(function(r){ return S.flt === 'all' || st[r.id].decision === S.flt; });
-    if (!S.sel || !rows.some(function(r){ return r.id === S.sel; })) { if (!S.mDet) S.sel = rows.length ? rows[0].id : null; }
-    h += '<div class="hc-cols" data-det="' + (S.mDet ? 1 : 0) + '"><div class="hc-list">';
-    if (!rows.length) h += card('<div class="hc-mut">' + T('この絞り込みの店はありません','No stores for this filter') + '</div>');
-    rows.forEach(function(r){
-      var s = st[r.id], lt = s.latest;
-      h += '<div class="hc-row' + (r.id === S.sel ? ' on' : '') + '" role="button" tabindex="0" data-sid="' + E(r.id) + '" onclick="FHC.pick(\'' + E(r.id) + '\')">'
-        + '<div class="hc-rn"><b>' + E(r.name) + '</b>' + (s.thisMonth ? '' : ' <span class="hc-chip hc-c-warn">' + T('今月未巡回','Not visited') + '</span>') + (s.overdue.length ? ' <span class="hc-chip hc-c-bad">' + T('再確認の期限切れ','Overdue') + '</span>' : '') + '</div>'
-        + '<div class="hc-rs"' + (lt ? ' title="' + E(lt.summary) + '"' : '') + '>' + (lt ? E(lt.summary) : '<span class="hc-mut">' + T('巡回の記録がありません','No patrol record') + '</span>') + '</div>'
-        + '<div class="hc-rvs"><div class="hc-rv"><span class="hc-rk">' + T('今','Now') + '</span>' + (r.rate != null ? '<b>' + pct(r.rate) + '</b>' : '<span class="hc-mut hc-small">' + E(stateL(r.n.state)) + '</span>') + '</div>'
-        + '<div class="hc-rv"><span class="hc-rk">' + T('目標','Target') + '</span>' + (r.tg.state === 'set' ? pct(r.tg.v) : '<span class="hc-mut hc-small">' + (r.tg.state === 'off' ? T('対象外','Excluded') : T('目標未設定','No target')) + '</span>') + '</div>'
-        + '<div class="hc-rv"><span class="hc-rk">' + T('差','Gap') + '</span>' + diffHtml(r.diff) + '</div></div>'
-        + '<div class="hc-rd">' + decChip(s.decision) + '</div></div>';
+  /* ---------------------------------------------------------------- 6) 原価（v1275・UI案119）：全店のいま → 店 → やることを足す
+     数字は会議タブと同じ（締めた月＝会計 PL・良し悪しの線も同じ）。今月の途中は灰色で、良し悪しは付けない。
+     Head Chef の画面には、速報・pt・前月同期間比・比較保留・総合点を出さない（総合点は GM・CEO の画面と中間レビュー・答え 6A） */
+  function jChip(st){ var x = JL[st]; return x ? '<span class="hc-j hc-j-' + st + '">' + x[0] + ' ' + T(x[1], x[2]) + '</span>' : ''; }
+  function grayChip(kind){ return '<span class="hc-j hc-j-gray">' + (kind === 'wait' ? T('会計待ち','Awaiting PL') : T('途中','In progress')) + '</span>'; }
+  function provChip(){ return '<span class="hc-chip hc-c-prov">' + T('暫定','Prelim.') + '</span>'; }
+  function diffWords(d){ d = num(d); if (d == null) return ''; if (d === 0) return T('目標どおり','On the target'); var a = Math.abs(d).toFixed(1); return d > 0 ? T('目標より ' + a + ' 高い', a + ' above target') : T('目標より ' + a + ' 低い', a + ' below target'); }
+  function mLabel(ym){ return (+ym.slice(5, 7)) + T('月', ''); }
+  function mLabelL(ym){ return T((+ym.slice(5, 7)) + '月', ymL(ym)); }
+  function upTo(c){ return c && c.per && c.per.to ? T(md(c.per.to) + ' まで', 'to ' + md(c.per.to)) : ''; }
+  function cellHtml(c, big){
+    if (!c || c.kind === 'future') return '';
+    if (c.kind === 'pre') return '<span class="hc-mut">—</span>' + (big ? ' <span class="hc-small hc-mut">' + T('開店前','Before opening') + '</span>' : '');
+    if (c.kind === 'final') return '<b class="hc-cv">' + pct(c.rate) + '</b> ' + (c.tg.state === 'set' ? jChip(c.st) : '<span class="hc-small hc-mut">' + (c.tg.state === 'off' ? T('対象外','Excluded') : T('目標なし','No target')) + '</span>') + (c.prov ? ' ' + provChip() : '');
+    if (c.rate == null) return '<span class="hc-mut">—</span> <span class="hc-small hc-mut">' + E(stateL(c.n ? c.n.state : 'no_period')) + '</span>';
+    return '<span class="hc-cv hc-gray">' + pct(c.rate) + '</span> ' + grayChip(c.kind);
+  }
+  function coHtml(c){
+    if (!c || c.kind === 'future' || c.kind === 'none') return '<span class="hc-mut">—</span>';
+    if (c.kind === 'final') return '<b class="hc-cv">' + pct(c.rate) + '</b> ' + (c.tgt != null ? jChip(c.st) : '') + (c.prov ? ' ' + provChip() : '');
+    if (c.rate == null) return '<span class="hc-mut">—</span>';
+    return '<span class="hc-cv hc-gray">' + pct(c.rate) + '</span> ' + grayChip(c.kind) + (c.out && c.out.length ? ' <span class="hc-small hc-mut">' + T('一部の店', 'some stores') + '</span>' : '');
+  }
+  function streakTxt(r){
+    var c = r.res; if (!c || c.kind !== 'final') return '';
+    if (r.streak >= 2) return c.st === 'miss' ? T(r.streak + ' か月続けて ✕ 高い', r.streak + ' months in a row: high') : T(r.streak + ' か月続けて目標より高い', r.streak + ' months in a row above target');
+    return c.st === 'ok' || c.st === 'warn' || c.st === 'miss' ? mLabelL(c.ym) + ' ' + JL[c.st][0] + ' ' + T(JL[c.st][1], JL[c.st][2]) : '';
+  }
+  var WHY_L = { none:['やることがありません','no actions'], over:['期限を過ぎたやることがあります','an action is past its check date'],
+    todo:['まだ始めていないやることがあります','an action has not been started'], nopat:['今月まだ巡回していません','not visited this month'] };
+  function whyTxt(why){ return why.map(function(k){ return T(WHY_L[k][0], WHY_L[k][1]); }).join(T('。', '; ')) + T('。', '.'); }
+  function canAct(){ return perm('action') && actsOn(); }
+
+  function homeHtml(){
+    var G = gridOf(), cy = G.cy, res = G.res, rc = res ? G.co[res] : null, cc = G.co[cy];
+    var W2 = {}; G.rows.forEach(function(r){ W2[r.id] = workOf(r.id); });
+    var h = '<div class="hc-head"><div><div class="hc-h1">' + T('原価率','Food cost') + '</div><div class="hc-sub hc-mut">'
+      + T('目標は KPI設定。締めた月は会計 PL（会議タブと同じ数字）。今月は前日までの途中で、良し悪しは付けません。','Targets: KPI settings. Closed months: accounting PL (same as the meeting tab). This month is in progress and not judged.')
+      + (S.at ? ' · ' + T('更新 ','Updated ') + hst(new Date(S.at).toISOString()) : '') + '</div></div></div>';
+    /* 1) 結果の月（締めた月・会計 PL） */
+    var tile = function(lab, val, sub, cls){ return '<div class="hc-tile' + (cls ? ' ' + cls : '') + '"><div class="hc-tl">' + lab + '</div><div class="hc-tv">' + val + '</div><div class="hc-ts">' + sub + '</div></div>'; };
+    var names = function(st){ return G.rows.filter(function(r){ return r.res && r.res.kind === 'final' && r.res.st === st; }).map(function(r){ return E(r.name); }); };
+    if (res) {
+      var nOk = names('ok'), nWarn = names('warn'), nMiss = names('miss');
+      h += '<div class="hc-sect">' + T(mLabelL(res) + 'の結果（締めた月・会計 PL）', ymL(res) + ' result (closed month, accounting PL)') + '</div><div class="hc-tiles">'
+        + tile(T('全社','Company'), coHtml(rc), rc && rc.kind === 'final' ? (rc.tgt != null ? T('目標 ' + pct(rc.tgt) + '（店の目標を売上で重み付け）・', 'Target ' + pct(rc.tgt) + ' (sales-weighted) · ') + diffWords(rc.diff) : T('目標の入った店がありません（KPI設定）','No targets (KPI settings)'))
+          : T('会計 PL がまだそろっていない店があります（そろうまで灰色の目安）','Some stores have no accounting PL yet (grey estimate until then)'), 'hc-tile-co')
+        + tile(T('◎ 目標内','◎ On target'), nOk.length + '<span class="hc-tmax"> ' + T('店','stores') + '</span>', nOk.join('・') || '—', 'hc-tile-ok')
+        + tile(T('△ 少し高い','△ A little high'), nWarn.length + '<span class="hc-tmax"> ' + T('店','stores') + '</span>', nWarn.join('・') || '—', 'hc-tile-warn')
+        + tile(T('✕ 高い','✕ High'), nMiss.length + '<span class="hc-tmax"> ' + T('店','stores') + '</span>', nMiss.join('・') || '—', 'hc-tile-miss')
+        + tile(T(mLabelL(cy) + '（途中）', ymL(cy) + ' (in progress)'), coHtml(cc), cc && cc.rate != null ? T('前日までの仕入れ ÷ 売上。良し悪しは月が締まって会計 PL が入ってから','Purchases ÷ sales to yesterday. Judged once the month closes and the PL is in') : T('まだ集計する日がありません','No days to count yet'), 'hc-tile-gray')
+        + '</div>';
+    } else h += card('<div class="hc-mut">' + T('会計 PL がまだありません（会議タブの PL の取り込みのあとに出ます）','No accounting PL yet (shown after the PL is imported)') + '</div>');
+    /* 2) Head Chef の取り組み（今月） */
+    var nPat = G.rows.filter(function(r){ return W2[r.id].patrolled; }).length, notPat = G.rows.filter(function(r){ return !W2[r.id].patrolled; }).map(function(r){ return E(r.name); });
+    var ac = { all:0, done:0, doing:0, todo:0, over:0, overAt:[] };
+    G.rows.forEach(function(r){ var w = W2[r.id]; ac.done += w.doneCy.length; ac.doing += w.doing.length; ac.todo += w.todo.length; ac.over += w.over.length; if (w.over.length) ac.overAt.push(E(r.name)); });
+    ac.all = ac.done + ac.doing + ac.todo;
+    var bad = G.rows.map(function(r){ return { r:r, why:whyOf(r, W2[r.id]) }; }).filter(function(x){ return x.why.length; });
+    var good = G.rows.filter(function(r){ return W2[r.id].active; });
+    var w = '<div class="hc-sect">' + T('Head Chef の取り組み（' + mLabelL(cy) + '）', 'Head Chef’s work (' + ymL(cy) + ')') + '</div><div class="hc-work">'
+      + '<div class="hc-tile"><div class="hc-tl">' + T('巡回した店','Stores visited') + '</div><div class="hc-tv">' + nPat + '<span class="hc-tmax"> / ' + G.rows.length + ' ' + T('店','stores') + '</span></div><div class="hc-ts">' + (notPat.length ? T('まだ：','Not yet: ') + notPat.join('・') : T('全部の店を巡回しました','All stores visited')) + '</div></div>'
+      + '<div class="hc-tile"><div class="hc-tl">' + T('やること','Actions') + '</div>' + (actsOn() ? '<div class="hc-tv">' + ac.all + '<span class="hc-tmax"> ' + T('件','') + '</span></div><div class="hc-ts">'
+          + T('できた ' + ac.done + '・やっている ' + ac.doing + '・まだ ' + ac.todo, 'Done ' + ac.done + ' · doing ' + ac.doing + ' · not started ' + ac.todo)
+          + (ac.over ? '<br><span class="hc-warn">' + T('期限を過ぎた ' + ac.over + '（' + ac.overAt.join('・') + '）', 'Past check date ' + ac.over + ' (' + ac.overAt.join(', ') + ')') + '</span>' : '') + '</div>'
+        : '<div class="hc-ts hc-mut">' + T('やることは、サーバーの更新のあとに使えます','Actions become available after the server update') + '</div>') + '</div></div>';
+    w += '<div class="hc-wl"><div class="hc-wh hc-wh-bad"><i class="ti ti-alert-triangle"></i>' + T('取り組めていない','Not acting yet') + '</div>'
+      + (bad.length ? bad.map(function(x){ return '<button type="button" class="hc-wi" onclick="FHC.pick(\'' + E(x.r.id) + '\')"><b>' + E(x.r.name) + '</b> <span>' + E(streakTxt(x.r)) + T('。', '. ') + E(whyTxt(x.why)) + '</span></button>'; }).join('')
+        : '<div class="hc-small hc-mut">' + T('ありません（前の月が △ ✕ の店は、どこも取り組んでいます）','None (every store that was △ or ✕ last month has work going)') + '</div>') + '</div>';
+    w += '<div class="hc-wl"><div class="hc-wh hc-wh-good"><i class="ti ti-circle-check"></i>' + T('取り組めている','Acting') + '</div>'
+      + (good.length ? good.map(function(r){ var x = W2[r.id]; return '<button type="button" class="hc-wi" onclick="FHC.pick(\'' + E(r.id) + '\')"><b>' + E(r.name) + '</b> <span>'
+          + [x.doing.length ? T('やっている ' + x.doing.length, 'doing ' + x.doing.length) : '', x.recent.length ? T('できた ' + x.recent.length, 'done ' + x.recent.length) : ''].filter(Boolean).join('・') + '</span></button>'; }).join('')
+        : '<div class="hc-small hc-mut">' + (actsOn() ? T('まだありません（「やっている」か、今月・前の月に「できた」がある店）','None yet (stores with actions in progress or done this or last month)') : T('—','—')) + '</div>') + '</div>';
+    h += card(w);
+    /* 3) 月ごとの原価率（PC は表・スマホは気にする順のカード） */
+    var ord = G.rows.slice().sort(function(a, b){ var ka = attn(a, W2), kb = attn(b, W2); return ka !== kb ? ka - kb : (a.name < b.name ? -1 : 1); });
+    var t = '<div class="hc-sect">' + T('月ごとの原価率','Food cost by month') + '</div><div class="hc-tblw hc-pc"><table class="hc-tbl hc-mtbl"><thead><tr><th>' + T('店','Store') + '</th>'
+      + G.months.map(function(y){ return '<th>' + E(mLabelL(y)) + (y === cy ? T('（途中）',' (to date)') : '') + '</th>'; }).join('') + '<th>' + T('目標','Target') + '</th><th>' + T('やること','Actions') + '</th><th>' + T('今月の巡回','Visited') + '</th></tr></thead><tbody>';
+    t += '<tr class="hc-co"><td><b>' + T('全社','Company') + '</b></td>' + G.months.map(function(y){ return '<td>' + coHtml(G.co[y]) + '</td>'; }).join('') + '<td>' + (rc && rc.tgt != null ? pct(rc.tgt) : '—') + '</td><td></td><td></td></tr>';
+    G.rows.forEach(function(r){
+      var x = W2[r.id], tg = (r.cur && r.cur.tg) || tgtOf(r.id, cy);
+      t += '<tr class="hc-mrow" role="button" tabindex="0" onclick="FHC.pick(\'' + E(r.id) + '\')"><td><b>' + E(r.name) + '</b>' + (r.streak >= 2 ? '<div class="hc-small hc-bad">' + E(streakTxt(r)) + '</div>' : '') + '</td>'
+        + G.months.map(function(y){ return '<td>' + cellHtml(r.cells[y]) + '</td>'; }).join('')
+        + '<td>' + (tg.state === 'set' ? pct(tg.v) : '<span class="hc-small hc-mut">' + (tg.state === 'off' ? T('対象外','Excl.') : T('未設定','Not set')) + '</span>') + '</td>'
+        + '<td class="hc-small">' + actsLine(x) + '</td><td class="hc-small">' + (x.patrolled ? md(x.lastPat.day) : '<span class="hc-warn">' + T('まだ','Not yet') + '</span>') + '</td></tr>';
     });
-    h += '</div><div class="hc-det">' + (S.sel ? detailHtml(R.rows.filter(function(r){ return r.id === S.sel; })[0], st[S.sel], ym, per) : '') + '</div></div>';
+    t += '</tbody></table></div>';
+    t += '<div class="hc-sp">' + ord.map(function(r){ var x = W2[r.id], why = whyOf(r, x);
+      return '<button type="button" class="hc-sc' + (why.length ? ' hc-sc-bad' : '') + '" onclick="FHC.pick(\'' + E(r.id) + '\')"><div class="hc-sch"><b>' + E(r.name) + '</b><i class="ti ti-chevron-right"></i></div>'
+        + '<div class="hc-scv">' + (r.res ? '<span class="hc-rk">' + E(mLabelL(r.res.ym)) + '</span>' + cellHtml(r.res) : '') + '<span class="hc-rk">' + E(mLabelL(cy)) + '</span>' + cellHtml(r.cur) + '</div>'
+        + (r.streak >= 2 ? '<div class="hc-small hc-bad">' + E(streakTxt(r)) + '</div>' : '')
+        + '<div class="hc-small">' + actsLine(x) + ' · ' + (x.patrolled ? T('巡回 ' + md(x.lastPat.day), 'Visited ' + md(x.lastPat.day)) : '<span class="hc-warn">' + T('今月まだ巡回していない','Not visited this month') + '</span>') + '</div>'
+        + (why.length ? '<div class="hc-small hc-bad">' + E(whyTxt(why)) + '</div>' : '') + '</button>'; }).join('') + '</div>';
+    t += '<div class="hc-legend hc-small hc-mut">' + T('◎ 目標以下・△ 目標の ' + thr().y + '% まで・✕ それより上（会議タブと同じ線）。灰色＝途中・会計待ち（良し悪しは付けない）。—＝開店前・数字なし。暫定＝暫定版の会計 PL。',
+        '◎ at or below target · △ up to ' + thr().y + '% of target · ✕ above (same as the meeting tab). Grey = in progress / awaiting PL (not judged). — = before opening / no figures. Prelim. = preliminary PL.') + '</div>';
+    h += card(t);
+    /* 総合点（仮）は GM・CEO の画面だけ（6A）。Head Chef は中間レビューで見る */
+    if (isBoss()) {
+      var sc = scoreOf(cy, rowsOf(cy));
+      h += card('<div class="hc-scard" role="button" tabindex="0" onclick="FHC.go(\'score\')"><div><div class="hc-tl">' + T('総合点（' + mLabelL(cy) + '・GM・CEO だけ）','Total score (' + ymL(cy) + ', GM/CEO only)') + '</div><div class="hc-tv">' + (sc.confirmed ? '' : '<span class="hc-chip hc-c-prov">' + T('仮','Prov.') + '</span> ') + r1(sc.total) + '<span class="hc-tmax"> / ' + sc.max + '</span></div>'
+        + '<div class="hc-ts">' + T('Head Chef の画面には出しません（中間レビューで見ます）。','Not shown on the Head Chef’s screen (seen in the mid-month review).') + '</div></div><b class="hc-link">' + T('7 項目の内訳 ›','7-item breakdown ›') + '</b></div>');
+    }
     return h;
   }
-  function detailHtml(r, s, ym, per){
-    if (!r || !s) return '';
-    var lt = s.latest, h = '<div class="hc-dhead"><button type="button" class="btn btn-secondary btn-sm hc-back" onclick="FHC.back()"><i class="ti ti-chevron-left"></i> ' + T('一覧','List') + '</button>'
-      + '<div class="hc-dn">' + E(r.name) + '</div>' + decChip(s.decision) + '</div>';
-    h += '<div class="hc-headline">' + (lt ? E(lt.summary) + '<span class="hc-mut hc-small">　' + md(lt.day) + ' · ' + E(lt.author_name || '') + '</span>' : '<span class="hc-mut">' + T('まだ巡回の記録がありません（未記録）','No patrol record yet') + '</span>') + '</div>';
-    /* 数字 */
-    h += '<div class="hc-nums"><div><span class="hc-rk">' + T('今（' + (per.full ? md(per.from) + '〜' + md(per.to) : '前日まで') + '）','Now') + '</span><b>' + (r.rate != null ? pct(r.rate) : E(stateL(r.n.state))) + '</b> ' + (r.rate != null ? modeChip(r.n.mode) : '') + '</div>'
-      + '<div><span class="hc-rk">' + T('目標','Target') + '</span>' + (r.tg.state === 'set' ? pct(r.tg.v) : (r.tg.state === 'off' ? T('対象外（KPI設定）','Excluded (KPI settings)') : T('目標未設定（KPI設定）','No target (KPI settings)'))) + '</div>'
-      + '<div><span class="hc-rk">' + T('目標との差','Gap') + '</span>' + diffHtml(r.diff) + '</div>'
-      + '<div><span class="hc-rk">' + T('前月同期間比','vs prev. same days') + '</span>' + (r.prevDiff != null ? diffHtml(r.prevDiff) + ' <span class="hc-mut hc-small">' + T('前月 ','prev ') + pct(r.prevRate) + '</span>' : '<span class="hc-mut hc-small">' + E(holdL(r.prevHold)) + '</span>') + '</div></div>';
+  function thr(){ var g = 100, y = 108; try { var x = getMeetThreshold('fc'); if (num(x.green) != null) g = x.green; if (num(x.yellow) != null) y = x.yellow; } catch(e){} return { g:g, y:y }; }
+  function isBoss(){ var r = role(); return r === 'gm' || r === 'ceo'; }
+  /* 気にする順：取り組めていない → ✕ → △ → ◎ → それ以外 */
+  function attn(r, W2){ var why = whyOf(r, W2[r.id]).length ? 0 : 1, st = r.res && r.res.kind === 'final' ? ({ miss:0, warn:1, ok:2 })[r.res.st] : 3; return why * 10 + (st == null ? 3 : st); }
+  function actsLine(x){
+    if (!actsOn()) return '<span class="hc-mut">—</span>';
+    var a = [];
+    if (x.doing.length) a.push(T('やっている ' + x.doing.length, 'doing ' + x.doing.length));
+    if (x.todo.length) a.push(T('まだ ' + x.todo.length, 'not started ' + x.todo.length));
+    if (x.recent.length) a.push(T('できた ' + x.recent.length, 'done ' + x.recent.length));
+    var s = a.length ? a.join('・') : '<span class="hc-mut">' + T('なし','None') + '</span>';
+    return s + (x.over.length ? ' <span class="hc-warn">' + T('（期限切れ ' + x.over.length + '）', ' (' + x.over.length + ' overdue)') + '</span>' : '');
+  }
+
+  /* 店：結果の月の % と良し悪し・何か月続けて・今月の途中・月ごとの棒・やることボード・巡回の記録 */
+  function storeHtml(sid){
+    var G = gridOf(), r = G.rows.filter(function(x){ return x.id === sid; })[0];
+    if (!r) return card('<div class="hc-mut">' + T('この店は今、開いている店にありません','This store is not among the open stores') + '</div><div class="hc-btns"><button type="button" class="btn btn-secondary" onclick="FHC.back()">' + T('一覧へ','Back') + '</button></div>');
+    var cy = G.cy, c = r.res, cur = r.cur, x = workOf(sid);
+    var h = '<div class="hc-dhead"><button type="button" class="btn btn-secondary btn-sm" onclick="FHC.back()"><i class="ti ti-chevron-left"></i> ' + T('全店','All stores') + '</button><div class="hc-dn">' + E(r.name) + '</div></div>';
+    var top = '';
+    if (c && c.kind === 'final') {
+      top += '<div class="hc-big"><span class="hc-rk">' + E(T(mLabelL(c.ym) + '（締めた月・会計 PL）', ymL(c.ym) + ' (closed, PL)')) + '</span><div class="hc-bigv">' + pct(c.rate) + ' ' + (c.tg.state === 'set' ? jChip(c.st) : '') + (c.prov ? ' ' + provChip() : '') + '</div>'
+        + '<div class="hc-small">' + (c.tg.state === 'set' ? T('目標 ' + pct(c.tg.v) + '・', 'Target ' + pct(c.tg.v) + ' · ') + diffWords(c.diff) : (c.tg.state === 'off' ? T('原価率は KPI設定で対象外','Food cost is excluded in KPI settings') : T('目標が未設定です（KPI設定）','No target (KPI settings)')))
+        + (r.streak >= 2 ? ' · <b class="hc-bad">' + E(streakTxt(r)) + '</b>' : '') + '</div></div>';
+    } else top += '<div class="hc-big"><span class="hc-rk">' + T('締めた月','Closed month') + '</span><div class="hc-small hc-mut">' + T('会計 PL がまだありません','No accounting PL yet') + '</div></div>';
+    top += '<div class="hc-big hc-big-gray"><span class="hc-rk">' + E(T(mLabelL(cy) + '（途中）', ymL(cy) + ' (in progress)')) + '</span><div class="hc-bigv hc-gray">' + (cur && cur.rate != null ? pct(cur.rate) : '—') + '</div>'
+      + '<div class="hc-small hc-mut">' + (cur && cur.rate != null ? E(upTo(cur)) + T('・仕入れ ÷ 売上。良し悪しは月が締まってから', ' · purchases ÷ sales. Judged once the month closes') : E(stateL(cur && cur.n ? cur.n.state : 'no_period'))) + '</div></div>';
+    h += '<div class="hc-bigs">' + top + '</div>';
     var notes = [];
-    if (r.n.pendN) notes.push(T('確認待ちの invoice ' + r.n.pendN + ' 件 ' + usd(r.n.pend) + '（入っていない）','Pending invoices ' + r.n.pendN + ' ' + usd(r.n.pend) + ' (not included)'));
-    if (r.n.heldN) notes.push(T('集計保留の invoice ' + r.n.heldN + ' 件 ' + usd(r.n.held),'Held invoices ' + r.n.heldN + ' ' + usd(r.n.held)));
-    if (r.n.miss.length) notes.push(T('売上が未入力の営業日 ' + r.n.miss.length + ' 日（' + r.n.miss.slice(0, 4).map(md).join('・') + (r.n.miss.length > 4 ? '…' : '') + '）','Business days without sales: ' + r.n.miss.length));
-    if (r.n.noEnd) notes.push(T('期末棚卸が未入力のため速報のまま','No closing inventory: stays flash'));
-    if (r.rate != null) notes.push(T('仕入れ ' + usd(r.n.used) + ' ÷ 売上 ' + usd(r.n.sales),'Cost ' + usd(r.n.used) + ' ÷ sales ' + usd(r.n.sales)) + (r.n.ev ? T('（うちイベント出店 ' + usd(r.n.ev) + '）',' (incl. pop-up events ' + usd(r.n.ev) + ')') : ''));
-    var spl = splitOf(r.id);
-    if (spl) notes.push(T('内訳の目標：食材 ' + pct(spl.food) + '・飲料 ' + pct(spl.bev),'Split targets: food ' + pct(spl.food) + ' · beverage ' + pct(spl.bev)) + (spl.food != null && spl.bev != null && r.tg.state === 'set' && Math.abs(spl.food + spl.bev - r.tg.v) > 0.05 ? ' <span class="hc-warn">' + T('合計が目標 ' + pct(r.tg.v) + ' と合いません','Sum does not match ' + pct(r.tg.v)) + '</span>' : ''));
-    if (notes.length) h += '<div class="hc-notes">' + notes.map(function(x){ return '<div>' + x + '</div>'; }).join('') + '</div>';
-    h += trendSvg(trend(r.id, ym), ym, r);
-    /* 次の確認（いちばん目立たせる）・確認結果・実施済み・確認した事実 */
-    if (s.open.length) {
-      h += '<div class="hc-next"><div class="hc-nt"><i class="ti ti-calendar-event"></i>' + T('次の確認','Next check') + '</div>';
-      s.open.forEach(function(it){
-        var od = s.overdue.indexOf(it) >= 0;
-        h += '<div class="hc-ni' + (od ? ' hc-od' : '') + '"><div class="hc-nd">' + md(it.next) + (od ? ' <span class="hc-chip hc-c-bad">' + T('期限切れ','Overdue') + '</span>' : '') + '</div>'
-          + '<div><b>' + E(it.what) + '</b><div class="hc-small">' + T('基準：','Criteria: ') + E(it.how || '—') + '</div><div class="hc-small hc-mut">' + T('もと：','From: ') + md(it.day) + ' ' + E(it.summary) + '</div></div></div>';
-      });
-      h += '</div>';
-    } else h += '<div class="hc-next hc-next-none">' + T('次の確認の予定はありません','No check scheduled') + '</div>';
-    if (lt) {
-      var fol = [];
-      s.list.slice(0, 6).forEach(function(p){ (p.follow || []).forEach(function(f){ fol.push({ day:p.day, f:f }); }); });
-      if (fol.length) h += '<div class="hc-blk"><div class="hc-bt">' + T('確認結果','Check results') + '</div>' + fol.slice(0, 4).map(function(x){ return '<div class="hc-bi"><span class="hc-bd">' + md(x.day) + '</span>' + (x.f.state === 'improved' ? '<span class="hc-chip hc-c-final">' + T('改善済み','Improved') + '</span>' : '<span class="hc-chip hc-c-warn">' + T('継続','Continuing') + '</span>') + ' ' + E(x.f.result) + '</div>'; }).join('') + '</div>';
-      if (lt.done) h += '<div class="hc-blk"><div class="hc-bt">' + T('実施済み','Done') + '</div><div class="hc-bi"><span class="hc-bd">' + md(lt.day) + '</span>' + E(lt.done) + '</div></div>';
-      if (lt.facts) h += '<div class="hc-blk"><div class="hc-bt">' + T('確認した事実','Facts checked') + '</div><div class="hc-bi"><span class="hc-bd">' + md(lt.day) + '</span>' + E(lt.facts) + '</div></div>';
+    if (cur && cur.n) {
+      if (cur.n.pendN) notes.push(T('確認待ちの invoice ' + cur.n.pendN + ' 件 ' + usd(cur.n.pend) + ' はまだ入っていません','Pending invoices ' + cur.n.pendN + ' (' + usd(cur.n.pend) + ') not included yet'));
+      if (cur.n.heldN) notes.push(T('集計保留の invoice ' + cur.n.heldN + ' 件 ' + usd(cur.n.held),'Held invoices ' + cur.n.heldN + ' ' + usd(cur.n.held)));
+      if (cur.n.miss.length) notes.push(T('売上が未入力の営業日 ' + cur.n.miss.length + ' 日（' + cur.n.miss.slice(0, 4).map(md).join('・') + (cur.n.miss.length > 4 ? '…' : '') + '）','Business days without sales: ' + cur.n.miss.length));
     }
-    h += '<div class="hc-btns">' + (perm('patrol') ? '<button type="button" class="btn btn-primary" onclick="FHC.newPatrol(\'' + E(r.id) + '\')"><i class="ti ti-pencil-plus"></i> ' + T('巡回を記録','Record a patrol') + '</button>' : '')
-      + '<button type="button" class="btn btn-secondary" onclick="FHC.hist(\'' + E(r.id) + '\')"><i class="ti ti-history"></i> ' + T('記録の履歴','History') + '</button></div>';
-    return card(h, 'hc-dcard');
+    var spl = splitOf(sid);
+    if (spl) notes.push(T('内訳の目標：食材 ' + pct(spl.food) + '・飲料 ' + pct(spl.bev),'Split targets: food ' + pct(spl.food) + ' · beverage ' + pct(spl.bev)));
+    if (notes.length) h += '<div class="hc-notes">' + notes.map(function(n){ return '<div>' + n + '</div>'; }).join('') + '</div>';
+    h += barsHtml(r, G.months);
+    h = card(h, 'hc-dcard');
+    /* やることボード */
+    var b = '<div class="hc-sect hc-sect-in"><span>' + T('やること','Actions') + '</span>' + (canAct() ? '<button type="button" class="btn btn-primary hc-add" onclick="FHC.actNew(\'' + E(sid) + '\')"><i class="ti ti-plus"></i> ' + T('やることを足す','Add an action') + '</button>' : '') + '</div>';
+    if (!actsOn()) b += '<div class="hc-small hc-mut">' + T('やることは、サーバーの更新のあとに使えます（Moto さんに知らせてください）','Actions become available after the server update (tell Moto)') + '</div>';
+    else {
+      if (!canAct()) b += '<div class="hc-small hc-mut">' + T('見るだけです（書くのは Head Chef）','View only (the Head Chef writes these)') + '</div>';
+      var col = function(k, ja, en, list){ return '<div class="hc-acol hc-acol-' + k + '"><div class="hc-ach">' + T(ja, en) + ' <b>' + list.length + '</b></div>' + (list.length ? list.map(function(a){ return actCard(sid, a); }).join('') : '<div class="hc-small hc-mut hc-aempty">' + T('ありません','None') + '</div>') + '</div>'; };
+      b += '<div class="hc-board">' + col('todo', 'まだ', 'Not started', x.todo) + col('doing', 'やっている', 'Doing', x.doing) + col('done', 'できた', 'Done', x.done.slice(0, 8)) + '</div>';
+      if (x.done.length > 8) b += '<div class="hc-small hc-mut">' + T('前の「できた」' + (x.done.length - 8) + ' 件は省いています','Older done: ' + (x.done.length - 8) + ' not shown') + '</div>';
+    }
+    h += card(b);
+    /* 巡回の記録（この店・新しい順）と、まだ閉じていない「次の確認」 */
+    var st = storeState(sid, cy, period(cy)), list = st.list.slice(0, 5);
+    var p = '<div class="hc-sect hc-sect-in"><span>' + T('巡回の記録','Patrols') + '</span>' + (perm('patrol') ? '<button type="button" class="btn btn-secondary" onclick="FHC.newPatrol(\'' + E(sid) + '\')"><i class="ti ti-pencil-plus"></i> ' + T('巡回を記録','Record a patrol') + '</button>' : '') + '</div>';
+    if (st.open.length) p += '<div class="hc-next"><div class="hc-nt"><i class="ti ti-calendar-event"></i>' + T('次の確認（巡回の記録から）','Next check (from patrols)') + '</div>' + st.open.map(function(it){ var od = st.overdue.indexOf(it) >= 0;
+        return '<div class="hc-ni' + (od ? ' hc-od' : '') + '"><div class="hc-nd">' + md(it.next) + (od ? ' <span class="hc-chip hc-c-bad">' + T('期限切れ','Overdue') + '</span>' : '') + '</div><div><b>' + E(it.what) + '</b><div class="hc-small">' + T('基準：','Criteria: ') + E(it.how || '—') + '</div><div class="hc-small hc-mut">' + T('もと：','From: ') + md(it.day) + ' ' + E(it.summary) + '</div></div></div>'; }).join('') + '</div>';
+    p += list.length ? list.map(function(q){ var n = acts().filter(function(a){ return a.store_id === sid && a.day === q.day; }).length;
+        return '<div class="hc-pi"><div class="hc-pih"><b>' + md(q.day) + '</b> ' + decChip(q.decision, true) + '<span class="hc-small hc-mut">' + E(q.author_name || '') + '</span></div><div class="hc-pis">' + E(q.summary) + '</div>'
+          + (q.facts ? '<div class="hc-small"><span class="hc-mut">' + T('見たこと：','Seen: ') + '</span>' + E(q.facts) + '</div>' : '') + (n ? '<div class="hc-small hc-link">' + T('→ この日にやることを ' + n + ' 件足した','→ ' + n + ' action(s) added that day') + '</div>' : '') + '</div>'; }).join('')
+      : '<div class="hc-small hc-mut">' + T('まだ巡回の記録がありません','No patrol record yet') + '</div>';
+    p += '<div class="hc-btns"><button type="button" class="btn btn-secondary" onclick="FHC.hist(\'' + E(sid) + '\')"><i class="ti ti-history"></i> ' + T('記録の履歴','History') + '</button></div>';
+    p += '<div class="hc-small hc-mut">' + T('目標を変えるのは KPI設定（GM・CEO）。','Targets are changed in KPI settings (GM/CEO).') + '</div>';
+    h += card(p);
+    return '<div class="hc-store">' + h + '</div>';
+  }
+  /* 月ごとの棒：PC は縦の棒（0% から・数字つき・目標の点線）、スマホは横の棒。色だけで分けない（◎ △ ✕・途中の文字も出す） */
+  function barsHtml(r, months){
+    var vals = [];
+    months.forEach(function(y){ var c = r.cells[y]; if (c && c.rate != null && c.rate <= 100) vals.push(c.rate); if (c && c.tg && c.tg.state === 'set') vals.push(c.tg.v); });
+    if (!vals.length) return '<div class="hc-small hc-mut">' + T('棒を描く数字がありません','No figures to chart') + '</div>';
+    var top = Math.max(40, Math.ceil((Math.max.apply(null, vals) + 4) / 10) * 10);
+    var cls = function(c){ return c.kind === 'final' ? (c.tg.state === 'set' ? 'hc-b-' + c.st : 'hc-b-none') : 'hc-b-gray'; };
+    var lab = function(c){ return c.kind === 'final' ? (JL[c.st] ? JL[c.st][0] : '') : (c.kind === 'part' ? T('途中','to date') : c.kind === 'wait' ? T('会計待ち','await') : ''); };
+    var tip = function(y, c){ return mLabelL(y) + ' ' + (c.rate != null ? pct(c.rate) : '—') + (c.kind === 'final' ? T('（会計 PL）',' (PL)') : c.kind === 'part' ? T('（途中）',' (to date)') : c.kind === 'wait' ? T('（会計待ち）',' (awaiting PL)') : '') + (c.tg && c.tg.state === 'set' ? T('・目標 ',' · target ') + pct(c.tg.v) : '') + (JL[c.st] && c.kind === 'final' ? '・' + JL[c.st][0] + ' ' + T(JL[c.st][1], JL[c.st][2]) : ''); };
+    var Wd = 520, Ht = 210, L = 30, Rm = 6, Tp = 18, B = 34, slot = (Wd - L - Rm) / months.length, bw = Math.min(46, slot - 14);
+    var Y = function(v){ return Tp + (top - Math.min(v, top)) / top * (Ht - Tp - B); };
+    var s = '<svg class="hc-svg hc-pc" viewBox="0 0 ' + Wd + ' ' + Ht + '" role="img" aria-label="' + E(T('月ごとの原価率','Food cost by month')) + '">';
+    [0, top / 2, top].forEach(function(v){ s += '<line x1="' + L + '" x2="' + (Wd - Rm) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" class="hc-grid"/><text x="' + (L - 4) + '" y="' + (Y(v) + 3) + '" class="hc-ax" text-anchor="end">' + v + '%</text>'; });
+    months.forEach(function(y, i){
+      var c = r.cells[y], cx = L + slot * i + slot / 2;
+      s += '<text x="' + cx + '" y="' + (Ht - 18) + '" class="hc-ax hc-axm" text-anchor="middle">' + E(mLabel(y)) + '</text>';
+      if (!c || c.kind === 'future') return;
+      if (c.rate == null) { s += '<text x="' + cx + '" y="' + (Y(0) - 4) + '" class="hc-ax" text-anchor="middle">—</text>'; return; }
+      var y0 = Y(0), y1 = Y(c.rate), hh = Math.max(1, y0 - y1);
+      s += '<g><title>' + E(tip(y, c)) + '</title><path d="M' + (cx - bw / 2) + ' ' + y0 + ' V' + (y1 + 4) + ' Q' + (cx - bw / 2) + ' ' + y1 + ' ' + (cx - bw / 2 + 4) + ' ' + y1 + ' H' + (cx + bw / 2 - 4) + ' Q' + (cx + bw / 2) + ' ' + y1 + ' ' + (cx + bw / 2) + ' ' + (y1 + 4) + ' V' + y0 + ' Z" class="hc-bar ' + cls(c) + '"' + (hh < 5 ? ' style="opacity:.9"' : '') + '/>'
+        + '<text x="' + cx + '" y="' + (Math.max(y1, Tp) - 4) + '" class="hc-bv" text-anchor="middle">' + (c.rate > top ? '↑' : '') + pct(c.rate) + '</text></g>';
+      s += '<text x="' + cx + '" y="' + (Ht - 5) + '" class="hc-ax hc-axj hc-axj-' + (c.kind === 'final' ? c.st : 'gray') + '" text-anchor="middle">' + E(lab(c)) + '</text>';
+      if (c.tg && c.tg.state === 'set') s += '<line x1="' + (cx - slot / 2 + 3) + '" x2="' + (cx + slot / 2 - 3) + '" y1="' + Y(c.tg.v) + '" y2="' + Y(c.tg.v) + '" class="hc-tgt"/>';
+    });
+    s += '</svg>';
+    var hb = '<div class="hc-hbars hc-sp">' + months.map(function(y){ var c = r.cells[y]; if (!c || c.kind === 'future') return '';
+      var wv = c.rate != null ? Math.max(1, Math.min(100, c.rate / top * 100)) : 0, tv = c.tg && c.tg.state === 'set' ? Math.min(100, c.tg.v / top * 100) : null;
+      return '<div class="hc-hb" title="' + E(tip(y, c)) + '"><span class="hc-hbm">' + E(mLabel(y)) + '</span><span class="hc-hbt">' + (c.rate != null ? '<i class="hc-hbf ' + cls(c) + '" style="width:' + wv.toFixed(1) + '%"></i>' : '') + (tv != null ? '<i class="hc-hbg" style="left:' + tv.toFixed(1) + '%"></i>' : '') + '</span>'
+        + '<span class="hc-hbv">' + cellHtml(c) + '</span></div>'; }).join('') + '</div>';
+    return '<div class="hc-trend">' + s + hb + '<div class="hc-leg"><span><i class="hc-lg-tgt"></i>' + T('目標（KPI設定）','Target (KPI settings)') + '</span><span>' + T('棒の高さは 0% から。締めた月は会計 PL・今月は途中（灰色）','Bars start at 0%. Closed months: PL · this month: to date (grey)') + '</span></div></div>';
+  }
+  /* やることの 1 枚 */
+  function actCard(sid, a){
+    var od = aOver(a), can = canAct(), id = E(a.id), busy = S.busyAct === a.id;
+    var h = '<div class="hc-acard' + (od ? ' hc-acard-od' : '') + '"><div class="hc-at"><i class="ti ' + (AK[a.kind] ? AK[a.kind][0] : 'ti-dots') + '"></i> <b>' + E(aTitle(a)) + '</b></div>';
+    if (!blank(a.note) && AK[a.kind]) h += '<div class="hc-small hc-mut">' + T(AK[a.kind][1], AK[a.kind][2]) + '</div>';
+    var dl = function(d){ var n = Math.round((Date.parse(today() + 'T00:00:00Z') - Date.parse(d + 'T00:00:00Z')) / 864e5); return n; };
+    if (a.status === 'todo') {
+      h += '<div class="hc-small">' + T('決めた日 ' + md(a.day) + '・確かめる日 ' + md(a.due), 'Decided ' + md(a.day) + ' · check on ' + md(a.due)) + '</div>';
+      if (od) h += '<div class="hc-small hc-bad">' + T('期限を ' + dl(a.due) + ' 日過ぎています', dl(a.due) + ' day(s) past the check date') + '</div>';
+      if (can) h += '<div class="hc-abtns"><button type="button" class="btn btn-primary"' + (busy ? ' disabled' : '') + ' onclick="FHC.act(\'' + id + '\',\'start\')"><i class="ti ti-player-play"></i> ' + T('始めた','Started') + '</button><button type="button" class="btn btn-secondary"' + (busy ? ' disabled' : '') + ' onclick="FHC.act(\'' + id + '\',\'drop\')">' + T('やめる','Drop') + '</button></div>';
+    } else if (a.status === 'doing') {
+      h += '<div class="hc-small">' + T(md(a.started_on || a.day) + ' から・' + md(a.due) + ' に確かめる', 'From ' + md(a.started_on || a.day) + ' · check on ' + md(a.due)) + '</div>';
+      if (od) h += '<div class="hc-small hc-bad">' + T('確かめる日を ' + dl(a.due) + ' 日過ぎています', dl(a.due) + ' day(s) past the check date') + '</div>';
+      if (can) h += '<div class="hc-abtns"><button type="button" class="btn btn-primary"' + (busy ? ' disabled' : '') + ' onclick="FHC.act(\'' + id + '\',\'done\')"><i class="ti ti-check"></i> ' + T('終わった','Finished') + '</button><button type="button" class="hc-linkb"' + (busy ? ' disabled' : '') + ' onclick="FHC.act(\'' + id + '\',\'drop\')">' + T('やめる','Drop') + '</button></div>';
+    } else if (a.status === 'done') {
+      var af = afterOf(sid, a);
+      h += '<div class="hc-small">' + T(md(a.done_on) + ' にできた', 'Done on ' + md(a.done_on)) + '</div>';
+      if (af) h += '<div class="hc-aft">' + (af.after.length ? T('その後の原価率：','After: ') + af.after.map(function(z){ return mLabelL(z.ym) + ' ' + pct(z.rate); }).join('・') + (af.before != null ? T('（前の月 ' + mLabelL(af.bym) + ' ' + pct(af.before) + '）', ' (before: ' + ymL(af.bym) + ' ' + pct(af.before) + ')') : '')
+          : T(mLabelL(af.next) + 'が締まったら、ここに出ます', 'Shown here once ' + ymL(af.next) + ' closes') + (af.before != null ? T('（前の月 ' + mLabelL(af.bym) + ' ' + pct(af.before) + '）', ' (before: ' + ymL(af.bym) + ' ' + pct(af.before) + ')') : '')) + '</div>';
+      if (a.result) h += '<div class="hc-small"><span class="hc-j ' + (a.result === 'better' ? 'hc-j-ok' : 'hc-j-gray') + '">' + (a.result === 'better' ? T('よくなった','Better') : T('変わらない','No change')) + '</span>' + (a.result_note ? ' ' + E(a.result_note) : '') + '</div>';
+      if (can) h += '<div class="hc-ares"><input class="form-input" id="hc-arn-' + id + '" maxlength="200" placeholder="' + E(T('結果をひとこと（なくてもよい）','A word on the result (optional)')) + '" value="' + E(a.result_note || '') + '">'
+        + '<div class="hc-abtns"><button type="button" class="btn ' + (a.result === 'better' ? 'btn-primary' : 'btn-secondary') + '"' + (busy ? ' disabled' : '') + ' onclick="FHC.actResult(\'' + id + '\',\'better\')">' + T('よくなった','Better') + '</button>'
+        + '<button type="button" class="btn ' + (a.result === 'same' ? 'btn-primary' : 'btn-secondary') + '"' + (busy ? ' disabled' : '') + ' onclick="FHC.actResult(\'' + id + '\',\'same\')">' + T('変わらない','No change') + '</button>'
+        + '<button type="button" class="hc-linkb"' + (busy ? ' disabled' : '') + ' onclick="FHC.act(\'' + id + '\',\'reopen\')">' + T('やっているに戻す','Back to doing') + '</button></div></div>';
+    }
+    h += '<div class="hc-small hc-mut">' + E(a.author_name || '') + (a.updated_by && a.updated_by !== a.author_name ? T('・最後に変えた人 ', ' · last changed by ') + E(a.updated_by) : '') + '</div>';
+    return h + '</div>';
+  }
+  /* やることを足す（3 つを選ぶだけ：何を・いつ確かめる・今日から始めるか。ひとことは任意） */
+  function dueOpts(){
+    var td = today(), nm = addYm(td.slice(0, 7), 1) + '-01', d = new Date(nm + 'T12:00:00Z');
+    while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);   /* 来月のはじめ＝来月の最初の月曜 */
+    return [{ k:'w1', ja:'1 週間後', en:'In 1 week', d:addDay(td, 7) }, { k:'w2', ja:'2 週間後', en:'In 2 weeks', d:addDay(td, 14) }, { k:'nm', ja:'来月のはじめ', en:'Early next month', d:d.toISOString().slice(0, 10) }];
+  }
+  function addHtml(){
+    var f = S.add, nm = storeName(f.sid), ds = dueOpts();
+    var h = '<div class="hc-dhead"><button type="button" class="btn btn-secondary btn-sm" onclick="FHC.actCancel()"><i class="ti ti-chevron-left"></i> ' + T('戻る','Back') + '</button><div class="hc-dn">' + T('やることを足す','Add an action') + '<span class="hc-small hc-mut">　' + E(nm) + '</span></div></div>';
+    h += '<div class="hc-q' + (f.miss && f.miss.indexOf('kind') >= 0 ? ' hc-miss' : '') + '"><div class="hc-qh"><b>1</b>' + T('何をしますか（1 つ選ぶ）','What will you do? (pick one)') + '</div><div class="hc-kinds">'
+      + AKEYS.map(function(k){ return '<button type="button" class="hc-kind' + (f.kind === k ? ' on' : '') + '" aria-pressed="' + (f.kind === k) + '" onclick="FHC.addV(\'kind\',\'' + k + '\')"><i class="ti ' + AK[k][0] + '"></i><span>' + T(AK[k][1], AK[k][2]) + '</span></button>'; }).join('') + '</div>'
+      + '<label class="hc-fl" for="hc-add-note">' + T('ひとこと','A short note') + '<em class="hc-opt">' + T('なくてもよい','optional') + '</em></label><input class="form-input" id="hc-add-note" maxlength="120" value="' + E(f.note) + '" placeholder="' + E(T('例：天ぷらの衣の量を量る','e.g. weigh the tempura batter')) + '" oninput="FHC.addV(\'note\',this.value)">'
+      + '<div class="hc-small hc-mut">' + T('キーボードのマイクで話しても入ります','You can also speak with the keyboard microphone') + '</div></div>';
+    h += '<div class="hc-q' + (f.miss && f.miss.indexOf('due') >= 0 ? ' hc-miss' : '') + '"><div class="hc-qh"><b>2</b>' + T('いつ確かめますか','When will you check it?') + '</div><div class="hc-opts">'
+      + ds.map(function(o){ return '<button type="button" class="hc-opt2' + (f.due === o.d ? ' on' : '') + '" aria-pressed="' + (f.due === o.d) + '" onclick="FHC.addV(\'due\',\'' + o.d + '\')">' + T(o.ja, o.en) + '<small>' + md(o.d) + '</small></button>'; }).join('') + '</div></div>';
+    h += '<div class="hc-q' + (f.miss && f.miss.indexOf('start') >= 0 ? ' hc-miss' : '') + '"><div class="hc-qh"><b>3</b>' + T('いつから始めますか','When will you start?') + '</div><div class="hc-opts">'
+      + '<button type="button" class="hc-opt2' + (f.start === 'now' ? ' on' : '') + '" aria-pressed="' + (f.start === 'now') + '" onclick="FHC.addV(\'start\',\'now\')">' + T('今日から始める','Start today') + '<small>' + T('「やっている」に入る','goes to “Doing”') + '</small></button>'
+      + '<button type="button" class="hc-opt2' + (f.start === 'later' ? ' on' : '') + '" aria-pressed="' + (f.start === 'later') + '" onclick="FHC.addV(\'start\',\'later\')">' + T('あとで始める','Start later') + '<small>' + T('「まだ」に入る','goes to “Not started”') + '</small></button></div></div>';
+    if (f.err) h += '<div class="hc-err">' + E(f.err) + '</div>';
+    h += '<div class="hc-btns"><button type="button" class="btn btn-primary hc-save"' + (S.busy ? ' disabled' : '') + ' onclick="FHC.addSave()"><i class="ti ti-device-floppy"></i> ' + T('保存する','Save') + '</button></div>';
+    return card(h, 'hc-addc');
   }
   function splitOf(sid){ var v = S.data && S.data.settings && S.data.settings.split && S.data.settings.split.value; var x = v && v.stores && OWN.call(v.stores, sid) ? v.stores[sid] : null; return x && (num(x.food) != null || num(x.bev) != null) ? { food:num(x.food), bev:num(x.bev) } : null; }
-  /* 推移（実線＝月ごと・点線＝目標）。無い月は 0 にも線にもしない。今月は前日まで（塗り）と前月の同じ期間（白抜き）を別の点に */
-  function trendSvg(tr, ym, r){
-    var CAP = 100, vals = [], all = [];
-    tr.forEach(function(x){ if (x.rate != null) all.push(x.rate); if (x.tgt != null) all.push(x.tgt); });
-    if (r && r.prevRate != null) all.push(r.prevRate);
-    if (!all.length) return '<div class="hc-trend hc-mut hc-small">' + T('推移を描く数字がありません','No numbers to chart') + '</div>';
-    /* 100% を超える月（開店の月・売上の少ない月など）は目盛りに入れず、上の端に値を書いて置く */
-    vals = all.filter(function(v){ return v <= CAP; }); if (!vals.length) vals = [CAP];
-    var lo = Math.floor(Math.min.apply(null, vals) - 1), hi = Math.ceil(Math.max.apply(null, vals) + 1);
-    var over = function(v){ return v > hi; };
-    var Wd = 320, Ht = 130, L = 34, Rm = 10, Tp = 10, B = 24, xw = (Wd - L - Rm) / (tr.length - 1 || 1);
-    var X = function(i){ return L + i * xw; }, Y = function(v){ return Tp + (hi - Math.min(v, hi)) / (hi - lo || 1) * (Ht - Tp - B); };
-    var s = '<svg class="hc-svg" viewBox="0 0 ' + Wd + ' ' + Ht + '" role="img" aria-label="' + E(T('原価率の推移','Food cost trend')) + '">';
-    [lo, (lo + hi) / 2, hi].forEach(function(v){ s += '<line x1="' + L + '" x2="' + (Wd - Rm) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" class="hc-grid"/><text x="' + (L - 4) + '" y="' + (Y(v) + 3) + '" class="hc-ax" text-anchor="end">' + v.toFixed(0) + '%</text>'; });
-    tr.forEach(function(x, i){ s += '<text x="' + X(i) + '" y="' + (Ht - 8) + '" class="hc-ax" text-anchor="middle">' + (+x.ym.slice(5, 7)) + T('月','') + '</text>'; });
-    /* 目標：月ごとの短い点線（目標の無い月は描かない） */
-    tr.forEach(function(x, i){ if (x.tgt == null) return; s += '<line x1="' + (X(i) - xw * 0.45) + '" x2="' + (X(i) + xw * 0.45) + '" y1="' + Y(x.tgt) + '" y2="' + Y(x.tgt) + '" class="hc-tgt"/>'; });
-    /* 実績：つながる月だけ線で結ぶ（今月の途中の点は線に入れない） */
-    var seg = '';
-    tr.forEach(function(x, i){
-      var okPt = x.rate != null && !(x.part) && !over(x.rate);
-      if (okPt) seg += (seg ? ' L' : 'M') + X(i) + ' ' + Y(x.rate); else { if (seg) s += '<path d="' + seg + '" class="hc-line"/>'; seg = ''; }
-    });
-    if (seg) s += '<path d="' + seg + '" class="hc-line"/>';
-    tr.forEach(function(x, i){
-      if (x.rate == null || x.part) return;
-      if (over(x.rate)) s += '<path d="M' + (X(i) - 4) + ' ' + (Y(hi) + 3) + ' L' + X(i) + ' ' + (Y(hi) - 4) + ' L' + (X(i) + 4) + ' ' + (Y(hi) + 3) + ' Z" class="hc-dot-f"/><text x="' + (X(i) + 6) + '" y="' + (Y(hi) + 9) + '" class="hc-ax">' + x.rate.toFixed(0) + '%</text>';
-      else s += '<circle cx="' + X(i) + '" cy="' + Y(x.rate) + '" r="3.2" class="hc-dot' + (x.mode === 'final' ? '' : ' hc-dot-f') + '"/>';
-    });
-    var last = tr[tr.length - 1], li = tr.length - 1;
-    if (last && last.part && last.rate != null) s += '<circle cx="' + X(li) + '" cy="' + Y(last.rate) + '" r="4" class="hc-dot-now"/>';
-    if (last && last.part && r && r.prevRate != null) s += '<circle cx="' + (X(li) - 9) + '" cy="' + Y(r.prevRate) + '" r="3.6" class="hc-dot-prev"/>';
-    s += '</svg>';
-    return '<div class="hc-trend">' + s + '<div class="hc-leg"><span><i class="hc-lg-line"></i>' + T('月ごと（● 確定・◌ 速報）','Monthly (● final · ◌ flash)') + '</span><span><i class="hc-lg-tgt"></i>' + T('目標','Target') + '</span>'
-      + (last && last.part ? '<span><i class="hc-lg-now"></i>' + T('今月（前日まで）','This month (to yesterday)') + '</span><span><i class="hc-lg-prev"></i>' + T('前月の同じ期間','Prev. month, same days') + '</span>' : '') + '</div></div>';
-  }
 
   /* ---------------------------------------------------------------- 7) 巡回記録（一覧・記録する・履歴） */
   function patrolsHtml(){
@@ -110502,7 +110742,8 @@ function renderAnnounce(){
     if (!a) return wrap(topHtml() + card('<div class="hc-mut">' + T('自分の PIN のログインが要ります。ログアウトしてログインし直してください。','A personal PIN login is needed. Log out and log in again.') + '</div>'));
     if (typeof mrPinExpired === 'function' && mrPinExpired()) return wrap(topHtml() + card('<div class="hc-mut">' + T('ログインの期限が切れました。ログアウトしてログインし直してください。','Your login expired. Log out and log in again.') + '</div>'));
     if (!S.ym || !YM_RE.test(S.ym)) S.ym = curYm();
-    if (!need(S.ym)) {
+    /* 総合点の内訳（GM・CEO）だけは選んだ月の集合。ほかの画面（全店・店・やること・巡回）はいつも今月の集合 */
+    if (!need(S.view === 'score' ? S.ym : curYm())) {
       if (S.load === 'err') return wrap(topHtml() + card('<div class="hc-err">' + E(S.err) + '</div><div class="hc-btns"><button type="button" class="btn btn-secondary btn-sm" onclick="FHC.refresh()">' + T('もう一度','Retry') + '</button></div>'));
       return wrap(topHtml() + card('<div class="hc-mut">' + T('読み込み中…','Loading…') + '</div>'));
     }
@@ -110510,9 +110751,11 @@ function renderAnnounce(){
     if (v === 'form' && S.form) body = formHtml();
     else if (v === 'hist' && S.hist) body = histHtml();
     else if (v === 'patrols') body = patrolsHtml();
-    else if (v === 'score') body = scoreHtml();
+    else if (v === 'score' && isBoss()) body = scoreHtml();   /* 総合点は GM・CEO の画面だけ（6A） */
     else if (v === 'arch') body = archHtml();
-    else { S.view = 'cost'; body = costHtml(); }
+    else if (v === 'store' && S.sel) body = storeHtml(S.sel);
+    else if (v === 'add' && S.add && canAct()) body = addHtml();
+    else { S.view = 'cost'; S.add = null; body = homeHtml(); }
     return wrap(topHtml() + body);
   }
   function scrollY(){ try { return W.scrollY || (document.scrollingElement || document.documentElement).scrollTop || 0; } catch(e){ return 0; } }
@@ -110529,6 +110772,29 @@ function renderAnnounce(){
     a.forEach(function(x, k){ if (x.id === p.id) i = k; });
     p.mine = true;
     if (i >= 0) a[i] = p; else a.unshift(p);
+  }
+  /* やること：答えの 1 件を画面の一覧へ（取り直しは reloadData に任せる） */
+  function upsertAct(x){
+    if (!S.data || !x || !x.id || !Array.isArray(S.data.actions)) return;
+    var a = S.data.actions, i = -1; a.forEach(function(y, k){ if (y.id === x.id) i = k; });
+    if (i >= 0) a[i] = x; else a.unshift(x);
+  }
+  function addMissing(f){ var m = []; if (!AK[f.kind]) m.push('kind'); if (!ISO_RE.test(String(f.due || ''))) m.push('due'); if (f.start !== 'now' && f.start !== 'later') m.push('start'); return m; }
+  function actErr(e){
+    var c = e && e.code;
+    if (c === 'conflict' || c === 'bad_state') return T('ほかの画面で先に変わりました。読み込み直したので、確かめてからもう一度','It was changed elsewhere first. Reloaded: check and try again');
+    if (c === 'forbidden') return T('やることを書けるのは Head Chef だけです（GM・CEO・AM は見るだけ）','Only the Head Chef can write actions (GM/CEO/AM view only)');
+    return errText(e);
+  }
+  var ACT_OK = { start:['始めました','Started'], done:['「できた」にしました','Marked done'], drop:['やめました','Dropped'], reopen:['「やっている」に戻しました','Back to doing'], result:['結果を保存しました','Result saved'] };
+  /* 状態を変える：読んだ版（version）をつけて送る。先にほかで変わっていたら何も書かない（conflict）→ 読み込み直す */
+  function actSend(a, body){
+    S.busyAct = a.id; rer(); var g0 = S.gen, k0 = S.key;
+    api(Object.assign({ action:'hc_action', id:a.id, expect_version:a.version }, body)).then(function(x){
+      S.busyAct = ''; if (k0 !== S.key) return;
+      if (same(g0, k0)) upsertAct(x);
+      toast(T(ACT_OK[body.op][0], ACT_OK[body.op][1]), 'success'); rer(); reloadData();
+    }, function(e){ S.busyAct = ''; toast(actErr(e), 'danger'); if (e && (e.code === 'conflict' || e.code === 'bad_state')) reloadData(); rer(); });
   }
   /* 前の月間行動計画の書く関数を止める（新しい計画・提出・承認・ロック・結果・週次・指標・本部目標）。読む関数はそのまま。一度だけ */
   function retireOld(){
@@ -110643,7 +110909,51 @@ function renderAnnounce(){
       '.hc-rph{font-size:11px;color:var(--muted)}',
       '.hc-comp{border:1px solid var(--border);border-radius:10px;padding:8px;margin-top:4px}',
       '.hc-sst>summary{font-weight:600}',
+      /* v1275（UI案119）：全店のいま・店・やること */
+      '.hc{--hc-ok:var(--green,#15803d);--hc-wn:var(--yellow,#b45309);--hc-ms:var(--red,#b91c1c)}',
+      '.hc-sect{font-size:14px;font-weight:800;margin:14px 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.hc-sect-in{margin-top:0;justify-content:space-between}',
+      '.hc-tile-ok{border-left:4px solid var(--hc-ok)}.hc-tile-warn{border-left:4px solid var(--hc-wn)}.hc-tile-miss{border-left:4px solid var(--hc-ms)}.hc-tile-gray{border-style:dashed}',
+      '.hc-j{display:inline-flex;align-items:center;gap:3px;border:1.5px solid var(--border);border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap;color:var(--text)}',
+      '.hc-j-ok{border-color:var(--hc-ok);background:rgba(93,181,84,.12)}.hc-j-warn{border-color:var(--hc-wn);background:rgba(217,167,59,.15)}.hc-j-miss{border-color:var(--hc-ms);background:rgba(224,80,80,.12)}',
+      '.hc-j-gray{color:var(--muted);background:var(--surface2,transparent);border-style:dashed}',
+      '.hc-cv{font-size:14px;white-space:nowrap}.hc-gray{color:var(--muted)}',
+      '.hc-work{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}',
+      '.hc-wl{margin:8px 0}.hc-wh{font-weight:800;font-size:13px;display:flex;align-items:center;gap:5px;margin-bottom:4px}.hc-wh-bad{color:var(--hc-ms)}.hc-wh-good{color:var(--hc-ok)}',
+      '.hc-wi{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px 10px;margin:0 0 6px;font-size:13px;line-height:1.55;cursor:pointer;color:var(--text);min-height:44px;overflow-wrap:anywhere}',
+      '.hc-mtbl td,.hc-mtbl th{white-space:nowrap}.hc-mtbl td:first-child{white-space:normal;min-width:120px}.hc-mrow{cursor:pointer}.hc-mrow:hover td{background:var(--surface2,rgba(0,0,0,.03))}.hc-co td{background:var(--surface2,rgba(0,0,0,.03))}',
+      '.hc-sp{display:none}',
+      '.hc-sc{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:0 0 8px;cursor:pointer;color:var(--text);overflow-wrap:anywhere}.hc-sc-bad{border-left:4px solid var(--hc-ms)}',
+      '.hc-sch{display:flex;justify-content:space-between;align-items:center;font-size:15px;margin-bottom:4px}.hc-scv{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:2px 0 4px}',
+      '.hc-legend{margin-top:8px;line-height:1.6}',
+      '.hc-scard{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer}',
+      '.hc-bigs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}',
+      '.hc-big{border:1px solid var(--border);border-radius:12px;padding:10px;min-width:0;overflow-wrap:anywhere}.hc-big-gray{border-style:dashed}',
+      '.hc-bigv{font-size:26px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0}',
+      '.hc-bar{stroke:var(--surface);stroke-width:2}.hc-b-ok{fill:var(--hc-ok)}.hc-b-warn{fill:var(--hc-wn)}.hc-b-miss{fill:var(--hc-ms)}.hc-b-none{fill:var(--muted)}.hc-b-gray{fill:var(--muted);opacity:.45}',
+      '.hc-bv{font-size:11px;font-weight:800;fill:var(--text)}.hc-axm{font-size:10.5px;font-weight:700;fill:var(--text)}.hc-axj{font-size:9.5px;font-weight:800}',
+      '.hc-hbars{margin:6px 0}.hc-hb{display:grid;grid-template-columns:2.6em minmax(0,1fr) auto;align-items:center;gap:8px;min-height:34px}',
+      '.hc-hbm{font-weight:800;font-size:13px}.hc-hbt{position:relative;height:16px;background:var(--surface2,rgba(0,0,0,.05));border-radius:4px}',
+      '.hc-hbf{position:absolute;left:0;top:0;bottom:0;border-radius:0 4px 4px 0}.hc-hbf.hc-b-ok{background:var(--hc-ok)}.hc-hbf.hc-b-warn{background:var(--hc-wn)}.hc-hbf.hc-b-miss{background:var(--hc-ms)}.hc-hbf.hc-b-none{background:var(--muted)}.hc-hbf.hc-b-gray{background:var(--muted);opacity:.45}',
+      '.hc-hbg{position:absolute;top:-3px;bottom:-3px;border-left:2px dashed var(--text);opacity:.7}.hc-hbv{font-size:12px;text-align:right;white-space:nowrap}',
+      '.hc-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}',
+      '.hc-acol{background:var(--surface2,rgba(0,0,0,.03));border-radius:12px;padding:8px;min-width:0}.hc-ach{font-weight:800;font-size:13px;margin:0 0 6px;padding-left:6px;border-left:4px solid var(--border)}',
+      '.hc-acol-doing .hc-ach{border-left-color:var(--accent)}.hc-acol-done .hc-ach{border-left-color:var(--hc-ok)}.hc-aempty{padding:6px}',
+      '.hc-acard{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px;margin:0 0 6px;overflow-wrap:anywhere}.hc-acard-od{border-color:var(--hc-ms);border-width:2px}',
+      '.hc-at{display:flex;align-items:flex-start;gap:6px;font-size:14px}.hc-at i{margin-top:2px}',
+      '.hc-abtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.hc-abtns .btn{min-height:44px;flex:1 1 auto}',
+      '.hc-aft{font-size:12.5px;margin:4px 0;padding:5px 8px;border-radius:8px;background:var(--surface2,rgba(0,0,0,.04))}',
+      '.hc-ares{margin-top:6px}.hc-ares .form-input{width:100%}',
+      '.hc-addc{max-width:640px}.hc-q{border:1px solid var(--border);border-radius:12px;padding:10px;margin:10px 0}.hc-qh{font-weight:800;font-size:15px;display:flex;align-items:center;gap:8px;margin-bottom:8px}',
+      '.hc-qh b{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--text);color:var(--surface);font-size:13px}',
+      '.hc-kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}',
+      '.hc-kind{min-height:76px;border:2px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);font-weight:800;font-size:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;padding:6px}.hc-kind i{font-size:24px}',
+      '.hc-kind.on,.hc-opt2.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--surface))}',
+      '.hc-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}',
+      '.hc-opt2{min-height:62px;border:2px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);font-weight:800;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}.hc-opt2 small{font-weight:600;font-size:12px;color:var(--muted)}',
+      '.hc-miss.hc-q{outline:2px solid var(--hc-bad);outline-offset:1px}.hc-save{min-width:180px;min-height:52px!important;font-size:16px}',
       '@media (min-width:1024px){',
+      '  .hc-store{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);grid-template-areas:"num board" "pat board";gap:10px;align-items:start}',
+      '  .hc-store>.hc-card:nth-child(1){grid-area:num}.hc-store>.hc-card:nth-child(2){grid-area:board}.hc-store>.hc-card:nth-child(3){grid-area:pat}',
       '  .hc-ent{order:0;width:auto}',
       '  .hc-entb{flex:0 0 auto;padding:8px 16px}',
       '  .hc-cols{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:start}',
@@ -110658,6 +110968,7 @@ function renderAnnounce(){
       '  .hc-cols[data-det="0"] .hc-det{display:none}',
       '  .hc-pk{grid-template-columns:minmax(0,1fr)}',
       '}',
+      '@media (max-width:760px){ .hc-pc{display:none!important} .hc-sp{display:block} .hc-board{grid-template-columns:minmax(0,1fr)} .hc-work{grid-template-columns:minmax(0,1fr)} .hc-bigs{grid-template-columns:minmax(0,1fr)} .hc-kinds{grid-template-columns:repeat(2,minmax(0,1fr))} .hc-abtns .btn{min-height:52px;font-size:15px} }',
       '@media (max-width:420px){ .hc-decs{grid-template-columns:minmax(0,1fr)} .hc-nums{grid-template-columns:minmax(0,1fr)} }'
     ].join('\n');
     document.head.appendChild(st);
@@ -110675,13 +110986,53 @@ function renderAnnounce(){
         S.rvMode = true; if (typeof go === 'function') go('mid_review'); return;
       }
       if (v === 'arch' && !canOld()) return;
-      if (v === 'score') { S.set = null; S.sim = {}; S.simRaw = {}; S.split = null; }
-      S.view = v; S.form = null; S.mDet = false; rer(); scrollTo(0);
+      if (v === 'score') { if (!isBoss()) return; S.set = null; S.sim = {}; S.simRaw = {}; S.split = null; }
+      S.view = v; S.form = null; S.add = null; S.mDet = false; rer(); scrollTo(0);
     },
     setYm: function(ym){ if (!YM_RE.test(String(ym || ''))) return; S.ym = ym; S.mDet = false; rer(); },
     flt: function(k){ if (['all','change','check','keep'].indexOf(k) < 0) return; S.flt = k; S.mDet = false; rer(); },
-    pick: function(sid){ if (!SID_RE.test(String(sid))) return; S.sel = sid; if (!(W.matchMedia && W.matchMedia('(min-width:1024px)').matches)) { S.y = scrollY(); S.mDet = true; rer(); scrollTo(0); } else rer(); },
-    back: function(){ S.mDet = false; rer(); scrollTo(S.y); },
+    /* 店を開く（PC もスマホも 1 つの画面）・全店に戻る（前の位置へ） */
+    pick: function(sid){ if (!SID_RE.test(String(sid))) return; if (S.view === 'cost') S.y = scrollY(); S.sel = sid; S.view = 'store'; S.add = null; rer(); scrollTo(0); },
+    back: function(){ S.view = 'cost'; S.add = null; rer(); scrollTo(S.y); },
+    /* やること（Head Chef だけ。GM・CEO・AM は見るだけ） */
+    actNew: function(sid){ if (!canAct() || !SID_RE.test(String(sid))) return; S.add = { sid:sid, kind:'', note:'', due:'', start:'', err:'', miss:[], cid:uuid() }; S.sel = sid; S.view = 'add'; rer(); scrollTo(0); },
+    actCancel: function(){ var sid = S.add && S.add.sid; S.add = null; S.view = sid ? 'store' : 'cost'; if (sid) S.sel = sid; rer(); scrollTo(0); },
+    addV: function(k, v){
+      var f = S.add; if (!f) return;
+      if (k === 'kind') { if (!AK[v]) return; f.kind = v; }
+      else if (k === 'due') { if (!dueOpts().some(function(o){ return o.d === v; })) return; f.due = v; }
+      else if (k === 'start') { if (v !== 'now' && v !== 'later') return; f.start = v; }
+      else if (k === 'note') { f.note = String(v == null ? '' : v).slice(0, 120); return; }
+      else return;
+      if (f.miss && f.miss.length) { f.miss = addMissing(f); if (!f.miss.length) f.err = ''; }
+      rer();
+    },
+    addSave: function(){
+      var f = S.add; if (!f || S.busy || !canAct()) return;
+      f.miss = addMissing(f); f.err = '';
+      if (f.miss.length) { f.err = T('選んでいないところがあります（赤い枠）','Some choices are missing (red frame)'); rer(); return; }
+      S.busy = 'act'; rer(); var g0 = S.gen, k0 = S.key;
+      /* client_id は開いたときに 1 つ：届いたか分からないときに押し直しても 2 件にならない */
+      api({ action:'hc_action', op:'add', client_id:f.cid, store_id:f.sid, kind:f.kind, note:f.note, due:f.due, start:f.start }).then(function(x){
+        S.busy = ''; if (k0 !== S.key) return;   /* 待っているあいだにログインが変わった：前の人の答えは入れない */
+        if (same(g0, k0)) upsertAct(x);
+        toast(x && x.existing ? T('もう保存されていました','Already saved') : T('やることを足しました','Action added'), 'success');
+        if (S.add === f) { S.add = null; S.view = 'store'; S.sel = f.sid; }
+        rer(); reloadData();
+      }, function(e){ S.busy = ''; if (S.add === f) f.err = actErr(e); rer(); });
+    },
+    act: function(id, op){
+      if (['start','done','drop','reopen'].indexOf(op) < 0) return;
+      var a = acts().filter(function(x){ return x.id === id; })[0]; if (!a || !canAct() || S.busyAct) return;
+      if (op === 'drop' && typeof W.confirm === 'function' && !W.confirm(T('このやることをやめますか？（ボードから外れます）','Drop this action? (it leaves the board)'))) return;
+      actSend(a, { op:op });
+    },
+    actResult: function(id, r){
+      if (r !== 'better' && r !== 'same') return;
+      var a = acts().filter(function(x){ return x.id === id; })[0]; if (!a || !canAct() || S.busyAct || a.status !== 'done') return;
+      var el = null; try { el = document.getElementById('hc-arn-' + id); } catch(e){ el = null; }
+      actSend(a, { op:'result', result:r, result_note:String(el && el.value != null ? el.value : (a.result_note || '')).slice(0, 200) });
+    },
     hist: function(sid){ if (!SID_RE.test(String(sid))) return; remember(); S.hist = sid; S.view = 'hist'; rer(); scrollTo(0); },
     leave: leave,
     newPatrol: function(sid){ if (!perm('patrol')) return; remember(); S.form = formBase(blankForm(sid)); S.view = 'form'; rer(); scrollTo(0); },
@@ -110886,14 +111237,16 @@ function renderAnnounce(){
       if (ed && !ed.dead && (ed.dirty || ed.saving || ed.err)) return true;
       if (Object.keys(S.keep || {}).some(function(k){ return S.keep[k] && edKeep(S.keep[k].ed); })) return true;
       if (repUnsent()) return true;
+      if (S.view === 'add' && S.add && (S.add.kind || !blank(S.add.note) || S.add.due || S.add.start)) return true;   /* やることを足す画面で選びかけ */
       return S.view === 'form' && formTouched(S.form);
     },
     /* ログアウト：下書きのタイマーを止めて、前の人の画面の状態を全部捨てる（あとの人のログインで保存しない） */
     onLogout: function(){ reset(); S.rvMode = false; S.key = ''; },
     /* 試験用（純粋な計算だけ） */
-    _: { period:period, nums:nums, prevNums:prevNums, tgtOf:tgtOf, storeRow:storeRow, company:company, rowsOf:rowsOf, itemsOf:itemsOf, storeState:storeState, counts:counts,
+    _: { period:period, nums:nums, numsPl:numsPl, prevNums:prevNums, tgtOf:tgtOf, storeRow:storeRow, company:company, rowsOf:rowsOf, itemsOf:itemsOf, storeState:storeState, counts:counts,
       scoreOf:scoreOf, itemPts:itemPts, monthFacts:monthFacts, makeSnap:makeSnap, formMissing:formMissing, payload:payload, blankForm:blankForm, hcMissingClient:hcMissingClient,
-      trend:trend, S:function(){ return S; }, setData:function(d){ if (d && !d.ym) d.ym = S.ym || curYm(); S.data = d; S.load = 'ok'; }, reset:reset, devOf:devOf, certOf:certOf, bl:bl, shownNo:function(){ return shownNo(); } }
+      plOf:plOf, judge:judge, cellOf:cellOf, coCell:coCell, gridOf:gridOf, streakOf:streakOf, workOf:workOf, whyOf:whyOf, afterOf:afterOf, dueOpts:dueOpts, addMissing:addMissing,
+      homeHtml:function(){ return homeHtml(); }, storeHtml:function(sid){ return storeHtml(sid); }, addHtml:function(){ return addHtml(); }, S:function(){ return S; }, setData:function(d){ if (d && !d.ym) d.ym = S.ym || curYm(); S.data = d; S.load = 'ok'; }, reset:reset, devOf:devOf, certOf:certOf, bl:bl, shownNo:function(){ return shownNo(); } }
   };
   W.FHC = X;
   try { setTimeout(retireOld, 0); } catch(e){}

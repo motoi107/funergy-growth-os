@@ -29,7 +29,8 @@ const run = (c, code) => vm.runInContext(code, c);
 const plain = v => JSON.parse(JSON.stringify(v));
 const REAL = ['_mdFcInvByDay', 'mdFcDayMap', '_mdFcIso', '_mdFcUsd', 'isoLocalDate', 'isoOf', 'parseJaDate', '_invDate', '_invStoreIds', 'fcCostPurposes', '_fcInCost',
   'k2On', 'k2DefaultOn', 'k2ExplicitTarget', 'k2Resolved', 'k2TgtField', 'k2YmAdd', 'k2Period', '_k2Num', 'getStoreKpiOverride', 'getKpiManual', '_kpiManualRaw', 'kpiManualKey',
-  'monthInvoiceCostYm', 'monthPurchaseCostYm', 'monthTransferNetYm', 'dateInYm', 'getPurchases', 'getIngTransfers', 'foodCostOf', 'daysOfYm'];
+  'monthInvoiceCostYm', 'monthPurchaseCostYm', 'monthTransferNetYm', 'dateInYm', 'getPurchases', 'getIngTransfers', 'foodCostOf', 'daysOfYm',
+  '_meetKpiDef', 'getMeetThreshold', '_meetHasAct', '_meetStatus', '_meetPlKpi', '_meetPlProv'];   // v1275: closed months = accounting PL, the meeting tab's line
 
 function device(o = {}) {
   const c = vm.createContext({ console, Math, Date, JSON, Number, String, Array, Object, isFinite, isNaN, parseInt, parseFloat, RegExp, Promise, setTimeout, clearTimeout });
@@ -67,6 +68,7 @@ function device(o = {}) {
     function ccCanSeePlan(){ return curRole === 'gm' || curRole === 'ceo' || curRole === 'chef'; }
     var document = { head:null, getElementById:function(){ return null; } };`);
   run(c, SRC.match(/^function escapeHtml\(s\)\{[^\n]*\}$/m)[0]);
+  run(c, SRC.match(/^var MEET_KPI_DEF=\[[\s\S]*?\n\];$/m)[0] + '\n' + SRC.match(/^var MEET_ZERO_OK = .*$/m)[0]);
   run(c, REAL.map(fnSrc).join('\n'));
   run(c, between('/* FUNERGY_HC start */', '/* FUNERGY_HC end */'));
   return c;
@@ -86,6 +88,8 @@ function month(c, sid, ym, sales, purch, opt = {}) {
   run(c, `ACTS[${J(sid)}] = ${J(acts)};`);
   run(c, `IPS[${J(ym)}] = IPS[${J(ym)}] || { stores:{} }; IPS[${J(ym)}].stores[${J(sid)}] = { docs: ${J(docs)} };`);
 }
+// v1275: the accounting PL of a closed month (pl_public: sales and cogs, as the meeting tab reads it)
+const pl = (c, ym, rows) => { const all = run(c, `ls('pl_public', {})`) || {}; all[ym] = Object.assign(all[ym] || {}, rows); set(c, 'pl_public', all); };
 const target = (c, sid, ym, v) => { const per = (+ym.slice(0, 4)) + '.' + (+ym.slice(5, 7)), k = 'kpi_man_' + per; const all = run(c, `ls(${J(k)}, {})`) || {}; all[sid] = Object.assign(all[sid] || {}, { tgt_foodCost: v }); set(c, k, all); };
 let seq = 0;
 const P = (sid, day, decision, o = {}) => ({ id: '00000000-0000-4000-8000-' + String(++seq).padStart(12, '0'), store_id: sid, day, decision, summary: o.summary || decision + ' ' + sid, facts: o.facts || '', done: o.done || '',
@@ -141,7 +145,7 @@ test('the same period last month: 1st–17th of November, the rest of November d
   // 31 days through yesterday vs a 30-day month → 比較保留 (days)
   const c2 = device({ today: '2027-01-01' }); month(c2, 'F01', '2026-12', 1500, 444); month(c2, 'F01', '2026-11', 1500, 453);
   const r2 = plain(run(c2, `FHC._.rowsOf('2026-12').rows.filter(function(r){ return r.id === 'F01'; })[0]`));
-  assert.equal(r2.n.mode, 'flash', 'December is over but no closing inventory → flash'); assert.equal(r2.n.noEnd, true);
+  assert.equal(r2.n.mode, 'flash', 'December is over but no accounting PL yet → the app’s purchases ÷ sales'); assert.equal(r2.n.noPl, true);
   assert.equal(r2.prevRate.toFixed(1), '30.2', 'a full month compares with the full previous month');
   const c3 = device({ today: '2026-03-31' }); month(c3, 'F01', '2026-03', 1000, 300); month(c3, 'F01', '2026-02', 1000, 300);
   const r3 = plain(run(c3, `FHC._.rowsOf('2026-03').rows.filter(function(r){ return r.id === 'F01'; })[0]`));
@@ -174,20 +178,24 @@ test('target unset / excluded, sales $0, purchases not fetched: each is its own 
   assert.equal(plain(run(c, `FHC._.rowsOf('2026-12')`)).rows.find(r => r.id === 'F05').n.state, 'sales_zero');
 });
 
-test('closing inventory: the past month is final only where it was entered; a mix stays flash for the company (no mixing of bases)', () => {
+test('v1275 (1A): a closed month is final only where the accounting PL has it (not the inventory method); a mix stays on purchases for the company (no mixing of bases)', () => {
   const c = scene({ today: '2026-12-18' }); data(c);
+  // closing inventory no longer makes a month final (it disagreed with the accounting PL on 12/20)
   run(c, `FC['F04-K|2026-11'] = { beginInv: 2000, endInv: 2500 }; FC['F02|2026-11'] = { beginInv: 1000, endInv: 900 };`);
+  assert.equal(run(c, `FHC._.rowsOf('2026-11').rows.filter(function(r){ return r.id === 'F04-K'; })[0].n.mode`), 'flash');
+  pl(c, '2026-11', { 'F04-K': { sales: 80000, cogs: 28000 }, F02: { sales: 60000, cogs: 19000 } });
   const R = plain(run(c, `FHC._.rowsOf('2026-11')`));
   const by = Object.fromEntries(R.rows.map(r => [r.id, r]));
-  assert.equal(by['F04-K'].n.mode, 'final');
-  const purchK = 320 * 17 + 1000 * 13, salesK = 1000 * 17 + 5000 * 13;
-  assert.equal(by['F04-K'].n.cost, 2000 + purchK - 2500);
-  assert.equal(by['F04-K'].rate.toFixed(4), ((2000 + purchK - 2500) * 100 / salesK).toFixed(4));
-  assert.equal(by.F01.n.mode, 'flash'); assert.equal(by.F01.n.noEnd, true);
+  assert.deepEqual([by['F04-K'].n.mode, by['F04-K'].n.cost, by['F04-K'].n.fsales, by['F04-K'].rate], ['final', 28000, 80000, 35], 'the PL’s cogs ÷ sales, rounded like the meeting tab');
+  assert.equal(by.F02.rate, 31.7);
+  assert.equal(by.F01.n.mode, 'flash'); assert.equal(by.F01.n.noPl, true);
   assert.equal(R.co.mode, 'flash'); assert.equal(R.co.finalN, 2);
-  assert.equal(R.co.act.toFixed(4), ((purchK + 620 * 30 + 453 * 30 + 280 * 30) * 100 / (salesK + 2000 * 30 + 1500 * 30 + 800 * 30)).toFixed(4), 'the company uses purchases for every store (one basis)');
-  run(c, `FC['F01|2026-11'] = { beginInv: 500, endInv: 500 }; FC['F05|2026-11'] = { beginInv: 300, endInv: 300 };`);
-  assert.equal(run(c, `FHC._.rowsOf('2026-11').co.mode`), 'final', 'all final → the company is final');
+  const purchK = 320 * 17 + 1000 * 13, salesK = 1000 * 17 + 5000 * 13;
+  assert.equal(R.co.act.toFixed(4), ((purchK + 620 * 30 + 453 * 30 + 280 * 30) * 100 / (salesK + 2000 * 30 + 1500 * 30 + 800 * 30)).toFixed(4), 'the company uses the app’s purchases ÷ sales for every store (one basis)');
+  pl(c, '2026-11', { F01: { sales: 45000, cogs: 13000 }, F05: { sales: 24000, cogs: 8000 } });
+  const F = plain(run(c, `FHC._.rowsOf('2026-11').co`));
+  assert.equal(F.mode, 'final', 'all on the PL → the company is final');
+  assert.equal(F.act.toFixed(4), ((28000 + 19000 + 13000 + 8000) * 100 / (80000 + 60000 + 45000 + 24000)).toFixed(4), 'Σ PL cogs ÷ Σ PL sales');
 });
 
 test('the score: computable points only, the rest open; no points for choosing 変える; nothing filled to full', () => {
@@ -263,21 +271,27 @@ test('the review snapshot: the shape the server accepts; the numbers are the sam
   assert.ok(JSON.stringify(n).length < 60000);
 });
 
-test('the screens: the dashboard draws the 3 entrances, the 5 numbers, the filters, the list and the detail; English too; no NaN or undefined', () => {
+test('the screens (v1275): all stores now, a store, the patrol form; English too; no NaN or undefined; no flash / pt / prev-month / held / total score words for the Head Chef', () => {
   for (const lang of ['ja', 'en']) {
     const c = scene({ lang }); data(c);
-    const h0 = run(c, `FHC.render()`);
-    assert.ok(h0.includes(lang === 'ja' ? '次の確認の予定はありません' : 'No check scheduled'), 'the first store (ToriTon, 続ける) has no check scheduled');
-    run(c, `FHC._.S().sel = 'F04-K'`);
+    pl(c, '2026-11', { 'F04-K': { sales: 80000, cogs: 28000 }, F02: { sales: 60000, cogs: 19000 }, F01: { sales: 45000, cogs: 13000 }, F05: { sales: 24000, cogs: 8000 } });
+    target(c, 'F04-K', '2026-11', 32.0); target(c, 'F02', '2026-11', 31.0); target(c, 'F01', '2026-11', 30.0);
     const h = run(c, `FHC.render()`);
-    for (const s of lang === 'ja' ? ['原価管理', '巡回記録', '中間レビュー', '原価コントロール', '全社原価率', '目標との差', '前月同期間比', '総合点', 'すべて', '変える', '確認する', '続ける', '未記録', '次の確認', '巡回を記録', '平均 80g±3g']
-      : ['Food cost', 'Patrols', 'Mid-month review', 'Company food cost', 'Gap to target', 'Total score', 'Change', 'Check', 'Keep', 'Next check', 'Record a patrol', '平均 80g±3g'])
+    for (const s of lang === 'ja' ? ['原価管理', '巡回記録', '中間レビュー', '11月の結果（締めた月・会計 PL）', '全社', '◎ 目標内', '△ 少し高い', '✕ 高い', '12月（途中）', 'Head Chef の取り組み（12月）', '巡回した店', '取り組めていない', '取り組めている', '月ごとの原価率', '会議タブと同じ線']
+      : ['Food cost', 'Patrols', 'Mid-month review', 'result (closed month, accounting PL)', 'Company', 'On target', 'A little high', 'High', '(in progress)', 'Head Chef’s work', 'Stores visited', 'Not acting yet', 'Acting', 'Food cost by month', 'same as the meeting tab'])
       assert.ok(h.includes(s), lang + ': ' + s);
+    for (const s of lang === 'ja' ? ['速報', 'pt', '前月同期間比', '比較保留', '総合点'] : ['Flash', 'pt', 'prev. month', 'Held', 'Total score']) assert.ok(!h.includes(s), lang + ': not ' + s);
     assert.ok(!/NaN|undefined|\[object Object\]/.test(h), lang + ': no broken values');
-    assert.ok(h.includes('▲ +1.6pt'), 'Kaimuki over target is shown as ▲ +1.6pt');
-    for (const v of ['score', 'patrols']) { run(c, `FHC.go(${J(v)})`); const x = run(c, `FHC.render()`); assert.ok(!/NaN|undefined/.test(x), lang + ' ' + v); }
+    run(c, `FHC.pick('F04-K')`);
+    const d = run(c, `FHC.render()`);
+    for (const s of lang === 'ja' ? ['Totoya Kaimuki', '35.0%', '✕ 高い', '目標 32.0%・目標より 3.0 高い', '12月（途中）', '巡回の記録', '次の確認（巡回の記録から）', '平均 80g±3g', '巡回を記録', '記録の履歴', 'KPI設定']
+      : ['Totoya Kaimuki', '35.0%', 'High', '3.0 above target', '(in progress)', 'Patrols', 'Next check (from patrols)', '平均 80g±3g', 'Record a patrol', 'History'])
+      assert.ok(d.includes(s), lang + ' store: ' + s);
+    assert.ok(!/NaN|undefined|\[object Object\]|速報|前月同期間比|比較保留/.test(d), lang + ' store: no broken values or old words');
+    run(c, `FHC.go('score')`); assert.ok(!run(c, `FHC.render()`).includes(lang === 'ja' ? '総合点の内訳' : 'Total score (7 items)'), 'the Head Chef has no score view (6A)');
+    run(c, `FHC.go('patrols')`); assert.ok(!/NaN|undefined/.test(run(c, `FHC.render()`)), lang + ' patrols');
     run(c, `FHC.newPatrol('F04-K')`); const f = run(c, `FHC.render()`);
-    assert.ok(f.includes(lang === 'ja' ? '前回の対策と確認の予定' : 'Last action and check plan')); assert.ok(f.includes(lang === 'ja' ? 'ランチとディナーで 5 食ずつ量る' : 'ランチとディナーで 5 食ずつ量る'), 'the open item of the store is above the form');
+    assert.ok(f.includes(lang === 'ja' ? '前回の対策と確認の予定' : 'Last action and check plan')); assert.ok(f.includes('ランチとディナーで 5 食ずつ量る'), 'the open item of the store is above the form');
   }
 });
 
@@ -509,7 +523,7 @@ test('Codex #4: the previous month is compared on the same stores and the same b
   const c = device({ today: '2026-12-18' });
   // two stores, the same 20% flash in October and November; Kaimuki has closing inventory (final), Tenkichi does not
   for (const ym of ['2026-10', '2026-11']) { month(c, 'F04-K', ym, 1000, 200); month(c, 'F02', ym, 1000, 200); }
-  run(c, `FC['F04-K|2026-11'] = { beginInv: 500, endInv: 500 }; FC['F04-K|2026-10'] = { beginInv: 500, endInv: 500 };`);
+  pl(c, '2026-11', { 'F04-K': { sales: 30000, cogs: 6000 } }); pl(c, '2026-10', { 'F04-K': { sales: 31000, cogs: 6200 } });
   run(c, `STORES_ALL = STORES_ALL.filter(function(s){ return s.id === 'F04-K' || s.id === 'F02'; });`);
   const R = plain(run(c, `FHC._.rowsOf('2026-11')`));
   assert.equal(R.co.mode, 'flash'); assert.equal(R.co.act.toFixed(1), '20.0');
@@ -520,27 +534,30 @@ test('Codex #4: the previous month is compared on the same stores and the same b
   const H = plain(run(c, `FHC._.rowsOf('2026-11')`));
   assert.equal(H.co.prevDiff, null); assert.equal(H.co.prevHold, 'stores');
   assert.deepEqual(H.co.prevMiss, [{ id: 'F02', why: 'sales_missing' }], 'last month’s business days without sales: not compared');
-  run(c, `FHC._.setData({ ym:'2026-11', me:{ role:'gm' }, perms:{}, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } }); FHC._.S().ym = '2026-11'; curRole = 'gm';`);
-  const h = run(c, `FHC.render()`);
-  assert.ok(h.includes('前月の数字がそろわない店がある')); assert.ok(h.includes('Tenkichi：前月に売上が未入力の営業日がある'));
+  // v1275: the Head Chef’s screens no longer show the comparison; the review’s version still keeps it with the reason
+  const sn = plain(run(c, `FHC._.makeSnap('2026-11')`));
+  assert.deepEqual([sn.company.prev_hold, sn.company.prev_miss], ['stores', [{ id: 'F02', why: 'sales_missing' }]]);
 });
 
 test('Codex #4: a company total with a store missing is "some stores · flash", never "final", even when every store that is there is final', () => {
   const c = device({ today: '2026-12-18' });
   for (const s of ['F01', 'F02', 'F04-K', 'F05']) month(c, s, '2026-11', 1000, 300);
-  run(c, `['F01','F02','F04-K'].forEach(function(s){ FC[s + '|2026-11'] = { beginInv: 100, endInv: 100 }; }); IPS_WHY['F05|2026-11'] = 'not_loaded';`);
+  pl(c, '2026-11', { F01: { sales: 30000, cogs: 9000 }, F02: { sales: 30000, cogs: 9000 }, 'F04-K': { sales: 30000, cogs: 9000 } }); run(c, `IPS_WHY['F05|2026-11'] = 'not_loaded';`);
   const R = plain(run(c, `FHC._.rowsOf('2026-11')`));
   assert.equal(R.co.n, 3); assert.equal(R.co.partial, true);
   assert.equal(R.co.mode, 'flash', 'not final with a store missing');
-  run(c, `FHC._.setData({ ym:'2026-11', me:{ role:'gm' }, perms:{}, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } }); FHC._.S().ym = '2026-11';`);
+  run(c, `FHC._.setData({ ym:'2026-12', me:{ role:'gm' }, perms:{}, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } });`);
   const h = run(c, `FHC.render()`);
-  assert.ok(h.includes('一部の店')); assert.ok(!/全社原価率<\/div><div class="hc-tv">[^<]*<span class="hc-chip hc-c-final">/.test(h));
+  // v1275: November’s company waits for every store’s PL (grey, not judged), and says “some stores”
+  const co = plain(run(c, `FHC._.gridOf().co['2026-11']`));
+  assert.deepEqual([co.kind, co.out], ['wait', [{ id: 'F05', why: 'not_loaded' }]]);
+  assert.ok(h.includes('一部の店')); assert.ok(h.includes('会計待ち'));
   const sn = plain(run(c, `FHC._.makeSnap('2026-11')`));
   assert.deepEqual([sn.mode, sn.partial, sn.company.partial], ['flash', true, true]);
   const cost = sn.score.rows.find(r => r.k === 'cost');
   assert.deepEqual([cost.state, cost.pts], ['nodata', null], 'a partial company gap gives no points');
   // the store comes back: all final → final
-  run(c, `delete IPS_WHY['F05|2026-11']; FC['F05|2026-11'] = { beginInv: 100, endInv: 100 };`);
+  run(c, `delete IPS_WHY['F05|2026-11'];`); pl(c, '2026-11', { F05: { sales: 30000, cogs: 9000 } });
   assert.deepEqual(plain(run(c, `(function(){ var co = FHC._.rowsOf('2026-11').co; return [co.mode, co.partial]; })()`)), ['final', false]);
 });
 
@@ -646,13 +663,17 @@ test('the archive also lists months that only have the old store targets/results
 });
 
 // ---------------------------------------------------------------- Codex re-review of 3955030 (PR #295, 2026-12-20): the fixes, on the real functions
-test('Codex 2026-12-20 #2: one business day without sales keeps the store out — never 全社・確定, no points, no comparison; days before the store opened are not missing', () => {
+test('Codex 2026-12-20 #2 (v1275): one business day without sales keeps the store out of a month counted from the app — never 全社・確定, no points, no comparison; the accounting PL of a closed month does not depend on the app’s days; days before the store opened are not missing', () => {
   const c = scene(); data(c, { ym: '2026-11' });
   run(c, `function getStoresAll(){ return STORES_ALL; }`);
-  run(c, `['F01','F02','F04-K','F05'].forEach(function(s){ FC[s + '|2026-11'] = { beginInv: 100, endInv: 100 }; });`);
+  pl(c, '2026-11', { F01: { sales: 45000, cogs: 13000 }, F02: { sales: 60000, cogs: 19000 }, 'F04-K': { sales: 80000, cogs: 28000 }, F05: { sales: 24000, cogs: 8000 } });
   let R = plain(run(c, `FHC._.rowsOf('2026-11')`));
-  assert.deepEqual([R.co.mode, R.co.partial], ['final', false], 'every store final with every day');
+  assert.deepEqual([R.co.mode, R.co.partial], ['final', false], 'every store on the PL');
   run(c, `delete ACTS['F02']['2026-11-12'];`);
+  R = plain(run(c, `FHC._.rowsOf('2026-11')`));
+  assert.deepEqual([R.co.mode, R.co.partial, R.rows.find(r => r.id === 'F02').rate], ['final', false, 31.7], 'the PL is the figure: a day missing in the app does not matter');
+  // without F02’s PL, November is counted from the app for F02: the missing day keeps it out
+  run(c, `(function(){ var p = ls('pl_public', {}); delete p['2026-11']['F02']; STORE['pl_public'] = p; })()`);
   R = plain(run(c, `FHC._.rowsOf('2026-11')`));
   const f02 = R.rows.find(r => r.id === 'F02');
   assert.deepEqual([f02.n.state, f02.rate, f02.n.miss], ['sales_missing', null, ['2026-11-12']]);
@@ -666,9 +687,9 @@ test('Codex 2026-12-20 #2: one business day without sales keeps the store out �
   const D = plain(run(c, `FHC._.rowsOf('2026-12')`));
   assert.equal(D.co.prevDiff, null); assert.deepEqual(D.co.prevMiss, [{ id: 'F02', why: 'sales_missing' }]);
   assert.equal(D.rows.find(r => r.id === 'F02').prevHold, 'sales_missing');
-  run(c, `FHC._.S().ym = '2026-11'; curRole = 'gm';`);
+  run(c, `FHC._.setData({ ym:'2026-12', me:{ role:'chef' }, perms:{ patrol:true }, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } });`);
   const h = run(c, `FHC.render()`);
-  assert.ok(h.includes('Tenkichi：売上が未入力の営業日がある（集計できない）'), 'the store and the reason are shown');
+  assert.ok(h.includes('売上が未入力の営業日がある（集計できない）'), 'the month table shows the reason in Tenkichi’s November');
   // a store that opened on 11/15: the days before are not missing
   run(c, `STORES_ALL.forEach(function(s){ if (s.id === 'F02') s.openDate = '2026-11-15'; }); for (var d = 1; d <= 14; d++) delete ACTS['F02']['2026-11-' + (d < 10 ? '0' + d : d)];`);
   const O = plain(run(c, `FHC._.rowsOf('2026-11')`)).rows.find(r => r.id === 'F02');
@@ -676,9 +697,9 @@ test('Codex 2026-12-20 #2: one business day without sales keeps the store out �
 });
 
 test('Codex 2026-12-20 #1: one month’s set — changing the month loads that month (hc_data with ym) instead of drawing from another month; a submission waits for its own month’s set', async () => {
-  const c = scene(); controlled(c); data(c, { stamp: STAMP });
+  const c = scene(); controlled(c); data(c, { stamp: STAMP, me: { role: 'gm', user: 'u-gm' } });
   assert.ok(!run(c, `FHC.render()`).includes('読み込み中'), 'December’s set is there');
-  run(c, `FHC.setYm('2026-11')`);
+  run(c, `FHC.go('score'); FHC.setYm('2026-11')`);   // v1275: only the GM・CEO score view picks a month
   const h = run(c, `FHC.render()`);
   assert.ok(h.includes('読み込み中'), 'not drawn from December’s set');
   const [q1, i1] = last(c, 'hc_data'); assert.equal(q1.ym, '2026-11');
@@ -717,8 +738,8 @@ test('Codex 2026-12-20 #1 (follow-up): another month’s failed reading never ho
   run(d, `FHC.edV('consult', 'none'); FHC.edV('summary', '所見'); FHC.rvSubmit()`);
   await answer(d, last(d, 'hc_review_save')[1], { version: 4 });
   assert.ok(last(d, 'hc_review_submit')[0], 'the submission goes (the server still checks the stamp)');
-  // November is asked for again when its page is shown
-  run(d, `FHC.mode(false); FHC.setYm('2026-11'); FHC.render()`);
+  // November is asked for again when its page is shown (v1275: the GM・CEO score view)
+  run(d, `FHC.mode(false); FHC._.S().data.me.role = 'gm'; FHC.go('score'); FHC.setYm('2026-11'); FHC.render()`);
   assert.equal(last(d, 'hc_data')[0].ym, '2026-11');
 });
 

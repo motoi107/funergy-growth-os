@@ -338,6 +338,24 @@ export function normHcPatrol(b) {
   else { if (typeof b.client_id !== 'string' || !RID.test(b.client_id)) throw bad(); out.client_id = b.client_id.toLowerCase(); }
   return out;
 }
+// v1275 やること（docs/HEAD_CHEF_V1275_JA.md）：足す（client_id・店・何を・ひとこと・いつ確かめる・今日から／あとで）か、
+// 状態を変える（id・読んだ版。start・done・drop・reopen、result は結果とひとこと）。書けるのは chef だけ（SQL の mr_hc_action が確かめる）。
+export const HC_ACTION_KINDS = ['measure', 'recipe', 'vendor', 'prep', 'teach', 'other'];
+export const HC_ACTION_OPS = ['add', 'start', 'done', 'drop', 'reopen', 'result'];
+export function normHcAction(b) {
+  b = obj(b);
+  const op = HC_ACTION_OPS.includes(b.op) ? b.op : null;
+  if (!op) throw bad();
+  if (op === 'add') {
+    if (typeof b.client_id !== 'string' || !RID.test(b.client_id) || typeof b.store_id !== 'string' || !SID.test(b.store_id)
+      || !HC_ACTION_KINDS.includes(b.kind) || !['now', 'later'].includes(b.start) || !isDate(b.due)) throw bad();
+    return { op, client_id: b.client_id.toLowerCase(), store_id: b.store_id, kind: b.kind, note: TS(b.note, 120), due: b.due, start: b.start };
+  }
+  if (typeof b.id !== 'string' || !RID.test(b.id)) throw bad();
+  const out = { op, id: b.id.toLowerCase(), expect_version: HV(b.expect_version) };
+  if (op === 'result') { if (!['better', 'same'].includes(b.result)) throw bad(); out.result = b.result; out.result_note = TS(b.result_note, 200); }
+  return out;
+}
 // 本文（作業中）：全体の所見・相談・店ごとの補足・来月に向けて
 export function normHcBody(b) {
   b = obj(b);
@@ -495,6 +513,7 @@ export function createHandler(deps) {
     // the month whose set the screen counts from (its records, the decisions at its end, open items, certifications dated in it); none = this month
     hc_data: (w, b) => rpc('mr_hc_data', w, { ym: b.ym == null || b.ym === '' ? null : (typeof b.ym === 'string' && /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(b.ym) ? b.ym : (() => { throw bad(); })()) }),
     hc_patrol_save: (w, b) => rpc('mr_hc_patrol_save', w, normHcPatrol(b.patrol)),
+    hc_action: (w, b) => rpc('mr_hc_action', w, normHcAction(b)),   // v1275 やること
     hc_patrol_delete: (w, b) => { if (typeof b.id !== 'string' || !RID.test(b.id)) throw bad(); return rpc('mr_hc_patrol_delete', w, { id: b.id.toLowerCase(), expect_version: HV(b.expect_version) }); },
     hc_settings_save: (w, b) => {
       const key = b.key === 'score' || b.key === 'split' ? b.key : (() => { const e = new Error('bad_key'); e.code = 'bad_key'; throw e; })();
@@ -531,7 +550,7 @@ export function createHandler(deps) {
   const GONE = ['reply_save', 'reply_delete', 'reply_send', 'complete', 'result_save'];
   const ERR = { forbidden: 403, disabled: 403, email_required: 403, actor_required: 401, pin_check_missing: 503, conflict: 409, not_found: 404, bad_value: 400, bad_key: 400,
     bad_candidate: 400, not_available: 409, locked: 409, incomplete: 422, unchanged: 409, new_version: 409, legacy: 409, not_submitted: 409,
-    not_confirmed: 409, role_exists: 409, member_stopped: 409, gone: 410, update_app: 409, referenced: 409, closed: 409, stale: 409, stale_data: 409 };
+    not_confirmed: 409, role_exists: 409, member_stopped: 409, gone: 410, update_app: 409, referenced: 409, closed: 409, stale: 409, stale_data: 409, bad_state: 409 };
 
   return async function handle(req) {
     const origin = req.headers.get('origin');
