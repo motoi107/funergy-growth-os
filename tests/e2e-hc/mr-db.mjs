@@ -1,4 +1,4 @@
-// v1273 の通しの試験で使う中間レビューの関数（本物の handler と、本物の SQL を入れた PGlite）。本番にはつながない。
+// v1273・v1275 の通しの試験で使う中間レビューの関数（本物の handler と、本物の SQL を入れた PGlite）。本番にはつながない。
 // PIN の印は模擬サーバーと同じ形（perf-session:<社員 ID>）を本物の確かめの代わりに読む（本物の確かめは非公開の 1 ファイル）。
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -10,7 +10,8 @@ const MIG = ['20261012090000_mid_review.sql', '20261013090000_mid_review_fixes.s
 const mig = f => fs.readFileSync(new URL('../../supabase/migrations/' + f, import.meta.url), 'utf8');
 
 // base: tests/perf/gen-data.mjs → data-hc.mjs の合成データ
-export async function makeMr(base) {
+// opts.actions: v1275 の「やること」（20270109090000）も入れる
+export async function makeMr(base, opts = {}) {
   const pg = new PGlite();
   await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     alter default privileges in schema public grant all on tables to anon, authenticated;
@@ -27,7 +28,7 @@ export async function makeMr(base) {
   for (const s of base.tables.stores) { const d = s.data || s; await pg.query('insert into stores(id, name, am, active) values($1,$2,$3,$4)', [d.id, d.name, d.am || null, d.active !== false]); }
   const L = base.login;
   for (const [r, id] of [['ceo', L.ceoId], ['gm', L.gmId]]) await pg.query('insert into manager_auth(user_id, role, emp_id) values($1,$2,$3)', [randomUUID(), r, id]);
-  for (const f of MIG) await pg.exec(mig(f));
+  for (const f of MIG.concat(opts.actions ? ['20270109090000_mr_head_chef_actions.sql'] : [])) await pg.exec(mig(f));
   // 店舗別レビュー（前からの画面が今までどおり出ることの確かめ）：営業中の店を live に
   let i = 0;
   for (const s of base.tables.stores) { const d = s.data || s; if (d.active === false) continue; await pg.query(`insert into mr_stores(env, store_id, name, sort, active) values ('live',$1,$2,$3,true) on conflict do nothing`, [d.id, d.name, ++i]); }

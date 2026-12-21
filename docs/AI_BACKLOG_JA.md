@@ -1,5 +1,14 @@
 # 改修・自動化の作業記録
 
+## 2026-12-20 Head Chef Dashboard を分かりやすく（UI案119 → v1275）
+
+1. 済（Claude・ブランチ `claude/head-chef-ui119`）：目標と実績の出どころの確認・会議タブとずれる理由・UI案119（https://claude.ai/artifact/Dn9eyjwcYZwc6iWRFDRiXS ・`docs/HEAD_CHEF_UI119_JA.md`）。
+2. 済（Moto さん 12/20 17:05 HST）：1 A・2 A・3 A・4 A（GM と CEO も何を入力するのか見えるように）・5 A・6 A・7 B・8 A。
+3. 済（Claude・v1275・PR #297・本番未反映）：段階 1（締めた月は会計 PL・月のマス・言葉）→ 段階 2（やることボード・SQL `20270109090000`・handler）→ 段階 3（中間レビューの自動の欄と提出版）。試験（app 13・server 7・deploy 3・ブラウザ 59/59・わざと壊す 33/33）。`docs/HEAD_CHEF_V1275_JA.md`。
+4. 次：Codex のレビュー（#297 の最新の head）→ Moto さんの OK で `deploy/head-chef-v1275/手順.md`（SQL → mid-review の入口の固定 → マージ）→ Head Chef・GM・CEO が PC とスマホで見る。
+5. 決める（Moto さん・任意）：GM・CEO もやることを書くか（今は見るだけ）。
+6. 別に決める：8〜9 月の invoice の重なり・10 月の集計保留・棚卸の月ずれ（`docs/HEAD_CHEF_UI119_JA.md` の 5）。
+
 ## 2026-12-19 Head Chef Dashboard と Head Chef 専用の中間レビュー（v1273）
 
 1. 済（Claude・ブランチ `claude/headchef-dashboard-1273`・本番未反映）：月間行動計画の置き換え・原価管理・巡回記録・総合点（7 項目）・Head Chef レビュー・SQL・関数・入れる一式・試験（`docs/HEAD_CHEF_V1273_JA.md`）。
