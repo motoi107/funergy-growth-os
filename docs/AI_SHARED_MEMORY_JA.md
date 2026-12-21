@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-20 17:0x〜 HST　UI案119 の答え → v1275 Head Chef Dashboard（Claude・ブランチ `claude/head-chef-ui119`・main `810727a` の上・PR #297・本番未反映）
+
+- 依頼：Moto さん 12/20 17:05 HST「１ A ２ A ３ A ４ A GMとCEOも何を入力するのか見えるようにしてください ５ A ６ A ７ B ８ A」（UI案119 の決めること 1〜8）。仕様：`docs/HEAD_CHEF_V1275_JA.md`。
+- 作った：アプリ 1275（締めた月は会計 PL＝会議タブと同じ数字と線・今月は灰色の途中・6 か月の月のマス・何か月続けて・やることボード・取り組めていない／いる・総合点は GM・CEO だけ・Waikiki は「合算」で全社には合算の PL を 1 回・中間レビューの自動の欄と提出版）。SQL `20270109090000_mr_head_chef_actions`（表 `mr_hc_actions`・`mr_hc_action`・v1273 の 3 関数は本体に行を足しただけ）。handler の `hc_action`。入れる一式 `deploy/head-chef-v1275/`（確認・戻す・手順）。
+- 書くのは Head Chef だけ。GM・CEO・AM は同じ画面で見るだけ（補足「GM と CEO も何を入力するのか見えるように」をそう読んだ。書くなら Moto さんが知らせる）。
+- 試験（合成データ）：app 13・server 7・deploy 3（CI に段・23/23・skipped 0）・v1273 の 60/60・本物のブラウザ（`tests/e2e-hc/head-chef-v1275.mjs`）59/59・pageerror 0・わざと壊す 33/33（最初に気づかなかった 5 つは試験を足した）・関係する前からの試験 109 ファイルの失敗は main と同じ 7 件だけ・static pass／1275。通しの試験で、中間レビューの行の崩れ・スマホのカードの重複・棒の数字と目標の線の重なり・表の右の列が切れるのを見つけて直した。
+- 確かめていない：本物の端末・本番のデータでの見え方・本番の SQL と関数。
+- 次：Codex のレビュー（#297 の最新の head）→ Moto さんの OK で `deploy/head-chef-v1275/手順.md`（0 確認 → 1 SQL → 2 確認 → 3 mid-review の入口の固定をこの PR のコミットに → 4 マージ）→ Head Chef・GM・CEO が PC とスマホで見る。#296（v1274）は Codex の再レビュー待ちのまま。
+
 ## 2026-12-20 14:4x〜 HST　UI案119 Head Chef Dashboard を分かりやすく（Claude・ブランチ `claude/head-chef-ui119`・main `810727a` の上・提案だけ）
 
 - 依頼：Moto さん 12/20 14:44 HST（目標は各店の KPI設定からか・実績の原価率は違っているのでは・推移が何月に何％で良いのか悪いのか分からない・何を改善し実行したのか／まだなのか・Head Chef が何に取り組めていて何に取り組めていないのか・機械が苦手な Head Chef に分かりやすい UI を提案）。まとめ：`docs/HEAD_CHEF_UI119_JA.md`。UI案（Design・PC とスマホ・7 枚）：https://claude.ai/artifact/Dn9eyjwcYZwc6iWRFDRiXS 。アプリ・関数・SQL・本番は変えていない。
