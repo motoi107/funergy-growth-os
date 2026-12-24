@@ -124,13 +124,13 @@ const tick = () => new Promise(r => setImmediate(r));
 function gate() { let open; const p = new Promise(r => { open = r; }); return { p, open }; }
 function bodyOf(html) { const i = html.indexOf('<div class="section-header"><div><div class="section-title">経理レビュー'); return i < 0 ? '' : html.slice(i); }
 
-test('the 区分・承認 tab shows the same body as the independent page (same counts, total, buttons); v1200: the review category opens on 確認する (tests/acct-list-v1200.test.mjs)', () => {
+test('the 区分・承認 tab shows the same body as the independent page (same counts, total, buttons); v1200: the review category opens on QuickBooks (tests/acct-qb-v1280.test.mjs)', () => {
   const a = app({ page: 'acct_center' }), b = app({ page: 'acct_review' });
   const data = [INV({ id: 'i1', total: 120.5, date: '2026/10/18', docDate: '2026/10/17' }), INV({ id: 'i2', storeId: 'F02', total: 64.2, reviewStatus: '差し戻し', reviewNote: 'blurry', date: '2026/10/15' }),
     INV({ id: 'i3', total: 10, reviewStatus: '確認済み', date: '2026/10/01', docType: 'Receipt' })];
   seed(a, plain(data)); seed(b, plain(data));
   run(a, "acSetCat('review')");
-  assert.equal(run(a, '_acSub'), 'all');   // v1200（UI案97 の 3A）
+  assert.equal(run(a, '_acSub'), 'qb');   // v1280（UI案122 の 6 A・前は 確認する）
   run(a, "acSetSub('acctrev')");
   const center = run(a, 'renderAcctCenter()'), page = run(b, 'renderAcctReview()');
   assert.ok(bodyOf(center).length > 100);
@@ -138,7 +138,7 @@ test('the 区分・承認 tab shows the same body as the independent page (same 
   assert.match(page, /3 件 ・ 合計 \$194\.70/);
   const subs = plain(run(a, "AC_TABS.find(function(x){ return x.id==='review'; }).subs.map(function(s){ return s.id + ':' + s.label; })"));
   // v1199（UI案97）：業者マスターは マスター・設定へ、エラーセンターはワークセンター › エラーへ（tests/acct-tabs-v1199.test.mjs）
-  assert.deepEqual(subs, ['all:確認する',   // v1201：Invoice（前の経路）・仕入明細は ③ インボイス取り込みへ
+  assert.deepEqual(subs, ['qb:QuickBooks', 'all:確認する',   // v1201：Invoice（前の経路）・仕入明細は ③ インボイス取り込みへ
     'receipt:レシート', 'reimb:建て替え', 'check:チェック', 'lost:紛失届', 'gas:ガソリン代', 'vac:休暇申請', 'exp:事前経費',
     'acctrev:区分・承認', 'appr:報告・承認']);
   run(a, "acSetCat('drive')"); assert.equal(run(a, '_acSub'), 'dlist', 'other categories open on their first tab as before');

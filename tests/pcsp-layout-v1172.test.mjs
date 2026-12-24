@@ -394,7 +394,7 @@ function staffCtx(opt = {}) {
   if (opt.noMq !== true) ctx.matchMedia = q => { assert.equal(q, '(min-width:1024px)'); return mq; };
   ctx.window = ctx;
   vm.createContext(ctx);
-  for (const f of ['renderStaffMaster', 'empSmResignBtns', 'empSmPanelInner', 'empSmPick', 'empSmIsPc', 'empSmWatch', 'empOfficeStore', 'empAnyStore']) vm.runInContext(fnSrc(f), ctx);   /* v1207：AM の絞り込みは empAnyStore（ALL か OFFICE） */
+  for (const f of ['smChkFold', 'renderStaffMaster', 'empSmResignBtns', 'empSmPanelInner', 'empSmPick', 'empSmIsPc', 'empSmWatch', 'empOfficeStore', 'empAnyStore']) vm.runInContext(fnSrc(f), ctx);   /* v1207：AM の絞り込みは empAnyStore（ALL か OFFICE） */
   ctx._els = els; ctx._mq = mq; ctx._listeners = listeners;
   return ctx;
 }

@@ -44,7 +44,7 @@ function load(opts = {}) {
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   const names = ['_quarterMonths','budMon','_ymFromStamp','_budLegacyYm','_budGuessStatusYm','budStatusFor','budSetStatus','canEditBudget','budgetAuthorLabel','emptyDow',
-    'verifyBudgetSaved','getQBudget','setQBudgetObj','_recAt','mergeMapByTime','_budTs','_dowHasReal','_monHasReal','_mergeBudMonths','budgetYM','budgetMonthOptions','_ymToOffset'];
+    'verifyBudgetSaved','getQBudget','setQBudgetObj','_recAt','mergeMapByTime','_budTs','_dowHasReal','_monHasReal','_mergeBudMonths','budgetYM','_ymToOffset'];
   vm.runInContext(focusItems + '\nvar DOW=["月","火","水","木","金","土","日"];\nvar dailyMonthOffset=0;\n' + names.map(fnSrc).join('\n') + '\n' + block, ctx);
   return { ctx, st };
 }
@@ -56,11 +56,9 @@ test('release markers are 1245 or later and aligned', () => {
   assert.match(sw, new RegExp("const SW_BUILD = '" + av + "';"));
 });
 
-test('27: the month selector offers this year and next year (2027-01..12); on the 30th a +3 offset is February, not March', () => {
+test('27: next year’s December can be picked (v1280: from the bar at the top); on the 30th a +3 offset is February, not March', () => {
   const c = load({ now: '2026-11-30' });
-  const opts = run(c, 'budgetMonthOptions()').match(/<option[^>]*>[^<]*/g);
-  assert.equal(opts.length, 24);
-  assert.match(opts[12], /value="2".*2027年1月/); assert.match(opts[23], /value="13".*2027年12月/);
+  assert.match(html, /budget:\{ p:function\(\)[^\n]*max:function\(\)\{ return 24 - \(\+now\(\)\.slice\(5, 7\)\); \}/, 'up to December of next year; the bar itself: tests/switch-bar-v1280.test.mjs');
   run(c, 'dailyMonthOffset=3'); assert.deepEqual({ ...run(c, 'budgetYM()') }, { y: 2027, m: 2 });
   run(c, 'dailyMonthOffset=-9'); assert.deepEqual({ ...run(c, 'budgetYM()') }, { y: 2026, m: 2 });
   for (const [name, re] of [['budgetGuestsMonthly', /new Date\(d\.getFullYear\(\), d\.getMonth\(\)\+\(offset\|\|0\), 1\)/], ['budgetTakeoutMonthly', /, 1\)/], ['safeMonthStats', /, 1\)/], ['periodForOffset', /, 1\)/]])

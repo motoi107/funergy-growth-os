@@ -80,7 +80,8 @@ test('不具合 2：労働時間のタブの月の切り替えは 1 つ（render
   assert.ok(!/shiftAttMonth\(/.test(fn('renderLaborHours')), 'renderLaborHours に月の切り替えがある');
   assert.ok(!/shiftAttMonth\(/.test(fn('renderLaborHoursPc')), 'renderLaborHoursPc に月の切り替えがある');
   const rl = fn('renderLabor');
-  assert.equal((rl.match(/shiftAttMonth\(-1\)/g) || []).length, 1, 'renderLabor の上の 1 つだけ');
+  assert.equal((rl.match(/shiftAttMonth\(-1\)/g) || []).length, 0, 'v1280（UI案122）：月は上の帯だけ');
+  assert.match(source, /labor:\{ p:'m', get:function\(\)\{ return of\(attMonthOffset\); \}/);
 });
 
 test('PC とスマホ：幅で描き分ける（1024px・印 data-lbv・見張り）と、その入口', () => {

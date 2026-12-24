@@ -14,30 +14,24 @@ const src = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').r
 const fn = name => { const i = src.indexOf('\nfunction ' + name + '('); assert.ok(i >= 0, name); return src.slice(i + 1, src.indexOf('\n}', i + 1) + 2); };
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-test('③-1: one line — Management Dashboard, who, scope, the fetch times (same chips) and the last sales sync; no Management Console heading on the page; no second strip on top', () => {
-  const c = { console, mdState: { period: 'month' }, curUserName: 'Ren Ito', escapeHtml: esc, t: ja => ja,
-    mdLastSalesDate: () => '2026-11-27', mdRoleLabel: () => 'GM', mdScopeLabel: () => '全社 9店', mdStorePickHtml: () => '',
-    fstChipsHtml: () => '<span id="fst-chips">売上 06:59 取得</span>' };
-  vm.createContext(c); vm.runInContext(fn('mdHeaderHtml'), c);
-  const h = c.mdHeaderHtml(['S1']);
-  const row = h.slice(h.indexOf('<div class="md-hdr">'), h.indexOf('<div class="phase-tabs"'));
-  for (const s of ['Management Dashboard', 'Ren Ito（GM）', '全社 9店', '<span id="fst-chips">売上 06:59 取得</span>', '売上最終同期：2026-11-27']) assert.ok(row.includes(s), s);
-  assert.ok(row.indexOf('Management Dashboard') < row.indexOf('fst-chips'), 'times on the same line, after the title');
-  assert.doesNotMatch(h, /今週/, 'W1：今週は廃止（タブを作らない）');
-  assert.match(h, /tab\('month'|mdSetPeriod\('month'\)\">今月/);
+test('③-1 → v1280（UI案122 の 1「数字が先」）: no heading card on the dashboard (the page name is in the nav, store and period in the bar, fetch times in the strip); only a missing sync is told', () => {
+  const run1 = last => { const c = { console, mdState: { period: 'month' }, curUserName: 'Ren Ito', escapeHtml: esc, t: ja => ja, mdLastSalesDate: () => last, mdStorePickHtml: () => '', noteFold: (h, n) => '<note ' + n + '>' + h + '</note>' };
+    vm.createContext(c); vm.runInContext(fn('mdHeaderHtml'), c); return c.mdHeaderHtml(['S1']); };
+  assert.equal(run1('2026-11-27'), '', 'nothing above the numbers on a normal day');
+  assert.match(run1(''), /<note 1>[^]*売上最終同期：なし/);
   const dash = fn('renderMgmtDash');
   assert.match(dash, /var h = '';/, 'the page starts with the dashboard (no Management Console heading)');
   assert.match(dash, /return head \+ '<div class="card" style="text-align:center;padding:32px">'/, 'the no-access card keeps its heading');
   const strip = fn('pageSyncStrip');
   const run = present => { const d = { console, fstChipsHtml: () => '<span id="fst-chips"></span>', document: { getElementById: id => (present && id === 'fst-chips' ? {} : null) } }; vm.createContext(d); vm.runInContext(strip, d); return d; };
-  assert.equal(run(true).pageSyncStrip('dash'), '', 'the dashboard already shows the times: no strip on top');
+  assert.match(run(true).pageSyncStrip('dash'), /fst-strip/, 'v1280: the times are in the same strip on every page');
   assert.match(run(false).pageSyncStrip('dash'), /fst-strip/, 'other dash pages (store operations) keep the strip');
   assert.match(run(true).pageSyncStrip('budget'), /fst-strip/, 'budget pages keep it');
 });
 
 function strip(allowed) {
   const c = { console, mdState: { period: 'month' }, navChildAllowed: p => allowed.includes(p),
-    mdScopeTotals: () => ({ gap: 100, fcGap: 50, paceRate: 104.8, actToToday: 1000, budToToday: 900, forecast: 1200, budMonth: 1100 }),
+    mdQYms: () => null, mdScopeTotals: () => ({ gap: 100, fcGap: 50, paceRate: 104.8, actToToday: 1000, budToToday: 900, forecast: 1200, budMonth: 1100 }),
     mdStateMeta: s => ({ icon: 'ti-x', color: s === 'ok' ? 'g' : 'r' }), mdMoney: n => '$' + n, mdSigned: n => (n > 0 ? '+' : '') + n, mdBar: () => '' };
   vm.createContext(c); vm.runInContext(fn('mdSummaryStripHtml'), c);
   return c.mdSummaryStripHtml(['S1'], '2026-11', null, { approvals: 2, errors: { total: 5, high: 1 }, missDays: 0 });

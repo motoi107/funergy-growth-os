@@ -77,7 +77,7 @@ function app(opts = {}) {
     REAL_TIMERS: opts.realTimers ? { set: setTimeout, clear: clearTimeout } : null, AbortController,
   };
   vm.createContext(c);
-  vm.runInContext(fnFrom(source, 'recipeInStore') + '\n' + visitBlock(source) + '\n' + `
+  vm.runInContext(fnFrom(source, 'recipeInStore') + '\n' + fnFrom(source, 'noteFold') + '\n' + visitBlock(source) + '\n' + `
     function isTotoyaStore(id){ return /^F04-/.test(id); }
     function t(ja, en){ return curLang === 'en' ? en : ja; }
     function escapeHtml(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }

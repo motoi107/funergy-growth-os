@@ -51,6 +51,8 @@ jobs:
 
       - name: v1279（シフト作成・価格変動アラートを外した：入口と読み書きが残っていない・臨時休業と前の記録は残る／天気だけの保存を減らす）
         run: node --test tests/removed-v1279.test.mjs tests/weather-save-v1279.test.mjs
+      - name: v1280（店と期間の切り替えを 1 か所に・経理レビューの QuickBooks の送信状況・メニューの全商品とモディファイヤー）
+        run: node --test tests/switch-bar-v1280.test.mjs tests/acct-qb-v1280.test.mjs tests/menu-all-items-v1280.test.mjs
       - name: Check v1138 (large values live only in IndexedDB, the device storage is freed, interrupted writes and unsent edits come back) with synthetic data
         run: node --test tests/storage-slim-v1138.test.mjs
       - name: Check v1218 links to the privacy policy and support pages inside the app (login screen before sign-in and My Page; Japanese or English page by the app language; public site URLs)

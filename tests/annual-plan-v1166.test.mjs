@@ -339,7 +339,7 @@ test('iPhone：1 行は 月・実績・単月差・累計差。押すと 月間�
   assert.match(d11, /11\/13 までの計画 \$50,000 計画との差 ＋\$2,000 月間予算・到達 \$120,000・43\.3% 前年 11\/13 まで \$48,000 前年差・増減率 ＋\$4,000 ・ ＋8\.3% 累計（参考） ＋\$3,500/);
   assert.match(strip(ph), /12月は予定：予算 \$135,000（累計に入れない）/);
   assert.match(strip(ph), /Q3 \$327,000 −\$3,000 99\.1% ▼ 未達/); assert.match(strip(ph), /Q4 \$119,500 ＋\$4,500 10月まで/);
-  assert.match(all, /<select class="form-select ap-sel" aria-label="店舗" onchange="setBudgetStore\(this\.value\)">/);
+  assert.doesNotMatch(all, /ap-sel|setBudgetStore\(/, 'v1280（UI案122）：店は上の帯で選ぶ（画面の中には出さない）');
   assert.match(strip(ph), /累計予算（7月） \$100,000 累計実績（7月） \$110,000/);   // 1 か月だけのときは「7〜7月」としない
 });
 
@@ -408,7 +408,6 @@ test('店を替えると前の店の数字が残らない（描き直しは全�
   const b = render(c);
   assert.ok(!/\$110,000|\$446,500|＋\$1,500/.test(b), 'Store A の数字が残っていない');
   assert.match(strip(b), /累計実績 \$200,000 累計予算 \$200,000 累計差 ±\$0/);
-  assert.match(b, /data-cur="F02"/);
 });
 
 test('過去の月の日次が端末に無い店：読み込み中（未取込と言わない）→ 読んだら描き直す', async () => {
@@ -436,7 +435,7 @@ test('店の名前・ID は文字として出す（HTML として動かない）
   const c = device(W => W, { stores: [{ id: 'F01', name: 'A&B <i>x</i>', abbr: 'A' }, { id: 'Z"1', name: 'Z <b>', abbr: 'Z' }] });
   const html = render(c, { store: 'ALL' });
   assert.ok(!/<i>x<\/i>|Z <b>|value="Z"1"/.test(html), 'escaped');
-  assert.match(html, /<option value="Z&quot;1">Z &lt;b&gt;<\/option>/); assert.match(html, />A&amp;B &lt;i&gt;x&lt;\/i&gt;<\/option>/);
+  // v1280：店の一覧（選ぶところ）は上の帯。そちらの文字の扱いは tests/switch-bar-v1280.test.mjs で見る
 });
 
 test('バージョン 1166 以上（index.html と sw.js）', () => {

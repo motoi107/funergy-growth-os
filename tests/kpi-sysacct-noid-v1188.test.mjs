@@ -166,7 +166,7 @@ test('UI案91-2・5：月は今月〜13 か月前・選んだ月で読む・勤�
   assert.deepEqual(plain(c.CALLS), [['go', 'labor'], ['load', '2026-09', 'labor']], 'only opens (the re-import is pressed by a person)');
   const html = run(c, `window._kpiStore='F06'; window._k2SysYm='2026-10'; renderKpiSysAcctTab()`);
   assert.match(html, /k2OpenAtt\(\\?'F06\\?',\\?'2026-10\\?'\)/); assert.match(html, /勤怠データでこの月を開く/);
-  assert.match(html, /<option value="2026-10" selected>/);
+  assert.doesNotMatch(html, /<option value="2026-10"/, 'v1280: the month is picked in the bar at the top');
 });
 
 test('UI案91：一覧の無い店は ID のある日も名前で決めている（表は ID の無い記録だけ・内訳は「一覧がまだ無い店」）', () => {

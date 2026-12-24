@@ -112,14 +112,14 @@ const BASE = {
     lost_receipts: [{ id: 'l1', status: '申請中' }, { id: 'l2', status: '承認' }],
   },
 };
-const open = (opt = {}) => { const c = app(Object.assign({}, BASE, opt)); run(c, "acSetCat('review')"); return c; };
+const open = (opt = {}) => { const c = app(Object.assign({}, BASE, opt)); run(c, "acSetCat('review'); acSetSub('all')"); return c; };   // v1280（UI案122 の 6 A）：開いた最初は QuickBooks（tests/acct-qb-v1280.test.mjs）。確認する はその隣
 const rowKeys = html => [...html.matchAll(/class="acr-row" data-k="([^"]+)"/g)].map(m => m[1]);
 
-test('3A: 経理レビュー opens on 確認する with 確認待ち: GM-approved requests waiting for the check and documents not yet checked; the chips count each state', () => {
+test('3A: 確認する opens on 確認待ち: GM-approved requests waiting for the check and documents not yet checked; the chips count each state', () => {
   const c = open();
   assert.deepEqual([run(c, '_acCat'), run(c, '_acSub'), run(c, '_acr.st')], ['review', 'all', 'ck']);
   const subs = plain(run(c, "acSubsOf(AC_TABS.find(function(x){ return x.id==='review'; })).map(function(s){ return s.id; })"));
-  assert.equal(subs[0], 'all'); assert.ok(subs.includes('acctrev') && subs.includes('gas'), 'the kind tabs are still there (v1201: Invoice・仕入明細 moved to ③)');
+  assert.deepEqual(subs.slice(0, 2), ['qb', 'all']); assert.ok(subs.includes('acctrev') && subs.includes('gas'), 'the kind tabs are still there (v1201: Invoice・仕入明細 moved to ③)');
   const h = run(c, 'renderAcctCenter()');
   assert.match(h, /acSetSub\('all'\)">確認する/);
   assert.deepEqual(rowKeys(h).sort(), ['c:k1', 'd:i1', 'd:i2', 'd:r1', 'r:a', 'r:c'].sort());

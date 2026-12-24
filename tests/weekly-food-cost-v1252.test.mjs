@@ -256,7 +256,7 @@ test('変えるのはダッシュボードの原価率の行の数字だけ：�
   const card = fnSrc('mdStoreCardHtml');
   assert.match(card, /h \+= mdWeekHeatHtml\(storeId, ym\);\n\s*\/\* KPI 2×2 \*\//, 'no extra section in the card');
   assert.doesNotMatch(SRC, /mdWeekFcHtml|md-fcw/, 'the separate weekly panel is gone');
-  assert.match(fnSrc('mdStoreCardsHtml'), /原価率の行は、その週の売上に対する仕入れの％（前日まで）です。色は目標と比べた結果です。/);
+  assert.match(fnSrc('mdStoreCardsHtml'), /'原価率の行は、その週の売上に対する仕入れの％（前日まで）です。'\) \+ '色は目標と比べた結果です。/);
   // 月の原価（棚卸・確定）の計算はこの版で変えない
   const code = (fnSrc('mdWeekFoodCost') + fnSrc('mdFcDayMap') + fnSrc('_mdFcInvByDay')).replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(code, /foodCostOf\(|setFcMonthly\(|lsSet\(/);

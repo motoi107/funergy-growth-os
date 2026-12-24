@@ -15,6 +15,7 @@ function setup({desktop=false,blocked=false,store=false,review=false,href=own,su
     const make = tag => ({
       tag, children:[], style:{}, setAttribute(k,v){this[k]=v;}, removeAttribute(k){delete this[k];},
       appendChild(n){this.children.push(n);if(n.id)els.set(n.id,n);return n;},
+      insertBefore(n){return this.appendChild(n);},   // v1280: the button is in the top bar, not over the page
       remove(){els.delete(this.id);}, click(){if(!this.onclick || this.onclick({button:0})!==false)links.push({href:this.href,rel:this.rel,target:this.target,scope});},
       querySelector(){return make('button');}, addEventListener(){}, showModal(){dialogs.push(this);}
     });
