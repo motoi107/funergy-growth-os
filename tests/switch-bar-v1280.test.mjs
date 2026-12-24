@@ -110,3 +110,7 @@ test('従業員マスターの点検はたたむ。対応のある数は閉じ�
   const c = { console, window: {}, t: a => a }; vm.createContext(c); vm.runInContext(fn('smChkFold'), c);
   const todo = c.smChkFold('<div class="sm-chk"><div class="card" data-clear></div><div class="card" style="x"></div><div class="card"></div></div>'); assert.match(todo, /対応 2/); assert.doesNotMatch(todo, / open/); assert.match(c.smChkFold('<div class="card" data-clear></div>'), /対応なし/); assert.equal(c.smChkFold('<div class="sm-chk"></div>'), '');
 });
+
+test('予実の日別は 1 日から並べる（Moto さん 12/24「３ B」）。まだ来ていない日だけ下に 1 行でまとめる・ランチとディナーは最初から', () => {
+  const at = src.indexOf("_futRows = _futA.join('');"), after = src.indexOf('<tr class="bud-fold"', at); assert.ok(at > 0 && after > at); assert.match(src.slice(at, after), /^_futRows = _futA\.join\(''\); html \+= _rowsH\.join\(''\);/); assert.doesNotMatch(src, /_rowsH\.reverse|BUD_NEW_FIRST/);
+});
