@@ -28949,7 +28949,7 @@ function showDailyReport(storeId, date) {
     ${t('キャッシュ','Cash')}: $${(tip.lunchCash+tip.dinnerCash).toFixed(2)}<br>
     <b>${t('チップ総額','Total tips')}: $${tip.total.toFixed(2)}</b>（L$${tip.lunchTotal.toFixed(2)}/D$${tip.dinnerTotal.toFixed(2)}）<br>
     <div style="font-weight:700;border-bottom:1px solid var(--border);padding-bottom:4px;margin:8px 0 6px">${t('天気・イベント','Weather / Events')}</div>
-    ${weatherIcon(av.weather||'')} ${escapeHtml(av.weather||'—')}　${escapeHtml(av.event||'')}
+    ${weatherIcon(wxShown(storeId,date,av))} ${escapeHtml(wxShown(storeId,date,av)||'—')}　${escapeHtml(av.event||'')}
     </div>
     <div class="btn-row"><button class="btn btn-secondary" onclick="copyDailyReport('${storeId}','${date}')"><i class="ti ti-copy"></i> ${t('テキストコピー','Copy text')}</button>
     <button class="btn btn-primary" onclick="closeModalDirect()">${t('閉じる','Close')}</button></div>`;
@@ -28965,7 +28965,7 @@ function copyDailyReport(storeId, date) {
 ${t('売上 実績','Sales (actual)')} ${fmtUSD2(av.actual||0)}（L${fmtUSD2(av.lunchSales||0)}/D${fmtUSD2(av.dinnerSales||0)}）
 ${guestLabel} ${gv.total!=null?gv.total:'—'}${gv.lunch!=null?`（L${gv.lunch}/D${gv.dinner}）`:''}${av.takeout!=null?` T/O ${av.takeout}`:''}
 ${t('チップ総額','Total tips')} $${tip.total.toFixed(2)}（${t('クレジット','Credit')}$${(tip.lunchCredit+tip.dinnerCredit).toFixed(2)}/${t('キャッシュ','Cash')}$${(tip.lunchCash+tip.dinnerCash).toFixed(2)}）
-${t('天気','Weather')} ${av.weather||'—'} ${av.event||''}`;
+${t('天気','Weather')} ${wxShown(storeId,date,av)||'—'} ${av.event||''}`;
   if (navigator.clipboard) navigator.clipboard.writeText(txt).then(()=>showToast(t('日報をコピーしました','Daily report copied'),'success'));
 }
 
@@ -32717,7 +32717,7 @@ function renderBudget() {
   /* v1129 ③：予算設定は 1 店ずつ。前は _budgetStore（会議・年間計画と同じ）を最初の店に書き換えていたので、会議に移っても 1 店のままだった */
   if (budgetTab==='setup') {
     var _bss = (_budgetStore && _budgetStore!=='ALL') ? _budgetStore : soloStoreId('budget_setup');
-    html += bStoreChips(_bss, 'setBudgetStore', {showAll:false});
+    html += bStoreChips(_bss, 'setBudgetStore', {showAll:false}) + closureBtnHtml(_bss);
     if ((typeof bq27On==='function'&&bq27On(budYmStr()))) return html + (_bbStore ? renderBudgetBuilder(_bbStore) : renderBq27(_bss));   /* v1245（1A）：2027 年からは Q の画面 */
     return html + (_bbStore ? renderBudgetBuilder(_bbStore) : renderBudgetSetup(_bss));
   }
@@ -52582,7 +52582,11 @@ function dayClosureMode(storeId, dateISO, dow){
   try{ var st=STORES.find(function(x){return x.id===storeId;}); var v=st&&st.bizDays?st.bizDays[dow]:null; if(v && v!=='open') return v; }catch(e){}
   return null;
 }
+/* 臨時休業を直せる人は、前のシフト作成と同じ（CEO・GM・AM・店長・Head Chef）。入口：予実 › 予算設定（この 5 つの役割が開ける）・店舗マスターとランチの設定（v1279・#303 のレビューの P2） */
+function closureCanEdit(){ return ['ceo','gm','am','sl','chef'].indexOf(curRole) >= 0; }
+function closureBtnHtml(storeId){ return closureCanEdit() && storeId ? '<div style="display:flex;justify-content:flex-end;margin:0 0 8px"><button class="btn btn-secondary btn-sm" onclick="openClosureEditor(\''+storeId+'\')"><i class="ti ti-calendar-x"></i> '+t('臨時休業','Closures')+'</button></div>' : ''; }
 function openClosureEditor(storeId){
+  if(!closureCanEdit()) return;
   var st=STORES.find(function(x){return x.id===storeId;})||{name:storeId};
   var cls=getStoreClosures(storeId);
   // 当月＋来月の日付を対象（祝日・イベント名を併記）
@@ -111331,7 +111335,7 @@ function renderStoreMaster() {
       </div>
       <div class="approval-actions">
         <button class="btn btn-secondary btn-sm" onclick="openStoreModal('${s.id}')"><i class="ti ti-edit"></i> 編集</button>
-        <button class="btn btn-secondary btn-sm" onclick="openClosureEditor('${s.id}')"><i class="ti ti-calendar-x"></i> ${t('臨時休業','Closures')}</button>
+        ${closureCanEdit()?`<button class="btn btn-secondary btn-sm" onclick="openClosureEditor('${s.id}')"><i class="ti ti-calendar-x"></i> ${t('臨時休業','Closures')}</button>`:''}
         <button class="btn btn-secondary btn-sm" onclick="go('kpi_master');setTimeout(()=>{window._kpiStore='${s.id}';renderPage('kpi_master');},10)"><i class="ti ti-target"></i> KPI</button>
         <button class="btn btn-secondary btn-sm" onclick="openStoreCopyModal('${s.id}')"><i class="ti ti-copy"></i> 設定をコピー</button>
       </div>
