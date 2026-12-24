@@ -1626,6 +1626,34 @@ function judgeHistory(messages, { sha256, driveFileId, attemptKey, to, size }) {
   if (conflict) return { state: "conflict", ...conflict };
   return { state: "none" };
 }
+var REPLY_FROM = "do_not_reply@intuit.com";
+var unb64 = (d) => {
+  try {
+    const s = atob(String(d || "").replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
+  } catch {
+    return "";
+  }
+};
+function readReply(msg) {
+  const head = (n) => String((msg.payload && msg.payload.headers || []).find((h) => String(h.name).toLowerCase() === n)?.value || "");
+  const from = (head("from").match(/<([^<>]+)>\s*$/) || [null, head("from")])[1].trim().toLowerCase();
+  if (from !== REPLY_FROM) return null;
+  const parts = [];
+  const walk = (p) => {
+    if (!p) return;
+    if (/^text\//.test(p.mimeType || "") && p.body && p.body.data) parts.push(unb64(p.body.data));
+    for (const c of p.parts || []) walk(c);
+  };
+  walk(msg.payload);
+  const text = parts.join("\n").replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ").replace(/<wbr\s*\/?>/gi, "").replace(/<[^>]+>/g, " ").replace(/&#39;|&rsquo;|’/g, "'").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+  const sha = (text.match(/FPQB-SHA256-([0-9a-f]{64})/) || [])[1], attempt = (text.match(/FPQB-ATTEMPT-([A-Za-z0-9_-]+)/) || [])[1];
+  if (!sha && !attempt) return null;
+  const subject = head("subject"), said = (subject + " " + text.slice(0, Math.max(0, text.search(/FPQB-/))).replace(/Subject:[^]*$/i, "")).slice(-1500);
+  const no = /(could ?n[o']?t|can ?n?[o']?t|unable to|was ?n[o']?t able|had (a )?(trouble|problem)|failed|not supported|unsupported|too (large|big|small)|no attachments?\b|did ?n[o']?t (find|receive|recogni[sz]e))/i;
+  const kind = no.test(said) ? "refused" : /got your (email|receipt|bill|document)|received your|is processing your/i.test(said) ? "ok" : "other";
+  return { message_id: String(msg.id), kind, subject: subject.slice(0, 200), sha256: sha || null, attempt_key: attempt || null, at: new Date(Number(msg.internalDate) || 0).toISOString() };
+}
 function createGmail({ fetch, getCreds, timeoutMs = 3e4, sendTimeoutMs = 9e4, maxPages = 20, maxMessages = 60 }) {
   let token = null, account = null;
   async function ready() {
@@ -1712,6 +1740,9 @@ function createGmail({ fetch, getCreds, timeoutMs = 3e4, sendTimeoutMs = 9e4, ma
     for (const id of ids) msgs.push(await message(id));
     return judgeHistory(msgs, o);
   }
+  const replyIds = (days) => search(`from:${REPLY_FROM} FPQB newer_than:${Math.max(1, Math.min(120, Number(days) || 4))}d`);
+  const REPLY_FIELDS = "id,internalDate,payload(headers,mimeType,body/data,parts(mimeType,body/data,parts(mimeType,body/data)))";
+  const reply = async (id) => readReply(await getJson("/gmail/v1/users/me/messages/" + encodeURIComponent(id) + "?" + new URLSearchParams({ format: "full", fields: REPLY_FIELDS }).toString()));
   async function sendRaw(bytes) {
     let r;
     try {
@@ -1735,6 +1766,8 @@ function createGmail({ fetch, getCreds, timeoutMs = 3e4, sendTimeoutMs = 9e4, ma
   return {
     ready,
     history,
+    replyIds,
+    reply,
     async send({ from, to, subject, attachment }) {
       return sendRaw(buildQbMime({ from, to, subject, filename: attachment.name, mime: attachment.mime, bytes: attachment.bytes }));
     },
@@ -2570,6 +2603,7 @@ function createHandler(deps) {
         stats.qb_errors = (stats.qb_errors || 0) + 1;
         console.error("invoice-intake qb requeue", safeErr(e));
       }
+      await qbReplies(stats, deadline);
     }
     await qbNotices(stats);
   }
@@ -2899,6 +2933,32 @@ function createHandler(deps) {
           stats[k] = (stats[k] || 0) + 1;
         }
       } else await db.rpc("invoice_qb_gmail_checked", { id: r.id });
+    }
+  }
+  async function qbReplies(stats, deadline) {
+    try {
+      const d = await db.rpc("invoice_qb_replies_due", {});
+      if (!d || !d.due) return;
+      const tr = newTransport();
+      if (!tr.replyIds) {
+        await db.rpc("invoice_qb_replies_put", { rows: [], all: true });
+        return;
+      }
+      const rd = await tr.ready();
+      if (!rd.ok) return;
+      const fresh = await db.rpc("invoice_qb_replies_new", { ids: await tr.replyIds(d.days) }), rows = [], left = () => !deadline || deadline - now() > 1e4;
+      let n = 0;
+      for (const id of fresh.slice(0, 25)) {
+        if (!left()) break;
+        const r = await tr.reply(id);
+        n++;
+        rows.push(r || { message_id: id, kind: "other", subject: null, sha256: null, attempt_key: null, at: null });
+      }
+      const p = await db.rpc("invoice_qb_replies_put", { rows, all: n >= fresh.length });
+      if (p && p.matched) stats.qb_replies = (stats.qb_replies || 0) + p.matched;
+    } catch (e) {
+      stats.qb_reply_errors = (stats.qb_reply_errors || 0) + 1;
+      console.error("invoice-intake qb replies", safeErr(e));
     }
   }
   async function qbNotices(stats) {

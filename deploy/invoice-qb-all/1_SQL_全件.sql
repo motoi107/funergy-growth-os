@@ -671,6 +671,56 @@ begin
  return jsonb_build_object('ok', true, 'ack', v);
 end $$;
 
+-- QuickBooks の返事: Intuit answers a mail that arrived with one of its own ("We got your email", holding our subject with its three marks). Read from
+-- the mailbox every 30 minutes (the first time 90 days back), each once. The latest answer decides: ok = QuickBooks has it, refused = it says
+-- it could not take it. An answer that says neither is only kept. A person's record is never written over (invoice_qb_ack).
+create table if not exists public.invoice_qb_replies(
+ message_id text primary key, kind text not null check (kind in ('ok','refused','other')), subject text, sha256 text, attempt_key text,
+ outbox_id uuid references public.invoice_qb_outbox(id) on delete set null, replied_at timestamptz, created_at timestamptz not null default now());
+create index if not exists invoice_qb_replies_outbox on public.invoice_qb_replies(outbox_id, replied_at) where outbox_id is not null;
+alter table public.invoice_qb_replies enable row level security;
+revoke all on table public.invoice_qb_replies from public, anon, authenticated;
+grant all on table public.invoice_qb_replies to service_role;
+
+create or replace function public.invoice_qb_replies_due(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare v jsonb;
+begin
+ if not public.invoice_qb_all_on() then return jsonb_build_object('due', false); end if;
+ select value into v from public.invoice_settings where key='qb_all' for update;
+ if (v->>'replies_at')::timestamptz > now() - interval '30 minutes' then return jsonb_build_object('due', false); end if;
+ update public.invoice_settings set value = value || jsonb_build_object('replies_at', now()) where key='qb_all';
+ return jsonb_build_object('due', true, 'days', case when coalesce((v->>'replies_all')::boolean, false) then 4 else 90 end);
+end $$;
+
+create or replace function public.invoice_qb_replies_new(p jsonb) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select coalesce(jsonb_agg(x.id), '[]') from jsonb_array_elements_text(coalesce(p->'ids', '[]'::jsonb)) x(id)
+  where not exists(select 1 from public.invoice_qb_replies r where r.message_id=x.id);
+$$;
+
+-- rows: [{message_id, kind, subject, sha256, attempt_key, at}]. all: every message of the search was read (the next look goes 4 days back only).
+create or replace function public.invoice_qb_replies_put(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare r jsonb; v_o uuid; v_last record; n int := 0; m int := 0;
+begin
+ for r in select * from jsonb_array_elements(coalesce(p->'rows', '[]'::jsonb)) loop
+  select o.id into v_o from public.invoice_qb_outbox o where o.state='sent' and (o.attempt_key=r->>'attempt_key' or (o.sha256=r->>'sha256' and o.to_address=public.invoice_setting('qb')->>'to'))
+   order by (o.attempt_key=r->>'attempt_key') desc nulls last limit 1;
+  insert into public.invoice_qb_replies(message_id, kind, subject, sha256, attempt_key, outbox_id, replied_at)
+   values (left(r->>'message_id', 80), r->>'kind', left(r->>'subject', 200), r->>'sha256', left(r->>'attempt_key', 200), v_o, (r->>'at')::timestamptz) on conflict (message_id) do nothing;
+  if not found then continue; end if;
+  n := n + 1;
+  if v_o is null or r->>'kind' = 'other' then continue; end if;
+  select x.kind, x.message_id, x.subject into v_last from public.invoice_qb_replies x where x.outbox_id=v_o and x.kind in ('ok','refused') order by x.replied_at desc nulls last, x.created_at desc limit 1;
+  perform public.invoice_qb_ack(jsonb_build_object('by', 'QuickBooks の返事', 'id', v_o, 'ack', v_last.kind, 'message_id', v_last.message_id, 'text', v_last.subject));
+  m := m + 1;
+ end loop;
+ if coalesce((p->>'all')::boolean, false) then update public.invoice_settings set value = value || '{"replies_all": true}'::jsonb where key='qb_all';
+ else update public.invoice_settings set value = value - 'replies_at' where key='qb_all'; end if;
+ return jsonb_build_object('new', n, 'matched', m);
+end $$;
+
 -- Every original since qb.since by what became of it (read only). by_source: drive / ftm / app; rows: what did not go and why, newest first.
 create or replace function public.invoice_qb_coverage(p jsonb) returns jsonb
 language sql stable security invoker set search_path=public,pg_temp as $$
@@ -710,7 +760,7 @@ $$;
 
 do $$ declare f text; begin
  foreach f in array array['invoice_qb_all_on()','invoice_qb_max_tries()','invoice_qb_all_resumable()','invoice_qb_same_elsewhere(uuid,uuid)','invoice_qb_ready_all(uuid,uuid)','invoice_qb_unknown_auto(uuid)',
-   'invoice_qb_unknown_requeue(jsonb)','invoice_qb_pick(jsonb)','invoice_qb_ack(jsonb)','invoice_qb_coverage(jsonb)','invoice_qb_ready(uuid)','invoice_qb_candidates(jsonb)','invoice_qb_enqueue(jsonb)','invoice_qb_send_context(jsonb)',
+   'invoice_qb_unknown_requeue(jsonb)','invoice_qb_pick(jsonb)','invoice_qb_ack(jsonb)','invoice_qb_coverage(jsonb)','invoice_qb_replies_due(jsonb)','invoice_qb_replies_new(jsonb)','invoice_qb_replies_put(jsonb)','invoice_qb_ready(uuid)','invoice_qb_candidates(jsonb)','invoice_qb_enqueue(jsonb)','invoice_qb_send_context(jsonb)',
    'invoice_qb_content_changed(jsonb)','invoice_qb_has_due(jsonb)','invoice_qb_reserve(jsonb)','invoice_qb_status(jsonb)','invoice_qb_doc_states(jsonb)','invoice_qb_result(jsonb)','invoice_qb_alert_scan(jsonb)','invoice_worker_context(jsonb)','invoice_settings_save(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);

@@ -1,6 +1,6 @@
 -- 戻す（20270111090000 QuickBooks へ全件）: まずスイッチを OFF にすれば、前の決まり（反映したものだけ送る）に戻る。
 --   update public.invoice_settings set value = value || '{"enabled": false}'::jsonb, updated_at = now() where key = 'qb_all';
--- 関数も戻すときはこのファイル。14 の関数を 20270106090000 までの中身に戻す（足した 10 の関数・列・スイッチの行は残る・使われない）。
+-- 関数も戻すときはこのファイル。14 の関数を 20270106090000 までの中身に戻す（足した 13 の関数・表・列・スイッチの行は残る・使われない）。
 -- もう送ったものは取り消せない。台帳で待っているもの（反映していない原本）は、前の決まりでは「not_posted」のエラーで止まる：先にこの 1 文で外す。
 do $$ begin
  update public.invoice_settings set value = value || '{"enabled": false}'::jsonb, updated_at = now() where key = 'qb_all';

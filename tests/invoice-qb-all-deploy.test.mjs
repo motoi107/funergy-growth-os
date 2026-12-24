@@ -29,11 +29,11 @@ test('deploy/invoice-qb-all: the files, the copy, the one-file function, the ste
   assert.deepEqual(Object.keys(src.intake.sources).sort(), ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
     ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).map(f => 'invoice/' + f)].sort());
   for (const [f, h] of Object.entries(src.intake.sources)) assert.equal(sha(f), h, f + ': rebuild the one-file function');
-  assert.deepEqual(Object.keys(src.intake.sources).filter(f => src.intake.sources[f] !== prev.intake.sources[f]).sort(), ['invoice/naming.mjs', 'invoice/notices.mjs', 'supabase/functions/invoice-intake/handler.mjs']);
+  assert.deepEqual(Object.keys(src.intake.sources).filter(f => src.intake.sources[f] !== prev.intake.sources[f]).sort(), ['invoice/gmail.mjs', 'invoice/naming.mjs', 'invoice/notices.mjs', 'supabase/functions/invoice-intake/handler.mjs']);
   const b = rd(D + '3_関数_invoice-intake_index.ts');
   assert.deepEqual((b.match(/^\s*import\s.*$/gm) || []).map(s => s.trim()), ['import { PDFDocument } from "npm:pdf-lib@1.17.1";']);
   assert.ok(/Deno\.serve\(createHandler/.test(b));
-  for (const k of ['invoice_qb_unknown_requeue', 'qb_pick', 'qb_ack', 'keepForQb']) assert.ok(b.includes(k), k);
+  for (const k of ['invoice_qb_unknown_requeue', 'qb_pick', 'qb_ack', 'keepForQb', 'invoice_qb_replies_put']) assert.ok(b.includes(k), k);
   const steps = rd(D + '手順.md'); let at = -1;
   for (const k of ['0. `2_確認', '1. **Supabase → SQL Editor** で `1_SQL_全件.sql`', '2. **Edge Functions → invoice-intake**', '3. `2_確認', '4. Moto さんの OK のあと `4_ONにする.sql`', '5. 1〜2 時間後', '6. 確かめる']) {
     const i = steps.indexOf(k); assert.ok(i > at, k); at = i; }

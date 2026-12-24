@@ -189,6 +189,25 @@ export function judgeHistory(messages, { sha256, driveFileId, attemptKey, to, si
   return { state: 'none' };
 }
 
+// ------------------------------------------------------------------ QuickBooks の返事
+// Intuit answers from do_not_reply@intuit.com with our own subject (the three marks) in its body: "We got your email" = it has it; anything that
+// says it could not = refused. What says neither is "other". A mail without our mark, or not from intuit.com, is not an answer (null).
+export const REPLY_FROM = 'do_not_reply@intuit.com';
+const unb64 = d => { try { const s = atob(String(d || '').replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder().decode(Uint8Array.from(s, c => c.charCodeAt(0))); } catch { return ''; } };
+export function readReply(msg) {
+  const head = n => String(((msg.payload && msg.payload.headers) || []).find(h => String(h.name).toLowerCase() === n)?.value || '');
+  const from = (head('from').match(/<([^<>]+)>\s*$/) || [null, head('from')])[1].trim().toLowerCase();
+  if (from !== REPLY_FROM) return null;
+  const parts = []; const walk = p => { if (!p) return; if (/^text\//.test(p.mimeType || '') && p.body && p.body.data) parts.push(unb64(p.body.data)); for (const c of p.parts || []) walk(c); }; walk(msg.payload);
+  const text = parts.join('\n').replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<wbr\s*\/?>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+  const sha = (text.match(/FPQB-SHA256-([0-9a-f]{64})/) || [])[1], attempt = (text.match(/FPQB-ATTEMPT-([A-Za-z0-9_-]+)/) || [])[1];
+  if (!sha && !attempt) return null;
+  const subject = head('subject'), said = (subject + ' ' + text.slice(0, Math.max(0, text.search(/FPQB-/))).replace(/Subject:[^]*$/i, '')).slice(-1500);   // without our own subject: a file's name says nothing
+  const no = /(could ?n[o']?t|can ?n?[o']?t|unable to|was ?n[o']?t able|had (a )?(trouble|problem)|failed|not supported|unsupported|too (large|big|small)|no attachments?\b|did ?n[o']?t (find|receive|recogni[sz]e))/i;
+  const kind = no.test(said) ? 'refused' : /got your (email|receipt|bill|document)|received your|is processing your/i.test(said) ? 'ok' : 'other';
+  return { message_id: String(msg.id), kind, subject: subject.slice(0, 200), sha256: sha || null, attempt_key: attempt || null, at: new Date(Number(msg.internalDate) || 0).toISOString() };
+}
+
 // ------------------------------------------------------------------ the transport
 // getCreds(): { clientId, clientSecret, refreshToken, account } from the server's own store. timeoutMs: per request.
 export function createGmail({ fetch, getCreds, timeoutMs = 30000, sendTimeoutMs = 90000, maxPages = 20, maxMessages = 60 }) {
@@ -246,6 +265,10 @@ export function createGmail({ fetch, getCreds, timeoutMs = 30000, sendTimeoutMs 
     const msgs = []; for (const id of ids) msgs.push(await message(id));
     return judgeHistory(msgs, o);
   }
+  // QuickBooks' answers of the last days (spam too: Gmail puts some there), and one of them.
+  const replyIds = days => search(`from:${REPLY_FROM} FPQB newer_than:${Math.max(1, Math.min(120, Number(days) || 4))}d`);
+  const REPLY_FIELDS = 'id,internalDate,payload(headers,mimeType,body/data,parts(mimeType,body/data,parts(mimeType,body/data)))';
+  const reply = async id => readReply(await getJson('/gmail/v1/users/me/messages/' + encodeURIComponent(id) + '?' + new URLSearchParams({ format: 'full', fields: REPLY_FIELDS }).toString()));
   // Sends one message. ok: Gmail answered with the message's ID. A 4xx (other than a server's) means it was not taken; a 5xx, a
   // timeout or a lost connection may have sent it: "unknown" (never sent again automatically).
   async function sendRaw(bytes) {
@@ -264,7 +287,7 @@ export function createGmail({ fetch, getCreds, timeoutMs = 30000, sendTimeoutMs 
     return { ok: false, auth, error: 'gmail_send_' + r.status + (reason ? '_' + reason.replace(/[^A-Za-z]/g, '').slice(0, 40) : '') };
   }
   return {
-    ready, history,
+    ready, history, replyIds, reply,
     async send({ from, to, subject, attachment }) {
       return sendRaw(buildQbMime({ from, to, subject, filename: attachment.name, mime: attachment.mime, bytes: attachment.bytes }));
     },

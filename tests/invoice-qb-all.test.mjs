@@ -9,6 +9,7 @@ import { createHandler as ftmHandler } from '../supabase/functions/ftm-expense/h
 import { parseResponse } from '../invoice/extract.mjs';
 import { forwardName } from '../invoice/naming.mjs';
 import { noticeText } from '../invoice/notices.mjs';
+import { judgeHistory, readReply, createGmail } from '../invoice/gmail.mjs';
 
 const { PDFDocument } = await import(process.env.INVOICE_PDFLIB_MODULE || './runtime/node_modules/pdf-lib/cjs/index.js');
 const { PGlite } = await import(process.env.BOT_PGLITE_MODULE || './runtime/node_modules/@electric-sql/pglite/dist/index.js');
@@ -114,21 +115,28 @@ async function setup({ all = true } = {}) {
   };
   const sent = [];
   // fail: Gmail refuses; lose: nothing goes and no answer comes; loseAfter: the mail goes, its answer does not come back.
-  const mailer = { async send(m) { if (flags.fail) return { ok: false, error: 'send_failed' }; if (flags.lose) return { ok: false, unknown: true, error: 'send_unknown' };
-      sent.push(m); if (flags.loseAfter) return { ok: false, unknown: true, error: 'send_unknown' }; return { ok: true, messageId: '<msg-' + sent.length + '@synthetic>' }; },
-    async lookup(k) { return sent.find(x => x.idempotencyKey === k) ? { found: true, messageId: 'found' } : { found: false }; } };
+  // The sent mail is judged by the real rules (judgeHistory); answers: what QuickBooks answered, as Gmail gives it (readReply).
+  const answers = []; let looks = 0;
+  const sentMail = () => sent.map((m, i) => ({ id: 'g' + (i + 1), labelIds: ['SENT'], internalDate: String(NOW + i), payload: { headers: [{ name: 'To', value: m.to }, { name: 'Subject', value: m.subject }],
+    parts: [{ filename: m.attachment.name, mimeType: m.attachment.mime, body: { size: m.attachment.bytes.length } }] } }));
+  const transport = {
+    async ready() { return { ok: true, account: 'synthetic-sender' }; }, async history(o) { return judgeHistory(sentMail(), o); }, async notify() { return { ok: false, error: 'not_supported' }; },
+    async send(m) { if (flags.fail) return { ok: false, error: 'send_failed' }; if (flags.lose) return { ok: false, unknown: true, error: 'send_unknown' };
+      sent.push(m); if (flags.loseAfter) return { ok: false, unknown: true, error: 'send_unknown' }; return { ok: true, messageId: 'g' + sent.length }; },
+    async replyIds(days) { looks++; transport.days = days; if (flags.replyFail) throw new Error('synthetic'); return answers.map(a => a.id); }, async reply(id) { transport.read = (transport.read || 0) + 1; return readReply(answers.find(a => a.id === id)); },
+  };
   const users = { 'tok-office': OFFICE, 'tok-gm': GM, 'tok-chef': CHEF };
   const fetch = async (url, init) => {
     if (String(url).endsWith('/auth/v1/user')) { const id = users[(init.headers.authorization || '').replace('Bearer ', '')]; return id ? Response.json({ id }) : new Response('{}', { status: 401 }); }
     throw new Error('unexpected network call ' + url);
   };
   const env = k => ({ SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'service', SUPABASE_ANON_KEY: 'anon-key' })[k];
-  const intake = intakeHandler({ env, fetch, db, drive, ai, mailer, PDFDocument, now: () => flags.clock, sleep: async () => {} });
+  const intake = intakeHandler({ env, fetch, db, drive, ai, qbTransport: () => transport, PDFDocument, now: () => flags.clock, sleep: async () => {} });
   const ftm = ftmHandler({ env, fetch, db, drive, now: () => NOW });
   const call = async (h, body, headers = {}) => { const r = await h(new Request('https://fn.test', { method: 'POST', headers, body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
   const q = async (sql, p = []) => (await pg.query(sql, p)).rows;
   const E = {
-    pg, db, drive, fixtures, sent, q, flags,
+    pg, db, drive, fixtures, sent, q, flags, answers, transport, looks: () => looks,
     async owner(sql, p) { await pg.query('reset role'); try { return (await pg.query(sql, p || [])).rows; } finally { await pg.query('set role service_role'); } }, failNext(n) { failNext = n; },
     worker: () => call(intake, { action: 'worker' }, { 'x-invoice-worker-key': WORKER_KEY }),
     api: (body, tok = 'tok-office') => call(intake, body, { authorization: 'Bearer ' + tok }),
@@ -393,11 +401,14 @@ test('an invoice of two photos: one PDF when it was put together before it went;
   });
   await t.test('both went as they came; put together afterwards: nothing goes again', async () => {
     const E = await setup();
-    const { put } = await twoPages(E);
+    const { put, post } = await twoPages(E);
     assert.equal(E.sent.length, 2, names(E).join());
     await put(); await runs(E, 3);
     assert.equal(E.sent.length, 2, names(E).join());
+    await post(); await runs(E, 3);
+    assert.equal(E.sent.length, 2, 'posted as one: still nothing again');
     assert.deepEqual((await cov(E)).by_source.drive, { sent: 2, total: 2 });
+    for (const f of await E.q(`select id from invoice_files`)) assert.ok(!(await E.db.rpc('invoice_qb_enqueue', { file_id: f.id })).queued);
   });
   await t.test('one went, the other was still waiting when they were put together: the other goes alone', async () => {
     const E = await setup();
@@ -406,6 +417,71 @@ test('an invoice of two photos: one PDF when it was put together before it went;
     await E.owner(`update invoice_qb_outbox set next_at=now()`);
     await runs(E, 3);
     assert.equal(E.sent.length, 2, names(E).join());
+  });
+});
+
+// QuickBooks' own answer as Gmail gives it (synthetic words, the shape of the ones that came in October 2026): our subject inside the body.
+const answer = (id, m, { from = 'QuickBooks <do_not_reply@intuit.com>', subject = 'We got your email', said = 'Intuit Assist is processing your message.', at = NOW } = {}) => ({ id, internalDate: String(at),
+  payload: { mimeType: 'multipart/alternative', headers: [{ name: 'From', value: from }, { name: 'Subject', value: subject }],
+    parts: [{ mimeType: 'text/html', body: { data: Buffer.from(`<html><style>.a{color:red}</style><p>${said}</p><b>Subject:</b> ${m.replace(/-SHA256-/, '-SHA256-<wbr>')}</html>`).toString('base64url') } }] } });
+test('QuickBooks\' answer: read apart from "sent"; the latest decides; a person\'s word stays; the sending never waits for it', async (t) => {
+  await t.test('what an answer says', () => {
+    const subj = 'a.pdf FPQB-ID-f1 FPQB-SHA256-' + 'ab'.repeat(32) + ' FPQB-ATTEMPT-att_1-x';
+    const r = readReply(answer('m1', subj));
+    assert.deepEqual([r.kind, r.sha256, r.attempt_key, r.message_id], ['ok', 'ab'.repeat(32), 'att_1-x', 'm1']);
+    for (const [subject, said] of [['We couldn\'t process your email', 'Please try again.'], ['About your email', 'The attachment is too small to read.'], ['Your receipt', 'We were unable to find an attachment.'], ['x', 'We couldn&#39;t read it']])
+      assert.equal(readReply(answer('m2', subj, { subject, said })).kind, 'refused', subject + '/' + said);
+    assert.equal(readReply(answer('m3', subj, { subject: 'News', said: 'Hello.' })).kind, 'other');
+    assert.equal(readReply(answer('m4', 'no marks here')), null);
+    assert.equal(readReply(answer('m5', subj, { from: '"do_not_reply@intuit.com" <someone@example.test>' })), null, 'the address, not the name shown');
+    // a file name that holds the words of a refusal says nothing about the answer
+    assert.equal(readReply(answer('m6', 'failed-too large.pdf ' + subj.slice(6))).kind, 'ok');
+  });
+  await t.test('beside the sends; every 30 minutes; each once', async () => {
+    const E = await setup();
+    drop(E, 'a.pdf', 'MM01', inv('6201', '10.00')); drop(E, 'b.pdf', 'MM02', inv('6202', '11.00')); drop(E, 'c.pdf', 'MM03', inv('6203', '12.00'));
+    await runs(E, 1); assert.equal(E.sent.length, 3); assert.equal(E.transport.days, 90, 'the first look goes back');
+    assert.deepEqual((await cov(E)).ack, { ok: 0, refused: 0, unknown: 3 }, 'sent is not received');
+    const s = n => E.sent.find(m => m.attachment.name.includes(n)).subject;
+    E.answers.push(answer('r1', s('6201')), answer('r2', s('6202'), { subject: 'We couldn\'t process your email', said: 'Try again.' }), answer('r3', 'x FPQB-SHA256-' + 'cd'.repeat(32)));
+    await runs(E, 2); assert.equal(E.looks(), 1, 'not before 30 minutes'); 
+    const due = () => E.owner(`update invoice_settings set value=value||jsonb_build_object('replies_at', now()-interval '31 minutes') where key='qb_all'`);
+    await due(); await runs(E, 1); assert.equal(E.looks(), 2); assert.equal(E.transport.days, 4);
+    assert.deepEqual((await cov(E)).ack, { ok: 1, refused: 1, unknown: 1 });
+    assert.equal(E.transport.read, 3); await due(); await runs(E, 1); assert.equal(E.transport.read, 3, 'read once');
+    assert.equal((await E.q(`select count(*)::int n from invoice_qb_replies where outbox_id is null`))[0].n, 1);
+    // an older refusal that arrives after the newer "got it" changes nothing; a newer answer does
+    E.answers.push(answer('r4', s('6201'), { subject: 'We couldn\'t process it', at: NOW - 9e6 }), answer('r5', s('6202'), { at: NOW + 9e6 }));
+    await due(); await runs(E, 1); assert.deepEqual((await cov(E)).ack, { ok: 2, refused: 0, unknown: 1 });
+    // a person's record is not written over
+    const [o] = await E.q(`select id from invoice_qb_outbox where ack is null`);
+    assert.equal((await E.api({ action: 'qb_ack', id: o.id, ack: 'refused', text: 'synthetic' })).status, 200);
+    E.answers.push(answer('r6', s('6203'))); await due(); await runs(E, 1);
+    assert.deepEqual((await cov(E)).ack, { ok: 2, refused: 1, unknown: 0 });
+    assert.equal(E.sent.length, 3, 'an answer never sends anything');
+  });
+  await t.test('the mailbox cannot be read: the sending goes on, looked at again next run', async () => {
+    const E = await setup(); E.flags.replyFail = true;
+    drop(E, 'a.pdf', 'MM11', inv('6211', '10.00')); await runs(E, 1); assert.equal(E.sent.length, 1);
+    E.flags.replyFail = false; await E.owner(`update invoice_settings set value=value||jsonb_build_object('replies_at', now()-interval '31 minutes') where key='qb_all'`);
+    E.answers.push(answer('r1', E.sent[0].subject)); await runs(E, 1); assert.equal((await cov(E)).ack.ok, 1);
+  });
+  await t.test('more than one run can read: 25 a run, the rest in the next one, none lost', async () => {
+    const E = await setup(); drop(E, 'a.pdf', 'MM31', inv('6231', '10.00')); E.flags.fail = true; await runs(E, 1);
+    for (let i = 0; i < 30; i++) E.answers.push(answer('q' + i, 'x FPQB-SHA256-' + 'cd'.repeat(32)));
+    await E.owner(`update invoice_settings set value=value-'replies_at'-'replies_all' where key='qb_all'`);
+    const n = async () => (await E.q(`select count(*)::int n from invoice_qb_replies`))[0].n;
+    await runs(E, 1); assert.equal(await n(), 25); await runs(E, 1); assert.equal(await n(), 30); assert.equal(E.transport.days, 90, 'still the whole first look');
+  });
+  await t.test('off: the mailbox is not looked at', async () => {
+    const E = await setup({ all: false }); drop(E, 'a.pdf', 'MM21', inv('6221', '10.00')); await runs(E, 2); assert.equal(E.looks(), 0);
+  });
+  await t.test('the search Gmail is asked: Intuit\'s address, our mark, the days, spam too', async () => {
+    const urls = [];
+    const g = createGmail({ getCreds: async () => ({ clientId: 'c', clientSecret: 's', refreshToken: 'r', account: 'a@x' }), fetch: async u => { urls.push(String(u));
+      return Response.json(/oauth2/.test(String(u)) ? { access_token: 't' } : /messages\?/.test(String(u)) ? { messages: [{ id: 'z1' }] } : answer('z1', 'x FPQB-SHA256-' + 'ef'.repeat(32))); } });
+    await g.ready(); assert.deepEqual(await g.replyIds(90), ['z1']); assert.equal((await g.reply('z1')).kind, 'ok');
+    const u = new URL(urls[1]); assert.equal(u.searchParams.get('q'), 'from:do_not_reply@intuit.com FPQB newer_than:90d'); assert.equal(u.searchParams.get('includeSpamTrash'), 'true');
   });
 });
 

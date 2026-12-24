@@ -586,6 +586,7 @@ export function createHandler(deps) {
     if (ctx.qbAll) {
       try { const q = await db.rpc('invoice_qb_unknown_requeue', {}); if (q && q.requeued) stats.qb_requeued = (stats.qb_requeued || 0) + q.requeued; }
       catch (e) { stats.qb_errors = (stats.qb_errors || 0) + 1; console.error('invoice-intake qb requeue', safeErr(e)); }
+      await qbReplies(stats, deadline);
     }
     await qbNotices(stats);
   }
@@ -799,6 +800,27 @@ export function createHandler(deps) {
         if (stats) { const k = rec ? 'qb_found_later' : 'qb_record_failed'; stats[k] = (stats[k] || 0) + 1; }
       } else await db.rpc('invoice_qb_gmail_checked', { id: r.id });
     }
+  }
+
+  // 「メール送信済み」と「QuickBooks が受け取った」は別（要確認を待たない転送）: Intuit's answers are read from the mailbox (every 30 minutes, 25 a run)
+  // and written beside the sends they name. Nothing is sent, moved or marked in the mailbox; a failure here never holds the sending.
+  async function qbReplies(stats, deadline) {
+    try {
+      const d = await db.rpc('invoice_qb_replies_due', {});
+      if (!d || !d.due) return;
+      const tr = newTransport();
+      if (!tr.replyIds) { await db.rpc('invoice_qb_replies_put', { rows: [], all: true }); return; }
+      const rd = await tr.ready(); if (!rd.ok) return;
+      const fresh = await db.rpc('invoice_qb_replies_new', { ids: await tr.replyIds(d.days) }), rows = [], left = () => !deadline || deadline - now() > 10000;
+      let n = 0;
+      for (const id of fresh.slice(0, 25)) {
+        if (!left()) break;
+        const r = await tr.reply(id); n++;
+        rows.push(r || { message_id: id, kind: 'other', subject: null, sha256: null, attempt_key: null, at: null });
+      }
+      const p = await db.rpc('invoice_qb_replies_put', { rows, all: n >= fresh.length });
+      if (p && p.matched) stats.qb_replies = (stats.qb_replies || 0) + p.matched;
+    } catch (e) { stats.qb_reply_errors = (stats.qb_reply_errors || 0) + 1; console.error('invoice-intake qb replies', safeErr(e)); }
   }
 
   // Notices to Moto (decisions 1・2・5): made once in the database, then the mail and LINE (the app reads its own copy).

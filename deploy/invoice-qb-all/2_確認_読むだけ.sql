@@ -1,9 +1,9 @@
 -- QuickBooks へ全件（20270111090000）：入れる前・入れたあと・ON にしたあとの確かめ。読むだけ。数は本番で見て、チャットだけで報告する（リポジトリに書かない）。
 -- 5〜8 は SQL を入れたあとに出る（ON にする前でも「ON にしたら」の数が出る：判定はスイッチを見ない）。
-select '1 新しい関数が入った（10）と、ブラウザの鍵で呼べない' as check_name,
+select '1 新しい関数が入った（13）と、ブラウザの鍵で呼べない' as check_name,
   ((select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('invoice_qb_all_on','invoice_qb_max_tries','invoice_qb_all_resumable',
-     'invoice_qb_same_elsewhere','invoice_qb_ready_all','invoice_qb_unknown_auto','invoice_qb_unknown_requeue','invoice_qb_pick','invoice_qb_ack','invoice_qb_coverage')
-     and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')) = 10)::text as result
+     'invoice_qb_same_elsewhere','invoice_qb_ready_all','invoice_qb_unknown_auto','invoice_qb_unknown_requeue','invoice_qb_pick','invoice_qb_ack','invoice_qb_coverage','invoice_qb_replies_due','invoice_qb_replies_new','invoice_qb_replies_put')
+     and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')) = 13)::text as result
 union all
 select '2 列が入った（人が選んだ印 2・受け取りの記録 3）',
   ((select count(*) from information_schema.columns where table_schema = 'public' and (table_name, column_name) in (('invoice_files','qb_pick_at'),('invoice_files','qb_pick_by'),

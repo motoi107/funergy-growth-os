@@ -629,12 +629,12 @@ test('each migration changes only what it says', async () => {
   const arFns = Object.fromEntries([...ar.matchAll(fn)].map(m => [m[1], m[0]]));
   assert.deepEqual([...ofBack.matchAll(fn)].map(m => m[0]), [arFns.invoice_app_receipt_put, arFns.invoice_app_receipt_sent_notice], 'the rollback is the 20261231110000 versions');
   assert.ok(!/^(create table|alter |drop |insert |update |delete )/im.test(ofBack.replace(fn, '').replace(/^--.*\n/gm, '')), 'the rollback changes no table (it stops sends in a do block)');
-  // QuickBooks へ全件 (20270111090000, Moto 2026-12-24): ten functions added and fourteen replaced, five columns, one switch that is off
+  // QuickBooks へ全件 (20270111090000, Moto 2026-12-24): thirteen functions added and fourteen replaced, five columns, one table, one switch that is off
   // (an existing one is kept); nothing deleted but the row of the 価格変動アラート (given up the same day) and no other setting. The rollback
   // puts the fourteen back as they were.
   const qa = read('supabase/migrations/20270111090000_invoice_qb_all.sql'), qaBack = read('db/invoice-qb-all-rollback.sql');
   const qaNew = ['invoice_qb_all_on', 'invoice_qb_max_tries', 'invoice_qb_all_resumable', 'invoice_qb_same_elsewhere', 'invoice_qb_ready_all', 'invoice_qb_unknown_auto', 'invoice_qb_unknown_requeue',
-    'invoice_qb_pick', 'invoice_qb_ack', 'invoice_qb_coverage'];
+    'invoice_qb_pick', 'invoice_qb_ack', 'invoice_qb_coverage', 'invoice_qb_replies_due', 'invoice_qb_replies_new', 'invoice_qb_replies_put'];
   const qaReplaced = ['invoice_qb_ready', 'invoice_qb_candidates', 'invoice_qb_enqueue', 'invoice_qb_send_context', 'invoice_qb_content_changed', 'invoice_qb_has_due', 'invoice_qb_reserve',
     'invoice_qb_status', 'invoice_qb_doc_states', 'invoice_qb_result', 'invoice_qb_alert_scan', 'invoice_settings_save', 'invoice_worker_context', 'invoice_price_compare_publish'];
   assert.deepEqual([...qa.matchAll(fn)].map(m => m[1]).sort(), [...qaNew, ...qaReplaced].sort());

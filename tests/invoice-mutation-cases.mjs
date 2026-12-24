@@ -64,6 +64,10 @@ export const CASES = [
   ['全件: a replaced original stops as a conflict', QA, [['supabase/functions/invoice-intake/handler.mjs', " && !(prev.reason === 'same_drive_id_other_content' && c.replaces)) {", ") {"]]],
   ['全件: a HEIC photo does not go', QA, [['supabase/functions/invoice-intake/handler.mjs', "        await keepForQb(null);\n", ""]]],
   ['全件: anyone signed in can say what goes', QA, [['db/invoice-intake.sql', " if actor is not null then perform public.invoice_require(actor, array['ceo','gm','office','office_crew']);\n elsif nullif(p->>'by','') is null then raise exception 'forbidden'; end if;\n if not public.invoice_qb_all_on()", " if not public.invoice_qb_all_on()"]]],
+  ['全件: an answer from anyone is taken for QuickBooks', QA, [['invoice/gmail.mjs', "  if (from !== REPLY_FROM) return null;\n", ""]]],
+  ['全件: the words of a file name are taken for a refusal', QA, [['invoice/gmail.mjs', ".replace(/Subject:[^]*$/i, '')", ""]]],
+  ['全件: an older answer writes over a newer one', QA, [['db/invoice-intake.sql', "x.kind in ('ok','refused') order by x.replied_at desc nulls last, x.created_at desc limit 1;", "x.kind in ('ok','refused') order by x.created_at desc, x.message_id desc limit 1;"]]],
+  ['全件: a mailbox that cannot be read is taken for read', QA, [['db/invoice-intake.sql', " if coalesce((p->>'all')::boolean, false) then update public.invoice_settings set value = value || '{\"replies_all\": true}'", " if true then update public.invoice_settings set value = value || '{\"replies_all\": true}'"]]],
   ['全件: an answer read by the worker writes over a person', QA, [['db/invoice-intake.sql', " if actor is null and o.ack_note->>'actor' is not null then return jsonb_build_object('ok', true, 'kept', true); end if;\n", ""]]],
   // v1263（Moto 2026-12-08 18:48 HST「3 はい」）：確かめることの無い FTM のレシートも、要確認の一覧でまとめて反映できる
   // Codex 2026-12-09（#273）：番号の無い FTM のレシートは「対象外」・3 項目・履歴に番号を入れない
