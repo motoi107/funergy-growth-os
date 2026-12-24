@@ -31,7 +31,7 @@ Drive・FTM・アプリの原本は `invoice_files` に入り、読み取り →
 
 ### 2-3. 画面が読む口（`qb_board`）
 
-- `invoice_qb_coverage` に期間（ハワイの日付 `from`・`to`＝Drive に入った日）と店（`store_id`）を渡せる。答え：`on`（スイッチ）・`total`・経路ごと（Drive・FTM・アプリ）の `sent`／`waiting`／`retrying`／`unknown`／送らない理由ごとの数・送信済みのうちの受け取り（`ack`）・送っていない原本の一覧（新しい順・300 件）。
+- `invoice_qb_coverage` に期間（ハワイの日付 `from`・`to`＝Drive に入った日）と店（`store_id`）を渡せる。答え：`on`（スイッチ）・`total`・経路ごと（Drive・FTM・アプリ）の `sent`／`waiting`／`retrying`／`unknown`／送らない理由ごとの数・送信済みのうちの受け取り（`ack`・経路ごとは `ack_by`）・送っていない原本の一覧（新しい順・300 件・業者、番号、金額つき）。
 - 読むだけ。スイッチが OFF のあいだも読める（ON にしたら何が送られるかを先に確かめる）。見られるのは CEO・GM・経理・事務Crew。
 
 ## 3. 価格変動アラート

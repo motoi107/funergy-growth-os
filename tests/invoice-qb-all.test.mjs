@@ -510,6 +510,7 @@ test('the screen: counts by source for a period and a store, also while the swit
   assert.equal(all.on, false); assert.deepEqual(all.by_source.drive, { sent: 2, waiting: 1, total: 3 }, 'off: what waits in 要確認 is what turning it on would send');
   assert.deepEqual(day.by_source.drive, { sent: 1, waiting: 1, total: 2 }, 'Hawaii days');
   assert.equal(day.rows.length, 1); assert.match(day.rows[0].original_url, /^https:/);
+  assert.deepEqual([day.rows[0].doc.no, day.rows[0].doc.cents, day.rows[0].doc.status], ['6302', 9900, 'review']); assert.deepEqual(all.ack_by.drive, { ok: 0, refused: 0, unknown: 2 });
   assert.equal((await E.api({ action: 'qb_board', store_id: 'F04-K' })).body.total, 0);
   const no = await E.api({ action: 'qb_board' }, 'tok-chef'); assert.notEqual(no.status, 200, JSON.stringify(no.body)); assert.ok(!no.body.by_source);
 });

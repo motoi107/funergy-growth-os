@@ -5827,8 +5827,12 @@ begin
  select jsonb_build_object('since', (select since from q), 'on', public.invoice_qb_all_on(), 'total', (select count(*) from h),
   'by_source', (select coalesce(jsonb_object_agg(s.source, s.j), '{}') from (select source, jsonb_object_agg(kind, n) || jsonb_build_object('total', sum(n)) j from (select source, kind, count(*) n from h group by source, kind) a group by source) s),
   'ack', (select jsonb_build_object('ok', count(*) filter (where o->>'ack'='ok'), 'refused', count(*) filter (where o->>'ack'='refused'), 'unknown', count(*) filter (where o->>'ack' is null)) from h where kind='sent'),
+  'ack_by', (select coalesce(jsonb_object_agg(s.source, s.j), '{}') from (select source, jsonb_build_object('ok', count(*) filter (where o->>'ack'='ok'), 'refused', count(*) filter (where o->>'ack'='refused'), 'unknown', count(*) filter (where o->>'ack' is null)) j from h where kind='sent' group by source) s),
   'rows', (select coalesce(jsonb_agg(to_jsonb(x) order by x.drive_created_at desc), '[]') from (
-    select h.id file_id, h.source, h.store_id, h.current_name, h.drive_file_id, h.kind, h.drive_created_at from h where h.kind not in ('sent') order by h.drive_created_at desc limit 300) x)));
+    select h.id file_id, h.source, h.store_id, h.current_name, h.drive_file_id, h.kind, h.drive_created_at,
+     (select jsonb_build_object('id', d.id, 'vendor', coalesce(d.vendor_name, d.vendor_raw), 'no', d.invoice_no, 'date', d.invoice_date, 'cents', d.total_cents, 'type', d.doc_type, 'status', d.status)
+       from public.invoice_docs d where d.file_id=h.id order by (d.status in ('posted','review')) desc, d.doc_index limit 1) doc
+    from h where h.kind not in ('sent') order by h.drive_created_at desc limit 300) x)));
 end $$;
 
 do $$ declare f text; begin
