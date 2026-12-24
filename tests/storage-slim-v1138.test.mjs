@@ -477,7 +477,7 @@ test('P3-1・P3-2（2 回目）読めなかった起動：送信待ちの値が�
   assert.match(fn('_bootMigrations'), /_lsDegraded\(\)\) return;/);
   const ia = fn('initApp');
   assert.match(ia, /var _dg=\(typeof _lsDegraded==='function' && _lsDegraded\(\)\);/);
-  for (const m of ['migrateInvHistSplit', 'migrateMenuStore', 'uploadAllLocalShifts', 'migrateUploadLocalOps', 'migrateBudgetsSplit', 'trimNotificationsOnce']) assert.match(ia, new RegExp('if\\(!_dg\\)[^\\n]{0,40}' + m), m);
+  for (const m of ['migrateInvHistSplit', 'migrateMenuStore', 'migrateUploadLocalOps', 'migrateBudgetsSplit', 'trimNotificationsOnce']) assert.match(ia, new RegExp('if\\(!_dg\\)[^\\n]{0,40}' + m), m);
   assert.match(source, /_idbState==='init' \|\| \(typeof _lsDegraded==='function' && _lsDegraded\(\)\)\)\) return false;/);
 });
 

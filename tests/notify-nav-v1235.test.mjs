@@ -240,7 +240,7 @@ test('v1236 static: one 52px bar on PC (tabs as icon over name), the phone row i
   for (const re of [/\.ac-nav\{position:sticky;top:var\(--stk, 52px\);/, /table\[data-stickh\] > thead > tr > th \{ position:sticky; top:var\(--stk, 52px\);/, /\.nc-mrbar \{ position:sticky; top:calc\(var\(--stk, 52px\) \+ 8px\);/,
     /\.bud-day-side\{[^}]*top:calc\(var\(--stk, 52px\) \+ 12px\)\}/, /scroll-margin-top:calc\(var\(--stk, 52px\) \+ 18px\)/])
     assert.match(src, re);
-  assert.equal((src.match(/position:sticky;top:var\(--stk, 52px\);z-index:30;/g) || []).length, 2, 'the two meeting headers');
+  assert.equal((src.match(/position:sticky;top:var\(--stk, 52px\);z-index:30;/g) || []).length, 1, 'the meeting header (v1279: the older one nobody called is gone)');
   assert.doesNotMatch(src, /FUNERGY_NAV\.more|class="nav-btn nv-more"|\.nv-pop \{/);
   assert.match(src, /\.topbar > \.nav-bar \{ flex:1 1 auto; min-width:0; height:52px;/, 'the bar stays 52px');
   assert.match(src, /<div class="topbar-logo">F<span class="tl-rest">unergy<\/span><span>\+<\/span><\/div>/, 'the logo reads Funergy+ as before; F+ only when squeezed');
