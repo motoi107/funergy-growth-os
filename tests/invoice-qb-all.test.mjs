@@ -418,6 +418,22 @@ test('an invoice of two photos: one PDF when it was put together before it went;
     await runs(E, 3);
     assert.equal(E.sent.length, 2, names(E).join());
   });
+  await t.test('one went; the other came while the transfer was stopped and was put together and posted: it goes alone, it does not wait for the first page', async () => {
+    const E = await setup(); const qb = on => E.owner(`update invoice_settings set value=value||'{"enabled":${on}}' where key='qb'`);
+    const { put, post } = await twoPages(E, async () => { await runs(E, 1); assert.equal(E.sent.length, 1); await qb(false); });
+    await put(); await post(); await qb(true); await runs(E, 3);
+    assert.equal(E.sent.length, 2, names(E).join());
+    assert.deepEqual((await cov(E)).by_source.drive, { sent: 2, total: 2 });
+  });
+  await t.test('the same, and posted as one invoice before the other went: the other still goes, alone (it never waits for the first page)', async () => {
+    const E = await setup();
+    const { put, post } = await twoPages(E, async () => { await runs(E, 1); assert.equal(E.sent.length, 1); E.flags.fail = true; });
+    await put(); await post(); E.flags.fail = false;
+    for (let i = 0; i < 3; i++) { await E.owner(`update invoice_qb_outbox set next_at=now() where state in ('pending','error')`); await runs(E, 1); }
+    assert.equal(E.sent.length, 2, names(E).join());
+    for (const m of E.sent) assert.equal((await PDFDocument.load(m.attachment.bytes)).getPageCount(), 1);
+    assert.deepEqual((await cov(E)).by_source.drive, { sent: 2, total: 2 });
+  });
 });
 
 // QuickBooks' own answer as Gmail gives it (synthetic words, the shape of the ones that came in October 2026): our subject inside the body.
