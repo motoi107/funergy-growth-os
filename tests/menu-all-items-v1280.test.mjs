@@ -41,6 +41,7 @@ test('modifiers: the times chosen by item and place, also free and nested ones; 
 
 test('Toast check: missing days, different days and the gap are said; only a full match is “matches”', () => {
   const c = world(), k = c.mpKey('GA', { from: '2026-12-01', to: '2026-12-23' }); c._mp.c[k] = { d: CUR }; let x = text(c.mpBodyHtml(c.st, c.mnJobs())); assert.match(x, /Toast と合っていない店があります Store A（未取込 1 日・差 \$12\.50）/); assert.match(x, /未取込 1 日 （12\/15）[^]*合わない 1 日 （12\/11 −\$12\.50）/); assert.match(x, /\$438\.50 \$422\.00 \$4\.00 \$12\.50/);
+  c._mp.c[k] = { d: { ...OK, missing: ['2026-12-15'] } }; assert.match(text(c.mpBodyHtml(c.st, c.mnJobs())), /合っていない店があります Store A（未取込 1 日）/, 'a missing day alone is not a match');
   c._mp.c[k] = { d: OK }; x = text(c.mpBodyHtml(c.st, c.mnJobs())); assert.match(x, /Toast の売上と一致 1 店・全部の日/); assert.match(x, /2 日とも一致/);
   const h = c.mpBodyHtml(c.st, c.mnJobs()); assert.ok(h.includes('Winter &lt;b&gt;') && !h.includes('Winter <b>')); assert.match(text(h), /売れた商品 51 5 種類（無料 1）/);
 });

@@ -12,8 +12,8 @@ const STORES = [{ id: 'F01', name: 'Store A', color: '#111' }, { id: 'F02', name
 
 function world(o = {}) {
   const el = id => ({ id, innerHTML: '', classList: { s: new Set(), add(x) { this.s.add(x); }, remove(x) { this.s.delete(x); }, toggle(x, y) { y ? this.s.add(x) : this.s.delete(x); } }, querySelector: () => null, firstChild: null });
-  const E = { 'sw-bar': el('sw-bar'), 'app-shell': el('app-shell') }, calls = [];
-  const c = { console, Date, Math, String, Number, Object, JSON, E, calls, curLang: o.lang || 'ja', curRole: 'role' in o ? o.role : 'gm', curStore: o.store || 'ALL', curStoreLogin: false, curPage: 'dashboard', NOWYM: '2026-12',
+  const E = { 'sw-bar': el('sw-bar'), 'app-shell': el('app-shell') }, calls = [], warns = [];
+  const c = { console: { ...console, warn: (...a) => warns.push(a.join(' ')) }, Date, Math, String, Number, Object, JSON, E, calls, curLang: o.lang || 'ja', curRole: 'role' in o ? o.role : 'gm', curStore: o.store || 'ALL', curStoreLogin: false, curPage: 'dashboard', NOWYM: '2026-12',
     t: (a, b) => (c.curLang === 'en' ? b : a), escapeHtml: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     document: { getElementById: i => E[i] || null, addEventListener() {}, createElement: () => el(''), body: { appendChild() {} } }, setTimeout: f => { c.later.push(f); return 1; }, clearTimeout() {}, later: [],
     curYm: () => c.NOWYM, _ymToOffset: ym => { const [a, b] = c.NOWYM.split('-').map(Number), [y, m] = ym.split('-').map(Number); return (y - a) * 12 + (m - b); },
@@ -24,7 +24,7 @@ function world(o = {}) {
     k2SysYmOptions: () => Array.from({ length: 14 }, (_, i) => { const d = new Date(Date.UTC(2026, 11 - i, 1)); return d.toISOString().slice(0, 7); }), k2SysYmSel: () => c._k2SysYm, _hrYear: 2026, _lc: {}, _acSub: 'dash', _initStore: '', _initSel: '', mnState: () => (c._mn = c._mn || {}), recipeOwnerKey: x => x };
   c.window = c; c.globalThis = c; c.addEventListener = () => {}; vm.createContext(c); vm.runInContext(block, c);
   const go = p => { c.curPage = p; c.renderPage(p); };
-  return { c, S: c.FUNERGY_SW, go, bar: () => { c.FUNERGY_SW.draw(); return E['sw-bar'].innerHTML; }, off: () => E['app-shell'].classList.s.has('sw-off'), calls };
+  return { c, warns, S: c.FUNERGY_SW, go, bar: () => { c.FUNERGY_SW.draw(); return E['sw-bar'].innerHTML; }, off: () => E['app-shell'].classList.s.has('sw-off'), calls };
 }
 const text = h => h.replace(/<span class="sw-s">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -63,7 +63,7 @@ test('a page opened on a month from another page (a link) keeps that month', () 
 });
 
 test('棚卸し keeps its own month (last month until the 25th); the bar moves it without touching the others', () => {
-  const w = world(); w.go('dashboard'); w.go('inventory'); assert.match(text(w.bar()), /‹ 2026年11月 ›/); w.S.step(-1); assert.deepEqual(w.calls.at(-1), ['inv', '2026-10']); w.go('dashboard'); assert.equal(w.c.mdState.ym, '2026-12');
+  const w = world(); w.go('dashboard'); w.go('inventory'); assert.match(text(w.bar()), /‹ 2026年11月 ›/); w.S.step(-1); assert.deepEqual(w.calls.at(-1), ['inv', '2026-10']); w.go('dashboard'); assert.equal(w.c.mdState.ym, '2026-12'); assert.deepEqual(w.warns, [], 'never pushed a month it does not take');
 });
 
 test('stores: the same rule as before for each person; one store at a time pages; the old in-page pickers are gone', () => {
