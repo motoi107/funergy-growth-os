@@ -162,11 +162,7 @@ test('送っていない保存があると切り替えない', async () => {
   assert.equal(dirty.fgReviewSwitch(true), false);
   assert.equal(dirty.store.has('fg_env'), false);
 
-  const plans = run(null, { shiftPlanPendingList: () => [{ id: 1 }], confirm() { throw new Error('confirm'); } });
-  assert.equal(plans.fgReviewSwitch(true), false);
-  assert.equal(plans.store.has('fg_env'), false);
-
-  const clean = run(null, { _outboxGet: () => [], empDirtyCount: () => 0, shiftPlanPendingList: () => [], confirm: () => true });
+  const clean = run(null, { _outboxGet: () => [], empDirtyCount: () => 0, confirm: () => true });
   clean.localStorage.setItem('m_employees', '[{"name":"kept"}]');
   clean.localStorage.setItem('cur_lang', 'ja');
   assert.equal(await clean.fgReviewSwitch(true), true);

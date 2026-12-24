@@ -2808,7 +2808,7 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
     'takeout', 'toLunchSales', 'toDinnerSales', 'toLunchCount', 'toDinnerCount', 'takeoutBowls', 'lunchTakeoutBowls', 'dinnerTakeoutBowls',
     'firstTimeBowls', 'repeatBowls', 'firstTimeBowlsLunch', 'repeatBowlsLunch', 'firstTimeBowlsDinner', 'repeatBowlsDinner', 'superRegular',
     'misoTotal', 'misoUpgrade', 'ikuraShower', 'ikuraBowls', 'creditTip', 'lunchCreditTip', 'dinnerCreditTip', 'cashTip', 'lunchCashTip', 'dinnerCashTip',
-    'weather', 'weatherAuto']);
+    'weather', 'weatherAuto', 'wxFix']);
   function looksAutomatic(request, before) {
     try {
       let changed = false;
@@ -42380,7 +42380,7 @@ function renderBudgetDaily() {
       dayBud += bd;
       if (ov.actual!=null) { dayAct += ov.actual; hasAct=true; }
       if (ov.lunchSales!=null||ov.dinnerSales!=null) { dayLunch+=(ov.lunchSales||0); dayDinner+=(ov.dinnerSales||0); hasLD=true; }
-      if (!isAgg) { weather=ov.weather||''; event=ov.event||''; eventAuto=ov.eventAuto||false; gv=dayGuestValue(s.id, ov); gv.takeout=ov.takeout; }
+      if (!isAgg) { weather=wxShown(s.id, d.date, ov); event=ov.event||''; eventAuto=ov.eventAuto||false; gv=dayGuestValue(s.id, ov); gv.takeout=ov.takeout; }
       if (ov.toast||ov.toastSrc) isToast = true;
       if (!isAgg && (ov.by||ov.editBy)) _manBy = (ov.editBy||ov.by) + (ov.editBy?t('（修正）','(edited)'):'');
       dayFirst += Number(ov.firstTimeBowls)||0;
@@ -43889,24 +43889,38 @@ function dayEventFor(dateISO){
   return ev[dateISO]||'';
 }
 
+/* v1279（全体点検の 5）：天気だけの保存を減らす。前は、だれかが同期するたびに 16 日先までの予報の変わりを書き、
+   売上・予算の保存の 4 回に 1 回が天気だけだった（1 回ごとに店の 1 年分の実績と予算を送る）。
+   ・これからの日の予報は保存しない（端末のメモリで見せる：_wxFc）。
+   ・今日は空のときだけ・過ぎた日は 1 日あとに出る実際の天気で直し、2 日たったら決まり（wxFix）でもう書かない。
+   ・この月に売上の無い店（閉めた店）は書かない。手で入れた天気は前と同じく変えない。 */
+var _wxFc = {};
+function wxDayOf(prev, wx, date, today){
+  if (!wx || (prev.weather && !prev.weatherAuto) || date > today) return null;
+  if (!prev.weather) return { weather: wx, weatherAuto: true };
+  if (date === today || prev.wxFix || prev.weather === wx) return null;
+  var d = new Date(today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 2);
+  return Object.assign({ weather: wx, weatherAuto: true }, date <= d.toISOString().slice(0, 10) ? { wxFix: 1 } : {});
+}
+function wxShown(storeId, date, ov){
+  var w = (ov && ov.weather) || '', f = (_wxFc[storeId] || {})[date];
+  return f && (!w || ov.weatherAuto) ? f : w;
+}
 async function fetchWeatherForView(storeId, days) {
   var from = days[0].date, to = days[days.length-1].date;
   var wmap = await fetchWeatherRange(storeId, from, to);
   if (!Object.keys(wmap).length) return { error: '天気取得に失敗しました（本番URLで再試行してください）' };
+  var today = (typeof bizToday === 'function') ? bizToday() : todayISO(), fc = {};
+  Object.keys(wmap).forEach(function(k){ if (k > today) fc[k] = wmap[k]; }); _wxFc[storeId] = fc;
   var actuals = getDailyActuals(storeId);
+  if (!days.some(function(d){ return Number((actuals[d.date] || {}).actual) > 0; })) return { updated: 0 };
   var updated = 0;
   days.forEach(d => {
-    if (wmap[d.date]) {
-      var prev = actuals[d.date] || {};
-      // 手入力天気がなければ自動反映
-      if (!prev.weather || prev.weatherAuto) {
-        actuals[d.date] = Object.assign({}, prev, { weather: wmap[d.date], weatherAuto: true });
-        updated++;
-      }
-    }
+    var prev = actuals[d.date] || {}, nw = wxDayOf(prev, wmap[d.date], d.date, today);
+    if (nw) { actuals[d.date] = Object.assign({}, prev, nw); updated++; }
     // 祝日・イベントは日次一覧で自動表示（dayEventFor）。ov.eventは店舗メモ専用。
   });
-  setDailyActuals(storeId, actuals);
+  if (updated) setDailyActuals(storeId, actuals);
   return { updated };
 }
 async function doWeatherSync(storeId) {

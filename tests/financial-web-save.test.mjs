@@ -79,12 +79,12 @@ function fixture(options = {}) {
     snapshotApprovedBudget: () => effects.push('snapshot'),
     openBudgetReview: () => fieldsFrom('<div>Review</div>'), addApproval: value => { effects.push(['addApproval', clone(value)]); },
     renderDowModal: () => fieldsFrom('<input id="dow-test" value="10">'), dowRecalc: () => {},
-    monthDays: () => [{ date: '2026-10-01' }],
+    monthDays: () => [{ date: '2026-10-01' }], _wxFc: {}, bizToday: () => '2026-10-20',
   });
   context.window = context;
   const names = ['getBudgets', 'getDailyActuals', 'setDailyActuals', '_dowHasReal', '_budHasReal', '_monHasReal', '_budStripTs', 'saveBudgets',
     '_ymFromStamp', '_budGuessStatusYm', '_budLegacyYm', 'budMon', 'budYmStr', 'budStatusFor', 'budSetStatus', 'budPinLegacyMonth', 'budPinCurrentMonth', 'canEditBudget',
-    'openDailyActualModal', 'openDayMemo', 'bbOpen', 'saveDailyActual', 'saveDayMemo', 'bbSave', 'syncStoreActualsFromToast', 'fetchWeatherForView',
+    'openDailyActualModal', 'openDayMemo', 'bbOpen', 'saveDailyActual', 'saveDayMemo', 'bbSave', 'syncStoreActualsFromToast', 'wxDayOf', 'fetchWeatherForView',
     'approveBudgetSeg', 'rejectBudgetSeg', '_outboxGet', '_outboxSet', '_outboxRemove', '_outboxAdd', 'outboxRetryOne', 'flushOutbox',
     'verifyBudgetSaved', 'openDowEditor', 'saveDow', 'getDow', 'dowCellInput', 'doWeatherSync', '_doSubmitBudget', 'budRationale',
     'mergeBudgets', '_budTs', '_budWeight', '_mergeBudMonths'];

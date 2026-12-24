@@ -48,6 +48,9 @@ jobs:
         run: node --test tests/sw-static-nav-v1217.test.mjs
       - name: Check v1136 and v1137 (device-only entries reach the cloud, conditional writes and item-level merge on two devices, a pull keeps unsent edits, the save/sync/diagnosis status and the sent-only "saved" messages) with synthetic data
         run: node --test tests/local-only-sync-v1136.test.mjs tests/local-only-sync-concurrency-v1136.test.mjs tests/save-status-v1137.test.mjs
+
+      - name: v1279（シフト作成・価格変動アラートを外した：入口と読み書きが残っていない・臨時休業と前の記録は残る／天気だけの保存を減らす）
+        run: node --test tests/removed-v1279.test.mjs tests/weather-save-v1279.test.mjs
       - name: Check v1138 (large values live only in IndexedDB, the device storage is freed, interrupted writes and unsent edits come back) with synthetic data
         run: node --test tests/storage-slim-v1138.test.mjs
       - name: Check v1218 links to the privacy policy and support pages inside the app (login screen before sign-in and My Page; Japanese or English page by the app language; public site URLs)
