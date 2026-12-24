@@ -93,6 +93,20 @@ export function exceptionName({ labels, invoiceDate, vendor, invoiceNo, ext }) {
   return base + extPart;
 }
 
+// QuickBooks へ全件（Moto 2026-12-24）: an original goes to QuickBooks before a person looked at it, so its attachment is named with what
+// was read: 日付_業者名_番号 without what is not known (never a guess, never 要確認_…). Nothing known: the name it was put in Drive with.
+// A receipt without a number says レシート; correction: the same Drive original went before with other content (訂正_, as the app's receipts).
+export function forwardName({ invoiceDate, vendor, invoiceNo, docType, originalName, mimeType, correction }) {
+  const ext = String(extensionFor(originalName, mimeType)).toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
+  const v = safePart(vendor, 40), num = safeNumber(invoiceNo), day = validYmd(invoiceDate) ? invoiceDate : '';
+  let base;
+  if (day || v) base = [day, v, num || (docType === 'receipt' ? 'レシート' : '')].filter(Boolean).join('_');
+  else base = safePart(String(originalName ?? '').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/^要確認_/, ''), 80) || (num ? safeNumber(num) : 'original');
+  if (correction) base = '訂正_' + base;
+  if (base.length + ext.length + 1 > MAX_TOTAL) base = base.slice(0, MAX_TOTAL - ext.length - 1);
+  return base + '.' + ext;
+}
+
 // Avoids a name clash in the destination folder without overwriting anything.
 export function uniqueName(name, taken) {
   const set = new Set(taken || []);

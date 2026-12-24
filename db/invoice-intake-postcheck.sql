@@ -16,6 +16,7 @@
 -- （20261229090000＝FTM の通常レシート（UI案114 段階 2）を入れる前は tables 25・functions 131・ftm_receipts false。入れたあとは 27・141・true）
 -- （20261231110000＝アプリのレシート → QuickBooks（Moto 2026-12-09）を入れる前は tables 27・functions 141・app_receipt_qb false。入れたあとは 28・150・true（Codex 2026-12-18 の直しで 3 つ足した：chain・sent_notice・notice_flush）
 -- （20270106090000＝OFFICE と店舗の指定なしのレシートも送る（Moto 2026-12-19・Codex 2026-12-19 #292）を入れる前は functions 150・app_receipt_office false。入れたあとは 151・true。表の数は変わらない）
+-- （20270111090000＝QuickBooks へ全件（Moto 2026-12-24）を入れる前は functions 151・qb_all false。入れたあとは 161・true。表の数は変わらない）
 with mine as (select unnest(array['invoice_settings', 'invoice_stores', 'invoice_folders', 'invoice_files', 'invoice_file_versions', 'invoice_extractions', 'invoice_vendor_rules', 'invoice_docs', 'invoice_lines', 'invoice_item_maps', 'invoice_price_history', 'invoice_events', 'invoice_qb_outbox', 'invoice_leases', 'invoice_runs', 'invoice_app_mirror', 'invoice_purchase_checks', 'invoice_purchase_published', 'invoice_vendor_merges', 'invoice_link_members', 'invoice_link_marks', 'invoice_gmail_auth', 'invoice_gmail_oauth', 'invoice_qb_alerts', 'invoice_purchase_snapshots', 'invoice_expense_categories', 'invoice_ftm_receipts', 'invoice_app_receipts']) as t), fn as (select unnest(array[
    'invoice_actor_role', 'invoice_app_drive_ids', 'invoice_app_records', 'invoice_backfill_register', 'invoice_config', 'invoice_drive_conn',
    'invoice_drive_credentials', 'invoice_drive_status', 'invoice_scan_unchanged', 'invoice_dup_scope', 'invoice_edit', 'invoice_event', 'invoice_extraction',
@@ -39,6 +40,7 @@ with mine as (select unnest(array['invoice_settings', 'invoice_stores', 'invoice
    'invoice_price_cmp', 'invoice_price_compare_data', 'invoice_price_compare_publish',
    'invoice_qb_merges_of', 'invoice_qb_merges', 'invoice_qb_ready', 'invoice_qb_doc_states', 'invoice_qb_retry', 'invoice_qb_unsent',
    'invoice_auto_codes', 'invoice_auto_due', 'invoice_exc_name_waiting', 'invoice_exc_name_due',
+   'invoice_qb_all_on', 'invoice_qb_max_tries', 'invoice_qb_all_resumable', 'invoice_qb_same_elsewhere', 'invoice_qb_ready_all', 'invoice_qb_unknown_auto', 'invoice_qb_unknown_requeue', 'invoice_qb_pick', 'invoice_qb_ack', 'invoice_qb_coverage',
    'invoice_ftm_key', 'invoice_ftm_employee', 'invoice_ftm_config', 'invoice_ftm_receipt_begin', 'invoice_ftm_folder', 'invoice_ftm_receipt_done',
    'invoice_ftm_receipt_fail', 'invoice_ftm_receipt_pin', 'invoice_ftm_meta', 'invoice_ftm_status', 'invoice_app_receipt_entry', 'invoice_app_receipt_notice', 'invoice_app_receipt_on_sent', 'invoice_app_receipt_due', 'invoice_app_receipt_put', 'invoice_app_receipt_set_aside', 'invoice_app_receipt_chain', 'invoice_app_receipt_sent_notice', 'invoice_app_receipt_notice_flush', 'invoice_app_receipt_reconcile']) as f)
 select
@@ -262,4 +264,9 @@ select
   -- and the decisions' column
   (to_regprocedure('public.invoice_app_receipt_reconcile(jsonb)') is not null
    and exists(select 1 from pg_constraint where conname = 'invoice_app_receipts_state_check' and pg_get_constraintdef(oid) like '%held%')
-   and exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'invoice_app_receipts' and column_name = 'reconcile')) as app_receipt_office;
+   and exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'invoice_app_receipts' and column_name = 'reconcile')) as app_receipt_office,
+  -- QuickBooks へ全件（20270111090000・Moto 2026-12-24）: the rules, the switch (off until it is turned on) and QuickBooks' own answer kept apart
+  (to_regprocedure('public.invoice_qb_ready_all(uuid,uuid)') is not null and to_regprocedure('public.invoice_qb_coverage(jsonb)') is not null
+   and exists(select 1 from public.invoice_settings where key = 'qb_all')
+   and exists(select 1 from pg_proc p where p.oid = to_regprocedure('public.invoice_qb_ready(uuid)') and p.prosrc like '%invoice_qb_ready_all%')
+   and exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'invoice_qb_outbox' and column_name = 'ack')) as qb_all;

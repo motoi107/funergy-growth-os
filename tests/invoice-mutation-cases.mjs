@@ -25,7 +25,8 @@ export const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-pre
   'supabase/migrations/20261023090000_employee_resign_guard.sql',
   'tests/invoice-ftm-transactions.test.mjs', 'tests/invoice-ftm-receipts-ui.test.mjs',
   'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'db/invoice-app-receipt-qb-rollback.sql', 'tests/invoice-app-receipt-qb.test.mjs', 'deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql',
-  'supabase/migrations/20270106090000_invoice_app_receipt_office.sql', 'db/invoice-app-receipt-office-rollback.sql', 'deploy/invoice-app-receipt-office/0_照合の一覧_読むだけ.sql'];
+  'supabase/migrations/20270106090000_invoice_app_receipt_office.sql', 'db/invoice-app-receipt-office-rollback.sql', 'deploy/invoice-app-receipt-office/0_照合の一覧_読むだけ.sql',
+  'supabase/migrations/20270111090000_invoice_qb_all.sql', 'db/invoice-qb-all-rollback.sql', 'tests/invoice-qb-all.test.mjs'];
 
 export const E2E = 'tests/invoice-intake.test.mjs', UNIT = 'tests/invoice-rules.test.mjs';
 export const AD = 'tests/invoice-adapters.test.mjs';   // the Google Drive / AI / database adapters
@@ -41,8 +42,29 @@ export const RU = 'tests/invoice-qb-reconcile-ui.test.mjs';   // その画面（
 export const FT = 'tests/invoice-ftm-receipts.test.mjs';   // FTM のレシート（UI案114 段階 2）
 export const TX = 'tests/invoice-ftm-transactions.test.mjs';
 export const AR = 'tests/invoice-app-receipt-qb.test.mjs';   // アプリのレシート → QuickBooks（Moto 2026-12-09「登録したらすぐ送る」）   // 保存・同期の通し（2026-12-08 の依頼 3）
+export const QA = 'tests/invoice-qb-all.test.mjs';   // QuickBooks へ全件（Moto 2026-12-24）
 export const FU = 'tests/invoice-ftm-receipts-ui.test.mjs';   // FTM のレシートの画面（v1262）・まとめて反映（v1263）
 export const CASES = [
+  // QuickBooks へ全件（20270111090000・Moto 2026-12-24）
+  ['全件: 要確認 holds an original again', QA, [['db/invoice-intake.sql', " if n > 0 and f.qb_pick_at is null then\n", " if f.intake_status <> 'posted' then return jsonb_build_object('why', 'not_ready'); end if;\n if n > 0 and f.qb_pick_at is null then\n"]]],
+  ['全件: the switch does nothing (always on)', QA, [['db/invoice-intake.sql', " select coalesce(public.invoice_setting('qb_all')->>'enabled', '') = 'true' and", " select true and"]]],
+  ['全件: the same invoice photographed again goes twice', QA, [['db/invoice-intake.sql', "    and o.store_id=d.store_id and o.total_cents=d.total_cents and o.doc_type=d.doc_type\n", "    and false\n"]]],
+  ['全件: another amount under the same number is taken for a duplicate', QA, [['db/invoice-intake.sql', "    and o.store_id=d.store_id and o.total_cents=d.total_cents and o.doc_type=d.doc_type\n", "    and o.store_id=d.store_id and o.doc_type=d.doc_type\n"]]],
+  ['全件: what a person took out goes', QA, [['db/invoice-intake.sql', "   if n_rej > 0 then return jsonb_build_object('why', 'rejected', 'doc_id', v_doc); end if;\n", ""]]],
+  ['全件: a statement goes', QA, [['db/invoice-intake.sql', "  elsif n_none = n_live then return jsonb_build_object('why', 'not_voucher', 'doc_id', v_doc);\n", ""]]],
+  ['全件: an original that cannot be read waits for good', QA, [['db/invoice-intake.sql', "> now() - interval '30 minutes' then\n  return jsonb_build_object('why', 'reading');", "is not null then\n  return jsonb_build_object('why', 'reading');"]]],
+  ['全件: a page that went goes again in one PDF', QA, [['db/invoice-intake.sql', "   if not v_busy then\n    if v_head = f.id", "   if true then\n    if v_head = f.id"]]],
+  ['全件: the first page goes alone before the one PDF', QA, [['db/invoice-intake.sql', "    if v_head = f.id then return jsonb_build_object('sha256', m.composite, 'parts', m.parts, 'doc_id', m.head_doc); end if;\n    return jsonb_build_object('why', 'with_first_page', 'doc_id', v_doc);\n", ""]]],
+  ['全件: marked by a person after it was queued, it still goes', QA, [['db/invoice-intake.sql', "  when v_rd->>'why' in ('duplicate','rejected','superseded','not_voucher') then v_rd->>'why'\n", ""]]],
+  ['全件: five tries and it stops', QA, [['db/invoice-intake.sql', " select case when public.invoice_qb_all_on() then 60 else 5 end;", " select 5;"]]],
+  ['全件: an unknown result waits for a person', QA, [['supabase/functions/invoice-intake/handler.mjs', "    if (ctx.qbAll) {\n      try { const q = await db.rpc('invoice_qb_unknown_requeue'", "    if (false) {\n      try { const q = await db.rpc('invoice_qb_unknown_requeue'"]]],
+  ['全件: an unknown result goes again before it was looked for', QA, [['db/invoice-intake.sql', "o.gmail_checks >= 3 and public.invoice_qb_unknown_auto(o.id)", "public.invoice_qb_unknown_auto(o.id)"]]],
+  ['全件: an unknown result is sent again without end', QA, [['db/invoice-intake.sql', "e.data->>'outbox_id'=o.id::text) < 3);", "e.data->>'outbox_id'=o.id::text) < 99);"]]],
+  ['全件: the attachment carries 要確認_', QA, [['supabase/functions/invoice-intake/handler.mjs', "    const goName = c.named === false || c.replaces\n", "    const goName = c.replaces\n"]]],
+  ['全件: a replaced original stops as a conflict', QA, [['supabase/functions/invoice-intake/handler.mjs', " && !(prev.reason === 'same_drive_id_other_content' && c.replaces)) {", ") {"]]],
+  ['全件: a HEIC photo does not go', QA, [['supabase/functions/invoice-intake/handler.mjs', "        await keepForQb(null);\n", ""]]],
+  ['全件: anyone signed in can say what goes', QA, [['db/invoice-intake.sql', " if actor is not null then perform public.invoice_require(actor, array['ceo','gm','office','office_crew']);\n elsif nullif(p->>'by','') is null then raise exception 'forbidden'; end if;\n if not public.invoice_qb_all_on()", " if not public.invoice_qb_all_on()"]]],
+  ['全件: an answer read by the worker writes over a person', QA, [['db/invoice-intake.sql', " if actor is null and o.ack_note->>'actor' is not null then return jsonb_build_object('ok', true, 'kept', true); end if;\n", ""]]],
   // v1263（Moto 2026-12-08 18:48 HST「3 はい」）：確かめることの無い FTM のレシートも、要確認の一覧でまとめて反映できる
   // Codex 2026-12-09（#273）：番号の無い FTM のレシートは「対象外」・3 項目・履歴に番号を入れない
   ['app #273: an FTM receipt without a number shows ? and four items', FU, [['index.html', "function invInNoNA(r){ return !!r && r.doc_type==='receipt' && r.source==='ftm' && !r.invoice_no; }", "function invInNoNA(r){ return false; }"]], { expect: /an FTM receipt without a number|^batch: FTM receipts/ }],
@@ -169,7 +191,7 @@ export const CASES = [
     ['supabase/functions/invoice-intake/handler.mjs', "    if (!ctx.qb.enabled || !QB_ROUTES.includes(ctx.qb.route) || !files.length) return null;", '    if (!ctx.qb.enabled || !files.length) return null;'],
     ['db/invoice-intake.sql', " if coalesce(q->>'route','') not in ('invoice-intake','external') then return jsonb_build_object('why', 'route_not_assigned'); end if;", '']]],
   ['rows of the outside forwarder sent from here (the reservation)', QG, [
-    ['db/invoice-intake.sql', "and attempts < 5 and route='invoice-intake' order by created_at", 'and attempts < 5 order by created_at']]],
+    ['db/invoice-intake.sql', "and attempts < public.invoice_qb_max_tries() and route='invoice-intake' order by created_at", 'and attempts < public.invoice_qb_max_tries() order by created_at']]],
   ['forwarder key not checked', E2E, [['supabase/functions/invoice-intake/handler.mjs',
     "if (!keyMatches(req.headers.get('x-invoice-qb-key') || '', await db.rpc('invoice_qb_external_key', {}))) return json({ error: 'unauthorized' }, 401);", '']]],
   ['a key that is turned off still works', E2E, [['supabase/functions/invoice-intake/handler.mjs', 'if (!stored || !stored.key || !stored.enabled ||', 'if (!stored || !stored.key ||']]],
@@ -315,7 +337,7 @@ export const CASES = [
     " if s ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2})$' then return s::date::timestamp at time zone 'Pacific/Honolulu'; end if;\n"]], { expect: /only originals saved from then are forwarded/ }],
   ['QB: the candidates ignore the start', E2E, [['db/invoice-intake.sql', "   and f.drive_created_at >= (select public.invoice_qb_since_at())\n", ""]]],
   ['QB: queuing ignores the start', E2E, [['db/invoice-intake.sql',
-    " if not coalesce(f.drive_created_at >= public.invoice_qb_since_at(), false) then return jsonb_build_object('why', 'before_since'); end if;\n", ""]]],
+    " if not coalesce(f.drive_created_at >= public.invoice_qb_since_at(), false) then return jsonb_build_object('why', 'before_since'); end if;\n", "", { within: 'create function public.invoice_qb_ready(' }]]],
   ['QB: a start date begins at midnight UTC instead of Hawaii', E2E, [['db/invoice-intake.sql',
     "then return s::date::timestamp at time zone 'Pacific/Honolulu'; end if;\n", "then return s::date::timestamp at time zone 'UTC'; end if;\n"]]],
   ['QB: a broken start value stops the worker', E2E, [['db/invoice-intake.sql', "exception when others then return null;\nend $$;\n", "end $$;\n"]], { expect: /a broken value forwards nothing/ }],
@@ -841,9 +863,9 @@ export const CASES = [
   ["即時: a second unknown after a person's resend is not told", QG, [["db/invoice-intake.sql", "     || (select count(*) from public.invoice_events e where e.file_id = o.file_id and e.kind = 'qb_pending') as key) k", "     || '' as key) k"]]],
   ["即時: the look-up before the switch skips rows without a Gmail ID", QG, [["db/invoice-intake.sql", "  where o.state='sent' and o.route in ('external','invoice-intake') and o.to_address = public.invoice_setting('qb')->>'to'", "  where o.state='sent' and o.message_id is not null and o.route in ('external','invoice-intake') and o.to_address = public.invoice_setting('qb')->>'to'"]]],
   // Codex (375a985)
-  ["即時: what needs a person is not listed apart (pushed out by newer sends)", QG, [["db/invoice-intake.sql", "     where o.state='unknown' or (o.route='invoice-intake' and o.state='error' and o.attempts >= 5)\n     order by o.updated_at limit 100) x),", "     where false\n     order by o.updated_at limit 100) x),"]]],
+  ["即時: what needs a person is not listed apart (pushed out by newer sends)", QG, [["db/invoice-intake.sql", "     where o.state='unknown' or (o.route='invoice-intake' and o.state='error' and o.attempts >= public.invoice_qb_max_tries())\n     order by o.updated_at limit 100) x),", "     where false\n     order by o.updated_at limit 100) x),"]]],
   ["即時: a ledger that cannot be read passes the check before the switch", QG, [["supabase/functions/invoice-intake/handler.mjs", "      try { row = await db.rpc('invoice_qb_probe_row', {}); } catch { readFailed = true; }", "      try { row = await db.rpc('invoice_qb_probe_row', {}); } catch { row = null; }"]]],
-  ["即時: twenty unknown rows already told hide the next ones", QG, [["db/invoice-intake.sql", "  where o.state='unknown' and o.updated_at >= rs and not exists(select 1 from public.invoice_qb_alerts a where a.key = k.key) order by o.updated_at limit 20 loop", "  where o.state='unknown' and o.updated_at >= rs order by o.updated_at limit 20 loop"]]],
+  ["即時: twenty unknown rows already told hide the next ones", QG, [["db/invoice-intake.sql", "  where o.state='unknown' and o.updated_at >= rs and not (public.invoice_qb_all_on() and public.invoice_qb_unknown_auto(o.id)) and not exists(select 1 from public.invoice_qb_alerts a where a.key = k.key) order by o.updated_at limit 20 loop", "  where o.state='unknown' and o.updated_at >= rs order by o.updated_at limit 20 loop"]]],
   ["即時: twenty stopped rows already told hide the next ones", QG, [["db/invoice-intake.sql", "  where o.state='error' and o.attempts >= 5 and o.updated_at >= rs and not exists(select 1 from public.invoice_qb_alerts a where a.key = 'error_final:' || o.id)\n", "  where o.state='error' and o.attempts >= 5 and o.updated_at >= rs\n"]]],
   ["即時 app: what needs a person is not shown apart", QU, [["index.html", "    + open.map(rowHtml).join('')", "    + ''"]]],
   ["即時 app: the single invoice has no actions for an unknown send", QU, [["index.html", "          + (invInCanEdit() ? '<div style=\"display:flex;gap:6px;flex-wrap:wrap;margin-top:4px\"><button class=\"btn btn-primary btn-sm\" style=\"min-height:36px\" onclick=\"invInQbLookup(", "          + (false ? '<div style=\"display:flex;gap:6px;flex-wrap:wrap;margin-top:4px\"><button class=\"btn btn-primary btn-sm\" style=\"min-height:36px\" onclick=\"invInQbLookup("]]],
@@ -919,7 +941,7 @@ export const CASES = [
   ["B-3: the combination for one invoice looks at every invoice", RC, [["db/invoice-intake.sql", "  where p_heads is not null and f.id = any(p_heads) and exists(select 1 from public.invoice_docs x where x.merged_into=d0.id)", "  where p_heads is not null and exists(select 1 from public.invoice_docs x where x.merged_into=d0.id)"]]],
   ["app B-3: the unsent list hides that only the oldest are shown", RU, [["index.html", "  if (U.more || Number(U.count) > rows.length) h +=", "  if (false) h +="]]],
   // アプリのレシート → QuickBooks（20261231110000・Moto 2026-12-09「登録したらすぐ送る」・1/1 から FTM だけ）
-  ["app receipts: any original that is not posted goes", AR, [["db/invoice-intake.sql", "  when f.intake_status <> case when f.source = 'app' then 'archived' else 'posted' end then 'not_posted'\n", "  when f.intake_status not in ('posted','archived') then 'not_posted'\n"]]],
+  ["app receipts: any original that is not posted goes", AR, [["db/invoice-intake.sql", "  when v_rd is null and f.intake_status <> case when f.source = 'app' then 'archived' else 'posted' end then 'not_posted'\n", "  when v_rd is null and f.intake_status not in ('posted','archived') then 'not_posted'\n"]]],
   ["app receipts: the window is not kept when listing", AR, [["db/invoice-intake.sql", "  where e.registered_at >= w.since and (w.until is null or e.registered_at < w.until)", "  where true"]]],
   ["app receipts: the window is not read again when recording", AR, [["db/invoice-intake.sql", "  when v_reg < (s->>'since')::timestamptz or (nullif(s->>'until', '') is not null and v_reg >= (s->>'until')::timestamptz) then 'outside_window'", "  when false then 'outside_window'"]]],
   ["app receipts: the switch is not read when listing", AR, [["db/invoice-intake.sql", "       where coalesce((s->>'enabled')::boolean, false) and coalesce((q->>'enabled')::boolean, false) and coalesce(q->>'route', '') = 'invoice-intake'", "       where true"]]],
