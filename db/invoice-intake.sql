@@ -5803,8 +5803,11 @@ end $$;
 
 -- Every original since qb.since by what became of it (read only). by_source: drive / ftm / app; rows: what did not go and why, newest first.
 create function public.invoice_qb_coverage(p jsonb) returns jsonb
-language sql stable security invoker set search_path=public,pg_temp as $$
- with q as (select public.invoice_setting('qb')->>'to' qto, public.invoice_qb_since_at() since),
+language plpgsql stable security invoker set search_path=public,pg_temp as $$
+begin
+ -- asked by a person (the screen): the same people as the rest of the ledger. from / to (Hawaii days) / store_id: only those originals
+ if p ? 'actor' then perform public.invoice_require(nullif(p->>'actor','')::uuid, array['ceo','gm','office','office_crew']); end if;
+ return (with q as (select public.invoice_setting('qb')->>'to' qto, public.invoice_qb_since_at() since),
  f as (
   select f.id, f.source, f.store_id, f.current_name, f.drive_file_id, f.current_sha256, f.drive_created_at,
    (select jsonb_build_object('state', o.state, 'ack', o.ack, 'attempts', o.attempts) from public.invoice_qb_outbox o
@@ -5812,18 +5815,21 @@ language sql stable security invoker set search_path=public,pg_temp as $$
    (select jsonb_build_object('state', o.state, 'ack', o.ack, 'attempts', o.attempts) from public.invoice_qb_outbox o
      where o.parts is not null and o.state<>'cancelled' and o.to_address=q.qto and o.parts @> jsonb_build_array(jsonb_build_object('sha256', f.current_sha256))
      order by (o.state='sent') desc limit 1) o2
-  from public.invoice_files f, q where f.source in ('drive','ftm','app') and f.drive_created_at >= q.since or (f.source='app')),
+  from public.invoice_files f, q where (f.source in ('drive','ftm') and f.drive_created_at >= q.since or f.source='app')
+   and (nullif(p->>'from','') is null or f.drive_created_at >= ((p->>'from')::date)::timestamp at time zone 'Pacific/Honolulu')
+   and (nullif(p->>'to','') is null or f.drive_created_at < ((p->>'to')::date + 1)::timestamp at time zone 'Pacific/Honolulu')
+   and (nullif(p->>'store_id','') is null or f.store_id=p->>'store_id')),
  g as (
   select f.*, coalesce(f.o1, f.o2) o, case when coalesce(f.o1, f.o2) is null and f.source <> 'app' then public.invoice_qb_ready_all(f.id)->>'why' end why from f),
  h as (
   select g.*, case when g.o->>'state'='sent' then 'sent' when g.o->>'state' in ('pending','sending') then 'waiting' when g.o->>'state'='error' then 'retrying'
     when g.o->>'state'='unknown' then 'unknown' when g.source='app' then 'taken_out' when g.why is null then 'waiting' when g.why='part_already_sent' then 'sent' else g.why end kind from g)
- select jsonb_build_object('since', (select since from q), 'total', (select count(*) from h),
+ select jsonb_build_object('since', (select since from q), 'on', public.invoice_qb_all_on(), 'total', (select count(*) from h),
   'by_source', (select coalesce(jsonb_object_agg(s.source, s.j), '{}') from (select source, jsonb_object_agg(kind, n) || jsonb_build_object('total', sum(n)) j from (select source, kind, count(*) n from h group by source, kind) a group by source) s),
   'ack', (select jsonb_build_object('ok', count(*) filter (where o->>'ack'='ok'), 'refused', count(*) filter (where o->>'ack'='refused'), 'unknown', count(*) filter (where o->>'ack' is null)) from h where kind='sent'),
   'rows', (select coalesce(jsonb_agg(to_jsonb(x) order by x.drive_created_at desc), '[]') from (
-    select h.id file_id, h.source, h.store_id, h.current_name, h.drive_file_id, h.kind, h.drive_created_at from h where h.kind not in ('sent') order by h.drive_created_at desc limit 300) x));
-$$;
+    select h.id file_id, h.source, h.store_id, h.current_name, h.drive_file_id, h.kind, h.drive_created_at from h where h.kind not in ('sent') order by h.drive_created_at desc limit 300) x)));
+end $$;
 
 do $$ declare f text; begin
  foreach f in array array['invoice_qb_all_on()','invoice_qb_max_tries()','invoice_qb_all_resumable()','invoice_qb_same_elsewhere(uuid,uuid)','invoice_qb_ready_all(uuid,uuid)','invoice_qb_unknown_auto(uuid)',

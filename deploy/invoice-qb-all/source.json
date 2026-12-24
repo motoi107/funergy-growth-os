@@ -2,10 +2,10 @@
  "note": "3_関数 は下のファイルを esbuild 0.28.2 で 1 つにまとめたもの（--bundle --format=esm --platform=neutral --target=es2022 --external:npm:*）。npm:pdf-lib@1.17.1 は Supabase が読み込む（1 つにまとめない）。今の本番（deploy/invoice-app-receipt-office）との違いは invoice-intake/handler.mjs・invoice/gmail.mjs・invoice/naming.mjs・invoice/notices.mjs。どれかを直したら作り直す（tests/invoice-qb-all-deploy.test.mjs が見張る）",
  "migration": "supabase/migrations/20270111090000_invoice_qb_all.sql",
  "intake": {
-  "bundle_sha256": "8d183342c2881a647191a7c20cdc1ed2edf5f45c6b9783940c0bcc10f3cba7e6",
+  "bundle_sha256": "2b076fd4689b8a60947fee9a1b236aa0bb1bcbcd4e5a2dc5cd6f296c6f55b853",
   "sources": {
    "supabase/functions/invoice-intake/index.ts": "3feaca1bdef74a246e4238b8d4a8fd1e83c15ddc557b7c42a564b31c884356b4",
-   "supabase/functions/invoice-intake/handler.mjs": "14640822b810585400bba59bd734712e87800da3ad4287fd48a5825fa012fcee",
+   "supabase/functions/invoice-intake/handler.mjs": "237016cf1c4f0e6e97f905c1f4dd2c221681ce0232ce5938eba727af7fc22181",
    "invoice/dates.mjs": "f26442d70fceb1d4fc4bdd8492b2f91051cac39a4dd23d4a95ab0bffe0b310c2",
    "invoice/decimal.mjs": "f59149e5514fe952929382ee90eb0535825e8ca12ac2def3b1eadf29114b4ace",
    "invoice/dedupe.mjs": "6bccd5a1080cc322dea8a7052689ac8957551a81869943338002a95abfad31eb",

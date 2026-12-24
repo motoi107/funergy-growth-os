@@ -501,6 +501,19 @@ test('QuickBooks\' answer: read apart from "sent"; the latest decides; a person\
   });
 });
 
+test('the screen: counts by source for a period and a store, also while the switch is off; a chef cannot see it', async () => {
+  const E = await setup({ all: false });
+  drop(E, 'ok.pdf', 'NN01', inv('6301', '10.00')); drop(E, 'bad.pdf', 'NN02', inv('6302', '10.00', { printed: '99.00' }));
+  drop(E, 'old.pdf', 'NN03', inv('6303', '12.00'), { created: '2026-10-06T09:30:00Z' });   // 10/5 23:30 in Hawaii
+  await runs(E, 2);
+  const all = (await E.api({ action: 'qb_board' })).body, day = (await E.api({ action: 'qb_board', from: '2026-10-06', to: '2026-10-06' })).body;
+  assert.equal(all.on, false); assert.deepEqual(all.by_source.drive, { sent: 2, waiting: 1, total: 3 }, 'off: what waits in 要確認 is what turning it on would send');
+  assert.deepEqual(day.by_source.drive, { sent: 1, waiting: 1, total: 2 }, 'Hawaii days');
+  assert.equal(day.rows.length, 1); assert.match(day.rows[0].original_url, /^https:/);
+  assert.equal((await E.api({ action: 'qb_board', store_id: 'F04-K' })).body.total, 0);
+  const no = await E.api({ action: 'qb_board' }, 'tok-chef'); assert.notEqual(no.status, 200, JSON.stringify(no.body)); assert.ok(!no.body.by_source);
+});
+
 test('nothing here can be called from a browser', async () => {
   const E = await setup();
   const rows = await E.owner(`select p.proname, has_function_privilege('anon', p.oid, 'execute') a, has_function_privilege('authenticated', p.oid, 'execute') b, has_function_privilege('service_role', p.oid, 'execute') s

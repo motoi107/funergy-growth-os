@@ -1725,6 +1725,9 @@ export function createHandler(deps) {
     gmail_disconnect: gmailDisconnect,
     qb_lookup: thenSummary(qbLookup, b => ({ outbox_id: String(b.id || '') })),
     // QuickBooks へ全件: an original the rules leave out, sent because a person says so; and what is known of QuickBooks itself.
+    // 経理レビュー › QuickBooks (Moto 2026-12-24): every original of the period and store by what became of it; read only, also while the switch is off.
+    qb_board: (a, b) => db.rpc('invoice_qb_coverage', { actor: a, from: /^\d{4}-\d{2}-\d{2}$/.test(b.from) ? b.from : null, to: /^\d{4}-\d{2}-\d{2}$/.test(b.to) ? b.to : null, store_id: b.store_id ? String(b.store_id).slice(0, 12) : null })
+      .then(r => ({ ...r, rows: (r.rows || []).map(o => ({ ...o, original_url: viewUrl(o.drive_file_id) })) })),
     qb_pick: async (a, b) => {
       const r = await db.rpc('invoice_qb_pick', { actor: a, file_id: b.file_id || null, doc_id: b.doc_id || null });
       return { ...r, sending: r && r.queued ? qbKick(await context(), 'picked') : false };
