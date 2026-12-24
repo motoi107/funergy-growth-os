@@ -124179,7 +124179,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       /* v1155：段階 2 を却下・差し戻したら、前の画面の記録（休暇・予算など）も同じに（申請した人の画面が「申請中」のまま残らない） */
       var s2rj = row && S2_K[row.kind] && (op === 'reject' || op === 'return') ? s2LocalReject(row, extra.note) : null;
       return Promise.resolve(s2rj).then(function(st){
-        if (s2rj && st && st !== 'rejected' && st !== 'withdrawn') showToast(T('前の画面の記録はまだ「申請中」です。開いて「前の画面の記録を合わせる」を押してください','The earlier record is still pending. Open it and press “Match the earlier record”'), 'warning');
+        if (s2rj && st && st !== 'rejected' && st !== 'withdrawn' && !(row.kind === 'budget' && st === 'approved')) showToast(T('前の画面の記録はまだ「申請中」です。開いて「前の画面の記録を合わせる」を押してください','The earlier record is still pending. Open it and press “Match the earlier record”'), 'warning');
         return api({ action:'get', id:r.id });
       }).then(function(j){ S.d = j; drawDetail();
         /* v1132：評価の変更を承認したら、この端末でそのまま正式な値に反映する（Tip Rate は確かめの画面を開く）。v1155：段階 2 も */

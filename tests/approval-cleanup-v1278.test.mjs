@@ -13,7 +13,8 @@ const sumApproved = async s => (await s.q(`select count(*)::int n from wr_events
 test('予算：1 回の承認で正式な予算まで反映・額と下書きとほかの月は変えない・写しと記録が 1 つ', async () => {
   const s = await world(); const r = rec('F01', { '2026-12': '承認済み', '2027-01': 'GM承認待ち', '2027-02': 'GM承認待ち' });
   r.months['2027-01'].draft = { dow: dow(99) }; r.months['2027-01'].days = { '2027-01-05': '1234.5', '2027-01-06': '' };
-  await s.putBudget('F01', r);
+  r.dow = dow(5); r.actual = 7; r.segments = null; await s.putBudget('F01', r);
+  await s.q(`insert into app_state(key, value) values ('budget_approved_F01_2027-01', '{"at":"前の承認の写し","budget":{}}')`);
   const x = await submit(s, 'E21', 'F01', r, '2027-01'); assert.equal(x.status, 'pending'); assert.equal(x.lane, 'open');
   assert.equal((await s.list('E2')).counts.todo, 1);
   const y = await approve(s, x);
@@ -22,6 +23,7 @@ test('予算：1 回の承認で正式な予算まで反映・額と下書きと
   assert.equal(m.status, '承認済み'); assert.equal(m.approvedBy, NAME.E2); assert.match(m.approvedAt, /^20\d\d\/\d\d\/\d\d \d\d:\d\d$/); assert.ok(m._ts > 1000 && b._ts === m._ts); assert.equal(b._statusYm, '2027-01');
   const { status, approvedBy, approvedAt, _ts, ...rest } = m, { status: a1, _ts: a2, ...was } = r.months['2027-01'];
   assert.deepEqual(rest, was, '状態と承認の欄だけが変わる（下書き・日ごとの額はそのまま）');
+  const top = o => { const { months, _ts, _statusYm, status, approvedBy, approvedAt, ...z } = o; return z; }; assert.deepEqual(top(b), top(r), '店の共通の値（曜日の設定など）は変えない');
   assert.deepEqual(b.months['2027-02'], r.months['2027-02']); assert.deepEqual(b.months['2026-12'], r.months['2026-12']);
   assert.deepEqual(appBudget(b, null, '2027-01'), appBudget(r, null, '2027-01'), 'アプリの計算でも同じ額');
   const sn = (await s.state('budget_approved_F01_2027-01')).value; assert.deepEqual(sn.budget, b); assert.equal(sn.by, NAME.E2); assert.equal(sn.ym, '2027-01');
@@ -63,6 +65,9 @@ test('予算：もう承認済み・新しい承認・差し戻し・行が無�
   y = await go('2027-03'); assert.equal(y.bg.why, 'returned');
   const gone = JSON.parse(JSON.stringify(r)); delete gone.months['2027-04']; const x4 = await submit(s, 'E22', 'F02', r, '2027-04'); await s.putBudget('F02', gone);
   y = await approve(s, x4); assert.equal(y.bg.why, 'missing');
+  // 日ごとの額が無い版（前の形）は、合計で比べる
+  { const q = rec('F02', { '2027-06': 'GM承認待ち', '2027-05': 'GM承認待ち' }); await s.putBudget('F02', q); const c = appBudget(q, null, '2027-06').total;
+    const z = await submit(s, 'E22', 'F02', q, '2027-06', { days: undefined, total_cents: c + 500 }); y = await approve(s, z); assert.equal(y.bg.why, 'differs'); assert.equal(y.bg.want, c + 500); assert.equal(y.bg.have, c); }
   const x5 = await submit(s, 'E22', 'F02', r, '2027-05'); await s.pg.exec('reset role');
   await s.pg.exec(`alter function public.financial_web_commit(uuid,text,text,jsonb,jsonb) rename to fwc_keep; create function public.financial_web_commit(p1 uuid, p2 text, p3 text, p4 jsonb, p5 jsonb) returns jsonb language plpgsql as $$ begin raise exception using errcode = 'PT409', message = 'financial_guard_version_conflict'; end $$; grant execute on function public.financial_web_commit(uuid,text,text,jsonb,jsonb) to service_role; set role service_role;`);
   y = await approve(s, x5); assert.equal(y.status, 'apply_error'); assert.equal(y.bg.why, 'busy'); assert.equal(y.approved.by, NAME.E2);
