@@ -50,10 +50,10 @@ test('臨時休業：直した日だけ・曜日の定休より優先・営業�
 
 test('臨時休業を直せる人は、前のシフト作成と同じ（CEO・GM・AM・店長・Head Chef）。経理・事務・Crew は前と同じく直せない（#303 のレビューの P2）', () => {
   const run = role => { const c = { curRole: role, t: a => a, opened: 0, STORES: [], getStoreClosures: () => ({}), bizToday: () => '2026-12-24', initDateAdd: (d, i) => new Date(Date.parse(d) + i * 864e5).toISOString().slice(0, 10), bizDowIdx: () => 0, escapeHtml: String, openModal() { c.opened++; } };
-    vm.createContext(c); vm.runInContext(['closureCanEdit', 'closureBtnHtml', 'openClosureEditor'].map(fnSrc).join('\n'), c); c.openClosureEditor('S1'); return [c.opened, /openClosureEditor\('S1'\)/.test(c.closureBtnHtml('S1'))]; };
+    vm.createContext(c); vm.runInContext(['closureCanEdit', 'budSetupBar', 'openClosureEditor'].map(fnSrc).join('\n'), c); c.openClosureEditor('S1'); return [c.opened, /openClosureEditor\('S1'\)/.test(c.budSetupBar('S1'))]; };
   for (const r of ['ceo', 'gm', 'am', 'sl', 'chef']) assert.deepEqual(run(r), [1, true], r);
   for (const r of ['office', 'office_crew', 'crew', 'g4', '']) assert.deepEqual(run(r), [0, false], r);
-  assert.match(src, /closureBtnHtml\(_bss\);/, '予実 › 予算設定（5 つの役割が開ける・選んでいる店）'); assert.match(fnSrc('renderStoreMaster'), /closureCanEdit\(\)\?/);
+  assert.match(src, /budSetupBar\(_bss\);/, '予実 › 予算設定（5 つの役割が開ける・選んでいる店）'); assert.match(fnSrc('renderStoreMaster'), /closureCanEdit\(\)\?/);
 });
 
 test('日報の天気：これからの日は、保存しない予報を画面と同じ決まりで出す（#303 のレビューの P3）', () => {

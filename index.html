@@ -708,7 +708,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--tm); min-he
 }
 .phase-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 /* UI案103 step ①：予実のタブ・期間の帯・状態（緑・黄・赤＋記号と言葉） */
-.bud-tabs .phase-tab{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;border-radius:14px;padding:6px 12px;min-height:44px}
+.bud-tabs .phase-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.25;border-radius:14px;padding:6px 14px;min-height:40px}
 .bud-tabs .bud-tab-s{font-size:10px;font-weight:500;opacity:.85}
 .bud-band{font-size:13px;font-weight:700;margin:-2px 0 12px}
 .bud-band span{font-weight:500;color:var(--muted)}
@@ -2717,6 +2717,7 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
 .nt:not([open]) { display:inline-block; } .nt-bad { border-color:#f0b7b7; background:#fff5f5; } .nt-bad > summary { color:#b42318; }
 .mn-fd { margin:0 0 10px; } .mn-fd > summary { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); font-weight:800; font-size:14px; cursor:pointer; list-style:none; } .mn-fd > summary::-webkit-details-marker { display:none; } .mn-fd > summary span { margin-left:auto; color:var(--muted); font-weight:600; font-size:12.5px; } .mn-fd[open] > summary { margin-bottom:8px; }
 .nt-ok { border-color:#bfe5cf; background:#f4fbf7; } .nt-ok > summary { color:#166534; } .sm-fold > summary { flex-wrap:wrap; } .sm-fold .sm-chk > .card { margin:0 !important; }
+.bud-sbar { display:flex; justify-content:flex-end; gap:8px; margin:0 0 10px; } @media (min-width:900px) { .bud-tabs + .bud-sbar { margin:-46px 0 14px; } }
 .nt-b { padding:0 13px 10px; } .nt-b > * { margin:0 0 6px !important; }
 .section-header.sh-t { margin-bottom:8px; min-height:0; align-items:center; } .section-header.sh-t .section-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; } .section-header.sh-t .section-sub { margin:0; }
 .fst-strip { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin:0 0 8px; }
@@ -27972,7 +27973,7 @@ function budPeriodBand(){
 }
 function budTabBtn(id, labelJa, labelEn, subJa, subEn){
   return '<div class="phase-tab'+(budgetTab===id?' active':'')+'" onclick="setBudgetTab(\''+id+'\')">'
-    +'<span>'+t(labelJa, labelEn)+'</span><span class="bud-tab-s">'+t(subJa, subEn)+'</span></div>';
+    +'<span>'+t(labelJa, labelEn)+'</span>'+(subJa?'<span class="bud-tab-s">'+t(subJa, subEn)+'</span>':'')+'</div>';
 }
 /* 進捗率→色（全画面共通。null/NaNはグレー・100緑・90黄・それ未満赤） */
 function pctColor(p){ if(p==null||isNaN(p)) return 'var(--muted)'; return statusColor(statusFromPct(p)); }
@@ -33115,7 +33116,7 @@ function renderBudget() {
   /* v1129 ③：予算設定は 1 店ずつ。前は _budgetStore（会議・年間計画と同じ）を最初の店に書き換えていたので、会議に移っても 1 店のままだった */
   if (budgetTab==='setup') {
     var _bss = (_budgetStore && _budgetStore!=='ALL') ? _budgetStore : soloStoreId('budget_setup');
-    html += bStoreChips(_bss, 'setBudgetStore', {showAll:false}) + closureBtnHtml(_bss);
+    html += bStoreChips(_bss, 'setBudgetStore', {showAll:false}) + budSetupBar(_bss);
     if ((typeof bq27On==='function'&&bq27On(budYmStr()))) return html + (_bbStore ? renderBudgetBuilder(_bbStore) : renderBq27(_bss));   /* v1245（1A）：2027 年からは Q の画面 */
     return html + (_bbStore ? renderBudgetBuilder(_bbStore) : renderBudgetSetup(_bss));
   }
@@ -39757,10 +39758,7 @@ function renderBudgetSetup(onlySid) {
   var html = '';
   var _bsYm=budgetYM();
   var _bsYmStr=_bsYm.y+'-'+String(_bsYm.m).padStart(2,'0');
-  html += '<div class="card" style="padding:12px 14px;margin-bottom:10px;border-left:4px solid var(--accent);display:flex;align-items:center;gap:10px">'
-    +'<i class="ti ti-calendar-event" style="font-size:22px;color:var(--accent)"></i>'
-    +'<div><div style="font-size:10px;color:var(--muted)">'+t('この画面で設定する対象月','Target month set on this screen')+'</div><div style="font-size:19px;font-weight:800">'+(curLang==='en'?(_bsYm.y+'-'+String(_bsYm.m).padStart(2,'0')):(_bsYm.y+'年 '+_bsYm.m+'月'))+'</div></div>'
-    +'<span style="margin-left:auto;font-size:10px;color:var(--muted);text-align:right">'+t('月を変える→<br>上部の月セレクタ','Change month →<br>use the top month selector')+'</span></div>';
+  /* v1280：対象月のカードは無くした（上の帯と、店のカードの名前の横の月） */
   /* v1245（UI案107）：2027 年からは Q ごとに作る（月別予算 → 重点項目 → このQを提出） */
   if (typeof bq27On==='function' && !bq27On(_bsYmStr) && typeof bizYm==='function' && String(bizYm()) < '2028') {
     var _q27sid = (onlySid || ((stores[0]||{}).id) || '');
@@ -39770,8 +39768,7 @@ function renderBudgetSetup(onlySid) {
       +'<button class="btn btn-primary btn-sm" onclick="bq27Go(\''+_q27sid+'\',2027,1,\'months\')"><i class="ti ti-arrow-right"></i> '+t('2027 Q1 を開く','Open 2027 Q1')+'</button></div>';
   }
   /* v728: 保存されたか不安なときに、店舗端末からも自分で確認できる入口 */
-  html += '<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px">'
-    +'<button class="btn btn-secondary btn-sm" onclick="openBudgetSaveDiag()"><i class="ti ti-stethoscope"></i> '+t('保存状況の確認','Check save status')+'</button></div>';
+  /* v1280：入口は予算設定のタブの行の右（budSetupBar） */
   var statusCol = {'下書き':'tag-gray','GM承認待ち':'tag-yellow','承認済み':'tag-green','差し戻し':'tag-red','再提出済み':'tag-blue'};
 
   visible.forEach(b => {
@@ -39797,7 +39794,7 @@ function renderBudgetSetup(onlySid) {
 
     html += `<div class="card">
       <div class="approval-header">
-        <div class="card-title" style="color:${s.color};margin:0"><span class="store-dot" style="background:${s.color}"></span>${s.name}</div>
+        <div class="card-title" style="color:${s.color};margin:0"><span class="store-dot" style="background:${s.color}"></span>${s.name}　<span style="color:var(--tm);font-size:.92em">${curLang==='en'?_bsYmStr:_bsYm.y+'年'+_bsYm.m+'月'}</span></div>
         <span class="tag ${_registered?(statusCol[st]||'tag-gray'):'tag-gray'}">${tStatus(st)}</span>
       </div>
       <div style="font-size:11px;margin:2px 0 6px"><i class="ti ti-user" style="color:var(--muted)"></i> ${t('登録者','By')}: ${_registered ? `<b>${escapeHtml(_author||t('（実績データのみ）','(actual data only)'))}</b>${(b.approvedAt||b.editedAt)?` <span style=\"color:var(--muted)\">${escapeHtml(b.approvedAt||b.editedAt||'')}</span>`:''}` : '<span style="color:var(--yellow)">'+t('— 未登録（デモ/未設定・予算0）','— Not set (demo/unset · budget 0)')+'</span>'}</div>`;
@@ -52935,9 +52932,9 @@ function dayClosureMode(storeId, dateISO, dow){
   try{ var st=STORES.find(function(x){return x.id===storeId;}); var v=st&&st.bizDays?st.bizDays[dow]:null; if(v && v!=='open') return v; }catch(e){}
   return null;
 }
+function budSetupBar(storeId){ return '<div class="bud-sbar">'+(closureCanEdit() && storeId ? '<button class="btn btn-secondary btn-sm" onclick="openClosureEditor(\''+storeId+'\')"><i class="ti ti-calendar-x"></i> '+t('臨時休業','Closures')+'</button>' : '')+'<button class="btn btn-secondary btn-sm" onclick="openBudgetSaveDiag()"><i class="ti ti-stethoscope"></i> '+t('保存状況の確認','Check save status')+'</button></div>'; }
 /* 臨時休業を直せる人は、前のシフト作成と同じ（CEO・GM・AM・店長・Head Chef）。入口：予実 › 予算設定（この 5 つの役割が開ける）・店舗マスターとランチの設定（v1279・#303 のレビューの P2） */
 function closureCanEdit(){ return ['ceo','gm','am','sl','chef'].indexOf(curRole) >= 0; }
-function closureBtnHtml(storeId){ return closureCanEdit() && storeId ? '<div style="display:flex;justify-content:flex-end;margin:0 0 8px"><button class="btn btn-secondary btn-sm" onclick="openClosureEditor(\''+storeId+'\')"><i class="ti ti-calendar-x"></i> '+t('臨時休業','Closures')+'</button></div>' : ''; }
 function openClosureEditor(storeId){
   if(!closureCanEdit()) return;
   var st=STORES.find(function(x){return x.id===storeId;})||{name:storeId};
@@ -120893,7 +120890,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
    ・GM・CEO が、在籍の人ごとに「本部か店か・応援の店」を確かめる。入口は従業員マスターの上のカード（GM・CEO だけ）。
    ・保存すると、先に関数 secure-state（aff_save）へ確かめた所属の写しを書き（人ごとの版・1 人でも先に変わっていれば何も書かない）、
      そのあと従業員マスターの所属（店・応援）を今までの道（m_employees）で書く。本部は所属の値 OFFICE（前は ALL のことが多かった）。
-   ・この版では左上の店・メニューの見え方は変えない（v1196 から。マスターと写しが同じ人だけ新しい見え方・違えば狭いほう）。
+   ・この版では選べる店・メニューの見え方は変えない（v1196 から。マスターと写しが同じ人だけ新しい見え方・違えば狭いほう）。
    ・ただし従業員マスターの所属が変わるので、v1195 でも変わること：スキルマトリクス（本部の人は出ない＝v1184）・店の一覧
      （全店の人は全部の店・本部の人は応援の店だけ）・AM の従業員マスター（v1207 から全店と本部の人は全部の AM）・
      ログインで名前が出る場所（店の役割の人）。画面の「変わること」に人ごとに出す。
@@ -121132,7 +121129,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   }
   function cardInner(){
     var head = '<div class="card-title"><i class="ti ti-building-community" style="color:var(--accent)"></i> ' + T('所属の確認（本部か店か・応援）','Affiliation check (head office or store, support)') + '</div>'
-      + '<div style="font-size:11px;color:var(--muted);margin:2px 0 8px">' + T('GM・CEO が人ごとに確かめます。保存すると従業員マスターの所属も変わります。左上の店・メニューの見え方は次の版（v1196）から','GM/CEO confirm each person. Saving also updates the staff master. Store switcher and menus change from the next version (v1196)') + '</div>';
+      + '<div style="font-size:11px;color:var(--muted);margin:2px 0 8px">' + T('GM・CEO が人ごとに確かめます。保存すると従業員マスターの所属も変わります。選べる店・メニューの見え方は次の版（v1196）から','GM/CEO confirm each person. Saving also updates the staff master. Store switcher and menus change from the next version (v1196)') + '</div>';
     var body;
     if (E.load === 'ok') {
       var c = counts();
@@ -121238,7 +121235,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   }
   function mainHtml(){
     return bandHtml()
-      + '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">' + T('本部か店かと応援の店を決めて、下の「内容を確かめて保存」。保存するまで何も変わりません。左上の店・メニューの見え方は v1196 から（この版では変わりません）','Choose head office or store, plus support stores, then "Review and save". Nothing changes until you save. The store switcher and menus change from v1196') + '</div>'
+      + '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">' + T('本部か店かと応援の店を決めて、下の「内容を確かめて保存」。保存するまで何も変わりません。選べる店・メニューの見え方は v1196 から（この版では変わりません）','Choose head office or store, plus support stores, then "Review and save". Nothing changes until you save. The store switcher and menus change from v1196') + '</div>'
       + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
       + '<div class="aff-tabs" id="aff-tabs">' + tabsHtml() + '</div>'
       + '<input type="search" placeholder="' + esc(T('名前で探す','Search by name')) + '" value="' + esc(E.q) + '" oninput="FUNERGY_AFF.h.q(this.value)" style="font-size:13px;padding:5px 8px;border:1px solid var(--border);border-radius:8px;min-height:32px;min-width:160px">'
