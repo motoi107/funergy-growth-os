@@ -91,20 +91,20 @@ test('PC: two columns (left ① ② ③, right ④ ⑤ ⑥) in .mp-pc (the v1177
   assert.deepEqual(secsOf(ph).map(x => x.n), [1, 2, 3, 4, 5, 6]);
 });
 
-test('① Today: today’s shift and a consultation reply are rows; nothing → “Nothing to do today”; only a help request → the card is hidden (the help card is in ①); the request rows come from the request module', () => {
+test('① Today: a consultation reply is a row; nothing → “Nothing to do today”; only the head-office punch card → this card is hidden (v1279: shifts and help requests are gone); the request rows come from the request module', () => {
   const { ctx, els } = blk();
-  let h = ctx.mpTodayHtml({ shifts: ['Lunch Server', 'Dinner Host'], shiftGo: "go('shift_staff')", consult: 1, helps: 0 });
-  assert.match(h, /今日のシフト[\s\S]*Lunch Server · Dinner Host[\s\S]*onclick="go\('shift_staff'\)"/);
+  let h = ctx.mpTodayHtml({ consult: 1 });
+  assert.doesNotMatch(h, /今日のシフト|shift_staff/);
   assert.match(h, /相談に返事があります[\s\S]*onclick="mpGoSec\(5\)"/);
   assert.match(h, /id="mp-today-none" style="display:none"/);
   h = ctx.mpTodayHtml({});
   assert.doesNotMatch(h, /mp-trow/); assert.match(h, /id="mp-today-none">今日やることはありません/);
   assert.doesNotMatch(h, /id="mp-today"[^>]*display:none/);
-  h = ctx.mpTodayHtml({ helps: 2 });
-  assert.match(h, /id="mp-today"[^>]*style="display:none"/, 'only the help card shows in ①');
+  h = ctx.mpTodayHtml({ punch: 1 });
+  assert.match(h, /id="mp-today"[^>]*style="display:none"/, 'only the punch card shows in ①');
   // 申請の行（読み込みのあとで描き直す）
   ctx.wrMyTodayHtml = () => ctx.mpTodayRow('承認する申請 2 件', 'あなたの番', 'wrGoTodo()', '開く');
-  h = ctx.mpTodayHtml({ helps: 1 });
+  h = ctx.mpTodayHtml({ punch: 1 });
   assert.match(h, /<div id="mp-today-wr"><div class="mp-trow">[\s\S]*承認する申請 2 件[\s\S]*onclick="wrGoTodo\(\)"/);
   assert.doesNotMatch(h, /id="mp-today"[^>]*display:none/);
   // mpTodayPaint：あとから届いた行で「ありません」を消す・行が無くなったら戻す
@@ -120,23 +120,6 @@ test('① Today: today’s shift and a consultation reply are rows; nothing → 
   assert.match(ctx.mpTodayRow('<b>x</b>', 'a"b', 'wrOpenMine(this.dataset.a)', '直す', 'R-1"x'), /&lt;b&gt;x&lt;\/b&gt;[\s\S]*a&quot;b[\s\S]*data-a="R-1&quot;x"/);
   // mpGoSec：その段へ
   els.sec5 = fakeEl('sec5'); ctx.mpGoSec(5); assert.equal(els.sec5.scrolled, 1);
-});
-
-test('my shifts (8A): only a published plan of my own store this week; HQ / all-store people get none; today’s rows by the business day', () => {
-  const plan = { status: '公開済', cells: { '木_Lunch_Server': 'Wes Doi', '木_Dinner_Host': 'Wes Doi', '金_Lunch_Server': 'Wes Doi', '木_Lunch_Cook': 'Other' } };
-  const { ctx } = blk({ getShiftPlan: (st, w) => (w === '11/15' ? plan : null) });   // どの店でも同じ表を返す（店の無い人に出さないのは店で決める）
-  let r = ctx.mpMyShifts('Wes Doi', { store: 'F02' });
-  assert.deepEqual([...r.keys].sort(), ['木_Dinner_Host', '木_Lunch_Server', '金_Lunch_Server']);
-  assert.deepEqual([...r.today].sort(), ['Dinner Host', 'Lunch Server']);
-  assert.equal(r.go, "go('shift_staff')");
-  assert.deepEqual(ctx._pulls, ['F02|11/15'], 'reads the plan of my store');
-  ctx._deny = ['shift_staff']; assert.equal(ctx.mpMyShifts('Wes Doi', { store: 'F02' }).go, "go('shift_admin')");
-  ctx._deny = ['shift_staff', 'shift_admin']; assert.equal(ctx.mpMyShifts('Wes Doi', { store: 'F02' }).go, '');
-  for (const st of ['ALL', 'OFFICE', '', 'F99']) assert.deepEqual(ctx.mpMyShifts('Wes Doi', { store: st }).keys.length, 0, st);
-  assert.equal(ctx.mpMyShifts('Wes Doi', null).keys.length, 0);
-  plan.status = '下書き'; assert.equal(ctx.mpMyShifts('Wes Doi', { store: 'F02' }).keys.length, 0, 'a draft plan is not shown');
-  const h = ctx.mpShiftCardHtml(['木_Lunch_Server<x>']);
-  assert.match(h, /今週のシフト/); assert.match(h, /Server&lt;x&gt;/); assert.doesNotMatch(h, /onclick="go\(/, 'no Details button when no shift page opens');
 });
 
 test('② one request card (4A): the server expense card (or the earlier entries), lost receipt and time off where the page opens, and my 2 newest time-off requests; nothing → no card', () => {
@@ -168,16 +151,15 @@ test('renderMypage: G1 (crew) and the store account keep the v1177 layout; every
   assert.match(MYPAGE, /\$\{_newF\?`<button class="btn btn-sm mp-pass" onclick="openStaffPass\(\)">/);
   assert.match(MYPAGE, /if \(!_newF\) html \+= `<div class="card" style="display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer" onclick="openStaffPass\(\)">/);
   assert.match(MYPAGE, /if \(_newF\) html \+= _ms\(5,20\);[^\n]*\n\s*try \{ if \(!window\.FUNERGY_PV \|\| FUNERGY_PV\.cardShown\('times'\)\) html \+= timesCardHtml\(\)/);
-  // 管理者の側（G4 以上・本部）：② 申請・⑤ 会社から・③ 自分のシフト（8A）・① 今日やること・④ Personal Growth Dashboard（名前はそのまま）
+  // 管理者の側（G4 以上・本部）：② 申請・⑤ 会社から・① 今日やること・④ Personal Growth Dashboard（名前はそのまま）
   const mg = MYPAGE.slice(MYPAGE.indexOf('  if (!isCrewView) {\n    /* v1203'), MYPAGE.indexOf("    return mpSecLayout(html) + legalLinksHtml('mypage');") + 30);
   assert.match(mg, /html \+= _ms\(2,10\) \+ mpReqCardHtml\(me\);/);
-  assert.match(mg, /if \(_mgSh\.keys\.length\) html \+= _ms\(3,5\) \+ mpShiftCardHtml\(_mgSh\.keys\);/);
-  assert.match(mg, /_ms\(1,10\) \+ mpTodayHtml\(\{ shifts:_mgSh\.today, shiftGo:_mgSh\.go, helps:helps\.length[^}]*\}\)/);
+  assert.match(mg, /_ms\(1,10\) \+ mpTodayHtml\(\{ punch:_punch \}\)/);
   assert.match(mg, /_ms\(4,80\)[^\n]*Personal Growth Dashboard/);
   assert.doesNotMatch(mg.replace(/\/\*[\s\S]*?\*\//g, ''), /mpLayout\(html, true\)/);
   // スタッフの側（G2・G3）：前の休暇と申請の 2 枚は G1 だけ・最後に ① と 6 つの段・G1 は mpLayout
   assert.match(MYPAGE, /if \(_newF\) html \+= _ms\(2,10\) \+ mpReqCardHtml\(me\);\n  if \(!_newF\) \{\n  html \+= _mp\('w',50\);/);
-  assert.match(MYPAGE, /if \(_newF\) \{\n[^\n]*\n\s*var _todayKeys = mpTodayShiftLabels\(myShifts\);[\s\S]*?return mpSecLayout\(html\) \+ legalLinksHtml\('mypage'\);[^\n]*\n  \}\n  html = mpLayout\(html\);/);
+  assert.match(MYPAGE, /if \(_newF\) \{\n[^\n]*\n[\s\S]*?return mpSecLayout\(html\) \+ legalLinksHtml\('mypage'\);[^\n]*\n  \}\n  html = mpLayout\(html\);/);
   assert.match(MYPAGE, /p\.author===me && \(p\.status\|\|'未対応'\)!=='解決' && rs\.length && rs\[rs\.length-1\]\.byMgr/, 'a reply counts only while the manager wrote last and it is not resolved');
   for (const name of ["t('今月の勤怠記録',", "t('Your Skill Progress',", "Personal Growth Dashboard", "t('休暇申請','Time Off')"]) assert.ok(MYPAGE.includes(name), '7B: ' + name);
 });
@@ -260,24 +242,6 @@ test('① request rows are empty when the server requests are not in use, for th
   gm.ctx.wrRefresh(); await gm.settle();   // 経費のカードを描かずに読む（「画面の表示」で経費の申請を出さないとき）
   assert.ok(gm.paints.length >= 1);
   assert.match(gm.today(), /承認する申請 1 件/, 'the work-center count is used when my requests were not read');
-});
-
-test('Codex #208 P2: today’s shift and “This week’s shifts” read this business week, not the week picked on the shift screen (_shiftWeekOff stays after going back to My Page)', () => {
-  const thisWeek = { status: '公開済', cells: { '木_Lunch_Server': 'Wes Doi' } };
-  const nextWeek = { status: '公開済', cells: { '木_Dinner_Cook': 'Wes Doi' } };   // 11/22 の週の木曜（11/26）
-  const { ctx } = blk({ getShiftPlan: (st, w) => (w === '11/15' ? thisWeek : w === '11/22' ? nextWeek : null) });
-  // シフトの画面の週の選び方（本物と同じ：off を省くと _shiftWeekOff）
-  ctx._shiftWeekOff = 1;
-  ctx.getWeekSundayISO = off => ((off === undefined ? ctx._shiftWeekOff : off) === 1 ? '2026-11-22' : '2026-11-15');
-  ctx.getWeekStr = () => { const d = new Date(ctx.getWeekSundayISO() + 'T00:00:00'); return (d.getMonth() + 1) + '/' + d.getDate(); };
-  assert.equal(ctx.getWeekStr(), '11/22', 'the shift screen picked next week');
-  const r = ctx.mpMyShifts('Wes Doi', { store: 'F02' });
-  assert.deepEqual(r.keys, ['木_Lunch_Server'], 'this week’s plan, not next week’s');
-  assert.deepEqual(r.today, ['Lunch Server']);
-  assert.deepEqual(ctx._pulls, ['F02|11/15']);
-  // G1〜G3 の「今週のシフト」と ① も、マイページでは営業日の今週
-  assert.match(MYPAGE, /var emp = getEmployees\(\)\.find\(e=>e\.name===me\);\n  var week = mpThisWeekStr\(\);/);
-  assert.doesNotMatch(MYPAGE, /var week = getWeekStr\(\);/, 'My Page never uses the picked week');
 });
 
 test('Codex #208 P2: ① “Returned request” is read on its own (all my open requests, every kind), so a returned one is not lost behind 5 newer requests', async () => {

@@ -178,301 +178,6 @@ test('グレードの一緒の保存（ghTxn）は直した時刻を _pendEditAt
   assert.match(e, /_pendEditAtSetRaw\(tx\.pendAt\)/);
 });
 
-/* ---------------------------------------------------------------- シフトの表（shift_plans） */
-/* クラウドの shift_plans の 1 行の代わり（GET・POST）。fail＝読めない／書けない */
-function shiftCtx(opts) {
-  opts = opts || {};
-  const ls = fakeStorage(false), notifs = [], posts = [], local = new Map(), cloud = new Map();
-  let postOk = false, postGate = null, getOk = true, getGate = null;
-  const c = ctxOf({ localStorage: ls, _supaBooting: false, STORES: [{ id: 'F01', name: '店A' }], t: (ja) => ja, showToast: () => {},
-    addNotif: n => notifs.push(n), getNotifs: () => notifs, getShiftPlan: (s, w) => (local.has(s + '_' + w) ? JSON.parse(local.get(s + '_' + w)) : null),
-    SUPABASE_URL: 'https://x.invalid', supaHeaders: () => ({}), _lsWriteVerified: (k, j) => { local.set(k.replace(/^shiftplan_/, ''), j); return true; },
-    _cjson: x => JSON.stringify(x), _saveWho: () => c.me,
-    fetch: async (u) => {
-      c.fetched = (c.fetched || 0) + 1;
-      if (getGate) await getGate;
-      if (!getOk) return { ok: false, json: async () => ({}) };
-      const m = /store_id=eq\.([^&]+)&week=eq\.([^&]+)/.exec(u); const k = decodeURIComponent(m[1]) + '_' + decodeURIComponent(m[2]);
-      return { ok: true, json: async () => (cloud.has(k) ? [JSON.parse(cloud.get(k))] : []) };
-    } });
-  c.me = opts.me || 'p:A';
-  vm.runInContext([fnFrom('_smallGet'), fnFrom('_smallSet'), varLine('var SHIFTPLAN_PENDING_KEY'), varLine('var SHIFTPLAN_BASE_KEY'),
-    fnFrom('_shiftFp'), fnFrom('_shiftSmallGet'), fnFrom('_shiftSmallSet'), fnFrom('_shiftBaseAll'), fnFrom('_shiftBaseOf'), fnFrom('_shiftBaseSet'), fnFrom('_shiftWho'),
-    fnFrom('shiftPlanPendingList'), fnFrom('shiftPlanPendingMine'), fnFrom('_shiftPlanPendingSet'), fnFrom('shiftPlanPendingOf'), fnFrom('_shiftPlanPendingAdd'), fnFrom('_shiftPlanPendingDone'),
-    fnFrom('shiftPlanLabel'), fnFrom('_shiftConflictNote'), fnFrom('_shiftPlanGet'), fnFrom('pushShiftPlan'), varLine('var _shiftRetryBusy'), fnFrom('retryShiftPlanPending'), fnFrom('shiftPlanNotifyPublished'), fnFrom('pullShiftPlan')].join('\n'), c);
-  c._shiftPlanPost = async (s, w, plan) => { posts.push([s, w, plan]); if (postGate) await postGate; if (postOk) cloud.set(s + '_' + w, JSON.stringify({ status: plan.status || '下書き', cells: plan.cells || {} })); return postOk; };
-  const save = (plan, notify) => { local.set('F01_11/1', JSON.stringify(plan)); return c.pushShiftPlan('F01', '11/1', plan, true, notify ? { notify: true } : undefined); };
-  return { c, ls, notifs, posts, local, cloud, save, setOk: v => { postOk = v; }, gate: p => { postGate = p; }, getOk: v => { getOk = v; }, getGate: p => { getGate = p; } };
-}
-const plan = (status, who) => ({ status, cells: { mon_L_1: who } });
-
-test('シフト：送れなかったら送信待ち・クラウドがそのままなら読み込みでも端末の値を残す・送れたら公開の知らせ（1 回）', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  assert.equal(await S.c.pullShiftPlan('F01', '11/1'), true, '最初に読んだクラウドの中身を覚える');
-  S.setOk(false);
-  assert.equal(await S.save(plan('公開済', 'Mine'), true), 'deferred');
-  assert.deepEqual(J(S.c.shiftPlanPendingList().map(x => [x.s, x.w, x.notify, x.who])), [['F01', '11/1', 1, 'p:A']]);
-  assert.equal(await S.c.pullShiftPlan('F01', '11/1'), 'pending', 'クラウドが送れなかった変更の前のままなら端末の値を残す');
-  assert.equal(JSON.parse(S.local.get('F01_11/1')).cells.mon_L_1, 'Mine');
-  await tick(10);
-  S.setOk(true);
-  assert.equal(await S.c.retryShiftPlanPending(), 1);
-  assert.deepEqual(J(S.c.shiftPlanPendingList()), []);
-  assert.equal(JSON.parse(S.cloud.get('F01_11/1')).cells.mon_L_1, 'Mine');
-  assert.equal(S.notifs.filter(n => n.title === 'シフトが公開されました').length, 1, '送れたときに 1 回知らせる');
-  assert.equal(await S.c.retryShiftPlanPending(), 0);
-  assert.equal(S.notifs.length, 1);
-});
-
-test('シフト（独立レビュー P1）：送れなかったあとにほかの端末で変わった（公開された）ら、送り直しで上書きしない・クラウドの内容にする', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  await S.c.pullShiftPlan('F01', '11/1');
-  S.setOk(false);
-  await S.save(plan('下書き', 'A-offline'), false);
-  S.cloud.set('F01_11/1', JSON.stringify(plan('公開済', 'GM')));   // GM がほかの端末で直して公開
-  S.setOk(true);
-  const n0 = S.posts.length;
-  assert.equal(await S.c.retryShiftPlanPending(), 0);
-  assert.equal(S.posts.length, n0, '送らない');
-  assert.deepEqual(J(JSON.parse(S.cloud.get('F01_11/1'))), plan('公開済', 'GM'), 'クラウドの公開はそのまま');
-  assert.deepEqual(J(JSON.parse(S.local.get('F01_11/1'))), plan('公開済', 'GM'), '端末もクラウドの内容に');
-  assert.deepEqual(J(S.c.shiftPlanPendingList()), []);
-  // 読み込みでも同じ（送れなかったあと、ほかの端末で変わっていたらクラウドの内容に）
-  const S2 = shiftCtx();
-  S2.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  await S2.c.pullShiftPlan('F01', '11/1');
-  S2.setOk(false); await S2.save(plan('下書き', 'A-offline'), false);
-  S2.cloud.set('F01_11/1', JSON.stringify(plan('公開済', 'GM')));
-  assert.equal(await S2.c.pullShiftPlan('F01', '11/1'), true);
-  assert.equal(JSON.parse(S2.local.get('F01_11/1')).cells.mon_L_1, 'GM');
-  assert.deepEqual(J(S2.c.shiftPlanPendingList()), []);
-});
-
-test('シフト（独立レビュー P1）：送信待ちは保存した人のもの。ほかの人のログインのあいだは送らず、数えない', async () => {
-  const S = shiftCtx({ me: 'p:A' });
-  S.setOk(false);
-  await S.save(plan('下書き', 'A'), false);
-  S.c.me = 'p:B'; S.setOk(true);
-  assert.equal(S.c.shiftPlanPendingMine().length, 0);
-  assert.equal(await S.c.retryShiftPlanPending(), 0);
-  assert.equal(S.cloud.has('F01_11/1'), false, 'B のあいだに A の保存は送らない');
-  S.c.me = 'p:A';
-  assert.equal(await S.c.retryShiftPlanPending(), 1, 'A がまた入ったら送る');
-});
-
-test('シフト（独立レビュー P2-1）：送っている途中・読み始めたあとに送り終えたときは、読み込みで端末の値を上書きしない', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  await S.c.pullShiftPlan('F01', '11/1');
-  S.setOk(true);
-  let open; S.gate(new Promise(r => { open = r; }));
-  const p = S.save(plan('下書き', 'New'), false);   // 遅い送信
-  assert.equal(await S.c.pullShiftPlan('F01', '11/1'), 'pending', '送っている途中');
-  assert.equal(JSON.parse(S.local.get('F01_11/1')).cells.mon_L_1, 'New');
-  open(); await p; S.gate(null);
-  // 読み始めたあとに送り終えた
-  let openGet; S.getGate(new Promise(r => { openGet = r; }));
-  const pr = S.c.pullShiftPlan('F01', '11/1');
-  await tick(2);
-  await S.save(plan('下書き', 'Newer'), false);
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Newer')));
-  openGet(); S.getGate(null);
-  assert.equal(await pr, 'pending');
-  assert.equal(JSON.parse(S.local.get('F01_11/1')).cells.mon_L_1, 'Newer');
-});
-
-test('シフト：もうクラウドに同じ中身がある（送れたのに答えが届かなかった）なら、送らずに送信待ちを外す', async () => {
-  const S = shiftCtx();
-  S.setOk(false);
-  await S.save(plan('下書き', 'x'), false);
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'x')));
-  S.setOk(true);
-  const n0 = S.posts.length;
-  assert.equal(await S.c.retryShiftPlanPending(), 1);
-  assert.equal(S.posts.length, n0);
-  assert.equal(S.c.shiftPlanPendingList().length, 0);
-});
-
-test('シフト：送れたら、その中身を土台として覚える（あとの保存が送れなかったときに、ほかの端末の変更と取り違えない）', async () => {
-  const S = shiftCtx();
-  S.setOk(true);
-  assert.equal(await S.save(plan('下書き', 'P1'), false), true);   // 読まずに最初の保存（新しい週）
-  S.setOk(false);
-  await S.save(plan('下書き', 'P2'), false);
-  S.setOk(true);
-  assert.equal(await S.c.retryShiftPlanPending(), 1);
-  assert.equal(JSON.parse(S.cloud.get('F01_11/1')).cells.mon_L_1, 'P2', '自分が送った P1 の上の変更なので送る');
-  // 送っているあいだのあとの保存が送れなかった：土台はいま送れた中身
-  const S2 = shiftCtx();
-  S2.setOk(true);
-  let open; S2.gate(new Promise(r => { open = r; }));
-  const p1 = S2.save(plan('下書き', 'Q1'), false);
-  await tick(2);
-  S2.c._shiftPlanPendingAdd('F01', '11/1', false); S2.local.set('F01_11/1', JSON.stringify(plan('下書き', 'Q2')));
-  open(); await p1; S2.gate(null);
-  assert.equal(await S2.c.retryShiftPlanPending(), 1);
-  assert.equal(JSON.parse(S2.cloud.get('F01_11/1')).cells.mon_L_1, 'Q2');
-});
-
-test('シフト：前に送り始めた送信が成功しても、そのあとの保存の送信待ちは消さない', async () => {
-  const S = shiftCtx();
-  let open; S.gate(new Promise(r => { open = r; }));
-  S.setOk(true);
-  const p = S.save(plan('下書き', 'a'), false);
-  await tick(5);
-  S.c._shiftPlanPendingAdd('F01', '11/1', false);   // 送っているあいだに、別の保存が送れなかった
-  open(); assert.equal(await p, true);
-  assert.equal(S.c.shiftPlanPendingList().length, 1, 'あとの保存は送信待ちに残る');
-});
-
-test('シフト：画面を描くたびに送り直さない（15 秒あける）・読めないときは何もしない', async () => {
-  const S = shiftCtx();
-  S.setOk(false);
-  await S.save(plan('下書き', 'x'), false);
-  const n0 = S.posts.length;
-  await S.c.pullShiftPlan('F01', '11/1'); await tick(5);
-  await S.c.pullShiftPlan('F01', '11/1'); await tick(5);
-  await S.c.pullShiftPlan('F01', '11/1'); await tick(5);
-  assert.equal(S.posts.length - n0, 1);
-  S.getOk(false);
-  assert.equal(await S.c.pullShiftPlan('F01', '11/1'), null);
-  const n1 = S.posts.length;
-  assert.equal(await S.c.retryShiftPlanPending(), 0);
-  assert.equal(S.posts.length, n1, '読めないときは送らない');
-});
-
-test('シフト（P3-4）：前の公開の知らせは、送れたときにまだ公開のままのときだけ', async () => {
-  const S = shiftCtx();
-  S.setOk(false);
-  await S.save(plan('公開済', 'x'), true);
-  S.setOk(true);
-  await S.save(plan('下書き', 'y'), false);   // 代わりの人を入れて下書きに戻した
-  assert.equal(S.notifs.length, 0);
-});
-
-/* 2 回目の独立レビュー（9196173・756b30c）の再現 */
-test('シフト（2 回目の独立レビュー P1）：土台が分からない（v1136 以前に入れた週）ときは、ほかの端末で変わったと決めず、この端末の変更を送る', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  S.local.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  S.getOk(false);
-  assert.equal(await S.c.pullShiftPlan('F01', '11/1'), null, '読めない（土台は覚えていない）');
-  S.setOk(false);
-  assert.equal(await S.save(plan('下書き', 'MyEdit'), false), 'deferred');
-  assert.equal(J(S.c.shiftPlanPendingList())[0].base, null);
-  S.getOk(true);
-  assert.equal(await S.c.pullShiftPlan('F01', '11/1'), 'pending', '読み込みでも端末の値を残す');
-  assert.equal(JSON.parse(S.local.get('F01_11/1')).cells.mon_L_1, 'MyEdit');
-  S.setOk(true);
-  assert.equal(await S.c.retryShiftPlanPending(), 1);
-  assert.equal(JSON.parse(S.cloud.get('F01_11/1')).cells.mon_L_1, 'MyEdit', 'この端末の変更が届く');
-  assert.equal(JSON.parse(S.local.get('F01_11/1')).cells.mon_L_1, 'MyEdit');
-  assert.equal(S.c.shiftPlanPendingList().length, 0);
-});
-
-test('シフト（2 回目の独立レビュー P1）：送り直しがまた送れなかったとき、送信待ちの土台は前のまま（土台の印の写しが無くなっても空にしない）', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  await S.c.pullShiftPlan('F01', '11/1');
-  S.setOk(false);
-  await S.save(plan('下書き', 'Mine'), false);
-  const b0 = J(S.c.shiftPlanPendingList())[0].base;
-  assert.ok(b0);
-  S.ls.removeItem('_shiftplan_base'); S.c._shiftBaseSet.mem = null;   // 写しが無くなった（80 週を超えた・読み込み直した）
-  await S.c.retryShiftPlanPending();   // クラウドは土台のまま → 送る → また送れない
-  assert.equal(J(S.c.shiftPlanPendingList())[0].base, b0);
-});
-
-test('シフト（2 回目の独立レビュー P2）：送り直しが読んでいるあいだに保存した（送れた → 次は送れなかった）ら、その読みで端末の新しい変更を捨てない', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  await S.c.pullShiftPlan('F01', '11/1');
-  S.setOk(false);
-  await S.save(plan('下書き', 'P1'), false);
-  await tick(5);
-  S.setOk(true);
-  let openGet; S.getGate(new Promise(r => { openGet = r; }));
-  const rp = S.c.retryShiftPlanPending();
-  await tick(5);
-  S.getGate(null);
-  assert.equal(await S.save(plan('下書き', 'P2'), false), true);
-  await tick(5);
-  S.setOk(false);
-  assert.equal(await S.save(plan('下書き', 'P3'), false), 'deferred');
-  openGet();
-  await rp;
-  assert.equal(JSON.parse(S.local.get('F01_11/1')).cells.mon_L_1, 'P3', '端末の新しい変更を残す');
-  assert.equal(S.c.shiftPlanPendingList().length, 1, '送信待ちも残る');
-});
-
-test('シフト（2 回目の独立レビュー P3-1）：送れなかった公開が実は届いていた（答えだけ届かなかった）ら、読み込みで知らせる・2 回は知らせない', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  await S.c.pullShiftPlan('F01', '11/1');
-  S.c._shiftPlanPost = async (s, w, p) => { S.cloud.set(s + '_' + w, JSON.stringify({ status: p.status, cells: p.cells })); return false; };
-  assert.equal(await S.save(plan('公開済', 'Mine'), true), 'deferred');
-  assert.equal(await S.c.pullShiftPlan('F01', '11/1'), true);
-  assert.equal(S.c.shiftPlanPendingList().length, 0);
-  assert.equal(S.notifs.length, 1);
-  S.c.shiftPlanNotifyPublished('F01', '11/1', plan('公開済', 'Mine'));
-  assert.equal(S.notifs.length, 1, '同じ公開は 1 回');
-});
-
-test('シフト（2 回目の独立レビュー P3-2）：あとから呼んで送れた保存で、前の送れなかった保存の送信待ちは外れる', async () => {
-  const S = shiftCtx();
-  let open, calls = 0; const gate = new Promise(r => { open = r; });
-  S.c._shiftPlanPost = async (s, w, p) => { calls++; if (calls === 1) { await gate; return false; } S.cloud.set(s + '_' + w, JSON.stringify({ status: p.status, cells: p.cells })); return true; };
-  const pa = S.save(plan('下書き', 'A'), false);
-  await tick(2);
-  const pb = S.save(plan('下書き', 'B'), false);   // A の答えの前に呼んだ（順番に送る）
-  await tick(2);
-  open();
-  assert.equal(await pa, 'deferred');
-  assert.equal(await pb, true);
-  assert.equal(S.c.shiftPlanPendingList().length, 0, 'B が A のあとの中身を送ったので、A の送信待ちは残さない');
-});
-
-test('シフト：送れた保存のあとに送れなかった保存は、送れた中身を土台にする（クラウドがそのままなら送り直しで送る）', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  await S.c.pullShiftPlan('F01', '11/1');
-  S.setOk(true);
-  assert.equal(await S.save(plan('下書き', 'A'), false), true);
-  S.setOk(false);
-  assert.equal(await S.save(plan('下書き', 'B'), false), 'deferred');
-  S.setOk(true);
-  assert.equal(await S.c.retryShiftPlanPending(), 1);
-  assert.equal(JSON.parse(S.cloud.get('F01_11/1')).cells.mon_L_1, 'B', 'ほかの端末で変わったとみなして捨てない');
-});
-
-test('シフト（2 回目の独立レビュー P2）：送り直しが読んでいるあいだにログインが変わったら、前の人の送信待ちを送らない', async () => {
-  const S = shiftCtx();
-  S.cloud.set('F01_11/1', JSON.stringify(plan('下書き', 'Old')));
-  await S.c.pullShiftPlan('F01', '11/1');
-  S.setOk(false);
-  await S.save(plan('下書き', 'A の変更'), false);
-  S.setOk(true);
-  let openGet; S.getGate(new Promise(r => { openGet = r; }));
-  const n0 = S.posts.length;
-  const rp = S.c.retryShiftPlanPending();
-  await tick(5);
-  S.c.me = 'p:B';
-  openGet();
-  await rp;
-  assert.equal(S.posts.length, n0, 'B のログインのあいだは送らない');
-  assert.equal(S.c.shiftPlanPendingList().length, 1);
-});
-
-test('シフトの公開：届いてから「公開しました」と知らせ。届かなければ「まだ送れていません」・知らせない', () => {
-  const f = fnFrom('publishShiftPlan');
-  assert.match(f, /pushShiftPlan\(storeId, week, plan, true, \{ notify:true \}\)/);
-  assert.match(f, /if\(r === true\)\{ shiftPlanNotifyPublished\(storeId, week, plan\); showToast\('シフトを公開しました'/);
-  assert.match(f, /まだ送れていません/);
-  assert.doesNotMatch(f.slice(0, f.indexOf('return Promise.resolve(_pp)')), /addNotif\(/, '届く前に知らせない');
-});
-
 /* ---------------------------------------------------------------- 給与と連絡先（emp-private） */
 async function empPriv(resp) {
   const tracked = [];
@@ -791,7 +496,7 @@ test('同期の状態（2 回目の独立レビュー P3-9）：2 分を過ぎ�
 test('「今すぐ最新にする」（2 回目の独立レビュー P3-6）：自動の同期の途中なら、終わってから手の同期をする', async () => {
   const calls = [];
   let open; const gate = new Promise(r => { open = r; });
-  const E = stEnv({ extra: { flushOutbox: async () => {}, retryShiftPlanPending: async () => 0, retryObSecretPending: async (m) => { calls.push('ob:' + m); return 0; }, showToast: () => {} } });
+  const E = stEnv({ extra: { flushOutbox: async () => {}, retryObSecretPending: async (m) => { calls.push('ob:' + m); return 0; }, showToast: () => {} } });
   let n = 0; E.ctx.supaPullAllMasters = () => { n++; return n === 1 ? gate.then(() => []) : Promise.resolve([]); };
   const a = E.ST.autoSync('timer');
   await tick(5);
@@ -806,11 +511,11 @@ test('自動の同期：送信待ちを送る → 送り直す → 取り込む 
   const order = [];
   const ux = { saveState: () => ({ k: '' }), save: {}, failedList: () => [], bgRefresh: () => order.push('bg') };
   const E = stEnv({ ux, extra: {
-    flushOutbox: async () => { order.push('flush'); }, retryShiftPlanPending: async () => { order.push('shift'); return 0; }, retryObSecretPending: async () => { order.push('ob'); return 0; },
+    flushOutbox: async () => { order.push('flush'); }, retryObSecretPending: async () => { order.push('ob'); return 0; },
     refreshStores: () => order.push('stores') } });
   E.ctx.supaPullAllMasters = () => { order.push('pull'); return Promise.resolve([]); };
   assert.equal(await E.ST.autoSync('timer'), 'ok');
-  assert.deepEqual(order, ['flush', 'shift', 'ob', 'pull', 'stores', 'bg']);
+  assert.deepEqual(order, ['flush', 'ob', 'pull', 'stores', 'bg']);
 });
 
 test('自動の同期（独立レビュー P2-3）：読み直しの直前にもう一度、入力中か確かめる・売上を保存しうる読み直しは自動ではしない', async () => {
@@ -841,7 +546,7 @@ test('自動の同期（独立レビュー P2-3）：読み直しの直前にも
 
 test('本人確認の情報の送り直しは「今すぐ送る」のときだけ（自動の同期では送らない）', async () => {
   const calls = [];
-  const E = stEnv({ extra: { retryObSecretPending: m => { calls.push(m); return Promise.resolve(0); }, flushOutbox: async () => {}, retryShiftPlanPending: async () => 0 } });
+  const E = stEnv({ extra: { retryObSecretPending: m => { calls.push(m); return Promise.resolve(0); }, flushOutbox: async () => {} } });
   E.ctx.supaPullAllMasters = () => Promise.resolve([]);
   await E.ST.autoSync('timer');
   await E.ST.sendNow();
@@ -901,7 +606,7 @@ test('版：アプリと Service Worker が 1137 以上でそろう', () => {
 });
 
 test('v1151（Codex #145 6846570741 P2-1）：自動の同期は始めた時刻（started）と、最後に「最新」で終わった同期を始めた時刻（okStarted）を残す。延期・失敗・別の人では進めない', async () => {
-  const E = stEnv({ extra: { flushOutbox: async () => {}, retryShiftPlanPending: async () => 0, retryObSecretPending: async () => 0 } });
+  const E = stEnv({ extra: { flushOutbox: async () => {}, retryObSecretPending: async () => 0 } });
   E.ctx.supaPullAllMasters = () => Promise.resolve([]);
   assert.equal(E.ST.auto.okStarted, 0);
   const t0 = Date.now();
@@ -936,7 +641,7 @@ function signalBlock() {
 function stSigEnv(answer) {
   let res; const pull = new Promise(r => { res = r; });
   let pulls = 0;
-  const E = stEnv({ extra: { flushOutbox: async () => {}, retryShiftPlanPending: async () => 0, retryObSecretPending: async () => 0,
+  const E = stEnv({ extra: { flushOutbox: async () => {}, retryObSecretPending: async () => 0,
     supaPullAllMasters: () => { pulls++; return pulls === 1 ? pull : Promise.resolve(answer.next || []); } } });
   E.ctx.setTimeout = (f, ms) => (ms === 60000 ? setTimeout(f, 20) : uSetTimeout(f, ms === 120000 ? 5000 : ms));   // 取り込みの 60 秒を 20 ms に（2 分の打ち切りは 5 秒・そのまえに答える）
   E.ctx.document.removeEventListener = () => {};
@@ -990,11 +695,11 @@ test('v1151（Codex #145 6847848775 P2）：時間切れのあと、別の人に
 });
 
 test('v1151（Codex #145 6847848775）：取り込みが読めても画面の読み直しが失敗した同期は「最新」に数えない／取り込みの関数が無い端末は読むものが無いので数える', async () => {
-  const E = stEnv({ extra: { flushOutbox: async () => {}, retryShiftPlanPending: async () => 0, retryObSecretPending: async () => 0, supaPullAllMasters: () => Promise.resolve([]) } });
+  const E = stEnv({ extra: { flushOutbox: async () => {}, retryObSecretPending: async () => 0, supaPullAllMasters: () => Promise.resolve([]) } });
   E.ST.pageRefresher = () => () => false;   // この画面のデータを読み直せなかった
   assert.equal(await E.ST.autoSync('timer'), 'fail');
   assert.equal(E.ST.auto.okStarted, 0);
-  const F = stEnv({ extra: { flushOutbox: async () => {}, retryShiftPlanPending: async () => 0, retryObSecretPending: async () => 0 } });
+  const F = stEnv({ extra: { flushOutbox: async () => {}, retryObSecretPending: async () => 0 } });
   const p = F.ST.autoSync('timer'); const st = F.ST.auto.started;
   assert.equal(await p, 'ok');
   assert.equal(F.ST.auto.okStarted, st);
