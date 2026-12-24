@@ -266,8 +266,9 @@ test('the three tabs render with escaped names; the monthly tab keeps the previo
   assert.match(h, /1 店・1 日の出数がまだ入っていません/); assert.match(h, /その日を取り直す/);
   assert.match(h, /出数 × レシピの売価/);
   assert.ok(!h.includes('<b>plate</b>'), 'item names are escaped'); assert.ok(h.includes('Kids &lt;b&gt;plate&lt;/b&gt;'));
+  vm.runInContext('_mp.nofn = true', c);   // v1280：全商品の取り込み（menu_pmix）がまだ無いサーバーでは今までの一覧（新しい画面は tests/menu-all-items-v1280.test.mjs）
   h = page('items');
-  assert.match(h, /出数 vs 売価/); assert.match(h, /mn-table/); assert.match(h, /先月の同じ日数より/);
+  assert.match(h, /レシピと結び付いた商品の一覧です/); assert.match(h, /出数 vs 売価/); assert.match(h, /mn-table/); assert.match(h, /先月の同じ日数より/);
   assert.match(h, /名前が変わった/); assert.match(h, /販売終了 10\/18/); assert.match(h, /前の名前：Salmon bowl/);
   h = page('trend');
   assert.match(h, /日ごとの出数/); assert.equal((h.match(/class="mn-day"/g) || []).length, 29); assert.match(h, /mn-part/);
@@ -474,7 +475,7 @@ test('v1129: names and categories come from the Toast menu table (the item rows 
   assert.match(h, /来店区分（FT・RP・SR など・Toast のメニューの「Customers」「Customer Property」など customer で始まるグループ）の 60 件は/);
   assert.match(h, /カテゴリー未取得/); assert.match(h, /名称未取得 1 品/);
   assert.doesNotMatch(h, />未分類</, 'the old label is gone');
-  vm.runInContext("window._mn.tab = 'items'", c);
+  vm.runInContext("window._mn.tab = 'items'; _mp.nofn = true", c);
   const hi = vm.runInContext('mnBodyHtml(mnState())', c);
   assert.match(hi, /名称未取得（…123456）/); assert.match(hi, /mn-tag-unc">名称未取得</);
   vm.runInContext("window._mn.q = 'salmon bowl'", c);

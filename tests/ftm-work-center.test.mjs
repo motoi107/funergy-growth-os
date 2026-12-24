@@ -68,7 +68,7 @@ test('v1278: the list only says how many wait in FTM (GM only, never counted her
  const src=file('../index.html');
  const code=src.slice(src.indexOf("  var FTM_KIND = {"),src.indexOf('  async function loadList(g){'))+src.slice(src.indexOf('  function ftmLog(){'),src.indexOf('  function logItems(rows){'));
  const S={me:{role:'gm'},ftm:{wait:2,stuck:1,rows:[{...leave,at:leave.at,lane:'log',state:'approved',requester_name:'<img>',code:'aaa'},{...entry('gas','pending'),lane:'wait'}]},flt:{}};
- const ctx=i=>({S,T:(...a)=>a[i],esc:x=>String(x).replace(/</g,'&lt;'),kindL:k=>k,hstYm:x=>x.slice(0,7)});
+ const ctx=i=>({W:{},S,T:(...a)=>a[i],esc:x=>String(x).replace(/</g,'&lt;'),kindL:k=>k,hstYm:x=>x.slice(0,7)});
  const line=i=>vm.runInNewContext(code+';elseLines(S.me,{acct_open:3})',ctx(i)),log=i=>vm.runInNewContext(code+';ftmLog()',ctx(i));
  assert.match(line(0),/FTM で承認する申請<\/span><b>2 件/);assert.match(line(0),/review-receipts/);assert.match(line(0),/経理に届いていない）<\/span><b>1 件/);assert.match(line(1),/Requests to approve in FTM/);assert.match(line(0),/経理の処理（確認・支払い）<\/span><b>3 件/);
  S.me.role='office';assert.doesNotMatch(line(0),/FTM で承認する申請/);S.me.role='staff';assert.doesNotMatch(line(0),/経理の処理/);S.me.role='gm';
