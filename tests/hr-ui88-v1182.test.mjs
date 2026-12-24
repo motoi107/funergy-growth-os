@@ -19,7 +19,7 @@ const esc = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g,
 const mm = w => (w == null ? null : q => { const m = q.match(/\((min|max)-width:\s*(\d+)px\)/); const v = +m[2]; return { matches: m[1] === 'min' ? w >= v : w <= v, addEventListener() {} }; });
 const U9 = ['arMode', 'u9Mode', 'u9St', 'u9Page', 'u9Pager', 'u9GoPage', 'u9SetF', 'u9SetV', 'u9QMatch', 'u9SearchHtml', 'u9TilesHtml', 'u9TableHtml', 'u9Pick', 'u9SpListHtml', 'u9StoreName', 'u9Q', 'u10Sig', 'u10Panel', 'u10Count', 'u10Kv', 'u10Gone'];
 const U11 = ['u11Js', 'u11Ymd', 'u11DaysSince', 'u11ObSt', 'u11ObStep', 'u11ObNext', 'u11ObTag', 'u11ObDots', 'u11ObStore', 'u11ObPlanned', 'u11ObName', 'u11HrTab', 'u11ObOf', 'u11AppOf', 'u11AppSt', 'u11HrHtml', 'u11ObListHtml', 'u11AppsHtml',
-  'u11HbOf', 'u11HbAdminHtml', 'u11ShDay', 'u11ShDayIdx', 'u11ShWk', 'u11ShiftDayHtml', 'u11RmSp', 'u11RmSel', 'u11RmIn', 'u11RespOpen', 'u11Tyg2Open', 'hbStatus'];
+  'u11HbOf', 'u11HbAdminHtml', 'u11RmSp', 'u11RmSel', 'u11RmIn', 'u11RespOpen', 'u11Tyg2Open', 'hbStatus'];
 function ctx(width, extra = {}) {
   const renders = [], boxes = [];
   const c = { Math, Number, String, Object, Array, JSON, isNaN, isFinite, parseInt, parseFloat, console, Date, setTimeout: () => 0, clearTimeout() {},
@@ -137,21 +137,6 @@ test('2A Handbook › 進捗管理：4 つの数で絞る・進み具合の少�
   assert.match(h, /position:sticky;left:0/, 'スマホも名前の列を止める');
 });
 
-test('4A シフト作成（スマホ）：曜日のタブ・入っている人 → 希望あり → 希望の無い人はたたむ・本数の − ＋・週の合計時間', () => {
-  const c = ctx(390, { todayISO: () => '2026-11-18' });
-  const dates = ['2026-11-15', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21'];
-  const cell = (n, day) => ({ on: n === 'On', avail: n === 'Av', html: '<button>' + n + day + '</button>' });
-  const h = c.u11ShiftDayHtml({ storeId: "S'1", dates, dowEn: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-    sections: [{ key: 'dinner', label: 'ディナー', icon: 'ti-moon', accent: '#123', names: ['Rest', 'Av', 'On'], wk: { On: 42, Av: 38 }, dinner: true, cell, head: true }] });
-  assert.match(h, /aria-selected="true"[^>]*onclick="u11ShDay\(3\)"><b>Wed<\/b><span>11\/18<\/span>/, '初めは今日の曜日');
-  const order = [...h.matchAll(/<div class="u11-shn"><b>([^<]+)<\/b>/g)].map(m => m[1]);
-  assert.deepEqual(order, ['On', 'Av', 'Rest']); assert.match(h, /<details class="u11-shrest"><summary>この日に希望の無い人 1/);
-  assert.match(h, /1 \/ 2人/); assert.match(h, /shiftHeadStep\('S\\&#39;1','dinner','水',-1\)/);
-  assert.match(h, /42h ⚠ OT/); assert.match(h, /38h<\/span>/); assert.match(h, /<button>On水<\/button>/, 'セルは今の箱を開くボタンのまま');
-  c.window._u11ShDay = 6; assert.equal(c.u11ShDayIdx(dates), 6); c.window._u11ShDay = 'x'; assert.equal(c.u11ShDayIdx(dates), 3); c.window._u11ShDay = 9; assert.equal(c.u11ShDayIdx(dates), 3, '範囲の外は今日'); c.window._u11ShDay = -1; assert.equal(c.u11ShDayIdx(dates), 3);
-  c.u11ShDay(1); assert.equal(c.window._u11ShDay, 1); assert.deepEqual(c.renders, ['hiring']);
-});
-
 test('5A 責任マトリクス・G2（スマホ）：箱は GM・CEO だけ・選べる値に無い今の値も消さない・すぐ保存の関数を呼ぶ', () => {
   const rows = [{ cat: 'A' }, ['棚卸', '●', '', '', '', '', '', '', 'メモ', '', 'note']];
   const c = ctx(390, { getRespMatrix: () => ({ rows }), getTotoyaG2Matrix: () => ({ rows: [[0, 0, 0, '発注', 'Order', '－', '独自', '－', '－', '－', '－', '－', '－', 'n', 'ne']] }) });
@@ -171,12 +156,8 @@ test('5A 責任マトリクス・G2（スマホ）：箱は GM・CEO だけ・�
 test('形：画面のつなぎ（関数が無いときは今の画面のまま）', () => {
   assert.match(fnSrc('renderHiring'), /if \(typeof u11HrHtml === 'function'\)/);
   assert.match(fnSrc('hbRenderAdmin'), /if\(typeof u11HbAdminHtml==='function'\) return h \+ u11HbAdminHtml\(/);
-  assert.match(fnSrc('renderShiftBuilderF01'), /typeof u11ShiftDayHtml === 'function' && typeof u9Mode === 'function' && u9Mode\(\) === 'sp'/);
-  assert.match(fnSrc('renderShiftBuilderF02'), /typeof u11ShiftDayHtml === 'function'/);
   assert.match(fnSrc('renderRespMatrix'), /u11RespOpen\(/); assert.match(fnSrc('renderTotoyaG2'), /u11Tyg2Open\(/);
-  assert.match(fnSrc('renderShiftAdmin'), /u11-touch/, '最適化設定と特別ルールは押す範囲 44px（タッチ）');
-  assert.match(HTML, /@media \(pointer:coarse\)[^{]*\{[^}]*\.u11-touch/);
-  assert.match(fnSrc('uiPcWatch1179'), /'hiring', 'crew_handbook', 'tip', 'shift_admin'/);
+  assert.match(fnSrc('uiPcWatch1179'), /'hiring', 'crew_handbook', 'tip'\]/);
 });
 
 test('前からの不具合：採用 › キャリア説明の責任マトリクスを直すと業務ガイドに移っていた → 今の画面を描き直す', () => {
@@ -194,22 +175,3 @@ test('3A 配分表：配分に出ていない出勤者は 1 行にたたむ（�
   assert.match(src, /tipCashCellHtml\(/, '③ キャッシュは今の入力のまま'); assert.match(src, /tipCellHtml\(/, '1 人の L/D のセル（押すと Tip 対象外）も今のまま');
 });
 
-test('どの案でも直す：最適化設定・特別ルールの □ だけのマスは、タッチの端末でマスのどこを押しても □ を押したのと同じ（PC・□ そのもの・2 つあるマスは今のまま）', () => {
-  const mk = coarse => { const c = { window: { matchMedia: q => ({ matches: /pointer:coarse/.test(q) && coarse }) } }; vm.createContext(c); vm.runInContext(fnSrc('u11TouchCell'), c); return c; };
-  const box = (type, extra = {}) => { const i = { tagName: 'INPUT', type, disabled: false, clicks: 0, click() { this.clicks++; }, ...extra }; return i; };
-  const td = kids => ({ tagName: 'TD', children: kids });
-  const t1 = mk(true), cb = box('checkbox');
-  t1.u11TouchCell({ target: td([cb]) }); assert.equal(cb.clicks, 1, 'マスを押すと □ を 1 回押す');
-  t1.u11TouchCell({ target: cb }); assert.equal(cb.clicks, 1, '□ そのものを押したときは何もしない（2 回にしない）');
-  const r = box('radio'); t1.u11TouchCell({ target: td([r]) }); assert.equal(r.clicks, 1);
-  const a = box('checkbox'), b = box('checkbox'); t1.u11TouchCell({ target: td([a, b]) }); assert.equal(a.clicks + b.clicks, 0, '2 つあるマスは押さない');
-  const n = box('number'); t1.u11TouchCell({ target: td([n]) }); assert.equal(n.clicks, 0, '数の欄は押さない');
-  const d = box('checkbox', { disabled: true }); t1.u11TouchCell({ target: td([d]) }); assert.equal(d.clicks, 0, '押せない □ は押さない');
-  const t0 = mk(false), pc = box('checkbox'); t0.u11TouchCell({ target: td([pc]) }); assert.equal(pc.clicks, 0, 'PC（マウス）は今のまま');
-  t1.u11TouchCell(null); t1.u11TouchCell({ target: null }); t1.u11TouchCell({ target: { tagName: 'DIV', children: [] } });
-  const lb = box('checkbox'); t1.u11TouchCell({ target: { tagName: 'LABEL', children: [lb] } }); assert.equal(lb.clicks, 0, 'ラベルはブラウザが □ を押すので、ここでは押さない（2 回にしない）');
-  const sa = fnSrc('renderShiftAdmin');
-  assert.equal((sa.match(/class="u11-touch" onclick="u11TouchCell\(event\)"/g) || []).length, 2, '特別ルールと最適化設定の 2 つ');
-  assert.match(HTML, /\.u11-touch span\.tag\[onclick\] \{[^}]*min-height:44px/, '特別ルールの名前の札（押すと切り替え）も 44px');
-  assert.match(HTML, /\.u11-touch td:has\(> input\[type="checkbox"\]:only-child\)[^{]*\{[^}]*height:44px/);
-});

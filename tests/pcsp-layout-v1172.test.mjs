@@ -46,7 +46,6 @@ test('画面の幅：表・一覧は wide、カードの画面は std、文章�
   for (const p of ['budget', 'meeting', 'staff_master', 'skill', 'leadership', 'labor', 'attendance', 'kpi_master', 'tip', 'hiring']) assert.equal(L.layoutOf(p), 'wide', p);
   for (const p of ['mypage', 'store_cmd', 'settings']) assert.equal(L.layoutOf(p), 'std', p);
   assert.equal(L.layoutOf('handbook_x'), 'read');
-  assert.equal(L.layoutOf('shift_admin'), '');
   assert.equal(L.layoutOf('chat'), '');
   assert.equal(L.layoutOf('dashboard'), 'wide');
   const c2 = layoutCtx({ globals: { mdCanOpen: () => false } });
@@ -59,9 +58,9 @@ test('画面の幅：renderPage を包んで、描く前に body[data-layout] �
   c.document.body._a = {};
   assert.equal(c.renderPage('budget'), 'r:budget');
   assert.equal(atRender, 'wide');
-  c.renderPage('shift_admin');
-  assert.equal(c.document.body._a['data-layout'], undefined, 'シフト作成は印を外す');
-  assert.deepEqual(seen, ['budget', 'shift_admin']);
+  c.renderPage('chat');
+  assert.equal(c.document.body._a['data-layout'], undefined, 'チャットは印を外す');
+  assert.deepEqual(seen, ['budget', 'chat']);
 });
 
 /* ---------- スマホ：押せる範囲を広げる（となりとは間の半分まで） ---------- */

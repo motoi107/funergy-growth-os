@@ -114,14 +114,12 @@ function fnSrc(name) {
   return src.slice(i, j + 2);
 }
 const STAFF_FILTER = "emps = emps.filter(e=>empAnyStore(e.store)||myAmStores().includes(e.store)||(e.support||[]).some(s=>myAmStores().includes(s)));";
-const SHIFT_FILTER = "var emps = getEmployees().filter(e=>e.status!=='退職' && (e.store===storeId || (e.support||[]).includes(storeId) || e.store==='ALL'));";
 function app(role, emps) {
   const c = { curRole: role, curStore: 'S1', curUserName: 'Amy Area', EMPS: emps };
   vm.createContext(c);
   vm.runInContext(['function getEmployees(){ return EMPS.map(function(e){ return Object.assign({}, e); }); }',
     "function myAmStores(){ return ['S1']; }", fnSrc('empOfficeStore'), fnSrc('empAnyStore'), fnSrc('offboardEligibleEmps'), fnSrc('visibleStaffForManager'),
-    'function staffMaster(){ var emps = getEmployees(); if (curRole===\'am\') { ' + STAFF_FILTER + ' } return emps.map(function(e){ return e.id; }).sort(); }',
-    'function shiftList(storeId){ ' + SHIFT_FILTER + ' return emps.map(function(e){ return e.id; }).sort(); }'].join('\n'), c);
+    'function staffMaster(){ var emps = getEmployees(); if (curRole===\'am\') { ' + STAFF_FILTER + ' } return emps.map(function(e){ return e.id; }).sort(); }'].join('\n'), c);
   return c;
 }
 const EMPS = [
@@ -137,17 +135,14 @@ const EMPS = [
   { id: 'E-OUT', name: 'Gone HQ', role: 'crew', store: 'OFFICE', status: '退職' },
 ];
 
-test('the AM lists (staff master, offboarding targets, staff growth) show ALL and OFFICE people; shift building keeps ALL only', () => {
+test('the AM lists (staff master, offboarding targets, staff growth) show ALL and OFFICE people', () => {
   assert.ok(src.includes(STAFF_FILTER), 'the staff master filter in index.html');
-  assert.ok(src.includes(SHIFT_FILTER), 'the shift-building filter in index.html');
   const c = app('am', EMPS);
   const run = x => JSON.parse(JSON.stringify(vm.runInContext(x, c)));
   const AM = ['E-ALL', 'E-HQ', 'E-HQ2', 'E-HQS', 'E-S1', 'E-S2H'];
   assert.deepEqual(run('staffMaster()'), AM.concat(['E-OUT']).sort(), 'the staff master (the retired head-office person too, as before for ALL)');
   assert.deepEqual(run('offboardEligibleEmps().map(function(e){ return e.id; }).sort()'), AM);
   assert.deepEqual(run('visibleStaffForManager().map(function(e){ return e.id; }).sort()'), AM);
-  // シフト作成：全店の人と店の人・応援の人だけ（本部の人は応援の店だけ・v1195 のまま）
-  assert.deepEqual(run("shiftList('S1')"), ['E-ALL', 'E-HQS', 'E-S1', 'E-S2H']);
   // GM・CEO・経理は今までどおり全員（退職を除く）
   const g = app('gm', EMPS);
   assert.equal(JSON.parse(JSON.stringify(vm.runInContext('offboardEligibleEmps().length', g))), EMPS.filter(e => e.status !== '退職').length);

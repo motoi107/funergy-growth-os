@@ -155,12 +155,12 @@ test('what changes for each person: affiliation, support, skill matrix, store li
   assert.ok(am.includes('所属：全店 → 本部'), am.join('|'));
   assert.ok(am.includes('応援：なし → Store One・Store Two'));
   assert.ok(am.includes('スキルマトリクスに出なくなる（本部）'));
-  assert.ok(am.includes('店の一覧（シフト作成）：全店 → Store One・Store Two'), 'HQ people show only in their support stores (shift building)');
+  assert.ok(am.includes('店の一覧：全店 → Store One・Store Two'), 'HQ people show only in their support stores');
   assert.ok(!am.some(x => x.startsWith('AM の従業員マスター')), 'all stores → head office: every AM before and after (v1207)');
   assert.ok(!am.some(x => x.startsWith('ログイン')), 'AM signs in from Office: no login line');
   const crew = CH('E-2', { aff: 'store', store: 'S3', support: [] });
   assert.ok(crew.includes('所属：全店 → Store Three'));
-  assert.ok(crew.includes('店の一覧（シフト作成）：全店 → Store Three'));
+  assert.ok(crew.includes('店の一覧：全店 → Store Three'));
   assert.ok(crew.includes('AM の従業員マスター：全部の AM → 担当の AM（Store Three）'), crew.join('|'));
   assert.ok(crew.includes('ログインで名前が出る場所：どこにも出ない → Store Three'), crew.join('|'));
   const sl = CH('E-3', { aff: 'store', store: 'S1', support: ['S2'] });
@@ -387,8 +387,7 @@ test('the staff master shows the card for GM/CEO, the default-store places treat
   assert.match(ss, /if\(j\.affn!==1 && typeof payload\.action==='string' && payload\.action\.indexOf\('aff_'\)===0\) return \{ legacy:true \};/);
   assert.match(ss, /if\(Array\.isArray\(j\.ids\)\) _ro\.ids=j\.ids\.slice\(0, 200\)\.map\(String\);/);
   assert.ok(ss.indexOf('j.affn!==1') < ss.indexOf('if(!r.ok){'), 'checked before the error path (an old function says unknown_action)');
-  // the shift-building list keeps ALL only (head office people only in their support stores)
-  assert.ok(src.includes("(e.store===storeId || (e.support||[]).includes(storeId) || e.store==='ALL')"), 'shift building: ALL only');
+  // v1279：シフト作成は廃止（その店の一覧の決まりも無くなった）
   // v1207（Moto さん 11/22「はい」）：AM の見える範囲は ALL と OFFICE の両方（従業員マスター・退職の対象・スタッフの成長）
   assert.ok(src.includes("emps = emps.filter(e=>empAnyStore(e.store)||myAmStores().includes(e.store)||(e.support||[]).some(s=>myAmStores().includes(s)));"), 'AM staff master');
   assert.ok(src.includes("return emps.filter(function(e){ return empAnyStore(e.store)||ms.indexOf(e.store)>=0||"), 'offboarding targets');
