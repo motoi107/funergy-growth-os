@@ -350,6 +350,11 @@ jobs:
           set -o pipefail
           node --test --test-concurrency=1 tests/head-chef-v1275-server.test.mjs tests/head-chef-v1275-app.test.mjs tests/head-chef-deploy-v1275.test.mjs | tee /tmp/head-chef-1275.txt
           grep -q '^# skipped 0$' /tmp/head-chef-1275.txt
+      - name: Check v1278 approvals (only what needs approval now, the past log, FTM-approved claims without a second check, one budget approval writes the official budget on the server and only a failed month is retried, the 11/30 record and the two repairs; real SQL on PGlite and the real handlers; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 tests/approval-cleanup-v1278.test.mjs | tee /tmp/approval-cleanup.txt
+          grep -q '^# skipped 0$' /tmp/approval-cleanup.txt
       - name: Check v1267 usage recording with two real PostgreSQL connections (the same person's two sends never pass 6,000 segments a week; a temporary server; synthetic data; no skipped test)
         run: |
           set -o pipefail

@@ -4175,6 +4175,7 @@ if (!window.FUNERGY_NATIVE_CONFIG) {
   document.addEventListener('DOMContentLoaded', function(){
     /* v1105（UI案60 ① 1A）：起動の知らせ（トースト）はやめ、ダッシュボード・予実・会議の上の「取得の状態」に出す。取れなければ 3 回まで自動でやり直す */
     FUNERGY_FINANCIAL_SAVE.refresh(FunergyFinancialTransport.keys).then(function(){
+      window._finStartAt=Date.now();   /* v1278 */
       if(typeof fstNote==='function') fstNote('guard',null,true);
     }).catch(function(error){
       if(typeof fstNote==='function') fstNote('guard',null,false,error&&error.message);
@@ -16349,6 +16350,8 @@ function _applyKvRows(rows, okOut){   /* v1098: okOut（配列）を渡すと、
       else { _lsNoteSaveFailure(row.key); }
     }catch(e){}
   });
+  /* v1278：まとめての同期で予算の行が変わったとき（ログインの直後は、起動の読み直しで新しいのでしない） */
+  try{ if(_list && window._finStartAt && Date.now()-window._finStartAt>60000) finBudgetFresh(_list.map(function(r){ return r && r.key; })); }catch(e){}
   return cnt;
 }
 
@@ -20570,6 +20573,18 @@ function _lsSetVerified(key, json){
      （getItem(key)!=null が true になる）。書いた内容と一致するかまで確認する。 */
   return _lsWriteVerified(key, json);
 }
+/* v1278：画面が読む予算は、売上・予算の保存の守り（FUNERGY_FINANCIAL_SAVE）が確かめたサーバーの行。これは起動したときと自分の保存のときしか読み直して
+   いなかったので、ほかの端末（とサーバー）の承認が届いても、開いたままの端末では前の予算のままだった（そのまま保存すると「ほかの端末の保存と重なりました」）。
+   予算の行が届いたら、確かめた行も読み直す。保存の確認待ちがあるあいだは読み直さない（守りが断る・そのあとの保存で新しくなる） */
+function finBudgetFresh(keys){
+  try{
+    if(!window.FUNERGY_FINANCIAL_SAVE || typeof FUNERGY_FINANCIAL_SAVE.refresh!=='function' || typeof FunergyFinancialSave==='undefined') return Promise.resolve(false);
+    var ids=FunergyFinancialSave.storeIds||[], pre='spl_budgets_v2_', ks={};
+    (keys||[]).forEach(function(k){ k=String(k||''); if(k.indexOf(pre)===0 && ids.indexOf(k.slice(pre.length))>=0) ks[k]=1; });
+    ks=Object.keys(ks); if(!ks.length) return Promise.resolve(false);
+    return FUNERGY_FINANCIAL_SAVE.refresh(ks).then(function(){ return true; }, function(){ return false; });
+  }catch(e){ return Promise.resolve(false); }
+}
 async function pullOpKey(key, _noSs){
   if(key==='notifications' && typeof ntMode==='function' && ntMode()!=='rest'){ var _np=await ntPull(); if(_np!=='rest') return _np; }   /* v1152：通知は関数から */
   if(window.FUNERGY_FINANCIAL_SAVE && FunergyFinancialSave.financialKey(key)){try{await FUNERGY_FINANCIAL_SAVE.preserveLocal();}catch(e){return false;}}
@@ -20610,7 +20625,9 @@ async function pullOpKey(key, _noSs){
       if(_wbi) _wbi.commit();   /* v1149：書けたので、直す前の値をクラウドの値に */
       _lsMarkFetched(key);   /* v721: 完全なデータを持ったので押し上げを許可する */
       if(!_viaSs && typeof hrIsKey==='function' && hrIsKey(key)) hrRestPlaced(key);   /* v1142：REST でクラウドの行（全部）を置いた */
-      try{ if(_def&&_def.after) _def.after(); }catch(e){} return true; }
+      try{ if(_def&&_def.after) _def.after(); }catch(e){}
+      if(String(key).indexOf('spl_budgets_v2_')===0) await finBudgetFresh([key]);   /* v1278 */
+      return true; }
   }catch(e){}
   return false;
 }
@@ -53860,7 +53877,7 @@ function publishShift(storeId) {
 ============================================================ */
 const SHIFT_PERIODS = ['Lunch','Dinner'];
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1275';
+const APP_VERSION = '1278';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -59111,7 +59128,7 @@ function _acRows(kind){
     /* v1095（Q9 A）：今の保存先（reimbursements）を読む。前の保存先（invoices の Reimburse）の記録も残っていれば出す */
     var r = (typeof getReimbursements==='function' ? getReimbursements() : []).filter(function(v){ return v && !v._deleted; }).map(function(v){
       return { id:v.id, kind:'rb', date:_acDate(v.date), store:v.storeId, third:(v.payer||''), amount:Number(v.amount||0),
-               sub:[v.vendor||'', v.purpose||'', (v.status==='承認' ? (v.payStatus||'未払い') : '')].filter(Boolean).join(' · '),
+               sub:[v.vendor||'', v.purpose||'', (v.status==='承認' ? (rbSettled(v) ? (v.payStatus==='支払済' ? '支払済' : '精算済み') : (v.payStatus||'未払い')) : '')].filter(Boolean).join(' · '),
                who:(v.byUser||''), img:!!(v.imagePath||v.driveUrl), pending:false, status:(v.status||'申請中') };
     });
     var old = inv(function(v){ return v.docType==='Reimburse'; });
@@ -107726,7 +107743,7 @@ function _rbRow(r, mgr){
     /* v1087: 承認して支払済にしたあと、ほかの端末の（あとの）却下が届いたもの。支払った事実は消さずに知らせる */
     +(r.status==='却下'&&r.payStatus==='支払済'?'<div style="font-size:11px;color:var(--red);font-weight:600">⚠ 支払済ですが、ほかの端末の却下があとから届きました（支払 '+escapeHtml(r.paidAt||'')+(r.paidBy?'・'+escapeHtml(r.paidBy):'')+'）。確認してください</div>':'')
     +(r.status==='申請中'&&r.payStatus==='支払済'?'<div style="font-size:11px;color:var(--red);font-weight:600">⚠ 支払済ですが、承認が取り消されています（支払 '+escapeHtml(r.paidAt||'')+(r.paidBy?'・'+escapeHtml(r.paidBy):'')+'）。確認してください</div>':'')
-    +(r.status==='承認'?'<div style="font-size:11px;color:'+pc+';font-weight:600">'+(r.payStatus==='支払済'?('✓ 支払済 '+escapeHtml(r.paidAt||'')+(r.paidBy?'（'+escapeHtml(r.paidBy)+'）':'')+(r.payMethodNote?' / '+escapeHtml(r.payMethodNote):'')):'● 未払い')+'</div>':'')
+    +(r.status==='承認'?'<div style="font-size:11px;color:'+(rbSettled(r)?'var(--green)':pc)+';font-weight:600">'+(rbSettled(r)?((r.payStatus==='支払済'?'✓ 支払済 ':'✓ 精算済み')+escapeHtml(r.paidAt||'')+(r.paidBy?'（'+escapeHtml(r.paidBy)+'）':'')+(r.payMethodNote?' / '+escapeHtml(r.payMethodNote):'')):'● 未払い')+'</div>':'')
     +'</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">'
     /* v848: アイコンだけでは気づけないので「レシート」と書く。無い申請はその旨を出す。 */
     +(r.imagePath?'<button class="btn btn-secondary btn-sm" style="padding:3px 8px;white-space:nowrap" onclick="viewInvoiceImage(\''+String(r.imagePath).replace(/'/g,"\\'")+'\')"><i class="ti ti-photo"></i> レシート</button>'
@@ -107764,8 +107781,10 @@ function rbMonthsOf(list){
 function rbStatusOf(r){
   if(r.status==='却下') return 'rejected';
   if(r.status==='申請中') return 'pending';
-  return (r.payStatus==='支払済') ? 'paid' : 'unpaid';
+  return rbSettled(r) ? 'paid' : 'unpaid';
 }
+/* v1278：11/30 までの建て替えは全部精算が終わっている（Moto さん 2026-12-23）。前の記録の「未払い」は書き換えず、見せ方だけ精算済みにする */
+function rbSettled(r){ return r.payStatus==='支払済' || (r.status==='承認' && /^\d{4}-\d{2}-\d{2}/.test(String(r.date||'')) && String(r.date).slice(0,10) <= '2026-11-30'); }
 function renderReimburseCard(){
   if(['ceo','gm','office','office_crew','am'].indexOf(curRole)<0
      && !getReimbursements().some(function(r){return r.byUser===curUserName||r.payer===curUserName;})) return '';
@@ -109052,7 +109071,7 @@ function renderRespMatrix(){
    ワークセンター（作業ハブ）: 承認・エラー・アナウンスを1箇所に統合（v1088: タスクは廃止）
    表示: G3以上＋事務（sl/am/gm/ceo/office）
 ============================================================ */
-(function(){ try{ if (document.getElementById('ui103-wc')) return; var st=document.createElement('style'); st.id='ui103-wc'; st.textContent='.wr-3{display:grid;grid-template-columns:200px minmax(0,1fr);gap:10px;align-items:start}.wr-3.wr-3-open{grid-template-columns:200px minmax(0,1fr) minmax(260px,340px)}.wr-3-l .phase-tabs{flex-direction:column;align-items:stretch}.wr-3-r{position:sticky;top:8px;max-height:calc(100vh - 24px);overflow:auto;border:1px solid var(--border);border-radius:12px;padding:10px;background:var(--surface,#fff)}.wr-3-r:empty{display:none}.nc-kind{font-size:12px;font-weight:800;margin:4px 0 8px;color:var(--accent)}.nc-sec{margin-bottom:14px}.wr-rej{margin-left:auto}@media (max-width:1023px){.wr-3{display:block}.wr-3-r{position:static;max-height:none}}'; (document.head||document.documentElement).appendChild(st); }catch(e){} })();
+(function(){ try{ if (document.getElementById('ui103-wc')) return; var st=document.createElement('style'); st.id='ui103-wc'; st.textContent='.wr-now{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}.wr-now-n{min-width:170px}.wr-now-t{font-size:12.5px;font-weight:700}.wr-now-v{font-size:34px;font-weight:800;line-height:1.2}.wr-now-v span{font-size:15px}.wr-else{flex:1;min-width:min(100%,280px);border-left:1px solid var(--border);padding-left:16px}.wr-else-t{font-size:11.5px;color:var(--muted);margin-bottom:2px}.wr-line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12.5px;padding:5px 0;line-height:1.5}.wr-line a{display:inline-flex;align-items:center;min-height:32px}.wr-bg{margin-bottom:10px;padding:14px 16px}.wr-bg-err{border-left:4px solid var(--red)}.wr-bg-h{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:14.5px}.wr-bg-s{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.7}.wr-bg-err .wr-bg-s{color:var(--text)}.wr-bg-m{display:grid;grid-template-columns:minmax(92px,auto) minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--border);font-size:13px;margin-top:8px}.wr-bg-m a{font-size:11.5px;display:inline-flex;align-items:center;min-height:32px}.wr-bg-r{font-size:11.5px;color:var(--muted);line-height:1.6}.wr-bg-b{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.wr-bg-b .btn{min-height:44px;font-weight:700}.wr-bg-n{font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.6}.wr-logt th{text-align:left;padding:8px 12px}.wr-logt td{padding:9px 12px;border-top:1px solid var(--border);vertical-align:top;line-height:1.5}.wr-log-t{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:11.5px;color:var(--muted)}.wr-log-m{display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-top:4px}.wr-log-m span{min-width:0;overflow-wrap:anywhere}.wr-log-s{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.5}@media(max-width:699px){.wr-else{border-left:0;padding-left:0;border-top:1px solid var(--border);padding-top:8px}.wr-bg-b .btn{flex:1 1 100%}.wr-bg-m{grid-template-columns:auto 1fr}.wr-bg-m b{text-align:right}.wr-bg-m a{grid-column:1/-1;justify-self:end}}.wr-3{display:grid;grid-template-columns:200px minmax(0,1fr);gap:10px;align-items:start}.wr-3.wr-3-open{grid-template-columns:200px minmax(0,1fr) minmax(260px,340px)}.wr-3-l .phase-tabs{flex-direction:column;align-items:stretch}.wr-3-r{position:sticky;top:8px;max-height:calc(100vh - 24px);overflow:auto;border:1px solid var(--border);border-radius:12px;padding:10px;background:var(--surface,#fff)}.wr-3-r:empty{display:none}.nc-kind{font-size:12px;font-weight:800;margin:4px 0 8px;color:var(--accent)}.nc-sec{margin-bottom:14px}.wr-rej{margin-left:auto}@media (max-width:1023px){.wr-3{display:block}.wr-3-r{position:static;max-height:none}}'; (document.head||document.documentElement).appendChild(st); }catch(e){} })();
 var workTab = 'wr';
 function setWorkTab(t){ workTab = t; renderPage('tasks'); }
 /* v1227（UI案103 ⑤）：今日タブは出さない。中身は申請・承認・通知とチャット・自動チェックに残す。
@@ -123117,42 +123136,122 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     W.setInterval(pollFtm,60000);
     document.addEventListener('visibilitychange',pollFtm);
   }
-  function ftmInbox(){
-    if (!S.ftm || S.view==='mine' || S.flt.store || (S.view==='history' && S.flt.old)) return '';
-    if (S.ftm.unavailable) return '<div class="alert alert-danger">'+T('FTMの申請を取得できません。「最新」で再読み込みしてください。','FTM requests could not be loaded. Select Latest to retry.')+'</div>';
-    var labels={leave:T('休暇申請','Time off'),gas:T('ガソリン代','Mileage'),reimburse:T('立替経費','Reimbursement'),receipt:T('経費レシート','Company receipt')};
-    var states={pending:T('GM承認待ち','GM approval needed'),attention:T('要確認','Needs review'),sending:T('送信中','Sending'),approved:T('承認済み','Approved'),rejected:T('却下','Rejected'),returned:T('差し戻し','Returned'),withdrawn:T('取下げ','Withdrawn'),received:T('経理受付','Received'),duplicate:T('重複','Duplicate')};
-    var rows=byWho(S.ftm.rows).filter(function(r){ return !S.flt.kind || S.flt.kind===(r.kind==='gas'?'mileage':r.kind); });
-    if (!rows.length) return '';
-    var out='<section class="card" style="margin-bottom:10px;padding:12px"><strong>FTM · '+T('申請','Requests')+' ('+rows.length+')</strong>';
-    rows.forEach(function(r){
-      var at = new Date(r.at).toLocaleString('en-US',{timeZone:'Pacific/Honolulu',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-      var review = r.kind==='leave' ? 'review-leave' : 'review-receipts';
-      var link = r.kind==='receipt' || S.me.role!=='gm' ? '' : '<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://ftm-crew.m-kubota1984.chatgpt.site/#mypage/'+review+'">'+T('FTMで確認','Open in FTM')+'</a>';
-      out+='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border);margin-top:6px"><div style="flex:1;min-width:145px;overflow-wrap:anywhere"><strong>'+esc(labels[r.kind])+'</strong> · '+esc(r.requester_name||'—')+'<div style="font-size:12px;color:var(--muted)">'+esc(at)+' HST · #'+esc(r.code)+'</div></div><span style="font-size:14px;font-weight:600;color:'+(['pending','attention'].includes(r.state)?'var(--red)':'var(--muted)')+'">'+esc(states[r.state])+'</span>'+link+'</div>';
-    });
-    return out+'</section>';
+  /* v1278（UI案121）：FTM で承認するものは FTM が正。ここには並べず、件数と入口だけ（一覧・バッジには数えない）。
+     経費（ガソリン代・立替）は FTM で承認されると申請の行として届き、確認なしで支払い待ちになる */
+  var FTM_KIND = { leave:'leave', gas:'mileage', reimburse:'reimburse' };
+  function ftmKindL(k){ return FTM_KIND[k] ? kindL(FTM_KIND[k]) : T('経費レシート','Company receipt'); }
+  var FTM_ST = { pending:['FTM で承認待ち','Waiting in FTM','warn'], attention:['FTM で要確認','Needs review in FTM','warn'], sending:['FTM で送信中','Sending from FTM','info'], approved:['FTM で承認済み','Approved in FTM','ok'],
+    rejected:['却下（FTM）','Rejected (FTM)','miss'], returned:['差し戻し中（FTM）','Returned (FTM)','warn'], withdrawn:['取り下げ（FTM）','Withdrawn (FTM)','muted'], received:['経理が受け付けた','Received','ok'], duplicate:['重複（FTM）','Duplicate (FTM)','muted'] };
+  function ftmUrl(review){ return 'https://ftm-crew.m-kubota1984.chatgpt.site/#mypage/' + review; }
+  function lineOf(label, n, link){ return '<div class="wr-line"><span>' + label + '</span><b>' + n + T(' 件','') + '</b>' + (link || '') + '</div>'; }
+  function elseLines(me, c){
+    var o = [], boss = me.role === 'ceo' || me.role === 'gm', acct = me.role === 'office' || me.role === 'office_crew', f = S.ftm;
+    if (c.fix) o.push(lineOf(T('自分の申請で、直して出し直すもの','Your requests to fix and resubmit'), c.fix, '<a href="#" onclick="wrSetView(\'mine\');return false">' + T('自分の申請を開く','Open my requests') + '</a>'));
+    if (f && f.unavailable) o.push('<div class="wr-line" style="color:var(--red)">' + T('FTM の件数を読めませんでした。「最新」で読み直してください','Could not read the FTM counts. Press Latest') + '</div>');
+    else if (f && f.wait && me.role === 'gm') o.push(lineOf(T('FTM で承認する申請','Requests to approve in FTM'), f.wait, '<a target="_blank" rel="noopener noreferrer" href="' + ftmUrl('review-receipts') + '">' + T('FTM で開く','Open FTM') + '</a>'));
+    if (f && f.stuck) o.push(lineOf(T('FTM で送信中のまま 1 日以上（経理に届いていない）','Sending from FTM for over a day (not received)'), f.stuck));
+    if (c.acct_open && (boss || acct)) o.push(lineOf(T('承認のあとの経理の処理（確認・支払い）','Accounting work after approval (check / pay)'), c.acct_open, typeof acOpenSub === 'function' ? '<a href="#" onclick="acOpenSub(\'all\');return false">' + T('経理レビューで開く','Open accounting review') + '</a>' : ''));
+    if (c.stuck7 && boss) o.push(lineOf(T('7 日以上止まっている申請（ほかの人の番も含む）','Requests stuck for 7+ days (anyone’s turn)'), c.stuck7, '<a href="#" onclick="wrSetView(\'team\');return false">' + T('全件で見る','See all') + '</a>'));
+    return o.length ? '<div class="wr-else"><div class="wr-else-t">' + T('ほかの場所で進むもの（この画面の件数には入れません）','Handled elsewhere (not counted here)') + '</div>' + o.join('') + '</div>' : '';
   }
   async function loadList(g){
     var scope = S.view === 'history' ? 'team' : S.view;
     var state = S.view === 'history' ? 'closed' : S.view === 'team' ? 'all' : 'open';
     if (S.view === 'mine') state = 'all';
-    var j = await api({ action:'list', ftm:true, scope:scope, state:state, kind:S.flt.kind || null, store:S.flt.store || null, limit:500 });
+    var j = await api({ action:'list', ftm:true, scope:scope, state:state, kind:S.flt.kind || null, store:S.flt.store || null, limit:S.view === 'history' ? 1000 : 500 });
     if (g != null && g !== S.gen) return;
     S.rows = j.rows || []; S.counts = j.counts || {}; S.me = j.me || S.me;
     S.ftm = j.ftm || null;
-    if (S.ftm && Number.isSafeInteger(S.ftm.todo)) S.counts.todo = (S.counts.todo || 0) + S.ftm.todo;
+    /* v1278（UI案121）：「承認する」は、いまこの人が承認するものだけ。サーバーが分ける（lanes）。FTM で承認するものは数えない（FTM が正） */
+    S.lanes = j.lanes === 1;
+    if (!S.lanes && S.view === 'todo') { S.rows = S.rows.filter(function(r){ return laneOf(r) === 'do'; }); S.counts.todo = S.rows.length; }   /* 前の版の SQL のあいだ */
     S.live = !!j.live; if (typeof j.s2 === 'boolean') S.s2 = j.s2 && S.live;
-    if (S.openCode) { var c = S.openCode; S.openCode = ''; var hit = S.rows.find(function(x){ return x.code === c; }); if (hit) setTimeout(function(){ W.wrOpen(hit.id); }, 0); }
+    if (S.openCode) { var c = S.openCode; S.openCode = ''; var hit = S.rows.find(function(x){ return x.code === c; }); if (hit) setTimeout(function(){ W.wrOpen(hit.id); }, 0);
+      else api({ action:'get', code:c }).then(function(r){ if (r && r.id && onWrTab()) W.wrOpen(r.id); }, function(){}); }   /* v1278：一覧に無い申請（決まったもの・ほかの一覧のもの）も、知らせから 1 件の画面で開く */
+    if (S.view === 'todo') bgAuto();
   }
-  function reloadList(){ var g = ++S.gen; S.load = 'loading'; loadList(g).then(function(){ if (g === S.gen) S.load = 'done'; }, function(e){ if (g === S.gen) { S.load = 'err'; S.err = String(e && e.message || e); S.errCode = e && e.code || ''; } }).then(function(){ if (g === S.gen) rerender(); }); }
+  /* v1278：do＝この画面で、いま、この人が決めるもの／open＝まだ決まっていない／log＝決まったもの（過去ログ）。サーバーの wr_lane と同じ */
+  function laneOf(r){
+    if (r.lane) return r.lane;
+    var can = r.can || [], exp = KINDS.indexOf(r.kind) >= 0;
+    if (r.status === 'pending') return can.indexOf('approve') >= 0 ? 'do' : 'open';
+    if (r.status === 'returned') return 'open';
+    if ((r.status === 'approved' || r.status === 'apply_error') && !exp) return can.indexOf('apply_start') >= 0 || can.indexOf('apply_done') >= 0 ? 'do' : 'open';
+    return 'log';
+  }
+  W._wrLane = laneOf;   /* 試験用 */
+  /* ---------------------------------------------------------------- v1278：予算の反映（承認と同じ操作の中でサーバーが正式な予算へ書く。work-requests の答えの bg：ok／error／wait） */
+  var BG_WHY = {
+    differs:['正式な予算の額が、承認した額と違います。出したあとに店が変えています。上書きはしていません。いまの額で承認するには、「開く」→「反映しないで閉じる」で店に戻し、出し直してもらってください','The official budget differs from the approved amounts: the store changed it after submitting. Nothing was overwritten. To approve the current amounts, open it, press “Close without applying” to send it back, and have the store resubmit'],
+    newer:['正式な予算には、違う額がもう承認済みで入っています。新しい承認を守るため、上書きしていません','A different amount is already approved in the official budget. It was kept (nothing overwritten)'],
+    returned:['予算の画面で差し戻しになっています。上書きしていません','It was returned on the budget screen. Nothing was overwritten'],
+    missing:['正式な予算にこの月がありません','This month is not in the official budget'],
+    not_submitted:['この月の予算は、まだ提出されていません','This month has not been submitted'],
+    format:['前の形の予算なので、サーバーで額を確かめられません。予算の画面で保存し直して、もう一度提出してください','The server cannot check this older budget format. Save it again on the budget screen and resubmit'],
+    busy:['ほかの保存と重なりました。もう一度押すと、この月だけ反映します','Another save was in progress. Press again to apply this month only'],
+    error:['保存できませんでした。もう一度押すと、この月だけ反映します','Could not save. Press again to apply this month only'] };
+  function bgWhy(bg){
+    var x = BG_WHY[bg && bg.why] || BG_WHY.error, h = T(x[0], x[1]);
+    if (bg && bg.want != null && bg.have != null) h += T('（',' (') + (bg.date ? mdOf(bg.date) + T('：',': ') : '') + T('承認 ','approved ') + money(bg.want) + T('／いま ',', now ') + money(bg.have) + T('）',')');
+    return h;
+  }
+  function bgYm(r){ return String((r.payload || {}).ym || ''); }
+  function bgMonL(ym){ return curLangEn() ? ym : Number(ym.slice(0, 4)) + ' 年 ' + Number(ym.slice(5, 7)) + ' 月'; }
+  function curLangEn(){ return typeof curLang !== 'undefined' && curLang === 'en'; }
+  function bgTag(bg){ return bg && bg.st === 'ok' ? '<span class="tag tag-green">' + T('反映完了','Applied') + '</span>' : bg && bg.st === 'error' ? '<span class="tag tag-red">' + T('反映エラー','Not applied') + '</span>' : '<span class="tag tag-yellow">' + T('反映待ち','To apply') + '</span>'; }
+  function bgServer(){ return S.lanes === true || S.sql >= 10; }
+  /* 反映できた店の予算を、この端末でもすぐ読み直す（予算設定・予実・ダッシュボード・会議が同じ額になる。ほかの端末は今までの同期の合図）。
+     前の画面の「承認待ち」を済みにし、出した人に知らせるのも今まで通り（前は approveBudgetSeg の中でしていた） */
+  async function bgAfter(rows){
+    var ok = (rows || []).filter(function(r){ return r && r.kind === 'budget' && r.bg && r.bg.st === 'ok'; }); if (!ok.length) return;
+    var st = {}; ok.forEach(function(r){ st[r.store_id] = 1; });
+    try { await Promise.all(Object.keys(st).map(function(x){ return typeof pullOpKey === 'function' ? pullOpKey('spl_budgets_v2_' + x) : null; })); } catch(e) {}
+    for (var i = 0; i < ok.length; i++) {
+      var r = ok[i], ym = bgYm(r), k = 'bg:' + r.store_id + '|' + ym;
+      s2Allow([k]);
+      try { await s2Run((function(r1, ym1){ return function(){ return typeof apDecidedFromPage === 'function' ? apDecidedFromPage('予算', r1.store_id, 'approved', { ym:ym1, page:'budget', applicant:r1.requester_name || '', title:ym1 + ' 予算' }) : null; }; })(r, ym), true); } catch(e) {}
+      delete S2A[k];
+    }
+    S.bgAt = Date.now();
+  }
+  /* この月だけ反映し直す（再承認しない）。同じ版には同じ番号＝2 回押しても 1 回 */
+  async function bgRetry(r, quiet){
+    if (!r || S.busy) return null;
+    var k0 = authKey(); S.busy = 'bg'; if (S.d && S.d.id === r.id) drawDetail(); else if (!quiet) rerender();
+    var j = null, err = null;
+    try { j = await api({ action:'act', id:r.id, op:'apply_start', expect_rev:r.rev, client_key:keyFor(r, 'apply_start'), note:null }, k0); } catch(e) { err = e; }
+    S.busy = '';
+    if (authKey() !== k0) return null;
+    if (j) { notifyAfter('apply_done', j); await bgAfter([j]); }
+    if (!quiet) showToast(err ? String(err.message || err) : j.bg && j.bg.st === 'ok' ? bgMonL(bgYm(j)) + T(' の予算を反映しました',' budget applied') : T('まだ反映できていません：','Still not applied: ') + bgWhy(j && j.bg), err ? 'error' : j.bg && j.bg.st === 'ok' ? 'success' : 'warning');
+    if (S.bulk && S.bulk.arRes && j) { S.bulk.arRes.forEach(function(x){ if (x.id === j.id) { x.bg = j.bg; x.rev = j.rev; x.row = j; } }); drawBulk(); }
+    if (S.d && S.d.id === r.id) { try { S.d = await api({ action:'get', id:r.id }, k0); } catch(e) {} drawDetail(); }
+    reloadList(); acctReload();
+    return j;
+  }
+  W.wrBgRetry = function(id){
+    var r = (S.rows || []).find(function(x){ return x.id === id; }) || (S.d && S.d.id === id ? S.d : null) || ((S.bulk && S.bulk.arRes || []).find(function(x){ return x.id === id; }) || {}).row;
+    if (r && r.id) return bgRetry(r); showToast(T('「最新」で読み直してから、もう一度押してください','Press Latest, then try again'), 'warning'); return Promise.resolve(null);
+  };
+  /* ほかの保存と重なって反映できなかった月は、一覧を開いたときに 1 回だけ自動でやり直す（押さなくてよい） */
+  var bgTried = {};
+  function bgAuto(){
+    if (!bgServer()) return;
+    var r = (S.rows || []).find(function(x){ return x.kind === 'budget' && x.bg && x.bg.st === 'error' && x.bg.why === 'busy' && (x.can || []).indexOf('apply_start') >= 0 && !bgTried[x.id + '|' + x.rev]; });
+    if (!r || S.busy) return;
+    bgTried[r.id + '|' + r.rev] = 1; setTimeout(function(){ if (!S.busy && onWrTab()) bgRetry(r, true); }, 0);
+  }
+  function reloadList(){
+    if (!S.fn && S.load === 'loading') { S.load = ''; load(true); return; }   /* v1278：開いた直後にタブを押すと、読みかけの whoami（関数の版・権限）を捨てたままになっていた → 読み直す（一覧はそのあと今のタブで読む） */
+    var g = ++S.gen; S.load = 'loading'; loadList(g).then(function(){ if (g === S.gen) S.load = 'done'; }, function(e){ if (g === S.gen) { S.load = 'err'; S.err = String(e && e.message || e); S.errCode = e && e.code || ''; } }).then(function(){ if (g === S.gen) rerender(); }); }
   W.wrRefresh = function(){ S.load = ''; S.me = null; MY.at = 0; load(true); rerender(); };
-  W.wrSetView = function(v){ if (['todo','mine','team','history'].indexOf(v) < 0) return; S.view = v; S.rows = null; S.sel = {}; reloadList(); rerender(); };
+  W.wrSetView = function(v){ if (['todo','mine','team','history'].indexOf(v) < 0) return; S.view = v; S.rows = null; S.sel = {}; S.logN = 0; reloadList(); rerender(); };
+  W.wrLogMore = function(){ S.logN = (S.logN || LOG_PAGE) + LOG_PAGE; rerender(); };
   /* v1154（UI案71 の A 案）：絞り込みを変えたら選択を外す（見えていない申請を承認しないため）。申請した人はこの端末で絞る（読み直さない） */
   W.wrSetFilter = function(k, v){
-    if (k !== 'kind' && k !== 'store' && k !== 'who' && k !== 'old') return;
-    S.flt[k] = v || ''; S.sel = {};
-    if (k === 'who' || k === 'old') { rerender(); return; }
+    if (k !== 'kind' && k !== 'store' && k !== 'who' && k !== 'old' && k !== 'ym') return;
+    S.flt[k] = v || ''; S.sel = {}; S.logN = 0;
+    if (k === 'who' || k === 'old' || k === 'ym') { rerender(); return; }
     S.rows = null; reloadList(); rerender();
   };
   /* ログインの直後に 1 回だけ「使い始めたか」を見る（前の画面の案内とログインの直後の行き先に使う） */
@@ -123170,16 +123269,17 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     S.openCode = typeof n.refId === 'string' ? n.refId : '';
     S.rows = null; S.load = '';
   };
-  W.wrTabBadge = function(){ checkAuth(); var c = S.counts && S.counts.todo; return c ? ' <span class="tag tag-red" style="font-size:8px">' + c + '</span>' : ''; };
+  function todoN(c){ return c ? (Number(c.todo) || 0) + (Number(c.fix) || 0) : 0; }   /* 承認するもの＋自分が直して出し直すもの */
+  W.wrTabBadge = function(){ checkAuth(); var c = todoN(S.counts); return c ? ' <span class="tag tag-red" style="font-size:8px">' + c + '</span>' : ''; };
   W.wrTodayTile = function(){
     checkAuth();
     if (!liveSeen()) return '';
-    var c = S.counts ? (S.counts.todo || 0) : null;
-    return '<div style="cursor:pointer" onclick="setWorkTab(\'wr\')">' + kpi(T('申請の対応待ち','Requests to handle'), c == null ? '—' : c + T('件',''), c ? T('タップで処理へ','Tap to handle') : T('申請のタブ','Requests tab'), c ? 'var(--red)' : 'var(--green)') + '</div>';
+    var c = S.counts ? todoN(S.counts) : null;
+    return '<div style="cursor:pointer" onclick="setWorkTab(\'wr\')">' + kpi(T('承認する申請','Requests to approve'), c == null ? '—' : c + T('件',''), c ? T('タップで処理へ','Tap to handle') : T('申請のタブ','Requests tab'), c ? 'var(--red)' : 'var(--green)') + '</div>';
   };
 
   /* ---------------------------------------------------------------- 画面 */
-  function tag(st, kind){ var x = (kind && (EVAL_K[kind] || S2_K[kind]) && st === 'approved') ? ['承認済み・反映待ち','Approved, to apply','info'] : (kind === 'budget' && st === 'acct') ? ['予算の反映待ち（経理）','Budget to record (accounting)','info'] : (ST_L[st] || [st, st, 'muted']); var cls = x[2] === 'ok' ? 'tag-green' : x[2] === 'miss' ? 'tag-red' : x[2] === 'warn' ? 'tag-yellow' : x[2] === 'info' ? 'tag-blue' : ''; return '<span class="tag ' + cls + '">' + esc(T(x[0], x[1])) + '</span>'; }
+  function tag(st, kind){ var x = (kind && (EVAL_K[kind] || S2_K[kind]) && st === 'approved') ? ['承認済み・反映待ち','Approved, to apply','info'] : (kind === 'budget' && st === 'acct') ? ['反映完了','Applied','ok'] : (ST_L[st] || [st, st, 'muted']); var cls = x[2] === 'ok' ? 'tag-green' : x[2] === 'miss' ? 'tag-red' : x[2] === 'warn' ? 'tag-yellow' : x[2] === 'info' ? 'tag-blue' : ''; return '<span class="tag ' + cls + '">' + esc(T(x[0], x[1])) + '</span>'; }
   function nextL(r){
     var n = r.next; if (!n) return '<span style="color:var(--muted)">—</span>';
     var me = S.me || {};
@@ -123283,33 +123383,30 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     var h2 = ppl + s2Card(me) + oldNote(false) + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap"><div style="font-size:12px;color:var(--muted)">' + esc(me.name) + ' · ' + esc(roleL(me)) + '</div>'
       + '<div style="margin-left:auto;display:flex;gap:6px"><button class="btn btn-secondary btn-sm" onclick="wrRefresh()"><i class="ti ti-refresh"></i> ' + T('最新','Latest') + '</button>'
       + '<button class="btn btn-primary btn-sm" onclick="wrNew()"><i class="ti ti-plus"></i> ' + T('新しい申請','New request') + '</button></div></div>';
-    h2 += '<div class="kpi-grid" style="margin-bottom:10px">'
-      + tile(T('あなたの対応待ち','Waiting for you'), c.todo, T('承認・確認・精算・修正','approve / check / pay / fix'), c.todo ? 'var(--red)' : 'var(--green)', "wrSetView('todo')")
-      + tile(T('差し戻し中','Returned'), c.returned, T('本人の修正待ち','waiting for the requester'), c.returned ? 'var(--yellow)' : 'var(--green)', "wrSetView('team')")
-      + tile(T('精算の待ち','Waiting for payment'), c.waiting_pay, T('経理の確認・精算','accounting check / payment'), c.waiting_pay ? 'var(--blue,#2b6cb0)' : 'var(--green)', "wrSetView('team')")
-      + tile(T('7 日以上止まっている','Stuck 7+ days'), c.stuck7, T('だれの対応待ちかは一覧で','see who in the list'), c.stuck7 ? 'var(--red)' : 'var(--green)', "wrSetView('team')")
-      + '</div>';
-    var tabs = [['todo', T('要対応','To do') + (c.todo ? ' ' + c.todo : '')], ['mine', T('自分の申請','My requests') + (c.mine_open ? ' ' + c.mine_open : '')], ['team', T('チーム／全件','Team / all')], ['history', T('履歴','History')]];
+    if (S.view === 'todo') h2 += '<div class="card wr-now" style="margin-bottom:10px"><div class="wr-now-n"><div class="wr-now-t">' + T('いま、あなたの承認が必要','Needs your approval now') + '</div><div class="wr-now-v" style="color:' + (c.todo ? 'var(--red)' : 'var(--green)') + '">' + (S.rows ? (Number(c.todo) || 0) : '—') + '<span>' + T(' 件','') + '</span></div></div>' + elseLines(me, c) + '</div>';
+    var tabs = [['todo', T('承認する','To approve') + (c.todo ? ' ' + c.todo : '')], ['mine', T('自分の申請','My requests') + (c.fix ? T('（直す ',' (fix ') + c.fix + T('）',')') : '')], ['team', T('全件','All')], ['history', T('過去ログ','Past log')]];
     h2 += '<!--wr-v--><div class="phase-tabs" style="margin-bottom:8px">' + tabs.map(function(tb){ return '<div class="phase-tab' + (S.view === tb[0] ? ' active' : '') + '" onclick="wrSetView(\'' + tb[0] + '\')">' + esc(tb[1]) + '</div>'; }).join('') + '</div>';
     h2 += '<!--wr-f--><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:11px">'
       + '<select onchange="wrSetFilter(\'kind\',this.value)"><option value="">' + T('種別：すべて','Kind: all') + '</option>' + kindsAll().map(function(k){ return '<option value="' + k + '"' + (S.flt.kind === k ? ' selected' : '') + '>' + esc(kindL(k)) + '</option>'; }).join('') + '</select>'
       + '<select onchange="wrSetFilter(\'store\',this.value)"><option value="">' + T('店舗：すべて','Store: all') + '</option>' + storeOpts().map(function(s){ return '<option value="' + esc(s) + '"' + (S.flt.store === s ? ' selected' : '') + '>' + esc(storeName(s)) + '</option>'; }).join('') + '</select>'
-      + whoSelect() + (S.view === 'history' && S.s3 ? '<label style="display:flex;align-items:center;gap:4px"><input type="checkbox"' + (S.flt.old ? ' checked' : '') + ' onchange="wrSetFilter(\'old\',this.checked?\'1\':\'\')">' + T('前の承認タブから','From the old Approvals tab') + '</label>' : '') + '</div>';
+      + (S.view === 'history' ? ymSelect() : '') + whoSelect() + (S.view === 'history' && S.s3 ? '<label style="display:flex;align-items:center;gap:4px"><input type="checkbox"' + (S.flt.old ? ' checked' : '') + ' onchange="wrSetFilter(\'old\',this.checked?\'1\':\'\')">' + T('前の承認タブから','From the old Approvals tab') + '</label>' : '') + '</div>';
     h2 += '<!--wr-l-->';
     if (S.load === 'err') h2 += '<div class="alert alert-danger" style="font-size:12px">' + esc(S.err) + '</div>';
     if (!S.rows) return wrPack(h2 + '<div class="card" style="color:var(--muted);font-size:12px">' + T('読み込み中…','Loading…') + '</div>');
-    var notices = ftmInbox(); h2 += notices;
     var rows = byWho(S.rows);
+    if (S.view === 'history') return wrPack(h2 + logHtml(rows) + afterNote());
+    if (S.view === 'todo') { var bgs = rows.filter(function(r){ return r.kind === 'budget' && bgServer(); }); if (bgs.length) { h2 += bgCards(bgs); rows = rows.filter(function(r){ return bgs.indexOf(r) < 0; }); if (!rows.length) return wrPack(h2 + afterNote()); } }
     var bulkOn = S.view === 'todo' && rows.some(bulkOk);
     if (S.view === 'todo') { pruneSel(rows); if (bulkOn) h2 += bulkHead(rows); }
     if (S.view === 'todo') {
       rows = rows.slice().sort(function(a, b){ return new Date(a.updated_at) - new Date(b.updated_at); });
       S.lastTodo = rows.map(function(r){ return r.id; });   /* v1165：明細の「選んで次へ」はこの順で次を開く */
+    }
+    if (S.view === 'team') {   /* v1278：支払いは「承認する」に出さない（経理レビュー・全件から） */
       var payable = rows.filter(function(r){ return r.kind === 'mileage' && (r.can || []).indexOf('pay') >= 0; });
       if (payable.length > 1) h2 += '<div style="margin-bottom:8px"><button class="btn btn-secondary btn-sm" onclick="wrBatchPay()">' + T('ガソリン代（経理確認済み）をまとめて精算 ','Pay all checked mileage ') + payable.length + T(' 件','') + '</button></div>';
     }
-    if (!rows.length && notices) return wrPack(h2);
-    if (!rows.length) h2 += '<div class="card" style="text-align:center;padding:22px;color:var(--muted);font-size:12px">' + (S.view === 'todo' ? T('今あなたが対応する申請はありません','Nothing waiting for you') : T('ありません','None')) + '</div>';
+    if (!rows.length) h2 += '<div class="card" style="text-align:center;padding:22px;color:var(--muted);font-size:12px">' + (S.view === 'todo' ? T('いま承認するものはありません','Nothing to approve now') : T('ありません','None')) + '</div>';
     else if ((W.innerWidth || 1024) < 700) {
       /* スマホ：1 件 1 枚（UI案68 のスマホの要対応） */
       rows.forEach(function(r){
@@ -123344,12 +123441,87 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     }
     if (bulkOn) h2 += bulkBar(rows);
     if ((me.role === 'ceo' || me.role === 'gm') && S.view === 'team') h2 += '<div style="margin-top:8px"><button class="btn btn-secondary btn-sm" ' + (S.busy ? 'disabled' : '') + ' onclick="wrReimport()">' + T('前の画面に残っている申請をもう一度写す','Copy requests left on the earlier screens again') + '</button> <span style="font-size:10.5px;color:var(--muted)">' + T('（まだ写していないものだけ。写したものは変えない）','(only ones not copied yet; copied ones are not changed)') + '</span></div>';
+    return wrPack(h2 + afterNote());
+  };
+  function afterNote(){
+    var h2 = '';
     h2 += '<div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6">' + (S.s2
       ? T('休暇・シフト変更・採用・退職・予算・月間行動計画・Leadership・Tip Rate・スキル・プレップ認定もここで承認・反映します（段階 2）。使い始める前に前の承認の画面に入った申請はそこで処理します（段階 3 で移します）。','Leave, shift changes, hiring, offboarding, budgets, monthly plans, Leadership, Tip Rate, skills and prep certification are approved and applied here too (step 2). Requests that reached the earlier approvals screen before step 2 stay there (moved in step 3).')
       : T('休暇・シフト変更・採用・退職・予算・月間行動計画・プレップ認定・スキル・Tip Rate は、今までどおり前の承認の画面で処理します（段階 2 で移します）。','Leave, shift changes, hiring, offboarding, budgets, monthly plans, prep certification, skills and Tip Rate stay in the earlier approvals screen for now (moved in step 2).'))
       + ((typeof W._apClosed === 'function' && W._apClosed()) ? '' : ' <a href="#" onclick="setWorkTab(\'approval\');return false">' + T('前の承認の画面','Earlier approvals screen') + '</a>') + '</div>';
-    return wrPack(h2);
+    return h2;
+  }
+  /* ---------------------------------------------------------------- v1278（UI案121）：予算は店 × 四半期で 1 枚。1 回押すと、その月の全部を承認して、サーバーが正式な予算へ反映する */
+  function bgCards(rows){
+    var gs = {}, h = '', bad = rows.filter(function(r){ return r.status !== 'pending'; });
+    bad.forEach(function(r){
+      var can = (r.can || []).indexOf('apply_start') >= 0;
+      h += '<div class="card wr-bg wr-bg-err" data-bg="' + esc(r.id) + '"><div class="wr-bg-h"><b>' + T('予算　','Budget ') + esc(storeName(r.store_id)) + '　' + esc(bgMonL(bgYm(r))) + '</b>' + bgTag(r.bg) + '</div>'
+        + '<div class="wr-bg-s">' + T('承認は済んでいます（','Already approved (') + esc((r.approved || {}).by || '') + '　' + esc(hstTime((r.approved || {}).at)) + T('）。',') ') + esc(r.bg && r.bg.st === 'error' ? bgWhy(r.bg) : T('まだ正式な予算に反映していません','not applied to the official budget yet')) + '</div>'
+        + '<div class="wr-bg-b">' + (can ? '<button class="btn btn-primary" ' + (S.busy ? 'disabled' : '') + ' data-a="' + esc(r.id) + '" onclick="wrBgRetry(this.dataset.a)">' + (S.busy === 'bg' ? T('反映しています…','Applying…') : T('この月だけ反映し直す（承認はそのまま）','Apply this month again (no new approval)')) + '</button>' : '')
+        + '<button class="btn btn-secondary" data-a="' + esc(r.id) + '" onclick="wrOpen(this.dataset.a)">' + T('開く','Open') + '</button></div></div>';
+    });
+    rows.filter(function(r){ return r.status === 'pending'; }).forEach(function(r){ var ym = bgYm(r), k = r.store_id + '|' + ym.slice(0, 4) + 'Q' + Math.ceil(Number(ym.slice(5, 7)) / 3); (gs[k] = gs[k] || []).push(r); });
+    Object.keys(gs).sort().forEach(function(k){
+      var g = gs[k].sort(function(a, b){ return bgYm(a) < bgYm(b) ? -1 : 1; }), ok = g.filter(function(r){ return (r.can || []).indexOf('approve') >= 0; }), sum = ok.reduce(function(a, r){ return a + (Number(r.amount_cents) || 0); }, 0), last = g.slice().sort(function(a, b){ return a.submitted_at < b.submitted_at ? 1 : -1; })[0];
+      var y0 = bgYm(g[0]), y1 = bgYm(g[g.length - 1]), who = {}; g.forEach(function(r){ if (r.requester_name) who[r.requester_name] = 1; });
+      h += '<div class="card wr-bg" data-bgq="' + esc(k) + '"><div class="wr-bg-h"><b>' + T('予算　','Budget ') + esc(storeName(g[0].store_id)) + '　' + esc(bgMonL(y0)) + (g.length > 1 ? (curLangEn() ? ' – ' + esc(y1) : '〜' + Number(y1.slice(5, 7)) + ' 月') : '') + '</b><span class="tag tag-yellow">' + T('承認待ち','Waiting') + '</span></div>'
+        + '<div class="wr-bg-s">' + esc(Object.keys(who).join('・')) + T(' が提出　',' submitted ') + esc(hstTime(last.submitted_at)) + '</div>'
+        + g.map(function(r){ return '<div class="wr-bg-m"><span>' + esc(bgMonL(bgYm(r))) + '</span><b>' + amtL(r) + '</b><a href="#" data-a="' + esc(r.id) + '" onclick="wrOpen(this.dataset.a);return false">' + T('開く（差し戻し・却下）','Open (return / reject)') + '</a></div>'
+          + ((r.payload || {}).basis || (r.payload || {}).focus ? '<div class="wr-bg-r">' + ((r.payload || {}).basis ? T('根拠：','Basis: ') + esc(r.payload.basis) : '') + ((r.payload || {}).focus ? '<br>' + T('重点：','Focus: ') + esc(r.payload.focus) : '') + '</div>' : '') + s2DaysHtml(r); }).join('')
+        + (ok.length ? '<div class="wr-bg-b"><button class="btn btn-primary" ' + (S.busy ? 'disabled' : '') + ' data-a="' + esc(ok.map(function(r){ return r.id; }).join(',')) + '" onclick="wrBgGo(this.dataset.a)">' + (ok.length > 1 ? ok.length + T(' か月をまとめて承認する（合計 ',' months — approve all (total ') : T('承認する（','Approve (')) + money(sum) + T('）',')') + '</button></div>'
+          + '<div class="wr-bg-n">' + T('1 回押すと、承認して、そのまま予算設定・予実・ダッシュボード・会議に反映します。','One press approves it and applies it to the budget settings, daily actuals, dashboard and meetings.') + '</div>' : '') + '</div>';
+    });
+    return h;
+  }
+  /* 札に額・日ごと・根拠を出しているので「開いて見た版」にして、そのまま送る（確かめの画面は出さない・1 回） */
+  W.wrBgGo = function(ids){
+    checkAuth(); if (S.busy) return;
+    var want = String(ids || '').split(','), rows = (S.rows || []).filter(function(r){ return want.indexOf(r.id) >= 0 && r.kind === 'budget' && r.status === 'pending' && (r.can || []).indexOf('approve') >= 0; });
+    if (!rows.length) return;
+    S.sel = {}; rows.forEach(function(r){ S.seen[r.id] = r.rev; S.sel[r.id] = { rev:r.rev, code:r.code }; });
+    var f = S.flt.who; S.flt.who = ''; W.wrBulkAsk(); S.flt.who = f; if (S.bulk) W.wrBulkGo();
   };
+  /* ---------------------------------------------------------------- v1278（UI案121）：過去ログ＝決まったもの全部。申請・添付・額・承認した人・日時・履歴は元の申請のまま（行を押すと 1 件の画面） */
+  var LOG_PAGE = 60;
+  function logYm(r){ return r.kind === 'budget' ? bgYm(r) : String(r.use_date || r.effective_date || (r.payload || {}).ym || '').slice(0, 7) || hstYm(r.submitted_at); }
+  function logAt(r){ return (r.approved && r.approved.at) || (r.closed && r.closed.at) || r.submitted_at || ''; }
+  function ftmLog(){
+    if (!S.ftm || S.ftm.unavailable || S.flt.store || S.flt.old) return [];
+    return (S.ftm.rows || []).filter(function(r){ return (r.lane ? r.lane === 'log' : ['pending','attention','sending','returned'].indexOf(r.state) < 0) && (!S.flt.kind || S.flt.kind === FTM_KIND[r.kind]) && (!S.flt.who || r.requester_name === S.flt.who); })
+      .map(function(r){ var at = new Date(r.at).toISOString(); return { ftm:r, at:at, ym:hstYm(at) }; });
+  }
+  function logItems(rows){
+    return rows.filter(function(r){ return laneOf(r) === 'log'; }).map(function(r){ return { r:r, at:logAt(r), ym:logYm(r) }; }).concat(ftmLog());
+  }
+  function ymSelect(){
+    var seen = {}; logItems(S.rows || []).forEach(function(x){ if (x.ym) seen[x.ym] = 1; }); if (S.flt.ym) seen[S.flt.ym] = 1;
+    return '<select onchange="wrSetFilter(\'ym\',this.value)"><option value="">' + T('対象の月：すべて','Month: all') + '</option>' + Object.keys(seen).sort().reverse().map(function(y){ return '<option value="' + esc(y) + '"' + (S.flt.ym === y ? ' selected' : '') + '>' + esc(bgMonL(y)) + '</option>'; }).join('') + '</select>';
+  }
+  function srcTag(r){ return (r.legacy ? ' <span class="tag" style="font-size:8px">' + (isS3(r) ? T('前の承認タブ','old Approvals tab') : T('前から','earlier')) + '</span>' : '') + (isFtm(r) ? ' <span class="tag" style="font-size:8px">FTM</span>' : ''); }
+  function logNext(r){
+    var n = r.status === 'acct' ? (r.kind === 'budget' ? T('次：経理の記録','Next: accounting record') : T('次：経理の確認','Next: accounting check')) : '';
+    return n ? '<div style="font-size:10.5px;color:var(--muted);margin-top:2px">' + n + '</div>' : '';
+  }
+  function logHtml(rows){
+    var all = logItems(rows).filter(function(x){ return !S.flt.ym || x.ym === S.flt.ym; }).sort(function(a, b){ return new Date(b.at || 0) - new Date(a.at || 0); }), n = S.logN || LOG_PAGE, list = all.slice(0, n), small = (W.innerWidth || 1024) < 700;
+    if (!all.length) return '<div class="card" style="text-align:center;padding:22px;color:var(--muted);font-size:12px">' + T('ありません','None') + '</div>';
+    var h = '<div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">' + all.length + T(' 件（承認した日時の新しい順）',' (newest decision first)') + '</div>';
+    var ftmTag = function(f){ var x = FTM_ST[f.state] || [f.state, f.state, 'muted']; return '<span class="tag ' + (x[2] === 'ok' ? 'tag-green' : x[2] === 'miss' ? 'tag-red' : x[2] === 'warn' ? 'tag-yellow' : '') + '">' + esc(T(x[0], x[1])) + '</span>'; };
+    var by = function(r){ return r.approved && (r.approved.by || r.approved.at) ? esc(r.approved.by || '') + '<div style="font-size:10.5px;color:var(--muted)">' + esc(hstTime(r.approved.at)) + '</div>' : '<span style="color:var(--muted)">—</span>'; };
+    if (small) h += list.map(function(x){
+      if (x.ftm) return '<div class="card wr-log" style="padding:10px 12px;margin-bottom:8px"><div class="wr-log-t"><span>' + esc(ftmKindL(x.ftm.kind)) + ' · #' + esc(x.ftm.code) + ' <span class="tag" style="font-size:8px">FTM</span></span>' + ftmTag(x.ftm) + '</div><div class="wr-log-s">' + esc(x.ftm.requester_name || '—') + ' · ' + esc(hstTime(x.at)) + '</div></div>';
+      var r = x.r; return '<div class="card wr-log" style="padding:10px 12px;margin-bottom:8px;cursor:pointer" data-a="' + esc(r.id) + '" onclick="wrOpen(this.dataset.a)"><div class="wr-log-t"><span>' + esc(kindL(r.kind)) + ' · ' + esc(r.code) + srcTag(r) + '</span>' + tag(r.status, r.kind) + '</div>'
+        + '<div class="wr-log-m"><span>' + useL(r) + '</span><b>' + amtL(r) + '</b></div><div class="wr-log-s">' + esc(r.requester_name) + ' · ' + esc(storeName(r.store_id)) + ' · ' + targetL(r) + (r.approved && r.approved.by ? ' · ' + T('承認 ','approved ') + esc(r.approved.by) + ' ' + esc(hstTime(r.approved.at)) : '') + '</div>' + logNext(r) + '</div>';
+    }).join('');
+    else h += '<div class="card" style="padding:0;overflow-x:auto"><table class="tbl wr-logt" style="width:100%;font-size:11.5px;min-width:760px"><thead><tr>' + [['申請','Request'],['対象日・月','Date / month'],['申請した人・店','Requester / store'],['金額','Amount'],['承認','Approved'],['いまの状態','Status']].map(function(x, i){ return '<th' + (i === 3 ? ' style="text-align:right"' : '') + '>' + esc(T(x[0], x[1])) + '</th>'; }).join('') + '</tr></thead><tbody>'
+      + list.map(function(x){
+        if (x.ftm) return '<tr class="wr-log"><td><b>' + esc(ftmKindL(x.ftm.kind)) + '</b> <span class="tag" style="font-size:8px">FTM</span><div style="font-size:10.5px;color:var(--muted)">#' + esc(x.ftm.code) + '</div></td><td>' + esc(hstTime(x.at)) + '</td><td>' + esc(x.ftm.requester_name || '—') + '</td><td style="text-align:right;color:var(--muted)">—</td><td>' + (x.ftm.state === 'approved' ? 'FTM' : '—') + '</td><td>' + ftmTag(x.ftm) + '</td></tr>';
+        var r = x.r; return '<tr class="wr-log" style="cursor:pointer" data-a="' + esc(r.id) + '" onclick="wrOpen(this.dataset.a)"><td><b>' + esc(kindL(r.kind)) + '</b>' + srcTag(r) + '<div style="font-size:10.5px;color:var(--muted)">' + esc(r.code) + '</div><div style="font-size:11px">' + useL(r) + '</div></td><td style="white-space:nowrap">' + targetL(r) + '</td><td>' + esc(r.requester_name) + '<div style="font-size:10.5px;color:var(--muted)">' + esc(storeName(r.store_id)) + '</div></td><td style="text-align:right;white-space:nowrap">' + amtL(r) + '</td><td>' + by(r) + '</td><td>' + tag(r.status, r.kind) + logNext(r) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    if (all.length > n) h += '<div style="text-align:center;margin-top:8px"><button class="btn btn-secondary btn-sm" onclick="wrLogMore()">' + T('もっと見る（残り ','Show more (') + (all.length - n) + T(' 件）',' left)') + '</button></div>';
+    return h;
+  }
   function roleL(me){ var m = { ceo:'CEO', gm:'GM', office:T('経理','Accounting'), office_crew:T('事務Crew','Office crew'), am:'AM' }; return m[me.role] || ('G' + me.grade); }
   /* 承認・閲覧の権限（AM・G4 以上と担当の店）：GM・CEO が確かめた写しだけが効く（#123 のレビュー P1）。
      GM・CEO：社員の表と違う人がいれば知らせる。本人：権限が増える変更が GM の確かめ待ちなら知らせる。 */
@@ -123723,7 +123895,8 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     if (r.route && typeof W.arRouteCard === 'function') h += W.arRouteCard(r);
     /* 段階 */
     h += '<div style="margin-top:10px"><div style="font-size:12px;font-weight:700;margin-bottom:4px">' + T('段階と担当','Steps') + '</div>' + (EVAL_K[r.kind] ? evalSteps(r) : s2 ? s2Steps(r) : steps(r)) + '</div>';
-    if (r.status === 'apply_error') h += '<div class="alert alert-danger" style="margin-top:8px;font-size:12px">' + T('反映エラー：','Apply error: ') + esc(((r.events || []).filter(function(e){ return e.action === 'apply_fail'; }).pop() || {}).note || '') + '</div>';
+    if (r.kind === 'budget' && r.bg) h += '<div class="alert ' + (r.bg.st === 'ok' ? 'alert-success' : r.bg.st === 'error' ? 'alert-danger' : 'alert-warning') + '" style="margin-top:8px;font-size:12px;line-height:1.7">' + bgTag(r.bg) + ' ' + (r.bg.st === 'ok' ? T('正式な予算（予算設定・予実・ダッシュボード・会議）に入っています　','In the official budget (settings, daily actuals, dashboard, meetings) ') + esc(hstTime(r.bg.at)) : r.bg.st === 'error' ? T('承認は済んでいます。','Already approved. ') + esc(bgWhy(r.bg)) : T('承認は済んでいます。まだ正式な予算に反映していません','Already approved. Not applied to the official budget yet')) + '</div>';
+    else if (r.status === 'apply_error') h += '<div class="alert alert-danger" style="margin-top:8px;font-size:12px">' + T('反映エラー：','Apply error: ') + esc(((r.events || []).filter(function(e){ return e.action === 'apply_fail'; }).pop() || {}).note || '') + '</div>';
     if (EVAL_K[r.kind] || s2) h += applyingNote(r);
     if (s2) h += s2SyncNote(r);
     if (r.status === 'applied' && r.closed && r.closed.reason) h += '<div style="margin-top:6px;font-size:11.5px;color:var(--muted)">' + T('反映した中身：','Applied: ') + esc(r.closed.reason) + '</div>';
@@ -123949,6 +124122,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       if (a === 'check') return r.kind === 'budget' ? ['予算反映済みにする（経理）','Mark the budget recorded (accounting)','btn-primary'] : ['確認完了（経理）','Checked (accounting)','btn-primary'];
       if (a === 'return') return ['差し戻す（店が直して出し直す・理由が要る）','Return (the store fixes and resubmits; reason)','btn-secondary'];
       if (a === 's2stop') return ['反映をやめる（何も変えない）','Stop applying (nothing changes)','btn-secondary'];
+      if (a === 'apply' && r.kind === 'budget' && bgServer()) return ['この月だけ反映し直す（承認はそのまま）','Apply this month again (no new approval)','btn-primary'];
     }
     return BTN[a];
   }
@@ -124005,10 +124179,15 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
       /* v1155：段階 2 を却下・差し戻したら、前の画面の記録（休暇・予算など）も同じに（申請した人の画面が「申請中」のまま残らない） */
       var s2rj = row && S2_K[row.kind] && (op === 'reject' || op === 'return') ? s2LocalReject(row, extra.note) : null;
       return Promise.resolve(s2rj).then(function(st){
-        if (s2rj && st && st !== 'rejected' && st !== 'withdrawn') showToast(T('前の画面の記録はまだ「申請中」です。開いて「前の画面の記録を合わせる」を押してください','The earlier record is still pending. Open it and press “Match the earlier record”'), 'warning');
+        if (s2rj && st && st !== 'rejected' && st !== 'withdrawn' && !(row.kind === 'budget' && st === 'approved')) showToast(T('前の画面の記録はまだ「申請中」です。開いて「前の画面の記録を合わせる」を押してください','The earlier record is still pending. Open it and press “Match the earlier record”'), 'warning');
         return api({ action:'get', id:r.id });
       }).then(function(j){ S.d = j; drawDetail();
         /* v1132：評価の変更を承認したら、この端末でそのまま正式な値に反映する（Tip Rate は確かめの画面を開く）。v1155：段階 2 も */
+        if (op === 'approve' && j.kind === 'budget' && bgServer()) {   /* v1278：予算はサーバーが承認と一緒に反映した。この端末の予算も読み直す（予算設定の画面へは切り替えない） */
+          if (j.bg && j.bg.st === 'ok') { notifyAfter('apply_done', j); showToast(bgMonL(bgYm(j)) + T(' の予算を承認し、反映しました',' budget approved and applied'), 'success'); return bgAfter([j]).then(function(){ drawDetail(); }); }
+          if (j.bg && j.bg.st === 'error') showToast(T('承認しました。反映はまだです：','Approved, but not applied: ') + bgWhy(j.bg), 'warning');
+          return;
+        }
         if (op === 'approve' && (EVAL_K[j.kind] || S2_K[j.kind]) && (j.can || []).indexOf('apply_start') >= 0) evalApply(j);
       });
     }, function(e){
@@ -124172,7 +124351,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
           + '<div style="text-align:right;font-weight:700">' + (S2_K[x.kind] && x.kind !== 'budget' ? '' : money(x.amount_cents)) + '</div>'
           + '<div style="grid-column:1/-1;font-size:11.5px;color:var(--muted)">' + x.use + '</div>' + (b.ar ? bulkWillL(x) : '') + '</div>'; }).join('') + '</div>'
         + '<div style="font-size:13px;margin-top:8px">' + list.length + T(' 件','') + T('・精算対象 ',' · to pay ') + '<b>' + money(payCents(list)) + '</b>' + (bgLine(list) ? '・' + bgLine(list) : '') + (pre ? T('・事前経費 ',' · pre-approval ') + '<b>' + money(pre) + '</b>' + T('（精算には入れない）',' (not paid now)') : '') + '</div>'
-        + (list.some(function(x){ return S2_K[x.kind]; }) ? '<div style="font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.6">' + T('休暇・予算など（段階 2）は、承認のあとこの端末で続けて反映します（シフト変更・採用・退職・スキルも）。Leadership・Tip Rate・プレップ認定・月間行動計画は確かめの画面があるので、あとで 1 件ずつ開いて反映してください。','Step 2 requests (leave, budgets, shift changes, hiring, offboarding, skills) are applied on this device right after approval. Leadership, Tip Rate, prep and monthly plans need a check screen, so open each one later to apply it.') + '</div>' : '');
+        + (list.some(function(x){ return S2_K[x.kind]; }) ? '<div style="font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.6">' + T('休暇などは、承認のあとこの端末で続けて反映します（シフト変更・採用・退職・スキルも）。予算は、承認と同時に正式な予算へ反映します。Leadership・Tip Rate・プレップ認定・月間行動計画は確かめの画面があるので、あとで 1 件ずつ開いて反映してください。','Leave, shift changes, hiring, offboarding and skills are applied on this device right after approval. Budgets are applied to the official budget with the approval. Leadership, Tip Rate, prep and monthly plans need a check screen, so open each one later to apply it.') + '</div>' : '');
       if (b.ar) h += bulkWillTiles(list);
       if (un.length) h += '<div style="margin-top:8px;padding:10px 12px;border-radius:10px;background:#fffaf0;border:1px solid #e8c98a;font-size:12.5px;line-height:1.7">'
         + T('まだ開いていない領収書が ','Receipts not opened yet: ') + un.length + T(' 件（開かずに承認もできます）',' (you can approve without opening)')
@@ -124240,20 +124419,23 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     var rs = b.arRes || [], c = { final:0, next:0, stage:0, skip:0, failed:0 };
     rs.forEach(function(x){ c[x.outcome] = (c[x.outcome] || 0) + 1; });
     if (b.phase === 'apply') h += '<div style="font-size:13px;font-weight:700;margin-bottom:8px;color:var(--accent)">' + T('続けて反映しています… ','Applying… ') + (b.ap || 0) + ' / ' + (b.apN || 0) + T('（閉じずに待ってください）',' (please wait)') + '</div>';
-    h += '<div style="font-size:17px;font-weight:800;margin-bottom:8px">' + T('まとめて承認の結果','Bulk approval result') + (b.replay ? ' <span class="tag" style="font-size:10px">' + T('前の結果（送り直し）','earlier result (resent)') + '</span>' : '') + '</div>'
+    var bgOnly = rs.length && rs.every(function(x){ return x.outcome === 'final' && x.bg; }), bgOk = rs.filter(function(x){ return x.bg && x.bg.st === 'ok'; }).length;
+    h += (bgOnly ? '<div style="font-size:17px;font-weight:800;margin-bottom:8px">' + T('予算を承認しました（','Budget approved (') + rs.length + T(' か月）',')') + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' + arTile(T('反映完了','Applied'), bgOk, '#0f6b44') + arTile(T('反映エラー','Not applied'), rs.length - bgOk, rs.length - bgOk ? '#a51f1f' : 'var(--muted)') + '</div>'
+      : '<div style="font-size:17px;font-weight:800;margin-bottom:8px">' + T('まとめて承認の結果','Bulk approval result') + (b.replay ? ' <span class="tag" style="font-size:10px">' + T('前の結果（送り直し）','earlier result (resent)') + '</span>' : '') + '</div>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' + arTile(T('最終承認','Final'), c.final, '#0f6b44') + arTile(T('次の段へ','To the next step'), c.next, '#2b6cb0')
-        + (c.stage ? arTile(T('この段のほかを待つ','Waits in this step'), c.stage, '#6b4e16') : '') + arTile(T('対象外','Skipped'), c.skip, '#8a4a0b') + arTile(T('失敗','Failed'), c.failed, '#a51f1f') + '</div>'
+        + (c.stage ? arTile(T('この段のほかを待つ','Waits in this step'), c.stage, '#6b4e16') : '') + arTile(T('対象外','Skipped'), c.skip, '#8a4a0b') + arTile(T('失敗','Failed'), c.failed, '#a51f1f') + '</div>')
       + rs.map(function(x){
-        var sty = x.outcome === 'final' ? ['#f1faf5','#0f6b44',T('最終承認','Final')] : x.outcome === 'next' ? ['#eef4fb','#1f3d70',T('次の段へ','Next step')]
+        var sty = x.outcome === 'final' && x.bg && x.bg.st === 'error' ? ['#fff6f6','#0f6b44',T('承認済み','Approved')] : x.outcome === 'final' ? ['#f1faf5','#0f6b44',x.bg ? T('承認済み','Approved') : T('最終承認','Final')] : x.outcome === 'next' ? ['#eef4fb','#1f3d70',T('次の段へ','Next step')]
           : x.outcome === 'stage' ? ['#fbf6ec','#6b4e16',T('ほかを待つ','Waiting')] : x.outcome === 'skip' ? ['#fff8ef','#8a4a0b',T('対象外','Skipped')] : ['#fff6f6','#a51f1f',T('失敗','Failed')];
         var why = BULK_WHY[x.reason] || null, nx = x.next || {};
         var msg = (x.outcome === 'next' || x.outcome === 'stage') && nx.stuck ? T('段 ','Step ') + (nx.stage || '?') + '/' + (nx.stages || '?') + T('：承認できる人がいません（例外で直す）',': nobody can approve (fix with an exception)')
           : x.outcome === 'stage' ? T('承認しました。段 ','Approved. Step ') + (nx.stage || '?') + '/' + (nx.stages || '?') + T(' はほかの承認を待っています（',' still waits for the others (') + esc((nx.names || []).slice(0, 3).join(T('・', ', '))) + ((nx.names || []).length > 3 ? T(' ほか',' +') : '') + T('）',')')
           : x.outcome === 'next' ? T('段 ','Step ') + (nx.stage || '?') + '/' + (nx.stages || '?') + T(' へ（',' (') + esc((nx.names || []).slice(0, 3).join(T('・', ', '))) + ((nx.names || []).length > 3 ? T(' ほか',' +') : '') + T('）',')')
+          : x.outcome === 'final' && x.bg ? bgTag(x.bg) + (x.bg.st === 'error' ? ' ' + esc(bgWhy(x.bg)) + '<div style="margin-top:6px"><button class="btn btn-secondary btn-sm" ' + (S.busy ? 'disabled' : '') + ' data-a="' + esc(x.id) + '" onclick="wrBgRetry(this.dataset.a)">' + T('この月だけ反映し直す（承認はそのまま）','Apply this month again (no new approval)') + '</button></div>' : '')
           : x.outcome === 'final' ? T('承認がそろいました','All approvals are in') + (x.ap ? ' · ' + esc(x.ap) : '')
           : x.msg ? T('承認していません：','Not approved: ') + esc(x.msg) : why ? T(why[0], why[1]) : esc(x.reason || '');
         return '<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:10px;background:' + sty[0] + ';margin-bottom:6px;font-size:12.5px"><span style="font-weight:800;color:' + sty[1] + ';white-space:nowrap">' + sty[2] + '</span><div style="flex:1;min-width:0"><b>' + esc(x.code || '') + '</b> '
-          + (x.kind ? '<span style="color:var(--muted)">' + esc(kindL(x.kind)) + '</span> ' : '') + msg
+          + (x.kind ? '<span style="color:var(--muted)">' + esc(kindL(x.kind)) + '</span> ' : '') + (x.kind === 'budget' && x.payload ? esc(storeName(x.store_id)) + ' ' + esc(bgMonL(bgYm(x))) + ' <b>' + money(x.amount_cents) + '</b> ' : '') + msg
           + (x.outcome !== 'final' ? ' <a href="#" data-a="' + esc(x.id) + '" onclick="wrOpen(this.dataset.a);return false">' + T('開く','Open') + '</a>' : '') + '</div></div>';
       }).join('')
       + '<div style="font-size:11.5px;color:var(--muted);line-height:1.6;margin-top:6px">' + T('一括承認の番号 ','Bulk number ') + esc(b.bulkId || b.key) + T('（各申請の記録に残ります）',' (kept on each request’s history)') + '</div>'
@@ -124274,14 +124456,15 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     }
     b.bulkId = j.bulk_id || b.key; b.replay = !!j.replay;
     var by = {}; (j.results || []).forEach(function(x){ if (x && x.id) by[x.id] = x; });
-    b.arRes = b.list.map(function(x){ var o = by[x.id] || { outcome:'failed', reason:'error' }; return { id:x.id, code:o.code || x.code, kind:o.kind || x.kind, outcome:o.outcome || 'failed', reason:o.reason || '', status:o.status, next:o.next || null }; });
+    b.arRes = b.list.map(function(x){ var o = by[x.id] || { outcome:'failed', reason:'error' }; return { id:x.id, code:o.code || x.code, kind:o.kind || x.kind, outcome:o.outcome || 'failed', reason:o.reason || '', status:o.status, next:o.next || null, bg:o.bg || null, store_id:x.store_id, payload:x.payload, amount_cents:x.amount_cents }; });
     b.list.forEach(function(x){ delete S.sel[x.id]; });
     /* 知らせ（次の段の人・最終承認なら経理と申請した人）と、段階 2 の続けての反映には、その申請の今の中身が要る（1 件ずつ読む） */
     var need = b.arRes.filter(function(x){ return x.outcome === 'final' || x.outcome === 'next' || x.outcome === 'stage'; });
     for (var i = 0; i < need.length; i++) {
       if (b.k0 !== authKey()) break;
-      try { need[i].row = await api({ action:'get', id:need[i].id }, b.k0); try{ notifyAfter('approve', need[i].row); }catch(e2){} } catch(e1) { need[i].row = null; }
+      try { need[i].row = await api({ action:'get', id:need[i].id }, b.k0); if (need[i].row.bg) need[i].bg = need[i].row.bg; try{ notifyAfter('approve', need[i].row); if (need[i].bg && need[i].bg.st === 'ok') notifyAfter('apply_done', need[i].row); }catch(e2){} } catch(e1) { need[i].row = null; }
     }
+    await bgAfter(need.map(function(x){ return x.row; }));   /* v1278：反映できた店の予算をこの端末でも読み直す */
     var todo = b.arRes.filter(function(x){ return x.outcome === 'final' && x.row && S2_K[x.row.kind] && x.row.status === 'approved'; });
     todo.forEach(function(x){ if (!S2_AUTO[x.row.kind] || (x.row.can || []).indexOf('apply_start') < 0) x.ap = T('反映は開いて 1 件ずつ（確かめの画面があります）','Open it to apply (it has a check screen)'); });
     var auto = todo.filter(function(x){ return S2_AUTO[x.row.kind] && (x.row.can || []).indexOf('apply_start') >= 0; });
@@ -124306,9 +124489,9 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     b.list.reduce(function(pr, x){ return pr.then(function(){
       if (stopped) { b.res.push({ id:x.id, code:x.code, st:'stopped', msg:errText('signin_changed') }); return; }
       return api({ action:'act', id:x.id, op:'approve', expect_rev:x.rev, client_key:keyFor(x, 'approve'), note:T('まとめて承認','Bulk approval') }, b.k0).then(function(row){
-        b.res.push({ id:x.id, code:x.code, st:'ok', row:row, msg:kindL(x.kind) + (S2_K[x.kind] && x.kind !== 'budget' ? '' : ' ' + money(x.amount_cents)) + ' → ' + (row && (S2_K[row.kind] && row.status === 'approved') ? T('承認済み・反映待ち','approved, to apply') : row && ST_L[row.status] ? T(ST_L[row.status][0], ST_L[row.status][1]) : '') });
+        b.res.push({ id:x.id, code:x.code, st:'ok', row:row, msg:kindL(x.kind) + (S2_K[x.kind] && x.kind !== 'budget' ? '' : ' ' + money(x.amount_cents)) + ' → ' + (row && row.bg ? (row.bg.st === 'ok' ? T('反映完了','applied') : T('反映エラー：','not applied: ') + bgWhy(row.bg)) : row && (S2_K[row.kind] && row.status === 'approved') ? T('承認済み・反映待ち','approved, to apply') : row && ST_L[row.status] ? T(ST_L[row.status][0], ST_L[row.status][1]) : '') });
         delete S.sel[x.id];
-        try{ notifyAfter('approve', row); }catch(e){}
+        try{ notifyAfter('approve', row); if (row && row.bg && row.bg.st === 'ok') { notifyAfter('apply_done', row); return bgAfter([row]); } }catch(e){}
       }, function(e){
         delete S.sel[x.id];
         if (e && e.code === 'signin_changed') { stopped = true; b.res.push({ id:x.id, code:x.code, st:'stopped', msg:errText('signin_changed') }); return; }
@@ -124537,7 +124720,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
         } else if (op === 'approve' && r.status === 'pending') {
           addNotifOnce(Object.assign(base, { toRoles:['gm'], title:T('承認待ち（AM 承認済み）：','Waiting for approval (AM approved): ') + name, text:r.requester_name + ' · ' + tx2 }));
         } else if (op === 'apply_done' && r.status === 'acct') {
-          addNotifOnce(Object.assign(base, { toRoles:['office','office_crew'], title:(r.kind === 'budget' ? T('予算の反映待ち（経理）：','Budget to record (accounting): ') : T('経理の確認待ち：','Waiting for accounting: ')) + name, text:r.requester_name + ' · ' + tx2 }));
+          addNotifOnce(Object.assign(base, { toRoles:['office','office_crew'], wrTab:'history', title:(r.kind === 'budget' ? T('予算を反映しました（経理の記録へ）：','Budget applied (for accounting to record): ') : T('経理の確認待ち：','Waiting for accounting: ')) + name, text:r.requester_name + ' · ' + tx2 }));
         }
         return;
       }
@@ -124733,7 +124916,10 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     var cn = (rk && mk) ? ((rk.cAt || 0) >= (mk.cAt || 0) ? rk.counts : mk.counts) : rk ? rk.counts : mk ? mk.counts : S.counts;   /* 比べるのは読めた時刻（cAt）：読めなかったときの at では比べない（Claude のルーティンの P3） */
     var c = cn ? (Number(cn.todo) || 0) : 0;
     var h = '';
-    if (c > 0) h += mpTodayRow(T('申請の対応待ち ' + c + ' 件', c + (c > 1 ? ' requests' : ' request') + ' to handle'), T('あなたの番の申請（承認・確認・精算・直して出し直す）', 'Your turn: approve, check, pay or resubmit'), 'wrGoTodo()', T('開く','Open'));
+    if (c > 0) h += mpTodayRow(T('承認する申請 ' + c + ' 件', c + (c > 1 ? ' requests' : ' request') + ' to approve'), T('いま、あなたの承認が必要なもの', 'Needs your approval now'), 'wrGoTodo()', T('開く','Open'));
+    /* v1278：経理の確認・支払いは「承認する」に出さない（経理レビューで）。経理・事務Crew には、ここから経理レビューへ */
+    var ao = cn ? (Number(cn.acct_open) || 0) : 0;
+    if (ao > 0 && (S.me.role === 'office' || S.me.role === 'office_crew') && typeof acOpenSub === 'function') h += mpTodayRow(T('経理の確認・支払い ' + ao + ' 件', ao + ' for accounting to check or pay'), T('経理レビューで処理します', 'Handled in the accounting review'), "acOpenSub('all')", T('開く','Open'));
     /* Codex #208 の P2：② のカード用の一覧（経費の種類だけ・新しい 5 件）から選ぶと、新しい申請が 5 件以上あるときや経費以外の差し戻しが漏れる。
        ① の分は別に読む（自分のまだ終わっていない申請・全部の種類）→ 差し戻し中だけ → 新しい 3 件 */
     rl.filter(function(r){ return r && r.status === 'returned'; }).slice(0, 3).forEach(function(r){
@@ -125345,6 +125531,7 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     S.rows = null; reloadList();
   }
   async function evalApply(r){
+    if (r && r.kind === 'budget' && bgServer()) return bgRetry(r);
     if (r && S2_K[r.kind]) return s2Apply(r);
     if (!r || S.busy) return;
     var k0 = authKey();
@@ -125900,8 +126087,10 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
   async function s2Run(fn, quietRender){
     W._wrS2Applying = (W._wrS2Applying || 0) + 1;
     var rp = W.renderPage; if (quietRender) W.renderPage = function(){};
-    try { var x = fn(); if (quietRender) W.renderPage = rp; return await x; }
-    finally { if (quietRender && W.renderPage !== rp) W.renderPage = rp; W._wrS2Applying = Math.max(0, (W._wrS2Applying || 1) - 1); }
+    /* v1278：予算などの保存はサーバーの答えを待ってから画面を描く（v1101）。止めは答えが来るまで続ける（前は呼んだ直後に戻していて、あとから予算の画面へ切り替わった） */
+    var hush = W.renderPage;
+    try { return await fn(); }
+    finally { if (quietRender && W.renderPage === hush) W.renderPage = rp; W._wrS2Applying = Math.max(0, (W._wrS2Applying || 1) - 1); }
   }
   function s2DoneMsg(r){ var p = r.payload || {}; return T('前の画面に反映した（','Applied on the earlier screen (') + kindL(r.kind) + (r.kind === 'budget' ? ' ' + (p.ym || '') + ' ' + money(r.amount_cents) : p.title ? ' · ' + cut(p.title, 80) : '') + T('）',')'); }
   async function s2Adapter(r, k0){
@@ -125933,10 +126122,10 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
         : T('この端末の ' + p.ym + ' の予算が、承認した版と違います（日ごとの予算があるかどうか）。「最新」で読み直してから、もう一度押してください。店が変えたときは、差し戻して出し直してもらってください',
             'This device’s ' + p.ym + ' budget differs from the approved version (daily budget present or not). Reload and apply again. If the store changed it, return it so the store resubmits') };
       allow(['bg:' + r.store_id + '|' + p.ym]);
-      await s2Run(function(){ approveBudgetSeg(r.store_id, p.ym); }, true);
+      await s2Run(function(){ return approveBudgetSeg(r.store_id, p.ym); }, true);   /* v1278：保存を待つ（前の版の SQL のときだけここを通る） */
     } else if (kind === 'plan') {
       allow(['pl:' + p.ym]);
-      await s2Run(function(){ ccApprove(p.ym); }, true);
+      await s2Run(function(){ return ccApprove(p.ym); }, true);
     } else if (kind === 'promo' || kind === 'tip_self') {
       if (!a || a.ref == null) return { cancel:true, msg:T('前の画面の申請（' + kindL(kind) + '）が見つかりません','The request on the earlier screen was not found') };
       if (kind === 'promo') { allow(['ls:' + a.ref]); await s2Run(function(){ approveLssRequest(a.ref, '承認'); }, true); }
@@ -126005,7 +126194,9 @@ setTimeout(function(){ Promise.resolve(_idbBootP).then(function(){ try{ checkDri
     try {
       if (kind === 'budget') {
         s2Allow(['bg:' + r.store_id + '|' + p.ym]);
-        await s2Run(function(){ var o = W.openInputModal; W.openInputModal = function(opt, cb){ cb(why); }; try { rejectBudgetSeg(r.store_id, p.ym); } finally { W.openInputModal = o; } }, true);
+        if (typeof finBudgetFresh === 'function') await finBudgetFresh(['spl_budgets_v2_' + r.store_id]);   /* v1278：この端末の確かめ済みの予算が古いと、差し戻しの保存が弾かれる */
+        /* v1278：保存が終わるまで待つ。前は、守りが最新の予算を読んでいるあいだに理由の入力の代わりが外れて、もう一度理由を聞く画面が出ていた（差し戻しが正式な予算に入らない） */
+        await s2Run(async function(){ var o = W.openInputModal, mine = function(opt, cb){ return cb(why); }; W.openInputModal = mine; try { return await rejectBudgetSeg(r.store_id, p.ym); } finally { if (W.openInputModal === mine) W.openInputModal = o; } }, true);
       } else if (kind === 'plan') {
         s2Allow(['pl:' + p.ym]);
         await s2Run(function(){ var o = W.prompt; W.prompt = function(){ return why; }; try { ccReturn(p.ym); } finally { W.prompt = o; } }, true);

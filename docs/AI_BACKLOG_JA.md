@@ -1,5 +1,21 @@
 # 改修・自動化の作業記録
 
+## 2026-12-23 承認の一覧の整理・FTM・予算の反映（UI案121 → v1278）
+
+1. 済（Moto さん 12/23 21:07 HST）：FTM で承認済みは確認なし／11/30 までは精算済みと記録／4 A／5 A。
+2. 済（Claude・PR #300・本番未反映）：アプリ 1278・SQL `20270110090000`・一回だけの SQL 3 つ・試験・手順（`docs/APPROVAL_CLEANUP_V1278_JA.md`・`deploy/approval-cleanup-v1278/`）。
+3. 次：Codex のレビュー → Moto さんの OK で ①〜⑤（`手順.md`）→ PC とスマホで確かめる（承認する・過去ログ・F04-P の 2026-11 を 1 回承認して、予算設定・予実・ダッシュボード・会議の額）。
+4. FTM 側（Codex）：承認された経費は届くとすぐ `checked_unpaid`（重複の候補が残るときだけ `accounting`）。FTM の画面の言葉を合わせる。
+5. 見る：反映エラーが出た月と理由（`wr_events` の `apply_fail`）。`format` が出たら、その店の予算を今の形で保存し直す。
+6. 止めた：#296（v1274）。この版に置き換え。
+
+## 2026-12-23 承認一覧の整理・FTM との同期・予算承認の反映（UI案121）
+
+1. 済（Claude・本番は読むだけ）：原因・件数・予算の照合・UI 案（`docs/APPROVAL_CLEANUP_UI121_JA.md`）。
+2. 待ち（Moto さん）：決めること 5 つ（文書の 4・おすすめは全部 A）。
+3. 次（Claude・答えのあと）：実装（#296 は止めて使える部分を取り込む）→ 試験（11/30 と 12/1 の境目・FTM の再同期・予算の 1 回の承認と再読込）→ Codex のレビュー → 本番の SQL と修復（F03 の 2026-07 の状態）は Moto さんの OK のあと。
+4. 次（Codex・FTM 側）：送信中のまま経理に未着のガソリン代 3 件の送り直し。
+
 ## 2026-12-20 Head Chef Dashboard を分かりやすく（UI案119 → v1275）
 
 1. 済（Claude・ブランチ `claude/head-chef-ui119`）：目標と実績の出どころの確認・会議タブとずれる理由・UI案119（https://claude.ai/artifact/Dn9eyjwcYZwc6iWRFDRiXS ・`docs/HEAD_CHEF_UI119_JA.md`）。

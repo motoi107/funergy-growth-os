@@ -43,7 +43,7 @@ if (process.env.WR_V1184 === '1') PEOPLE.push(
   { id: 'e16', name: 'Pia Prep', role: 'crew', store: 'F01', title: 'Prep', g: 1 });
 const EMP = p => ({ id: p.id, name: p.name, role: p.role, store: p.store, support: [], emp: '正社員', step: 2, status: '在籍', perms: 'staff', coef: 1, title: p.title, isSL: p.role === 'sl', firstWorkDate: '2025-01-10' });
 
-export async function startWorld({ appPort = 8090, vendor = process.env.VENDOR_DIR, cert = process.env.CERT_DIR, confirmPeople = true, wrLive = true, s2 = true, appDir = ROOT } = {}) {
+export async function startWorld({ appPort = 8090, vendor = process.env.VENDOR_DIR, cert = process.env.CERT_DIR, confirmPeople = true, wrLive = true, s2 = true, appDir = ROOT, prepare = null, bridge = null, state = [] } = {}) {   // v1278：prepare＝足りない SQL を入れる・bridge＝アプリの app_state と本物の SQL の app_state を合わせる（{ before, after }）・state＝初めの app_state
   const at = new Date().toISOString();
   const data = {
     tables: {
@@ -51,6 +51,7 @@ export async function startWorld({ appPort = 8090, vendor = process.env.VENDOR_D
         { key: 'wr_live', value: { live: wrLive, s2: wrLive && s2, at }, updated_at: at },
         { key: 'mileage_config', value: { ratePerMile: 0.7 }, updated_at: at },
         { key: 'ing_v2_backfill_done', value: true, updated_at: at }, { key: 'ing_v2_storeprice_fix', value: true, updated_at: at },
+        ...state,
       ],
       app_settings: [], employees: PEOPLE.map(p => ({ id: p.id, name: p.name, role: p.role, data: EMP(p) })),
       stores: STORES.map(s => ({ id: s.id, data: s })), ingredients: [], recipes: [], vendors: [], categories: [],
@@ -73,6 +74,7 @@ export async function startWorld({ appPort = 8090, vendor = process.env.VENDOR_D
   }
   await pg.query(`insert into public.app_state(key, value) values ('mileage_config', '{"ratePerMile":0.7}'::jsonb)`);
   for (const f of WR_MIGS) await pg.exec(MIG(f));
+  if (prepare) await prepare(pg);
   await pg.exec(`update public.wr_settings set live = ${wrLive}, s2_live = ${wrLive && s2}; set role service_role`);
   const db = { async rpc(name, p) { const r = await pg.query(`select public.${name}($1::jsonb) as v`, [JSON.stringify(p ?? {})]); return r.rows[0].v; } };
   const NAME = Object.fromEntries(PEOPLE.map(p => [p.id, p.name]));
@@ -99,8 +101,10 @@ export async function startWorld({ appPort = 8090, vendor = process.env.VENDOR_D
     if (u.pathname === '/functions/v1/work-requests') {
       let j = {}; try { j = JSON.parse(body || '{}'); } catch (e) { }
       calls.push({ at: Date.now(), action: j.action, kind: j.kind, op: j.op, who: String(j.pin_session || '').replace('perf-session:', '') });
+      if (bridge) await bridge.before(pg, mock);
       const res = await wr(new Request('https://fn.local/functions/v1/work-requests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: body || '{}' }));
       const out = { status: res.status, body: await res.text(), headers: { 'content-type': 'application/json' } };
+      if (bridge) await bridge.after(pg, mock);
       calls[calls.length - 1].status = res.status; if (res.status >= 400) calls[calls.length - 1].err = out.body.slice(0, 200);
       return out;
     }

@@ -51,18 +51,22 @@ export const jpg = tag => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), 
 export const pdf = tag => Buffer.from('%PDF-1.4\n' + tag + '\n%%EOF');
 export const file = (b, mime = 'image/jpeg') => ({ mime, sha256: sha(b), base64: b.toString('base64'), name: 'photo' });
 
-export async function world({ arLive = true, enabled = true, mig = true } = {}) {
-  const s = await setup({});
-  await s.pg.exec('reset role');
-  await s.pg.exec(M('20261213090000_wr_lost'));
-  await s.pg.exec(M('20261217090000_wr_actor_crew_grant'));
-  await s.pg.exec(M('20261218090000_payroll_expense'));
-  await s.pg.exec(`create table public.invoice_settings(key text primary key, value jsonb not null, updated_at timestamptz not null default now(), updated_by text);
+// 段階 3 の SQL が要るもの（紛失届・事務Crew・Payroll・設定・費目・FTM の鍵）を入れる。v1278：ブラウザの試験も使う
+export async function before3(pg) {
+  await pg.exec(M('20261213090000_wr_lost'));
+  await pg.exec(M('20261217090000_wr_actor_crew_grant'));
+  await pg.exec(M('20261218090000_payroll_expense'));
+  await pg.exec(`create table public.invoice_settings(key text primary key, value jsonb not null, updated_at timestamptz not null default now(), updated_by text);
     grant select, insert, update on public.invoice_settings to service_role;
     create function public.ss_guard_key(k text) returns boolean language sql immutable as $f$ select k = 'inv_unlock' $f$;
     create function public.invoice_ftm_config(p jsonb) returns jsonb language sql stable as $f$ select '{"stores":[]}'::jsonb $f$;`);
-  await s.pg.exec(CATS + '\ngrant select, insert, update on public.invoice_expense_categories to service_role;');
-  await s.pg.exec(KEYFN);
+  await pg.exec(CATS + '\ngrant select, insert, update on public.invoice_expense_categories to service_role;');
+  await pg.exec(KEYFN);
+}
+export async function world({ arLive = true, enabled = true, mig = true } = {}) {
+  const s = await setup({});
+  await s.pg.exec('reset role');
+  await before3(s.pg);
   await s.pg.query(`insert into invoice_settings(key, value) values ('ftm', jsonb_build_object('sha256', $1::text, 'enabled', true))`, [sha(FTM_KEY)]);
   if (!mig) { await s.pg.exec('set role service_role'); return s; }   // 段階 3 の SQL の前（入れる一式の試験）
   await s.pg.exec(MIG);

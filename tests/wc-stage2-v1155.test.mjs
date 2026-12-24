@@ -204,7 +204,7 @@ test('acceptance: a reimbursement $80 + mileage $20 + a budget $1,000 → 3 sele
   assert.equal(r[ap.wrc].status, 'acct', 'the budget was applied and waits for accounting (予算反映済み)');
   deq(st.calls.filter(c => c[0] === 'approveBudgetSeg'), [['approveBudgetSeg', 'S1', '2026-12']], 'applied once with the earlier screen');
   assert.equal(st.budgets[0].st['2026-12'], '承認済み');
-  assert.ok(gm.notifs.some(n => (n.toRoles || []).includes('office') && /予算の反映待ち（経理）/.test(n.title)));
+  assert.ok(gm.notifs.some(n => (n.toRoles || []).includes('office') && /予算を反映しました（経理の記録へ）/.test(n.title) && n.wrTab === 'history'));
   assert.equal(await events(srv, 'apply_done'), 1);
 });
 
