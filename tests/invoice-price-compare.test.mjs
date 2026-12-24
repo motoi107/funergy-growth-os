@@ -197,16 +197,14 @@ test('per store and per vendor; publishing again with nothing new writes nothing
     assert.deepEqual((await S.pg.query(`select has_function_privilege('anon', 'public.${f}', 'execute') a, has_function_privilege('authenticated', 'public.${f}', 'execute') b`)).rows[0], { a: false, b: false }, f);
 });
 
-test('the small row for the dashboards: only rises, falls and 要確認 of the last 30 days, without the price lists; written with the full row', async () => {
+test('価格変動アラートは廃止 (Moto 2026-12-24): only the full row is written; the prices and the purchase analysis stay', async () => {
   const S = await setup();
-  await S.inv({ date: day(60), lines: [{ code: 'Q1', spec: '1EA', ppp: 1, pc: 1, cu: 'ea' }, { code: 'Q2', spec: '1EA', ppp: 1, pc: 1, cu: 'ea' }] });
-  await S.inv({ date: day(45), lines: [{ code: 'Q1', spec: '1EA', ppp: 1.2, pc: 1.2, cu: 'ea' }] });   // an old rise: not in the small row
-  await S.inv({ date: day(5), lines: [{ code: 'Q2', spec: '1EA', ppp: 1.1, pc: 1.1, cu: 'ea' }, { code: 'Q3', spec: '1EA', ppp: 2, pc: 2, cu: 'ea' }] });
+  await S.inv({ date: day(60), lines: [{ code: 'Q2', spec: '1EA', ppp: 1, pc: 1, cu: 'ea' }] });
+  await S.inv({ date: day(5), lines: [{ code: 'Q2', spec: '1EA', ppp: 1.1, pc: 1.1, cu: 'ea' }] });
   await S.publish();
-  const a = JSON.parse((await S.pg.query(`select value::text v from app_state where key='invoice_purchase_prices_alerts'`)).rows[0].v);
-  assert.deepEqual(a.groups.map(g => [g.c, g.st]), [['Q2', 'up']]);
-  assert.equal(a.groups[0].obs, undefined);
-  assert.equal(a.hash, (await S.row()).hash);
+  assert.deepEqual((await S.pg.query(`select key from app_state order by key`)).rows.map(r => r.key), ['invoice_purchase_prices']);
+  assert.deepEqual((await S.row()).groups.map(g => [g.c, g.st]), [['Q2', 'up']]);
+  const h = (await S.row()).generated_at; await S.publish(); assert.equal((await S.row()).generated_at, h, 'nothing changed: not written again');
 });
 
 test('deploy/invoice-price-compare-v1123: copies of the repository files; the one-file function is as handed over; the steps in order; making it now changes nothing else',
@@ -233,11 +231,11 @@ test('deploy/invoice-price-compare-v1123: copies of the repository files; the on
   const at = k => { const i = steps.indexOf(k); assert.ok(i >= 0, k); return i; };
   assert.ok(at('1. **Supabase → SQL Editor**') < at('2. `2_確認のSQL') && at('2. `2_確認のSQL') < at('3. **Edge Functions') && at('3. **Edge Functions') < at('4. （すぐ見たいとき）') && at('4. （すぐ見たいとき）') < at('5. アプリ v1123 をマージ'));
   for (const k of ['functions` が 120', 'price_compare` が true', '元の invoice・明細・単価の記録・経理の確認・会計の記録は変えません', 'deploy/invoice-qb-gmail-v1094/3_関数_invoice-intake_index.ts']) assert.ok(steps.includes(k), k);
-  // 4_すぐに作る.sql writes only the two rows the app reads
+  // 4_すぐに作る.sql writes only the row the app reads (the small one went with 20270111090000)
   const S = await setup();
   await S.inv({ date: day(5), lines: [{ code: 'Z1', spec: '1EA', ppp: 2, pc: 2, cu: 'ea' }] });
   await S.pg.exec(rd(D + '4_すぐに作る.sql').toString());
-  assert.deepEqual((await S.pg.query(`select key from app_state order by key`)).rows.map(r => r.key), ['invoice_purchase_prices', 'invoice_purchase_prices_alerts']);
+  assert.deepEqual((await S.pg.query(`select key from app_state order by key`)).rows.map(r => r.key), ['invoice_purchase_prices']);
 });
 
 test('review of e364f0c: through the real rule that records prices; confirmed lines with no price record (catch weight) are said, never hidden', async () => {

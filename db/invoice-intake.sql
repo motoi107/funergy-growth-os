@@ -4335,30 +4335,24 @@ $$;
 
 -- Writes the rows the app reads when what they show changed (or p.force). Never touches anything else. One at a time.
 --   invoice_purchase_prices         : every group with its last prices (the 仕入分析 tab reads it when opened)
---   invoice_purchase_prices_alerts  : only the changes of the last 30 days, without the prices list (small: the dashboards read it)
+--   (invoice_purchase_prices_alerts, the small row of the 価格変動アラート, was given up: 20270111090000, Moto 2026-12-24)
 create function public.invoice_price_compare_publish(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
-declare v_j jsonb; v_a jsonb; v_h text; v_old text; v_now timestamptz := now();
+declare v_j jsonb; v_h text; v_old text; v_now timestamptz := now();
 begin
  perform pg_advisory_xact_lock(hashtext('invoice_price_compare_publish'));
  -- Stopped with the purchase summary (db/invoice-purchase-stop.sql): the app is told so and shows nothing from it.
  if coalesce((public.invoice_setting('purchase')->>'off')::boolean, false) then
-  v_j := jsonb_build_object('v', 1, 'off', true); v_a := v_j;
+  v_j := jsonb_build_object('v', 1, 'off', true);
  else
   v_j := public.invoice_price_compare_data();
-  v_a := jsonb_build_object('v', 1, 'stats', v_j->'stats', 'groups', coalesce((select jsonb_agg(g - 'obs' order by g->>'d' desc, g->>'k')
-    from jsonb_array_elements(v_j->'groups') g
-    where g->>'st' in ('up','down','check_jump') and (g->>'d')::date >= (v_now at time zone 'Pacific/Honolulu')::date - 30), '[]'::jsonb));
  end if;
  v_h := md5(v_j::text);
  select a.value->>'hash' into v_old from public.app_state a where a.key='invoice_purchase_prices';
- if v_old is not distinct from v_h and not coalesce((p->>'force')::boolean, false)
-    and exists(select 1 from public.app_state a where a.key='invoice_purchase_prices_alerts') then
+ if v_old is not distinct from v_h and not coalesce((p->>'force')::boolean, false) then
   return jsonb_build_object('ok', true, 'changed', false);
  end if;
  insert into public.app_state(key, value, updated_at) values('invoice_purchase_prices', v_j || jsonb_build_object('hash', v_h, 'generated_at', v_now), v_now)
- on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at;
- insert into public.app_state(key, value, updated_at) values('invoice_purchase_prices_alerts', v_a || jsonb_build_object('hash', v_h, 'generated_at', v_now), v_now)
  on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at;
  return jsonb_build_object('ok', true, 'changed', true);
 end $$;
@@ -5614,7 +5608,8 @@ language sql stable security invoker set search_path=public,pg_temp as $$
     and o.store_id=d.store_id and o.total_cents=d.total_cents and o.doc_type=d.doc_type
   union
   select o.id from d cross join lateral jsonb_array_elements(case when jsonb_typeof(d.reasons)='array' then d.reasons else '[]'::jsonb end) r
-   cross join lateral regexp_split_to_table(coalesce(r->>'detail',''), ',') z join public.invoice_docs o on o.id::text=z
+   cross join lateral regexp_split_to_table(coalesce(r->>'detail',''), ',') z
+   join public.invoice_docs o on o.id = case when z ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then z::uuid end
    where r->>'code'='duplicate_candidate' and exists(select 1 from jsonb_array_elements(d.reasons) k where k->>'code'='packing_list')
     and not exists(select 1 from jsonb_array_elements(case when jsonb_typeof(o.reasons)='array' then o.reasons else '[]'::jsonb end) k where k->>'code'='packing_list'))
  select o.id from others x join public.invoice_docs o on o.id=x.id join public.invoice_files of on of.id=o.file_id, d

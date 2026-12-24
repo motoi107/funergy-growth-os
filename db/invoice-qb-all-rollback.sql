@@ -1,6 +1,6 @@
 -- 戻す（20270111090000 QuickBooks へ全件）: まずスイッチを OFF にすれば、前の決まり（反映したものだけ送る）に戻る。
 --   update public.invoice_settings set value = value || '{"enabled": false}'::jsonb, updated_at = now() where key = 'qb_all';
--- 関数も戻すときはこのファイル。13 の関数を 20270106090000 までの中身に戻す（足した 10 の関数・列・スイッチの行は残る・使われない）。
+-- 関数も戻すときはこのファイル。14 の関数を 20270106090000 までの中身に戻す（足した 10 の関数・列・スイッチの行は残る・使われない）。
 -- もう送ったものは取り消せない。台帳で待っているもの（反映していない原本）は、前の決まりでは「not_posted」のエラーで止まる：先にこの 1 文で外す。
 do $$ begin
  update public.invoice_settings set value = value || '{"enabled": false}'::jsonb, updated_at = now() where key = 'qb_all';
@@ -422,3 +422,31 @@ language sql stable security invoker set search_path=public,pg_temp as $$
   -- the links in use (a link taken back is kept as a record only, 2026-10-18)
   'maps', (select coalesce(jsonb_agg(to_jsonb(m)), '[]') from public.invoice_item_maps m where m.retired_at is null));
 $$;
+
+-- 価格変動アラートの行：書く形に戻す（次に単価の比較を作るときに行ができる）
+create or replace function public.invoice_price_compare_publish(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare v_j jsonb; v_a jsonb; v_h text; v_old text; v_now timestamptz := now();
+begin
+ perform pg_advisory_xact_lock(hashtext('invoice_price_compare_publish'));
+ -- Stopped with the purchase summary (db/invoice-purchase-stop.sql): the app is told so and shows nothing from it.
+ if coalesce((public.invoice_setting('purchase')->>'off')::boolean, false) then
+  v_j := jsonb_build_object('v', 1, 'off', true); v_a := v_j;
+ else
+  v_j := public.invoice_price_compare_data();
+  v_a := jsonb_build_object('v', 1, 'stats', v_j->'stats', 'groups', coalesce((select jsonb_agg(g - 'obs' order by g->>'d' desc, g->>'k')
+    from jsonb_array_elements(v_j->'groups') g
+    where g->>'st' in ('up','down','check_jump') and (g->>'d')::date >= (v_now at time zone 'Pacific/Honolulu')::date - 30), '[]'::jsonb));
+ end if;
+ v_h := md5(v_j::text);
+ select a.value->>'hash' into v_old from public.app_state a where a.key='invoice_purchase_prices';
+ if v_old is not distinct from v_h and not coalesce((p->>'force')::boolean, false)
+    and exists(select 1 from public.app_state a where a.key='invoice_purchase_prices_alerts') then
+  return jsonb_build_object('ok', true, 'changed', false);
+ end if;
+ insert into public.app_state(key, value, updated_at) values('invoice_purchase_prices', v_j || jsonb_build_object('hash', v_h, 'generated_at', v_now), v_now)
+ on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at;
+ insert into public.app_state(key, value, updated_at) values('invoice_purchase_prices_alerts', v_a || jsonb_build_object('hash', v_h, 'generated_at', v_now), v_now)
+ on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at;
+ return jsonb_build_object('ok', true, 'changed', true);
+end $$;
