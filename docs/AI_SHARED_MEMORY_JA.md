@@ -1,6 +1,6 @@
 # Claude / Codex 共通記録
 
-## 2026-12-23 21:1x〜23:xx HST　v1278 承認の一覧の整理・FTM で承認済みは確認なし・予算は承認 1 回で反映（Claude・ブランチ `claude/approval-cleanup`・main `2433052` の上・本番未反映）
+## 2026-12-23 21:1x HST〜　v1278 承認の一覧の整理・FTM で承認済みは確認なし・予算は承認 1 回で反映（Claude・PR #300・ブランチ `claude/approval-cleanup`・main `2433052` の上・本番未反映）
 
 - 依頼：Moto さん 12/23 21:07 HST の答え（UI案121 の決めること）：FTM で承認された案件の確認は不要・全部承認として扱う／11 月末までは全部精算済み・記録して過去ログへ・表示もいらない／4 A／5 A。2（経理の確認・支払いの場所）は答えが無いので、おすすめ A（経理レビューだけ）。
 - 仕様と原因・直し：`docs/APPROVAL_CLEANUP_V1278_JA.md`。入れる一式と順：`deploy/approval-cleanup-v1278/手順.md`。戻す：`db/wr-approval-cleanup-rollback.sql`・`戻す_記録.sql`。
