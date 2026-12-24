@@ -1,5 +1,12 @@
 # 改修・自動化の作業記録
 
+## 2026-12-23 承認一覧の整理・FTM との同期・予算承認の反映（UI案121）
+
+1. 済（Claude・本番は読むだけ）：原因・件数・予算の照合・UI 案（`docs/APPROVAL_CLEANUP_UI121_JA.md`）。
+2. 待ち（Moto さん）：決めること 5 つ（文書の 4・おすすめは全部 A）。
+3. 次（Claude・答えのあと）：実装（#296 は止めて使える部分を取り込む）→ 試験（11/30 と 12/1 の境目・FTM の再同期・予算の 1 回の承認と再読込）→ Codex のレビュー → 本番の SQL と修復（F03 の 2026-07 の状態）は Moto さんの OK のあと。
+4. 次（Codex・FTM 側）：送信中のまま経理に未着のガソリン代 3 件の送り直し。
+
 ## 2026-12-20 Head Chef Dashboard を分かりやすく（UI案119 → v1275）
 
 1. 済（Claude・ブランチ `claude/head-chef-ui119`）：目標と実績の出どころの確認・会議タブとずれる理由・UI案119（https://claude.ai/artifact/Dn9eyjwcYZwc6iWRFDRiXS ・`docs/HEAD_CHEF_UI119_JA.md`）。
