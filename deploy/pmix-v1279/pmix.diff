@@ -1,0 +1,176 @@
+--- hyper-worker-v95.ts
++++ hyper-worker-v1279.ts
+@@ -1,4 +1,4 @@
+-// toast-sync（★v1259 注文の傾向の行を残す・全文差し替え）
++// toast-sync（★v1279 出数分析：全商品・モディファイヤーを残す・商品の一覧を夜に新しくする・全文差し替え）
+ // ★v1259（2026-12-06・Moto さん：メニュー › 出数 › 注文の傾向・UI案112 の答え「3 はい（段階 2 を作る）」「4 いいえ（席の番号は使わない）」）：
+ //   ・1 日分の注文を、1 注文 1 行（人数・店内か持ち帰りか・ランチかディナーか・品と数）にして toast_order_mix に書く。
+ //     注文の印は店の Toast ID と注文 ID の sha-256（元に戻せない）。お客さんの名前・電話・カード・注文や会計の番号・席・金額は書かない。
+@@ -1108,6 +1108,78 @@
+   return list.length;
+ }
+ 
++// ===== ★v1279 出数分析（全商品・モディファイヤー）の 1 日分：リポジトリの toast/pmix.mjs の写し（名前の頭に _px）=====
++const PMIX_VER = 'v1279';
++const _pxR6 = (x: any) => Math.round((Number(x) || 0) * 1e6) / 1e6, _pxC = (x: any) => Math.round((Number(x) || 0) * 100);
++const _pxGuid = (s: any) => (s && ((s.item && s.item.guid) || (s.itemGroup && s.itemGroup.guid))) || null;
++const _pxClean = (s: any) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, 120);
++const _pxQty = (s: any) => { const q = Number(s && s.quantity == null ? 1 : s.quantity); return isFinite(q) ? q : 0; };
++const _pxType = (s: any) => String((s && s.selectionType) || '').toUpperCase();
++const _pxRefund = (s: any) => _pxC(s && s.refundDetails && s.refundDetails.refundAmount);
++// What a line is called: the name at the sale. A typed one (an open item, a special request) is never kept as it was typed.
++function _pxName(s: any): any {
++  const t = _pxType(s);
++  if (/SPECIAL_REQUEST/.test(t)) return { k: 's', n: 'Special request' };
++  if (/OPEN_ITEM/.test(t) || !_pxGuid(s)) return { k: 'o', n: 'Open item' };
++  return { k: 'i', n: _pxClean(s.displayName || s.name) || '(no name)' };
++}
++
++// ctx.giftOf(s): cents of a gift card sale (left out of the items and the sales, as toast_sales does); ctx.skipItem(guid, s): the visit-type items (FT・RP・SR).
++function pmixDay(orders: any[], ctx: any = {}): any {
++  const giftOf = ctx.giftOf || (() => 0), isGift = ctx.isGift || (() => false);
++  const items = new Map<string, any>(), mods = new Map<string, any>();
++  const T: any = { orders: 0, checks: 0, gross: 0, net: 0, refund: 0, gift: 0, check_net: 0, service: 0, void_orders: 0, void_checks: 0, lines: 0, mod_lines: 0 };
++  const addItem = (s: any, voided: boolean) => {
++    const g = _pxGuid(s), nm = _pxName(s), u = _pxC(s.receiptLinePrice), q = _pxQty(s);
++    const key = [nm.k, g || '', nm.n, u].join('\u0000');
++    const r = items.get(key) || { k: nm.k, g: nm.k === 'i' ? g : null, gr: (s.itemGroup && s.itemGroup.guid) || null, n: nm.n, u, q: 0, a: 0, d: 0, x: 0, r: 0, vq: 0 };
++    if (voided) r.vq = _pxR6(r.vq + q);
++    else {
++      const gross = _pxC(s.preDiscountPrice != null ? s.preDiscountPrice : s.price), net = _pxC(s.price);
++      r.q = _pxR6(r.q + q); r.a += net; r.d += gross - net; r.x += gross - Math.round(u * q); r.r += _pxRefund(s);
++      T.gross += gross; T.net += net; T.refund += _pxRefund(s); T.lines++;
++    }
++    items.set(key, r);
++  };
++  const addMods = (list: any, top: any, path: string, depth: number): void => {
++    for (const m of (Array.isArray(list) ? list : [])) {
++      if (!m || m.voided) continue;
++      const nm = _pxName(m), g = _pxGuid(m), u = _pxC(m.receiptLinePrice != null ? m.receiptLinePrice : m.price), q = _pxQty(m);
++      const og = (m.optionGroup && m.optionGroup.guid) || null;
++      if (q > 0) {
++        const key = [top.g || '', top.n, path, nm.k, g || '', nm.n, u].join('\u0000');
++        const r = mods.get(key) || { p: top.g, pn: top.n, path, k: nm.k, g: nm.k === 'i' ? g : null, n: nm.n, u, og, q: 0, a: 0 };
++        r.q = _pxR6(r.q + q); r.a += Math.round(u * q); mods.set(key, r); T.mod_lines++;
++      }
++      if (depth < 12) addMods(m.modifiers, top, path ? path + ' › ' + nm.n : nm.n, depth + 1);
++    }
++  };
++  for (const o of (Array.isArray(orders) ? orders : [])) {
++    if (!o) continue;
++    if (o.voided || o.deleted) { T.void_orders++; continue; }
++    T.orders++;
++    for (const c of (Array.isArray(o.checks) ? o.checks : [])) {
++      if (!c) continue;
++      if (c.voided || c.deleted) { T.void_checks++; continue; }
++      T.checks++; T.check_net += _pxC(c.amount);
++      for (const sc of (Array.isArray(c.appliedServiceCharges) ? c.appliedServiceCharges : [])) T.service += _pxC(sc && (sc.chargeAmount != null ? sc.chargeAmount : sc.amount));
++      for (const s of (Array.isArray(c.selections) ? c.selections : [])) {
++        if (!s) continue;
++        if (isGift(s)) { if (!s.voided) T.gift += giftOf(s); continue; }
++        if (s.voided) { addItem(s, true); continue; }
++        addItem(s, false);
++        const nm = _pxName(s);
++        addMods(s.modifiers, { g: nm.k === 'i' ? _pxGuid(s) : null, n: nm.n }, '', 1);
++      }
++    }
++  }
++  const by = (a: any, b: any) => b.q - a.q || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0) || a.u - b.u;
++  return { totals: T, items: [...items.values()].sort(by), mods: [...mods.values()].sort(by) };
++}
++function pmixDbRow(restaurantGuid: string, iso: string, day: any, ver = PMIX_VER) {
++  return { restaurant_guid: String(restaurantGuid).toLowerCase(), business_date: iso, items: day.items, mods: day.mods, totals: day.totals, hw_version: ver, synced_at: new Date().toISOString() };
++}
++
+ // ===== 出数（toast_item_sales）を「指定した営業日」だけ取り込む共通処理 =====
+ // syncMenu（月まとめ）と cronSync（夜間・直近N日）の両方から呼ぶ。
+ // 1日ずつ delete → insert するので、何度実行しても二重にならない（冪等）。
+@@ -1123,6 +1195,7 @@
+   // ★v961: 対象商品が無ければ、以降の処理は一切走らない（従来と完全に同じ動き）
+   const trackGuids = modTrack ? Object.keys(modTrack) : [];
+   let modRowsTotal = 0;
++  let pxDays = 0, pxFail = 0; let pxError: string | null = null;   // ★v1279
+ 
+   for (const dt of dates) {
+     try {
+@@ -1130,11 +1203,13 @@
+       // ★v961: 対象商品のモディファイア別出数。キーは "商品GUID\u0000モディファイア名"
+       const qtyByMod: Record<string, number> = {};
+       let page = 1, dayOrders = 0;
++      const pxOrders: any[] = [];   // ★v1279：この日の注文の全部（出数分析の行を作る）
+       while (page <= 50) {
+         const oRes = await toastGet(`${TOAST_HOST}/orders/v2/ordersBulk?businessDate=${dt.bd}&pageSize=100&page=${page}`, H);   // ★v1160
+         if (!oRes.ok) { if (page === 1 || _toastRetryable(oRes.status)) throw new Error(`orders HTTP ${oRes.status}` + (page > 1 ? ` (page ${page})` : "")); break; }
+         const orders = await oRes.json();
+         if (!Array.isArray(orders) || orders.length === 0) break;
++        for (const o of orders) pxOrders.push(o);
+         for (const o of orders) {
+           if (o.voided || o.deleted) continue;
+           dayOrders++;
+@@ -1182,6 +1257,14 @@
+       }
+       salesCount += rows.length;
+ 
++      // ★v1279：全商品・全モディファイヤーの 1 日分（1 店 1 日 1 行・書き直し）。失敗しても今までの出数はそのまま（理由だけ返す）。
++      try {
++        const px = pmixDbRow(guid, dt.iso, pmixDay(pxOrders, { isGift: isGiftCardSelection, giftOf: (s: any) => Math.round(giftCardAmountOfSelection(s) * 100) }));
++        const pr = await supabase.from("toast_pmix_days").upsert(px, { onConflict: "restaurant_guid,business_date" });
++        if (pr.error) throw new Error(String((pr.error as any).message || pr.error));
++        pxDays++;
++      } catch (e) { pxFail++; if (!pxError) pxError = `${dt.iso}: ${String(e).slice(0, 120)}`; }
++
+       // ★v961: モディファイア別の出数。対象商品が設定されていなければ何もしない。
+       //   1日ずつ delete → insert なので、何度実行しても二重にならない（冪等）。
+       //   itemQty（その商品の総出数）も一緒に入れる。
+@@ -1252,7 +1335,7 @@
+       } catch (_) {}
+     }
+   }
+-  return { daysOk, daysFail, salesCount, ordersScanned, coveredFrom: firstDate, coveredTo: lastDate, salesError, days, modRows: modRowsTotal };
++  return { daysOk, daysFail, salesCount, ordersScanned, coveredFrom: firstDate, coveredTo: lastDate, salesError, days, modRows: modRowsTotal, pmix: { days: pxDays, fail: pxFail, error: pxError } };
+ }
+ 
+ async function syncMenu(token: string, supabase: any, guid: string, period: string, modTrack?: ModTrack) {
+@@ -1287,11 +1370,17 @@
+   }
+   let menuErr: string | null = null;
+   try {
+-    await supabase.from("toast_menu_items").delete().eq("restaurant_guid", guid);
++    // ★v1279：消さない。前は全部消して入れ直していたので、販売を終えた商品の名前とカテゴリーが無くなっていた。今の一覧に無いものは active=false にする。
++    const _menuAt = new Date().toISOString();
++    for (const x of items) x.synced_at = _menuAt;
+     for (let i = 0; i < items.length; i += 500) {
+       const { error } = await supabase.from("toast_menu_items").upsert(items.slice(i, i + 500), { onConflict: "restaurant_guid,guid" });
+       if (error) { menuErr = String((error as any).message || error); break; }
+     }
++    if (!menuErr) {
++      const { error } = await supabase.from("toast_menu_items").update({ active: false }).eq("restaurant_guid", guid).eq("active", true).lt("synced_at", _menuAt);
++      if (error) menuErr = String((error as any).message || error);
++    }
+   } catch (e) { menuErr = String(e); }
+ 
+   // ===== 出数（日別） =====
+@@ -1567,7 +1656,7 @@
+               month: `${bd.slice(0,4)}-${bd.slice(4,6)}`,
+             }));
+             const r = await syncItemSalesForDates(H2, supabase, s.restaurant_guid, isDates, modTrackFromStore(s));
+-            itemSales = { daysOk: r.daysOk, daysFail: r.daysFail, rows: r.salesCount, from: r.coveredFrom, to: r.coveredTo, error: r.salesError, modRows: r.modRows };
++            itemSales = { daysOk: r.daysOk, daysFail: r.daysFail, rows: r.salesCount, from: r.coveredFrom, to: r.coveredTo, error: r.salesError, modRows: r.modRows, pmix: r.pmix };
+           } catch (e) { itemSales = { error: String(e).slice(0, 140) }; }
+         }
+ 
+@@ -1591,7 +1680,13 @@
+             } catch (e) { daysFail++; lastErr = String(e); }
+           }
+         }
+-        results.push({ guid: s.restaurant_guid, daysOk, daysFail, lastErr, itemSales });
++        // ★v1279：夜の取り込みで商品の一覧も新しくする（前はボタンを押したときだけ＝店によって 7 月のまま。新しい商品が出数に出なかった）
++        let menuList: any = null;
++        if (offsetDays === 0 && body.only !== "sales") {
++          try { const m = await syncMenu(token, supabase, s.restaurant_guid, ""); menuList = { ok: m.ok, items: m.itemsCount, error: (m as any).menuError || (m as any).error || null }; }
++          catch (e) { menuList = { ok: false, error: String(e).slice(0, 120) }; }
++        }
++        results.push({ guid: s.restaurant_guid, daysOk, daysFail, lastErr, itemSales, menuList });
+       }
+       return new Response(JSON.stringify({
+         ok: true,
