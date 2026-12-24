@@ -63,7 +63,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
 const FNS = ['renderAcctReview', 'arStatusColor', 'arStatusRank', 'arYm', 'arDocYm', 'arReviewList', 'arOnPage', 'arRerender', 'arSetFilter',
   '_arFetchInvoices', 'arPullLatest', 'arFreshHtml', 'arSetStatus', 'arApprove', '_arApproveCore', 'arRejectModal', 'arRejectConfirm', 'deleteInvoiceDo', '_deleteInvoiceCore',
   'canDeleteInvoice', 'invIsIntake', 'invInGuardOld', 'invIsMine', 'renderReviewThread', 'addReviewThread', '_invDate', 'parseJaDate', 'invTouch',
-  'acSetCat', 'acSetSub', 'acSubsOf', 'acResolve', '_acPend', '_acPendHtml', '_acRows', '_acDate', '_acYm', '_acStoreName', 'acUploadList', '_acStatus', '_acStCol', '_acStRank',
+  'acSetCat', 'acSetSub', 'acSubsOf', 'acResolve', '_acPend', '_acPendHtml', '_acRows', 'rbSettled', '_acDate', '_acYm', '_acStoreName', 'acUploadList', '_acStatus', '_acStCol', '_acStRank',
   'renderAcctCenter', 'pageSync', 'pageSyncScope', '_syncMeta', 'getReimbursements', 'pendingAcctReviewCount', 'acFilterSet', 'lsSplitRO',
   'arFilterRows', 'arRowsNow', 'arMode', 'arPageOf', 'arPagerHtml', 'arNextPlan', 'arAdvance'];   // v1178：ページ・形・次の未確認   // v1098: 読むだけの所は lsSplitRO（この試験の ls をそのまま使う）
 const VARS = ['AR_PER', 'AR_STATUSES', 'AC_TABS', 'ACR_PAGE', '_acr', 'AC_ST', '_acF', '_acCat', '_acSub', '_arBusy', '_arPull', 'SYNC_SCOPE_META', 'PAGE_SYNC_SCOPE'];

@@ -973,7 +973,7 @@ test('the write-back check sees the decision mark, and a later payment / month-e
   assert.equal(run(RA, '_coversInvoices(' + JSON.stringify(plain(RA.S.reimbursements)) + ',' + JSON.stringify([rr[0]]) + ')'), false, 'the cloud with only the paid copy does not cover the later decision');
   assert.equal(run(RA, '_coversInvoices(' + JSON.stringify([rr[0]]) + ',' + JSON.stringify(plain(RA.S.reimbursements)) + ')'), true);
   // (_rbRow has a regex with a quote, which fnSrc cannot cut out: take it up to its closing line)
-  { const i = SRC.indexOf('function _rbRow('); assert.ok(i >= 0); vm.runInContext(SRC.slice(i, SRC.indexOf('\n}\n', i) + 2), RA); }
+  { const i = SRC.indexOf('function _rbRow('); assert.ok(i >= 0); vm.runInContext(SRC.slice(i, SRC.indexOf('\n}\n', i) + 2) + '\n' + fnSrc('rbSettled'), RA); }
   assert.match(run(RA, '_rbRow(' + JSON.stringify(rr[0]) + ', true)'), /支払済ですが、ほかの端末の却下があとから届きました/);
   assert.doesNotMatch(run(RA, '_rbRow(' + JSON.stringify(plain(RA.S.reimbursements[0])) + ', true)'), /ほかの端末の却下/);
   // A decision made after the payment's decision still wins the other way round (B approves earlier, A rejects later and pays nothing).
@@ -1187,7 +1187,7 @@ test('a leave undone on a device with an old or missing item copy stays undone; 
 
   // P3: B never saw A's undo and pays / closes the old approval afterwards: the request is undone (申請中) and this is pointed out.
   const L = app(MERGE.concat(APPROVAL), { role: 'gm', user: 'Moto', st: { notifications: [] } });
-  { const i = SRC.indexOf('function _rbRow('); vm.runInContext(SRC.slice(i, SRC.indexOf('\n}\n', i) + 2), L); }
+  { const i = SRC.indexOf('function _rbRow('); vm.runInContext(SRC.slice(i, SRC.indexOf('\n}\n', i) + 2) + '\n' + fnSrc('rbSettled'), L); }
   { const i = SRC.indexOf('function renderMileagePastLog('); vm.runInContext(SRC.slice(i, SRC.indexOf('\nfunction ', i + 10)), L); }
   const rb = { id: 'rb1', status: '申請中', storeId: 'F01', payer: 'Leader B', amount: 10, byUser: 'Leader B', payStatus: '未払い', _mut: 500 };
   const devR = () => app(MERGE.concat(APPROVAL), { role: 'gm', user: 'Moto', st: { approvals: [AP({ type: '建替経費', ref: 'rb1', _stT: 500, _mut: 500, signoffs: [] })], reimbursements: [{ ...rb }], notifications: [] } });

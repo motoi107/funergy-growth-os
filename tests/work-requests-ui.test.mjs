@@ -119,7 +119,7 @@ test('before it is live: the screen says so; the GM turns it on (old requests co
   assert.equal(JSON.parse(store.get('_wr_live_v1')).live, true);
   assert.ok(gm.toasts.some(([k, m]) => k === 'success' && /前からの申請 1 件を写しました/.test(m)));
   const after = await gm.render();
-  assert.match(after, /要対応/); assert.match(after, /自分の申請/); assert.match(after, /チーム／全件/);
+  assert.match(after, /いま、あなたの承認が必要/); assert.match(after, /自分の申請/); assert.match(after, /全件/);
 });
 
 test('a G3 asks for mileage; an answer that never came still makes one request; the AM is told by name', async () => {

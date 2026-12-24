@@ -64,19 +64,22 @@ test('only authenticated reviewer sees notices and only signed identity goes to 
  assert.deepEqual(payload,{emp_id:'verified',tab:'history'});
  role='staff'; assert.equal((await (await call()).json()).ftm,undefined);
 });
-test('Work Center renders requests and restricted links in both languages, escapes names',()=>{
+test('v1278: the list only says how many wait in FTM (GM only, never counted here); the past log lists decided ones, in both languages, escaping names',()=>{
  const src=file('../index.html');
- const code=src.slice(src.indexOf('  function ftmInbox(){'),src.indexOf('  async function loadList(g){'));
- const S={me:{role:'gm'},ftm:{rows:[{...leave,requester_name:'<img>',code:'aaa'},entry('receipt','received'),entry('gas','pending')]},view:'todo',flt:{}};
- const draw=i=>vm.runInNewContext(code+';ftmInbox()',{S,byWho:x=>x,T:(...a)=>a[i],esc:x=>String(x).replace(/</g,'&lt;')});
- assert.match(draw(0),/休暇申請/);assert.match(draw(0),/ガソリン代/);assert.match(draw(1),/Company receipt/);
- assert.doesNotMatch(draw(1),/<img>/);assert.match(draw(1),/review-leave/);assert.match(draw(1),/review-receipts/);
- S.flt.kind='mileage';assert.doesNotMatch(draw(0),/休暇申請/);
- S.view='mine'; assert.equal(draw(0),'');
+ const code=src.slice(src.indexOf("  var FTM_KIND = {"),src.indexOf('  async function loadList(g){'))+src.slice(src.indexOf('  function ftmLog(){'),src.indexOf('  function logItems(rows){'));
+ const S={me:{role:'gm'},ftm:{wait:2,stuck:1,rows:[{...leave,at:leave.at,lane:'log',state:'approved',requester_name:'<img>',code:'aaa'},{...entry('gas','pending'),lane:'wait'}]},flt:{}};
+ const ctx=i=>({S,T:(...a)=>a[i],esc:x=>String(x).replace(/</g,'&lt;'),kindL:k=>k,hstYm:x=>x.slice(0,7)});
+ const line=i=>vm.runInNewContext(code+';elseLines(S.me,{acct_open:3})',ctx(i)),log=i=>vm.runInNewContext(code+';ftmLog()',ctx(i));
+ assert.match(line(0),/FTM で承認する申請<\/span><b>2 件/);assert.match(line(0),/review-receipts/);assert.match(line(0),/経理に届いていない）<\/span><b>1 件/);assert.match(line(1),/Requests to approve in FTM/);assert.match(line(0),/経理の処理（確認・支払い）<\/span><b>3 件/);
+ S.me.role='office';assert.doesNotMatch(line(0),/FTM で承認する申請/);S.me.role='staff';assert.doesNotMatch(line(0),/経理の処理/);S.me.role='gm';
+ S.ftm.wait=0;S.ftm.stuck=0;assert.doesNotMatch(line(0),/FTM/);
+ assert.equal(log(0).length,1);assert.equal(log(0)[0].ftm.state,'approved');
+ S.flt.kind='mileage';assert.equal(log(0).length,0);S.flt={store:'F01'};assert.equal(log(0).length,0,'FTM の行は店が分からないので、店で絞ったら出さない');
+ S.flt={};S.ftm={unavailable:true};assert.match(line(0),/読めませんでした/);assert.equal(log(0).length,0);
 });
 test('automatic refresh is scoped to an idle reviewer and drops stale responses',async()=>{
  const src=file('../index.html');
- const code=src.slice(src.indexOf('  var ftmPolling='),src.indexOf('  function ftmInbox(){'));
+ const code=src.slice(src.indexOf('  var ftmPolling='),src.indexOf('  /* v1278（UI案121）：FTM で承認するもの'));
  let calls=0,reloads=0,auth='a';
  const S={me:{role:'gm'},view:'todo',gen:2,load:'done',live:true,ftm:{todo:0},authKey:'a',sel:{}};
  const scope={W:{},S,onWrTab:()=>true,document:{hidden:false,querySelector:()=>null,getElementById:()=>null},authKey:()=>auth,reloadList:()=>reloads++,api:async p=>{assert.equal(p.action,'ftm_notices');calls++;return {todo:1}}};

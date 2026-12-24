@@ -2,22 +2,26 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { world as ftmWorld, M, NAME, reimb, gas } from './ftm-reimburse-world.mjs';
+import { world as ftmWorld, before3, MIG as STAGE3, M, NAME, reimb, gas } from './ftm-reimburse-world.mjs';
 export { M, NAME, reimb, gas };
 export const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 export const SQL = process.env.APPR_MUT_FILE ? fs.readFileSync(process.env.APPR_MUT_FILE, 'utf8') : M('20270110090000_wr_approval_cleanup');
 export const STORES = ['F01', 'F02', 'F04-P'];
 const between = (s, a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return s.slice(i, j + b.length); };
 
-export async function world({ mig = true, notices = true } = {}) {
+// 予算の保存の守りと、FTM の受け箱（本番と同じ形）
+export async function guards(pg) {
+  await pg.exec(read('tests/fixtures/financial-web-guard.sql'));
+  await pg.exec(`create schema ftm_benefits_private; create table ftm_benefits_private.inbox(ticket text primary key, rev bigint, employee text, kind text, state text, changed_ms bigint);
+      grant usage on schema ftm_benefits_private to service_role; grant select, insert, update on ftm_benefits_private.inbox to service_role;`);
+  await pg.exec(between(read('deploy/ftm-benefits/work-center.sql').replace(/create function public\.wr_ftm_notices\(/, 'create or replace function public.wr_ftm_notices('), 'create or replace function public.wr_ftm_notices(', '$$;'));
+}
+// ブラウザの試験：申請の SQL（承認ルールまで）のあとに、段階 3・守り・この版の SQL を入れる
+export async function prepareE2e(pg) { await before3(pg); await pg.exec(STAGE3); await guards(pg); await pg.exec(SQL); }
+export async function world({ mig = true } = {}) {
   const s = await ftmWorld({});
   await s.pg.exec('reset role');
-  await s.pg.exec(read('tests/fixtures/financial-web-guard.sql'));
-  if (notices) {
-    await s.pg.exec(`create schema ftm_benefits_private; create table ftm_benefits_private.inbox(ticket text primary key, rev bigint, employee text, kind text, state text, changed_ms bigint);
-      grant usage on schema ftm_benefits_private to service_role; grant select, insert, update on ftm_benefits_private.inbox to service_role;`);
-    await s.pg.exec(between(read('deploy/ftm-benefits/work-center.sql').replace(/create function public\.wr_ftm_notices\(/, 'create or replace function public.wr_ftm_notices('), 'create or replace function public.wr_ftm_notices(', '$$;'));
-  }
+  await guards(s.pg);
   for (const st of STORES) await s.pg.query('insert into stores values ($1,$1,null,true)', [st]);
   for (const [id, nm, st] of [['E21', 'Fay First', 'F01'], ['E22', 'Fin Second', 'F02'], ['E24', 'Flo Fourth', 'F04-P']]) {
     await s.pg.query(`insert into employees values($1,$2,'sl','Store Manager',$3,'[]','在籍',$4)`, [id, nm, st, JSON.stringify({ name: nm, status: '在籍' })]); NAME[id] = nm;

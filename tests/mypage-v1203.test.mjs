@@ -6,7 +6,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
-import { setup } from './approval-rules-world.mjs';
+import { setup as setup0, M as MIGRATION } from './approval-rules-world.mjs';
+/* v1278：一覧の件数の決まり（承認するものだけを数える）を入れた世界（20270110090000 の一覧の関数だけ） */
+const V1278 = MIGRATION('20270110090000_wr_approval_cleanup');
+const sqlFn = n => { const i = V1278.indexOf('create or replace function public.' + n + '('), j = V1278.indexOf('$$;', i); return V1278.slice(i, j + 3); };
+async function setup(o) { const s = await setup0(o); await s.pg.exec('reset role'); for (const n of ['wr_bg_info', 'wr_lane', 'wr_row', 'wr_list']) await s.pg.exec(sqlFn(n)); await s.pg.exec('set role service_role'); return s; }
 
 const html = fs.readFileSync(process.env.FUNERGY_INDEX || new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const BLK = html.slice(html.indexOf('/* ===== v1203（UI案98・段階 4'), html.indexOf('function renderMypage() {'));
@@ -99,15 +103,15 @@ test('① Today: today’s shift and a consultation reply are rows; nothing → 
   h = ctx.mpTodayHtml({ helps: 2 });
   assert.match(h, /id="mp-today"[^>]*style="display:none"/, 'only the help card shows in ①');
   // 申請の行（読み込みのあとで描き直す）
-  ctx.wrMyTodayHtml = () => ctx.mpTodayRow('申請の対応待ち 2 件', 'あなたの番', 'wrGoTodo()', '開く');
+  ctx.wrMyTodayHtml = () => ctx.mpTodayRow('承認する申請 2 件', 'あなたの番', 'wrGoTodo()', '開く');
   h = ctx.mpTodayHtml({ helps: 1 });
-  assert.match(h, /<div id="mp-today-wr"><div class="mp-trow">[\s\S]*申請の対応待ち 2 件[\s\S]*onclick="wrGoTodo\(\)"/);
+  assert.match(h, /<div id="mp-today-wr"><div class="mp-trow">[\s\S]*承認する申請 2 件[\s\S]*onclick="wrGoTodo\(\)"/);
   assert.doesNotMatch(h, /id="mp-today"[^>]*display:none/);
   // mpTodayPaint：あとから届いた行で「ありません」を消す・行が無くなったら戻す
   const c = els['mp-today'] = fakeEl('mp-today'); c._attrs['data-rows'] = '0'; c._attrs['data-helps'] = '0';
   els['mp-today-wr'] = fakeEl('mp-today-wr'); els['mp-today-none'] = fakeEl('mp-today-none');
   ctx.mpTodayPaint();
-  assert.match(els['mp-today-wr'].innerHTML, /申請の対応待ち 2 件/); assert.equal(els['mp-today-none'].style.display, 'none'); assert.equal(c.style.display, '');
+  assert.match(els['mp-today-wr'].innerHTML, /承認する申請 2 件/); assert.equal(els['mp-today-none'].style.display, 'none'); assert.equal(c.style.display, '');
   ctx.wrMyTodayHtml = () => '';
   ctx.mpTodayPaint();
   assert.equal(els['mp-today-wr'].innerHTML, ''); assert.equal(els['mp-today-none'].style.display, '');
@@ -218,12 +222,12 @@ test('① request rows (real module, handler and SQL): my returned request with 
   assert.match(h, /戻ってきた申請/);
   assert.match(h, new RegExp('data-a="' + r1.code + '" onclick="wrOpenMine\\(this\\.dataset\\.a\\)">直す'));
   assert.equal((h.match(/戻ってきた申請/g) || []).length, 1, 'only the returned one (not the pending mileage)');
-  assert.match(h, /申請の対応待ち 1 件[\s\S]*onclick="wrGoTodo\(\)"/, 'resubmitting counts as my turn (same as the work center)');
+  assert.doesNotMatch(h, /承認する申請/, 'v1278：直して出し直すものは「戻ってきた申請」だけに出る（承認する件数には入れない）');
   assert.ok(me.paints.length >= 1, 'paintMyExp also paints ① (mpTodayPaint)');
   const gm = wrApp(s, 'E2', { role: 'gm' });
   await gm.load();
   const g = gm.today();
-  assert.match(g, /申請の対応待ち 1 件/, 'the pending mileage waits for the GM');
+  assert.match(g, /承認する申請 1 件/, 'the pending mileage waits for the GM');
   assert.doesNotMatch(g, /戻ってきた申請/);
   // 「開く」：ワークセンター › 申請 の要対応
   gm.ctx._wrState().view = 'mine';
@@ -234,7 +238,7 @@ test('① request rows (real module, handler and SQL): my returned request with 
   gm.ctx._wrState().load = 'done';
   const st = gm.ctx._wrState(); st.counts = { todo: 7 };   // ワークセンターで前に読んだ古い件数
   gm.ctx.wrMyExpRetry(); await gm.settle();
-  assert.doesNotMatch(gm.today(), /申請の対応待ち/, 'the count read with my requests wins over an older work-center count');
+  assert.doesNotMatch(gm.today(), /承認する申請/, 'the count read with my requests wins over an older work-center count');
 });
 
 test('① request rows are empty when the server requests are not in use, for the store account, and before reading; paintMyExp paints ① even without the expense card', async () => {
@@ -255,7 +259,7 @@ test('① request rows are empty when the server requests are not in use, for th
   const gm = wrApp(s, 'E2', { role: 'gm' });
   gm.ctx.wrRefresh(); await gm.settle();   // 経費のカードを描かずに読む（「画面の表示」で経費の申請を出さないとき）
   assert.ok(gm.paints.length >= 1);
-  assert.match(gm.today(), /申請の対応待ち 1 件/, 'the work-center count is used when my requests were not read');
+  assert.match(gm.today(), /承認する申請 1 件/, 'the work-center count is used when my requests were not read');
 });
 
 test('Codex #208 P2: today’s shift and “This week’s shifts” read this business week, not the week picked on the shift screen (_shiftWeekOff stays after going back to My Page)', () => {
@@ -289,7 +293,7 @@ test('Codex #208 P2: ① “Returned request” is read on its own (all my open 
   assert.equal(me.ctx._wrState().me != null, true);
   assert.match(h, /戻ってきた申請/, 'the returned one is still in ① even though it is not among the 5 newest');
   assert.match(h, new RegExp('data-a="' + r1.code + '"'));
-  assert.match(h, /申請の対応待ち 1 件/, 'the count was right before, too');
+  assert.doesNotMatch(h, /承認する申請/, 'v1278：承認する件数には入れない');
 });
 
 test('Codex #208/#210 P2: with the expense card hidden (“screen visibility”), ① still starts reading the requests by itself and shows the to-handle count and my returned request (wrMyExpCard is never called)', async () => {
@@ -306,7 +310,7 @@ test('Codex #208/#210 P2: with the expense card hidden (“screen visibility”)
   assert.ok(me.paints.length >= 1, '① is painted again when the load finishes (paintMyExp → mpTodayPaint)');
   me.today(); await me.settle();   // ① の「戻ってきた申請」は ① を描いたときに別に読む
   const h = me.today();
-  assert.match(h, /申請の対応待ち 1 件/, 'resubmitting my returned request is my turn');
+  assert.doesNotMatch(h, /承認する申請/, 'v1278：承認する件数には入れない');
   assert.match(h, new RegExp('戻ってきた申請[\\s\\S]*data-a="' + r1.code + '"'));
   // 店のタブレット（共有のログイン）は読まない・出さない
   const store = wrApp(s, 'E6', { storeLogin: true });
@@ -325,15 +329,15 @@ test('Codex #208 P2 (v1206): with the expense card hidden, the ① to-handle cou
   me.today(); await me.settle();
   me.today(); await me.settle();
   assert.ok(me.ctx._wrState().me, 'read');
-  assert.doesNotMatch(me.today(), /申請の対応待ち/, 'nothing to do yet (the reimbursement waits for the GM)');
+  assert.doesNotMatch(me.today(), /承認する申請/, 'nothing to do yet (the reimbursement waits for the GM)');
   const back = await s.act('E2', await s.fresh(r1), 'return', { note: '領収書を付けて' });
   assert.equal(back.status, 200, JSON.stringify(back.body));
   me.today(); await me.settle();
-  assert.doesNotMatch(me.today(), /申請の対応待ち/, 'within 10 seconds the earlier read is kept');
+  assert.doesNotMatch(me.today(), /承認する申請/, 'within 10 seconds the earlier read is kept');
   off += 11000;   // 10 秒たった
   me.today(); await me.settle();
   const h = me.today();
-  assert.match(h, /申請の対応待ち 1 件/, 'the reread brings the new count (resubmitting is my turn)');
+  assert.doesNotMatch(h, /承認する申請/, 'v1278：直して出し直すものは承認する件数に入れない');
   assert.match(h, new RegExp('戻ってきた申請[\\s\\S]*data-a="' + r1.code + '"'));
   me.ctx.Date = RealDate;
   // Codex の再現そのもの：GM の対応待ち 0 → ほかの人が申請 → 10 秒あとの ① に 1 件（経費のカードは出さない）
@@ -343,11 +347,11 @@ test('Codex #208 P2 (v1206): with the expense card hidden, the ① to-handle cou
   class FD2 extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + off2); } static now() { return RealDate.now() + off2; } }
   gm.ctx.Date = FD2;
   gm.today(); await gm.settle(); gm.today(); await gm.settle();
-  assert.doesNotMatch(gm.today(), /申請の対応待ち/, 'GM: nothing to do at first');
+  assert.doesNotMatch(gm.today(), /承認する申請/, 'GM: nothing to do at first');
   await s2.subOk('E6', 'mileage', 'S1');
   off2 += 20000;
   gm.today(); await gm.settle();
-  assert.match(gm.today(), /申請の対応待ち 1 件/, 'GM: the new request shows without wrRefresh');
+  assert.match(gm.today(), /承認する申請 1 件/, 'GM: the new request shows without wrRefresh');
   gm.ctx.Date = RealDate;
 });
 
@@ -359,15 +363,15 @@ test('v1206: when both the expense card (MY) and ① (the 10-second reread) have
   class FD extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + off); } static now() { return RealDate.now() + off; } }
   g.ctx.Date = FD;
   g.today(); await g.settle(); g.today(); await g.settle();   // ① だけ読む（対応待ち 0）
-  assert.doesNotMatch(g.today(), /申請の対応待ち/);
+  assert.doesNotMatch(g.today(), /承認する申請/);
   const m = await s.subOk('E6', 'mileage', 'S1');
   off += 3000;
   await g.load();   // 経費のカードを描く → MY を読む（対応待ち 1）。① の読み直しは 10 秒たっていないのでまだ
-  assert.match(g.today(), /申請の対応待ち 1 件/, 'the newer count read with the expense card wins over the older ① read');
+  assert.match(g.today(), /承認する申請 1 件/, 'the newer count read with the expense card wins over the older ① read');
   assert.equal((await s.approve('E2', await s.fresh(m))).status, 200);
   off += 8000;   // ① の読み直し（11 秒）。カードはまだ描き直さない（MY は 8 秒前の 1 件のまま）
   g.today(); await g.settle();
-  assert.doesNotMatch(g.today(), /申請の対応待ち/, 'the newer ① read (0) wins over the older card read (1)');
+  assert.doesNotMatch(g.today(), /承認する申請/, 'the newer ① read (0) wins over the older card read (1)');
   g.ctx.Date = RealDate;
 });
 
@@ -386,13 +390,13 @@ test('v1206 (Claude routine P3-1): a failed ① reread does not make its old cou
   };
   const m = await s.subOk('E6', 'mileage', 'S1');
   g.today(); await g.settle(); g.today(); await g.settle();   // ① の読み直し：対応待ち 1
-  assert.match(g.today(), /申請の対応待ち 1 件/);
+  assert.match(g.today(), /承認する申請 1 件/);
   assert.equal((await s.approve('E2', await s.fresh(m))).status, 200);
   off += 3000;
   await g.load();   // 経費のカード：対応待ち 0（新しい）
-  assert.doesNotMatch(g.today(), /申請の対応待ち/, 'the newer card count (0)');
+  assert.doesNotMatch(g.today(), /承認する申請/, 'the newer card count (0)');
   failMine = true; off += 11000;   // ① の読み直しが失敗する（RET.at は進むが件数は前の 1 のまま）
   g.today(); await g.settle();
-  assert.doesNotMatch(g.today(), /申請の対応待ち/, 'a failed reread keeps the newer card count (0), not its own old count (1)');
+  assert.doesNotMatch(g.today(), /承認する申請/, 'a failed reread keeps the newer card count (0), not its own old count (1)');
   g.ctx.Date = RealDate;
 });
