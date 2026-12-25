@@ -356,6 +356,19 @@ create function public.invoice_setting(p_key text) returns jsonb
 language sql stable security invoker set search_path=public,pg_temp as $$
  select coalesce((select value from public.invoice_settings where key=p_key), '{}'::jsonb);
 $$;
+-- QuickBooks へ全件（20270111090000）: the switch and what hangs on it (used below).
+create function public.invoice_qb_all_on() returns boolean
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select coalesce(public.invoice_setting('qb_all')->>'enabled', '') = 'true' and coalesce(public.invoice_setting('qb')->>'route', '') = 'invoice-intake';
+$$;
+create function public.invoice_qb_max_tries() returns integer
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select case when public.invoice_qb_all_on() then 60 else 5 end;
+$$;
+create function public.invoice_qb_all_resumable() returns text[]
+language sql immutable security invoker set search_path=public,pg_temp as $$
+ select array['multi_file','merge_changed','duplicate','rejected','superseded','not_voucher','qb_all_rollback'];
+$$;
 
 create function public.invoice_event(p_doc uuid, p_file uuid, p_actor text, p_kind text, p_data jsonb) returns void
 language sql security invoker set search_path=public,pg_temp as $$
@@ -1016,6 +1029,7 @@ begin
   -- A row taken back before it was sent comes back by itself only when what took it back is over: the invoice it waited for as
   -- several originals is one original again (unmerged), or its reconciliation that was taken back is given again.
   if o.state = 'cancelled' and ((o.last_error = 'multi_file' and o.parts is null and r->'parts' is null)
+       or (public.invoice_qb_all_on() and o.last_error = any(public.invoice_qb_all_resumable()))
        or (o.last_error = 'recon_cancelled' and exists(select 1 from public.invoice_docs d where d.id=(r->>'doc_id')::uuid and d.recon_status='reconciled'))) then
    update public.invoice_qb_outbox set state='pending', file_id=v_file, route=q->>'route', attempts=least(attempts, 4), reserved_by=null, reserved_at=null,
     next_at=null, last_error=null, stop_requested_at=null, updated_at=now() where id=o.id;
@@ -1038,7 +1052,7 @@ declare o public.invoice_qb_outbox;
 begin
  update public.invoice_qb_outbox set state='sending', attempts=attempts+1, reserved_by=p->>'owner', reserved_at=now(), updated_at=now()
  where id=(select id from public.invoice_qb_outbox where state in ('pending','error') and (next_at is null or next_at<=now())
-            and attempts < 5 and route='invoice-intake' order by created_at limit 1 for update skip locked)
+            and attempts < public.invoice_qb_max_tries() and route='invoice-intake' order by created_at limit 1 for update skip locked)
  returning * into o;
  return case when o.id is null then null else to_jsonb(o) end;
 end $$;
@@ -1078,7 +1092,8 @@ begin
  end if;
  update public.invoice_qb_outbox set state=s, sent_at=case when s='sent' then now() else sent_at end,
   message_id=coalesce(p->>'message_id', message_id), result=coalesce(p->'result', result), last_error=left(p->>'error',300),
-  next_at=case when s='error' then now() + make_interval(mins => least(720, 15 * power(2, least(attempts,5))::int)) end,
+  -- 要確認を待たない転送: after five tries it goes on every 6 hours (a technical failure mends itself; the notice was given once)
+  next_at=case when s='error' then now() + make_interval(mins => case when attempts >= 5 then 360 else least(720, 15 * power(2, least(attempts,5))::int) end) end,
   -- a person who checked the sent mail and sends again gives one more try (no more): a row that had used its five would wait forever
   attempts=case when s='pending' then least(attempts, 4) else attempts end, updated_at=now()
  where id=o.id;
@@ -1214,12 +1229,17 @@ declare actor uuid := nullif(p->>'actor','')::uuid; k text := p->>'key'; v jsonb
  g_status text; g_token text; g_account text; g_scopes text[]; g_check jsonb;
 begin
  perform public.invoice_require(actor, array['ceo','gm']);
- if k not in ('mode','rules','qb','qb_external','qb_notify') then raise exception 'bad_key'; end if;
+ if k not in ('mode','rules','qb','qb_external','qb_notify','qb_all') then raise exception 'bad_key'; end if;
  if jsonb_typeof(v) is distinct from 'object' then raise exception 'bad_value'; end if;
  if k = 'qb_external' and (select count(*) from jsonb_object_keys(v) x where x <> 'enabled') > 0 then raise exception 'field_not_editable'; end if;
  -- Where the notices go (UI案56 decision 1): three switches and nothing else.
  if k = 'qb_notify' and ((select count(*) from jsonb_object_keys(v) x where x not in ('app','email','line')) > 0
     or exists(select 1 from jsonb_each(v) e where jsonb_typeof(e.value) <> 'boolean')) then raise exception 'bad_value'; end if;
+ -- 要確認を待たない転送（20270111090000）: one switch; when it was turned on is written here.
+ if k = 'qb_all' then
+  if (select count(*) from jsonb_object_keys(v) x where x <> 'enabled') > 0 or jsonb_typeof(v->'enabled') is distinct from 'boolean' then raise exception 'bad_value'; end if;
+  if (v->>'enabled')::boolean then v := v || jsonb_build_object('at', now()); end if;
+ end if;
  cur := public.invoice_setting(k);
  if k='rules' then
   if (v ? 'price_jump_pct') and not ((v->>'price_jump_pct')::numeric between 1 and 100) then raise exception 'bad_value'; end if;
@@ -1441,6 +1461,8 @@ create function public.invoice_worker_context(p jsonb) returns jsonb
 language sql stable security invoker set search_path=public,pg_temp as $$
  select jsonb_build_object(
   'settings', jsonb_build_object('mode', public.invoice_setting('mode'), 'rules', public.invoice_setting('rules'), 'qb', public.invoice_setting('qb')),
+  -- 要確認を待たない転送（20270111090000）
+  'qb_all', public.invoice_qb_all_on(),
   'stores', (select coalesce(jsonb_agg(to_jsonb(s) order by s.store_id), '[]') from public.invoice_stores s where s.active),
   'all_stores', (select coalesce(jsonb_agg(to_jsonb(s) order by s.store_id), '[]') from public.invoice_stores s),
   'vendors', (select coalesce(jsonb_agg(to_jsonb(v)), '[]') from public.invoice_vendor_rules v),
@@ -1692,6 +1714,20 @@ create function public.invoice_qb_candidates(p jsonb) returns jsonb
 language plpgsql stable security invoker set search_path=public,pg_temp as $$
 declare q jsonb := public.invoice_setting('qb');
 begin
+ if public.invoice_qb_all_on() then
+  -- 要確認を待たない転送: originals none of whose content is in the ledger yet (one cheap look each), then the full rules one by one.
+  return (select coalesce(jsonb_agg(jsonb_build_object('file_id', c.id) order by c.ingested_at), '[]') from (
+   select x.id, x.ingested_at from (
+    select f.id, f.ingested_at from public.invoice_files f
+    where f.source in ('drive','ftm') and f.current_sha256 is not null and f.drive_created_at >= (select public.invoice_qb_since_at())
+     and not exists(select 1 from public.invoice_qb_outbox o where o.sha256=f.current_sha256 and o.to_address=q->>'to'
+       and not (o.state='cancelled' and coalesce(o.last_error, '') = any(public.invoice_qb_all_resumable())))
+     and not exists(select 1 from public.invoice_qb_outbox o where o.parts is not null and o.state<>'cancelled' and o.to_address=q->>'to'
+       and o.parts @> jsonb_build_array(jsonb_build_object('sha256', f.current_sha256)))
+    offset 0) x
+   where not (public.invoice_qb_ready_all(x.id) ? 'why')
+   order by x.ingested_at limit coalesce((p->>'limit')::int, 20)) c);
+ end if;
  return (select coalesce(jsonb_agg(jsonb_build_object('file_id', c.id)), '[]') from (
   select f.id from public.invoice_files f
   left join public.invoice_qb_merges() m on m.head_file=f.id
@@ -3783,7 +3819,7 @@ create function public.invoice_qb_has_due(p jsonb) returns boolean
 language sql stable security invoker set search_path=public,pg_temp as $$
  select coalesce(public.invoice_setting('qb')->>'route', '') = 'invoice-intake'
   and exists(select 1 from public.invoice_gmail_auth where id=1 and status='ok' and refresh_token is not null)
-  and exists(select 1 from public.invoice_qb_outbox where route='invoice-intake' and state in ('pending','error') and (next_at is null or next_at<=now()) and attempts < 5);
+  and exists(select 1 from public.invoice_qb_outbox where route='invoice-intake' and state in ('pending','error') and (next_at is null or next_at<=now()) and attempts < public.invoice_qb_max_tries());
 $$;
 
 -- What a reserved row is sent as, with the settings read again (enabled, the address, the start, the rename, the sender).
@@ -3793,7 +3829,7 @@ $$;
 create function public.invoice_qb_send_context(p jsonb) returns jsonb
 language plpgsql stable security invoker set search_path=public,pg_temp as $$
 declare o public.invoice_qb_outbox; f public.invoice_files; q jsonb := public.invoice_setting('qb'); g public.invoice_gmail_auth; v_why text; m record;
- ar record; v_now jsonb; v_app text;
+ ar record; v_now jsonb; v_app text; v_all boolean := public.invoice_qb_all_on(); v_rd jsonb; d0 record;
 begin
  select * into o from public.invoice_qb_outbox where id=(p->>'id')::uuid;
  if o.id is null or o.state <> 'sending' or o.reserved_by is distinct from p->>'owner' then return jsonb_build_object('ok', false, 'why', 'not_reserved'); end if;
@@ -3808,6 +3844,8 @@ begin
   v_app := case when ar.store_id is null or v_now is null or coalesce(v_now->>'_deleted', '') in ('true', '1') then 'app_entry_deleted'
    when v_now ? 'dup' or v_now->>'driveFileId' is distinct from f.drive_file_id then 'app_superseded' end;
  end if;
+ -- 要確認を待たない転送（20270111090000）: the rules of queuing again, just before sending (a person may have marked it 重複 or 取消 since).
+ if v_all and f.source in ('drive','ftm') then v_rd := public.invoice_qb_ready_all(f.id, o.id); end if;
  v_why := case
   when o.stop_requested_at is not null then 'recon_cancelled'
   when not coalesce((q->>'enabled')::boolean, false) then 'qb_off'
@@ -3815,19 +3853,27 @@ begin
   when o.to_address is distinct from q->>'to' then 'to_changed'
   when f.source <> 'app' and not coalesce(f.drive_created_at >= public.invoice_qb_since_at(), false) then 'before_since'
   -- アプリのレシート（20261231110000・Moto 2026-12-09「登録したらすぐ送る」）は読まず・反映せずに送る（archived）。ほかは反映したものだけ
-  when f.intake_status <> case when f.source = 'app' then 'archived' else 'posted' end then 'not_posted'
+  when v_rd->>'why' in ('duplicate','rejected','superseded','not_voucher') then v_rd->>'why'
+  when v_rd is null and f.intake_status <> case when f.source = 'app' then 'archived' else 'posted' end then 'not_posted'
   when v_app is not null then v_app
   when o.parts is null and f.current_sha256 is distinct from o.sha256 then 'content_changed'
   when o.parts is not null and m.head_file is null then 'merge_changed'
   when o.parts is not null and m.why = 'part_changed' then 'content_changed'
   when o.parts is not null and m.composite is distinct from o.sha256 then 'merge_changed'
-  when public.invoice_rename_waiting(f.id) then 'rename_waiting'
-  when o.parts is not null and m.why is not null then m.why
+  when v_rd is null and public.invoice_rename_waiting(f.id) then 'rename_waiting'
+  when o.parts is not null and m.why is not null and not (v_rd is not null and m.why = 'rename_waiting') then m.why
   when g.id is null or g.status is distinct from 'ok' or g.refresh_token is null then 'gmail_not_ok'
   when g.account is null or lower(g.account) <> lower(coalesce(q->>'from','')) then 'sender_mismatch'
  end;
  if v_why is not null then return jsonb_build_object('ok', false, 'why', v_why); end if;
- return jsonb_build_object('ok', true, 'to', o.to_address, 'from', g.account, 'attempt_key', o.attempt_key, 'sha256', o.sha256,
+ -- What the attachment is named with: the original's posted name once it has it; otherwise what was read (never 要確認_…).
+ select x.invoice_date, coalesce(x.vendor_name, x.vendor_raw) vendor, x.invoice_no, x.doc_type into d0 from public.invoice_docs x
+  where x.file_id=f.id and x.sha256=f.current_sha256 order by (x.status='posted') desc, x.doc_index limit 1;
+ return jsonb_build_object('ok', true, 'named', v_rd is null or (f.intake_status='posted' and not public.invoice_rename_waiting(f.id) and coalesce(f.rename_key, '') not like 'exc:%'),
+  'known', case when v_rd is not null then jsonb_build_object('invoice_date', d0.invoice_date, 'vendor', d0.vendor, 'invoice_no', d0.invoice_no, 'doc_type', d0.doc_type, 'original_name', f.original_name) end,
+  -- the same Drive original went before with other content (it was replaced in Drive): this one goes as a correction (訂正_)
+  'replaces', v_rd is not null and exists(select 1 from public.invoice_qb_outbox b where b.file_id=f.id and b.id<>o.id and b.state='sent' and b.sha256<>o.sha256 and b.parts is null and o.parts is null),
+  'to', o.to_address, 'from', g.account, 'attempt_key', o.attempt_key, 'sha256', o.sha256,
   'reserved_at', o.reserved_at, 'file', jsonb_build_object('id', f.id, 'drive_file_id', f.drive_file_id, 'current_name', f.current_name, 'mime_type', f.mime_type,
    'size', (select v.size_bytes from public.invoice_file_versions v where v.file_id=f.id and v.sha256=o.sha256 limit 1)),
   -- the pages, in the order they are joined into one PDF (each one's content is checked against its sha256 before joining)
@@ -3895,7 +3941,7 @@ declare o public.invoice_qb_outbox; f public.invoice_files;
 begin
  select * into o from public.invoice_qb_outbox where id=(p->>'id')::uuid for update;
  if o.id is null or o.state <> 'sending' or o.reserved_by is distinct from p->>'owner' then return jsonb_build_object('ok', false); end if;
- if p->>'why' in ('merge_changed', 'part_already_sent') then
+ if p->>'why' in ('merge_changed', 'part_already_sent', 'duplicate', 'rejected', 'superseded', 'not_voucher') then
   update public.invoice_qb_outbox set state='cancelled', last_error=p->>'why', next_at=null, updated_at=now() where id=o.id;
   perform public.invoice_event(null, o.file_id, 'worker', 'qb_' || (p->>'why'), jsonb_build_object('outbox_id', o.id));
   return jsonb_build_object('ok', true);
@@ -3949,10 +3995,10 @@ begin
  return jsonb_build_object(
   'counts', (select coalesce(jsonb_object_agg(r, s), '{}') from (select route r, jsonb_object_agg(state, n) s from (
      select route, state, count(*) n from public.invoice_qb_outbox where state <> 'cancelled' or last_error = 'content_changed' group by route, state) a group by route) b),
-  'stopped', (select count(*) from public.invoice_qb_outbox where route='invoice-intake' and state='error' and attempts >= 5),
-  'waiting_30', (select count(*) from public.invoice_qb_outbox where route='invoice-intake' and state in ('pending','error') and attempts < 5 and created_at < now() - interval '30 minutes'),
-  'external_waiting', (select count(*) from public.invoice_qb_outbox where route='external' and state in ('pending','error','sending') and attempts < 5),
-  'oldest_waiting', (select min(created_at) from public.invoice_qb_outbox where route='invoice-intake' and state in ('pending','error','sending') and attempts < 5),
+  'stopped', (select count(*) from public.invoice_qb_outbox where route='invoice-intake' and state='error' and attempts >= public.invoice_qb_max_tries()),
+  'waiting_30', (select count(*) from public.invoice_qb_outbox where route='invoice-intake' and state in ('pending','error') and attempts < public.invoice_qb_max_tries() and created_at < now() - interval '30 minutes'),
+  'external_waiting', (select count(*) from public.invoice_qb_outbox where route='external' and state in ('pending','error','sending') and attempts < public.invoice_qb_max_tries()),
+  'oldest_waiting', (select min(created_at) from public.invoice_qb_outbox where route='invoice-intake' and state in ('pending','error','sending') and attempts < public.invoice_qb_max_tries()),
   'rows', (select coalesce(jsonb_agg(to_jsonb(x) order by x.updated_at desc), '[]') from (
      select o.id, o.route, o.state, o.attempts, o.next_at, o.last_error, o.message_id, o.created_at, o.reserved_at, o.sent_at, o.updated_at, o.result,
       f.store_id, f.current_name, f.drive_file_id, f.renamed_at, (select max(d.posted_at) from public.invoice_docs d where d.file_id=f.id and d.status='posted') posted_at
@@ -3961,17 +4007,19 @@ begin
      order by o.updated_at desc limit least(coalesce((p->>'limit')::int, 40), 100)) x),
   -- What needs a person (unknown, or this system's row that used its five tries), oldest first, apart from the recent rows: an old
   -- one is never pushed out of sight by newer sends.
-  'open_total', (select count(*) from public.invoice_qb_outbox where state='unknown' or (route='invoice-intake' and state='error' and attempts >= 5)),
+  'open_total', (select count(*) from public.invoice_qb_outbox where state='unknown' or (route='invoice-intake' and state='error' and attempts >= public.invoice_qb_max_tries())),
   'open', (select coalesce(jsonb_agg(to_jsonb(x) order by x.updated_at), '[]') from (
      select o.id, o.route, o.state, o.attempts, o.next_at, o.last_error, o.message_id, o.created_at, o.reserved_at, o.sent_at, o.updated_at, o.result,
       f.store_id, f.current_name, f.drive_file_id, f.renamed_at, (select max(d.posted_at) from public.invoice_docs d where d.file_id=f.id and d.status='posted') posted_at
      from public.invoice_qb_outbox o join public.invoice_files f on f.id=o.file_id
-     where o.state='unknown' or (o.route='invoice-intake' and o.state='error' and o.attempts >= 5)
+     where o.state='unknown' or (o.route='invoice-intake' and o.state='error' and o.attempts >= public.invoice_qb_max_tries())
      order by o.updated_at limit 100) x),
   'notices_failed', (select count(*) from public.invoice_qb_alerts where created_at > now() - interval '7 days' and (email_state='failed' or line_state='failed')),
   'gmail', public.invoice_gmail_public('{}'::jsonb),
   'qb', public.invoice_setting('qb'),
-  'notify', public.invoice_setting('qb_notify'));
+  'notify', public.invoice_setting('qb_notify'),
+  -- 要確認を待たない転送（20270111090000）: on or off, and every original since the start by what became of it
+  'all', public.invoice_qb_all_on(), 'coverage', case when public.invoice_qb_all_on() then public.invoice_qb_coverage('{}'::jsonb) end);
 end $$;
 
 -- ---------------------------------------------------------------- 6) notices to Moto
@@ -4023,7 +4071,7 @@ begin
  for r in select o.id, o.route, o.attempts, o.last_error, o.updated_at, f.current_name, f.store_id, k.key from public.invoice_qb_outbox o join public.invoice_files f on f.id=o.file_id
   cross join lateral (select 'unknown:' || o.id || ':' || o.attempts || ':'
      || (select count(*) from public.invoice_events e where e.file_id = o.file_id and e.kind = 'qb_pending') as key) k
-  where o.state='unknown' and o.updated_at >= rs and not exists(select 1 from public.invoice_qb_alerts a where a.key = k.key) order by o.updated_at limit 20 loop
+  where o.state='unknown' and o.updated_at >= rs and not (public.invoice_qb_all_on() and public.invoice_qb_unknown_auto(o.id)) and not exists(select 1 from public.invoice_qb_alerts a where a.key = k.key) order by o.updated_at limit 20 loop
   if public.invoice_qb_alert_put(jsonb_build_object('kind', 'unknown', 'key', r.key, 'data', jsonb_build_object('name', r.current_name,
      'store', r.store_id, 'store_label', (select s.label from public.invoice_stores s where s.store_id=r.store_id), 'outbox_id', r.id, 'route', r.route, 'error', r.last_error, 'at', r.updated_at))) then v_n := v_n + 1; end if;
  end loop;
@@ -4031,7 +4079,7 @@ begin
   where o.state='error' and o.attempts >= 5 and o.updated_at >= rs and not exists(select 1 from public.invoice_qb_alerts a where a.key = 'error_final:' || o.id)
   order by o.updated_at limit 20 loop
   if public.invoice_qb_alert_put(jsonb_build_object('kind', 'error_final', 'key', 'error_final:' || r.id, 'data', jsonb_build_object('name', r.current_name,
-     'store', r.store_id, 'store_label', (select s.label from public.invoice_stores s where s.store_id=r.store_id), 'outbox_id', r.id, 'route', r.route, 'error', r.last_error, 'attempts', r.attempts, 'at', r.updated_at))) then v_n := v_n + 1; end if;
+     'store', r.store_id, 'store_label', (select s.label from public.invoice_stores s where s.store_id=r.store_id), 'outbox_id', r.id, 'route', r.route, 'error', r.last_error, 'attempts', r.attempts, 'goes_on', public.invoice_qb_max_tries() > 5, 'at', r.updated_at))) then v_n := v_n + 1; end if;
  end loop;
  for r in select f.id, f.current_name, f.store_id, f.intake_status, f.last_error, f.updated_at from public.invoice_files f
   where ((f.intake_status = 'error' and f.attempts >= 3) or f.intake_status = 'unsupported') and f.updated_at >= rs
@@ -4043,11 +4091,11 @@ begin
   where f.rename_state = 'error' and f.rename_attempts >= 3 and f.updated_at >= rs
    and not exists(select 1 from public.invoice_qb_alerts a where a.key = 'rename_error:' || f.id) order by f.updated_at limit 20 loop
   if public.invoice_qb_alert_put(jsonb_build_object('kind', 'rename_error', 'key', 'rename_error:' || r.id, 'data', jsonb_build_object('name', r.current_name,
-     'store', r.store_id, 'store_label', (select s.label from public.invoice_stores s where s.store_id=r.store_id), 'error', left(r.rename_error, 120), 'at', r.updated_at))) then v_n := v_n + 1; end if;
+     'store', r.store_id, 'store_label', (select s.label from public.invoice_stores s where s.store_id=r.store_id), 'error', left(r.rename_error, 120), 'holds', not public.invoice_qb_all_on(), 'at', r.updated_at))) then v_n := v_n + 1; end if;
  end loop;
- select count(*) into w30 from public.invoice_qb_outbox where route='invoice-intake' and state in ('pending','error') and attempts < 5 and created_at < now() - interval '30 minutes' and created_at >= rs;
- select count(*) into unk from public.invoice_qb_outbox where state='unknown' and updated_at < now() - interval '12 hours' and updated_at >= rs;
- select count(*) into stp from public.invoice_qb_outbox where state='error' and attempts >= 5 and updated_at < now() - interval '12 hours' and updated_at >= rs;
+ select count(*) into w30 from public.invoice_qb_outbox where route='invoice-intake' and state in ('pending','error') and attempts < public.invoice_qb_max_tries() and created_at < now() - interval '30 minutes' and created_at >= rs;
+ select count(*) into unk from public.invoice_qb_outbox uo where uo.state='unknown' and not (public.invoice_qb_all_on() and public.invoice_qb_unknown_auto(uo.id)) and updated_at < now() - interval '12 hours' and updated_at >= rs;
+ select count(*) into stp from public.invoice_qb_outbox where state='error' and attempts >= public.invoice_qb_max_tries() and updated_at < now() - interval '12 hours' and updated_at >= rs;
  select count(*) into ext from public.invoice_qb_outbox where route='external' and state in ('pending','error','sending') and attempts < 5 and created_at < now() - interval '3 hours';
  if w30 + unk + stp + ext > 0 then
   if public.invoice_qb_alert_put(jsonb_build_object('kind', 'backlog', 'key', 'backlog:' || v_day, 'data', jsonb_build_object('waiting', w30, 'unknown', unk, 'stopped', stp,
@@ -4287,30 +4335,24 @@ $$;
 
 -- Writes the rows the app reads when what they show changed (or p.force). Never touches anything else. One at a time.
 --   invoice_purchase_prices         : every group with its last prices (the 仕入分析 tab reads it when opened)
---   invoice_purchase_prices_alerts  : only the changes of the last 30 days, without the prices list (small: the dashboards read it)
+--   (invoice_purchase_prices_alerts, the small row of the 価格変動アラート, was given up: 20270111090000, Moto 2026-12-24)
 create function public.invoice_price_compare_publish(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
-declare v_j jsonb; v_a jsonb; v_h text; v_old text; v_now timestamptz := now();
+declare v_j jsonb; v_h text; v_old text; v_now timestamptz := now();
 begin
  perform pg_advisory_xact_lock(hashtext('invoice_price_compare_publish'));
  -- Stopped with the purchase summary (db/invoice-purchase-stop.sql): the app is told so and shows nothing from it.
  if coalesce((public.invoice_setting('purchase')->>'off')::boolean, false) then
-  v_j := jsonb_build_object('v', 1, 'off', true); v_a := v_j;
+  v_j := jsonb_build_object('v', 1, 'off', true);
  else
   v_j := public.invoice_price_compare_data();
-  v_a := jsonb_build_object('v', 1, 'stats', v_j->'stats', 'groups', coalesce((select jsonb_agg(g - 'obs' order by g->>'d' desc, g->>'k')
-    from jsonb_array_elements(v_j->'groups') g
-    where g->>'st' in ('up','down','check_jump') and (g->>'d')::date >= (v_now at time zone 'Pacific/Honolulu')::date - 30), '[]'::jsonb));
  end if;
  v_h := md5(v_j::text);
  select a.value->>'hash' into v_old from public.app_state a where a.key='invoice_purchase_prices';
- if v_old is not distinct from v_h and not coalesce((p->>'force')::boolean, false)
-    and exists(select 1 from public.app_state a where a.key='invoice_purchase_prices_alerts') then
+ if v_old is not distinct from v_h and not coalesce((p->>'force')::boolean, false) then
   return jsonb_build_object('ok', true, 'changed', false);
  end if;
  insert into public.app_state(key, value, updated_at) values('invoice_purchase_prices', v_j || jsonb_build_object('hash', v_h, 'generated_at', v_now), v_now)
- on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at;
- insert into public.app_state(key, value, updated_at) values('invoice_purchase_prices_alerts', v_a || jsonb_build_object('hash', v_h, 'generated_at', v_now), v_now)
  on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at;
  return jsonb_build_object('ok', true, 'changed', true);
 end $$;
@@ -4393,6 +4435,8 @@ create function public.invoice_qb_ready(p_file uuid) returns jsonb
 language plpgsql stable security invoker set search_path=public,pg_temp as $$
 declare q jsonb := public.invoice_setting('qb'); f public.invoice_files; m record; v_doc uuid;
 begin
+ -- 要確認を待たない転送（20270111090000・スイッチ qb_all）: every original, whatever waits for a person.
+ if public.invoice_qb_all_on() then return public.invoice_qb_ready_all(p_file); end if;
  select * into f from public.invoice_files where id=p_file;
  if f.id is null or f.current_sha256 is null then return jsonb_build_object('why', 'not_found'); end if;
  if f.source not in ('drive','ftm') then return jsonb_build_object('why', 'not_new_intake'); end if;
@@ -4463,8 +4507,8 @@ begin
   else
    res := res || jsonb_build_object(d.id::text, jsonb_build_object('id', o.id,
      'state', case o.state when 'pending' then 'queued' when 'sending' then 'sending' when 'sent' then 'sent' when 'error' then 'failed' else o.state end,
-     'manual', o.route = 'manual', 'combined', o.parts is not null, 'attempts', o.attempts, 'stopped', o.state = 'error' and o.attempts >= 5,
-     'last_error', o.last_error, 'sent_at', o.sent_at, 'next_at', o.next_at, 'pages', coalesce(array_length(shas, 1), 1),
+     'manual', o.route = 'manual', 'combined', o.parts is not null, 'attempts', o.attempts, 'stopped', o.state = 'error' and o.attempts >= public.invoice_qb_max_tries(),
+     'last_error', o.last_error, 'sent_at', o.sent_at, 'ack', o.ack, 'ack_at', o.ack_at, 'next_at', o.next_at, 'pages', coalesce(array_length(shas, 1), 1),
      'route', o.route, 'can_retry', o.state = 'error' and o.route = 'invoice-intake', 'stop_requested', o.stop_requested_at is not null));
   end if;
  end loop;
@@ -5529,6 +5573,272 @@ end $$;
 do $$ declare f text; begin
  foreach f in array array['invoice_app_receipt_entry(text,text)','invoice_app_receipt_notice(jsonb)','invoice_app_receipt_due(jsonb)','invoice_app_receipt_put(jsonb)','invoice_app_receipt_set_aside(jsonb)','invoice_app_receipt_on_sent()',
    'invoice_app_receipt_chain(text,text)','invoice_app_receipt_sent_notice(uuid)','invoice_app_receipt_notice_flush(jsonb)','invoice_app_receipt_reconcile(jsonb)'] loop
+  execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  execute format('grant execute on function public.%s to service_role', f);
+ end loop;
+end $$;
+
+-- ================================================================== QuickBooks へ全件（20270111090000・Moto 2026-12-24）
+alter table public.invoice_files add column if not exists qb_pick_at timestamptz;
+alter table public.invoice_files add column if not exists qb_pick_by text;
+alter table public.invoice_qb_outbox add column if not exists ack text;
+alter table public.invoice_qb_outbox add column if not exists ack_at timestamptz;
+alter table public.invoice_qb_outbox add column if not exists ack_note jsonb;
+alter table public.invoice_qb_outbox drop constraint if exists invoice_qb_outbox_ack_check;
+alter table public.invoice_qb_outbox add constraint invoice_qb_outbox_ack_check check (ack is null or ack in ('ok','refused'));
+
+insert into public.invoice_settings(key, value) values ('qb_all', jsonb_build_object('enabled', false)) on conflict (key) do nothing;
+
+-- QuickBooks の返事（読んだもの 1 行ずつ）
+create table if not exists public.invoice_qb_replies(
+ message_id text primary key, kind text not null check (kind in ('ok','refused','other')), subject text, sha256 text, attempt_key text,
+ outbox_id uuid references public.invoice_qb_outbox(id) on delete set null, replied_at timestamptz, created_at timestamptz not null default now());
+create index if not exists invoice_qb_replies_outbox on public.invoice_qb_replies(outbox_id, replied_at) where outbox_id is not null;
+alter table public.invoice_qb_replies enable row level security;
+revoke all on table public.invoice_qb_replies from public, anon, authenticated;
+grant all on table public.invoice_qb_replies to service_role;
+
+-- Is this document the same invoice as one QuickBooks has, or has queued? (an original's own rows do not count)
+--  * marked as a duplicate (by the reading: the same bytes or the same content; or by a person): its original, to the end of the chain
+--  * the same store, vendor, invoice number and total as another original (scanned or photographed twice, the lines read differently)
+--  * a packing list whose delivery's invoice (possible duplicate: same vendor, store, date and total) is there
+create function public.invoice_qb_same_elsewhere(p_doc uuid, p_row uuid) returns uuid
+language sql stable security invoker set search_path=public,pg_temp as $$
+ with recursive d as (select * from public.invoice_docs where id=p_doc),
+ chain as (
+  select d.duplicate_of id, 1 n from d where d.status='duplicate' and d.duplicate_of is not null
+  union all
+  select x.duplicate_of, c.n+1 from chain c join public.invoice_docs x on x.id=c.id where x.status='duplicate' and x.duplicate_of is not null and c.n < 6),
+ others as (
+  select c.id from chain c
+  union
+  select o.id from d join public.invoice_docs o on o.vendor_key=d.vendor_key and o.invoice_no_norm=d.invoice_no_norm
+   where d.invoice_no_norm is not null and d.vendor_key is not null and d.total_cents is not null and o.id<>d.id and o.file_id<>d.file_id
+    and o.store_id=d.store_id and o.total_cents=d.total_cents and o.doc_type=d.doc_type
+  union
+  select o.id from d cross join lateral jsonb_array_elements(case when jsonb_typeof(d.reasons)='array' then d.reasons else '[]'::jsonb end) r
+   cross join lateral regexp_split_to_table(coalesce(r->>'detail',''), ',') z
+   join public.invoice_docs o on o.id = case when z ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then z::uuid end
+   where r->>'code'='duplicate_candidate' and exists(select 1 from jsonb_array_elements(d.reasons) k where k->>'code'='packing_list')
+    and not exists(select 1 from jsonb_array_elements(case when jsonb_typeof(o.reasons)='array' then o.reasons else '[]'::jsonb end) k where k->>'code'='packing_list'))
+ select o.id from others x join public.invoice_docs o on o.id=x.id join public.invoice_files of on of.id=o.file_id, d
+ where o.file_id<>d.file_id and (
+  exists(select 1 from public.invoice_qb_outbox b where b.state<>'cancelled' and b.id is distinct from p_row and b.to_address=public.invoice_setting('qb')->>'to'
+    and (b.sha256=o.sha256 or (b.parts is not null and b.parts @> jsonb_build_array(jsonb_build_object('sha256', o.sha256)))))
+  -- before this ledger began: accounting put those in QuickBooks by hand
+  or of.drive_created_at < public.invoice_qb_since_at())
+ limit 1;
+$$;
+
+-- May this original go now, and as what? {sha256, parts?, doc_id} or {why}. p_row: the ledger row it is asked for (just before sending).
+create function public.invoice_qb_ready_all(p_file uuid, p_row uuid default null) returns jsonb
+language plpgsql stable security invoker set search_path=public,pg_temp as $$
+declare q jsonb := public.invoice_setting('qb'); f public.invoice_files; m record; v_doc uuid; v_same uuid;
+ n int; n_dup int; n_rej int; n_sup int; n_none int; n_live int; v_head uuid; v_busy boolean;
+begin
+ select * into f from public.invoice_files where id=p_file;
+ if f.id is null then return jsonb_build_object('why', 'not_found'); end if;
+ if f.source not in ('drive','ftm') then return jsonb_build_object('why', 'not_new_intake'); end if;
+ if coalesce(q->>'route','') <> 'invoice-intake' then return jsonb_build_object('why', 'route_not_assigned'); end if;
+ if not coalesce(f.drive_created_at >= public.invoice_qb_since_at(), false) then return jsonb_build_object('why', 'before_since'); end if;
+ if f.current_sha256 is null then return jsonb_build_object('why', case when f.intake_status = 'unsupported' then 'cannot_send' else 'reading' end); end if;
+ if f.drive_state in ('missing','trashed') then return jsonb_build_object('why', 'original_' || f.drive_state); end if;
+ select count(*), count(*) filter (where d.status='duplicate'), count(*) filter (where d.status='rejected'), count(*) filter (where d.status='superseded'),
+   count(*) filter (where d.status not in ('duplicate','rejected','superseded') and d.posting_kind='none' and d.doc_type in ('statement','other')),
+   count(*) filter (where d.status not in ('duplicate','rejected','superseded'))
+  into n, n_dup, n_rej, n_sup, n_none, n_live
+  from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256;
+ -- Being read: it goes when the reading is over, or 30 minutes later when it could not be read (an error, no answer): never waits for good.
+ if n = 0 and f.intake_status in ('pending','processing','error') and greatest(f.ingested_at, (select max(v.seen_at) from public.invoice_file_versions v where v.file_id=f.id)) > now() - interval '30 minutes' then
+  return jsonb_build_object('why', 'reading');
+ end if;
+ select d.id into v_doc from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256
+  order by (d.status='posted') desc, (d.status in ('review','merged')) desc, d.doc_index limit 1;
+ -- A person's word (invoice_qb_pick) goes over the reasons below, never over what already went.
+ if n > 0 and f.qb_pick_at is null then
+  if n_live = 0 then
+   if n_dup > 0 then
+    select public.invoice_qb_same_elsewhere(d.id, p_row) into v_same from public.invoice_docs d
+     where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='duplicate' and public.invoice_qb_same_elsewhere(d.id, p_row) is not null limit 1;
+    if v_same is not null then return jsonb_build_object('why', 'duplicate', 'doc_id', v_doc, 'same_as', v_same); end if;
+   end if;
+   if n_rej > 0 then return jsonb_build_object('why', 'rejected', 'doc_id', v_doc); end if;
+   if n_sup > 0 then return jsonb_build_object('why', 'superseded', 'doc_id', v_doc); end if;
+   -- a duplicate whose original never went and never will: this one goes
+  elsif n_none = n_live then return jsonb_build_object('why', 'not_voucher', 'doc_id', v_doc);
+  elsif n_live = 1 and not exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256 and d.status in ('posted','merged')) then
+   select public.invoice_qb_same_elsewhere(d.id, p_row) into v_same from public.invoice_docs d
+    where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review';
+   if v_same is not null then return jsonb_build_object('why', 'duplicate', 'doc_id', v_doc, 'same_as', v_same); end if;
+  end if;
+ end if;
+ -- The same content already went (or waits) as a page of an invoice of several originals: never again alone.
+ if exists(select 1 from public.invoice_qb_outbox o where o.parts is not null and o.state <> 'cancelled' and o.to_address=q->>'to' and o.id is distinct from p_row
+           and o.parts @> jsonb_build_array(jsonb_build_object('sha256', f.current_sha256))) then
+  return jsonb_build_object('why', 'part_already_sent', 'doc_id', v_doc);
+ end if;
+ -- An invoice a person put together from several originals before any of them went: one PDF, by its first original. Once one of them
+ -- went (they go as they come), the others go one by one too.
+ select h.file_id into v_head from public.invoice_docs d join public.invoice_docs h on h.id=coalesce(d.merged_into, d.id)
+  where d.file_id=f.id and d.sha256=f.current_sha256 and h.status='posted' and (d.merged_into is not null or exists(select 1 from public.invoice_docs x where x.merged_into=d.id)) limit 1;
+ if v_head is not null then
+  select * into m from public.invoice_qb_merges_of(array[v_head]) x where x.head_file=v_head;
+  if m.head_file is not null and coalesce(m.why, '') <> 'part_changed' then
+   select exists(select 1 from jsonb_array_elements(m.parts) e join public.invoice_qb_outbox o on o.sha256=e->>'sha256' and o.to_address=q->>'to' and o.state<>'cancelled' and o.id is distinct from p_row)
+     or exists(select 1 from jsonb_array_elements(m.parts) e join public.invoice_files pf on pf.id=(e->>'file_id')::uuid where pf.drive_state in ('missing','trashed'))
+    into v_busy;
+   if not v_busy then
+    if v_head = f.id then return jsonb_build_object('sha256', m.composite, 'parts', m.parts, 'doc_id', m.head_doc); end if;
+    return jsonb_build_object('why', 'with_first_page', 'doc_id', v_doc);
+   end if;
+  end if;
+ end if;
+ return jsonb_build_object('sha256', f.current_sha256, 'doc_id', v_doc);
+end $$;
+
+-- A send whose result is not known goes again by itself when it was looked for and not found, up to three times. Not when the sent mail
+-- holds the same marks with something else (a person looks: the reason says so).
+create function public.invoice_qb_unknown_auto(p_id uuid) returns boolean
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select exists(select 1 from public.invoice_qb_outbox o where o.id=p_id and o.route='invoice-intake' and o.state='unknown' and o.stop_requested_at is null
+  and coalesce(o.last_error, '') !~ '(same_drive_id_other_content|found_unverified)'
+  and coalesce(o.result->>'seen_message', '') = ''
+  and (select count(*) from public.invoice_events e where e.file_id=o.file_id and e.kind='qb_requeued' and e.data->>'outbox_id'=o.id::text) < 3);
+$$;
+
+-- Every run: the sends whose result is not known, looked for in the sent mail three times and not found, wait again (the sent mail is
+-- searched once more just before each send, so what went is recorded, never sent twice).
+create function public.invoice_qb_unknown_requeue(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare r record; n int := 0;
+begin
+ if not public.invoice_qb_all_on() then return jsonb_build_object('requeued', 0); end if;
+ for r in select o.id, o.file_id, o.gmail_checks, o.last_error from public.invoice_qb_outbox o
+   where o.state='unknown' and o.route='invoice-intake' and o.gmail_checks >= 3 and public.invoice_qb_unknown_auto(o.id) order by o.updated_at limit 10 for update skip locked loop
+  update public.invoice_qb_outbox set state='pending', attempts=least(attempts, public.invoice_qb_max_tries()-1), next_at=null, last_error=null, reserved_by=null, reserved_at=null,
+   gmail_checks=0, gmail_checked_at=null, updated_at=now() where id=r.id;
+  perform public.invoice_event(null, r.file_id, 'worker', 'qb_requeued', jsonb_build_object('outbox_id', r.id, 'checks', r.gmail_checks, 'was', r.last_error, 'why', 'not_in_sent_mail'));
+  n := n + 1;
+ end loop;
+ return jsonb_build_object('requeued', n);
+end $$;
+
+-- 「QuickBooks へ送る」 for an original the rules leave out (rejected, not an invoice, a duplicate that is not one): accounting, 事務Crew, GM,
+-- CEO; or by (a name) from SQL. What already went is never sent again (the ledger's key is the content).
+create function public.invoice_qb_pick(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare actor uuid := nullif(p->>'actor','')::uuid; v_file uuid; r jsonb;
+begin
+ if actor is not null then perform public.invoice_require(actor, array['ceo','gm','office','office_crew']);
+ elsif nullif(p->>'by','') is null then raise exception 'forbidden'; end if;
+ if not public.invoice_qb_all_on() then raise exception 'qb_all_off'; end if;
+ v_file := coalesce(nullif(p->>'file_id','')::uuid, (select d.file_id from public.invoice_docs d where d.id=nullif(p->>'doc_id','')::uuid));
+ update public.invoice_files set qb_pick_at=now(), qb_pick_by=coalesce(actor::text, left(p->>'by', 60)), updated_at=now() where id=v_file;
+ if not found then raise exception 'not_found'; end if;
+ r := public.invoice_qb_enqueue(jsonb_build_object('file_id', v_file));
+ perform public.invoice_event(null, v_file, coalesce(actor::text, left(p->>'by', 60)), 'qb_picked', r);
+ return r || jsonb_build_object('ok', true);
+end $$;
+
+-- What is known of QuickBooks itself for a sent original: ok (it is there) or refused (it answered that it could not take it). A person
+-- (actor) or the worker reading QuickBooks' answers (by). Kept apart from the state: 「メール送信済み」 says only that the mail went.
+create function public.invoice_qb_ack(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare actor uuid := nullif(p->>'actor','')::uuid; o public.invoice_qb_outbox; v text := nullif(p->>'ack','');
+begin
+ if actor is not null then perform public.invoice_require(actor, array['ceo','gm','office','office_crew']);
+ elsif nullif(p->>'by','') is null then raise exception 'forbidden'; end if;
+ if v is not null and v not in ('ok','refused') then raise exception 'bad_value'; end if;
+ select * into o from public.invoice_qb_outbox where id=(p->>'id')::uuid for update;
+ if o.id is null then raise exception 'not_found'; end if;
+ if o.state <> 'sent' then raise exception 'invalid_state'; end if;
+ -- an answer read by the worker never writes over a person's
+ if actor is null and o.ack_note->>'actor' is not null then return jsonb_build_object('ok', true, 'kept', true); end if;
+ update public.invoice_qb_outbox set ack=v, ack_at=case when v is not null then now() end,
+  ack_note=case when v is not null then jsonb_strip_nulls(jsonb_build_object('actor', actor, 'by', left(p->>'by', 40), 'message_id', left(p->>'message_id', 80), 'text', left(p->>'text', 200))) end, updated_at=now() where id=o.id;
+ perform public.invoice_event(null, o.file_id, coalesce(actor::text, left(p->>'by', 40)), 'qb_ack', jsonb_build_object('outbox_id', o.id, 'ack', v, 'text', left(p->>'text', 200)));
+ return jsonb_build_object('ok', true, 'ack', v);
+end $$;
+
+
+create function public.invoice_qb_replies_due(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare v jsonb;
+begin
+ if not public.invoice_qb_all_on() then return jsonb_build_object('due', false); end if;
+ select value into v from public.invoice_settings where key='qb_all' for update;
+ if (v->>'replies_at')::timestamptz > now() - interval '30 minutes' then return jsonb_build_object('due', false); end if;
+ update public.invoice_settings set value = value || jsonb_build_object('replies_at', now()) where key='qb_all';
+ return jsonb_build_object('due', true, 'days', case when coalesce((v->>'replies_all')::boolean, false) then 4 else 90 end);
+end $$;
+
+
+create function public.invoice_qb_replies_new(p jsonb) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select coalesce(jsonb_agg(x.id), '[]') from jsonb_array_elements_text(coalesce(p->'ids', '[]'::jsonb)) x(id)
+  where not exists(select 1 from public.invoice_qb_replies r where r.message_id=x.id);
+$$;
+
+-- rows: [{message_id, kind, subject, sha256, attempt_key, at}]. all: every message of the search was read (the next look goes 4 days back only).
+create function public.invoice_qb_replies_put(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare r jsonb; v_o uuid; v_last record; n int := 0; m int := 0;
+begin
+ for r in select * from jsonb_array_elements(coalesce(p->'rows', '[]'::jsonb)) loop
+  select o.id into v_o from public.invoice_qb_outbox o where o.state='sent' and (o.attempt_key=r->>'attempt_key' or (o.sha256=r->>'sha256' and o.to_address=public.invoice_setting('qb')->>'to'))
+   order by (o.attempt_key=r->>'attempt_key') desc nulls last limit 1;
+  insert into public.invoice_qb_replies(message_id, kind, subject, sha256, attempt_key, outbox_id, replied_at)
+   values (left(r->>'message_id', 80), r->>'kind', left(r->>'subject', 200), r->>'sha256', left(r->>'attempt_key', 200), v_o, (r->>'at')::timestamptz) on conflict (message_id) do nothing;
+  if not found then continue; end if;
+  n := n + 1;
+  if v_o is null or r->>'kind' = 'other' then continue; end if;
+  select x.kind, x.message_id, x.subject into v_last from public.invoice_qb_replies x where x.outbox_id=v_o and x.kind in ('ok','refused') order by x.replied_at desc nulls last, x.created_at desc limit 1;
+  perform public.invoice_qb_ack(jsonb_build_object('by', 'QuickBooks の返事', 'id', v_o, 'ack', v_last.kind, 'message_id', v_last.message_id, 'text', v_last.subject));
+  m := m + 1;
+ end loop;
+ if coalesce((p->>'all')::boolean, false) then update public.invoice_settings set value = value || '{"replies_all": true}'::jsonb where key='qb_all';
+ else update public.invoice_settings set value = value - 'replies_at' where key='qb_all'; end if;
+ return jsonb_build_object('new', n, 'matched', m);
+end $$;
+
+-- Every original since qb.since by what became of it (read only). by_source: drive / ftm / app; rows: what did not go and why, newest first.
+create function public.invoice_qb_coverage(p jsonb) returns jsonb
+language plpgsql stable security invoker set search_path=public,pg_temp as $$
+begin
+ -- asked by a person (the screen): the same people as the rest of the ledger. from / to (Hawaii days) / store_id: only those originals
+ if p ? 'actor' then perform public.invoice_require(nullif(p->>'actor','')::uuid, array['ceo','gm','office','office_crew']); end if;
+ return (with q as (select public.invoice_setting('qb')->>'to' qto, public.invoice_qb_since_at() since),
+ f as (
+  select f.id, f.source, f.store_id, f.current_name, f.drive_file_id, f.current_sha256, f.drive_created_at,
+   (select jsonb_build_object('state', o.state, 'ack', o.ack, 'attempts', o.attempts) from public.invoice_qb_outbox o
+     where o.to_address=q.qto and o.sha256=f.current_sha256 and o.state<>'cancelled' limit 1) o1,
+   (select jsonb_build_object('state', o.state, 'ack', o.ack, 'attempts', o.attempts) from public.invoice_qb_outbox o
+     where o.parts is not null and o.state<>'cancelled' and o.to_address=q.qto and o.parts @> jsonb_build_array(jsonb_build_object('sha256', f.current_sha256))
+     order by (o.state='sent') desc limit 1) o2
+  from public.invoice_files f, q where (f.source in ('drive','ftm') and f.drive_created_at >= q.since or f.source='app')
+   and (nullif(p->>'from','') is null or f.drive_created_at >= ((p->>'from')::date)::timestamp at time zone 'Pacific/Honolulu')
+   and (nullif(p->>'to','') is null or f.drive_created_at < ((p->>'to')::date + 1)::timestamp at time zone 'Pacific/Honolulu')
+   and (nullif(p->>'store_id','') is null or f.store_id=p->>'store_id')),
+ g as (
+  select f.*, coalesce(f.o1, f.o2) o, case when coalesce(f.o1, f.o2) is null and f.source <> 'app' then public.invoice_qb_ready_all(f.id)->>'why' end why from f),
+ h as (
+  select g.*, case when g.o->>'state'='sent' then 'sent' when g.o->>'state' in ('pending','sending') then 'waiting' when g.o->>'state'='error' then 'retrying'
+    when g.o->>'state'='unknown' then 'unknown' when g.source='app' then 'taken_out' when g.why is null then 'waiting' when g.why='part_already_sent' then 'sent' else g.why end kind from g)
+ select jsonb_build_object('since', (select since from q), 'on', public.invoice_qb_all_on(), 'total', (select count(*) from h),
+  'by_source', (select coalesce(jsonb_object_agg(s.source, s.j), '{}') from (select source, jsonb_object_agg(kind, n) || jsonb_build_object('total', sum(n)) j from (select source, kind, count(*) n from h group by source, kind) a group by source) s),
+  'ack', (select jsonb_build_object('ok', count(*) filter (where o->>'ack'='ok'), 'refused', count(*) filter (where o->>'ack'='refused'), 'unknown', count(*) filter (where o->>'ack' is null)) from h where kind='sent'),
+  'ack_by', (select coalesce(jsonb_object_agg(s.source, s.j), '{}') from (select source, jsonb_build_object('ok', count(*) filter (where o->>'ack'='ok'), 'refused', count(*) filter (where o->>'ack'='refused'), 'unknown', count(*) filter (where o->>'ack' is null)) j from h where kind='sent' group by source) s),
+  'rows', (select coalesce(jsonb_agg(to_jsonb(x) order by x.drive_created_at desc), '[]') from (
+    select h.id file_id, h.source, h.store_id, h.current_name, h.drive_file_id, h.kind, h.drive_created_at,
+     (select jsonb_build_object('id', d.id, 'vendor', coalesce(d.vendor_name, d.vendor_raw), 'no', d.invoice_no, 'date', d.invoice_date, 'cents', d.total_cents, 'type', d.doc_type, 'status', d.status)
+       from public.invoice_docs d where d.file_id=h.id order by (d.status in ('posted','review')) desc, d.doc_index limit 1) doc
+    from h where h.kind not in ('sent') order by h.drive_created_at desc limit 300) x)));
+end $$;
+
+do $$ declare f text; begin
+ foreach f in array array['invoice_qb_all_on()','invoice_qb_max_tries()','invoice_qb_all_resumable()','invoice_qb_same_elsewhere(uuid,uuid)','invoice_qb_ready_all(uuid,uuid)','invoice_qb_unknown_auto(uuid)',
+   'invoice_qb_unknown_requeue(jsonb)','invoice_qb_pick(jsonb)','invoice_qb_ack(jsonb)','invoice_qb_coverage(jsonb)','invoice_qb_replies_due(jsonb)','invoice_qb_replies_new(jsonb)','invoice_qb_replies_put(jsonb)','invoice_qb_ready(uuid)','invoice_qb_candidates(jsonb)','invoice_qb_enqueue(jsonb)','invoice_qb_send_context(jsonb)',
+   'invoice_qb_content_changed(jsonb)','invoice_qb_has_due(jsonb)','invoice_qb_reserve(jsonb)','invoice_qb_status(jsonb)','invoice_qb_doc_states(jsonb)','invoice_qb_result(jsonb)','invoice_qb_alert_scan(jsonb)','invoice_worker_context(jsonb)','invoice_settings_save(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

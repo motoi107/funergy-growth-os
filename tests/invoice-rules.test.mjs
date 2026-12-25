@@ -629,6 +629,24 @@ test('each migration changes only what it says', async () => {
   const arFns = Object.fromEntries([...ar.matchAll(fn)].map(m => [m[1], m[0]]));
   assert.deepEqual([...ofBack.matchAll(fn)].map(m => m[0]), [arFns.invoice_app_receipt_put, arFns.invoice_app_receipt_sent_notice], 'the rollback is the 20261231110000 versions');
   assert.ok(!/^(create table|alter |drop |insert |update |delete )/im.test(ofBack.replace(fn, '').replace(/^--.*\n/gm, '')), 'the rollback changes no table (it stops sends in a do block)');
+  // QuickBooks へ全件 (20270111090000, Moto 2026-12-24): thirteen functions added and fourteen replaced, five columns, one table, one switch that is off
+  // (an existing one is kept); nothing deleted but the row of the 価格変動アラート (given up the same day) and no other setting. The rollback
+  // puts the fourteen back as they were.
+  const qa = read('supabase/migrations/20270111090000_invoice_qb_all.sql'), qaBack = read('db/invoice-qb-all-rollback.sql');
+  const qaNew = ['invoice_qb_all_on', 'invoice_qb_max_tries', 'invoice_qb_all_resumable', 'invoice_qb_same_elsewhere', 'invoice_qb_ready_all', 'invoice_qb_unknown_auto', 'invoice_qb_unknown_requeue',
+    'invoice_qb_pick', 'invoice_qb_ack', 'invoice_qb_coverage', 'invoice_qb_replies_due', 'invoice_qb_replies_new', 'invoice_qb_replies_put'];
+  const qaReplaced = ['invoice_qb_ready', 'invoice_qb_candidates', 'invoice_qb_enqueue', 'invoice_qb_send_context', 'invoice_qb_content_changed', 'invoice_qb_has_due', 'invoice_qb_reserve',
+    'invoice_qb_status', 'invoice_qb_doc_states', 'invoice_qb_result', 'invoice_qb_alert_scan', 'invoice_settings_save', 'invoice_worker_context', 'invoice_price_compare_publish'];
+  assert.deepEqual([...qa.matchAll(fn)].map(m => m[1]).sort(), [...qaNew, ...qaReplaced].sort());
+  assert.ok([...qa.matchAll(fn)].every(m => m[0].startsWith('create or replace function')), 'running it twice changes nothing');
+  const qaRest = qa.replace(fn, '').replace(/^--.*\n/gm, '');
+  const qaAlert = "delete from public.app_state where key='invoice_purchase_prices_alerts';";
+  assert.ok(qaRest.includes(qaAlert) && !/^\s*(delete |drop table|truncate |update )/im.test(qaRest.replace(qaAlert, '')) && (qaRest.match(/insert into/g) || []).length === 1, 'nothing deleted or changed; one setting');
+  assert.ok(qaRest.includes(`values ('qb_all', jsonb_build_object('enabled', false)) on conflict (key) do nothing;`), 'off, and an existing one is kept');
+  const before = {};
+  for (const f of fs.readdirSync(new URL('../supabase/migrations/', import.meta.url)).filter(f => /_invoice_/.test(f) && f < '20270111090000').sort())
+    for (const m of read('supabase/migrations/' + f).matchAll(fn)) before[m[1]] = m[0].replace(/^create function/, 'create or replace function');
+  assert.deepEqual(Object.fromEntries([...qaBack.matchAll(fn)].map(m => [m[1], m[0]])), Object.fromEntries(qaReplaced.map(k => [k, before[k]])), 'the rollback is the fourteen as they were');
   // the revert puts back the 段階 3 version of the function, and nothing else
   const rv = read('db/invoice-purchase-posted-revert.sql'), mf3 = read('supabase/migrations/20261021090000_invoice_multi_file.sql');
   const pm3 = [...mf3.matchAll(fn)].find(m => m[1] === 'invoice_purchase_month')[0];
@@ -648,7 +666,8 @@ test('each migration changes only what it says', async () => {
     'supabase/migrations/20261029100000_invoice_purchase_posted.sql', 'supabase/migrations/20261101100000_invoice_vendor_seed_skip_deleted.sql',
     'supabase/migrations/20261103090000_invoice_price_compare.sql', 'supabase/migrations/20261203211532_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203212104_invoice_drive_id_projection.sql', 'supabase/migrations/20261216090000_invoice_qb_reconcile.sql',
     'supabase/migrations/20261228090000_invoice_complete_known.sql', 'supabase/migrations/20261229090000_invoice_ftm_receipts.sql',
-    'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'supabase/migrations/20270106090000_invoice_app_receipt_office.sql'])
+    'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'supabase/migrations/20270106090000_invoice_app_receipt_office.sql',
+    'supabase/migrations/20270111090000_invoice_qb_all.sql'])
     for (const m of read(f).matchAll(fn)) latest[m[1]] = m[0].replace('create or replace function', 'create function');
   assert.deepEqual(Object.keys(inFull).sort(), Object.keys(latest).sort());
   for (const k of Object.keys(latest)) assert.equal(inFull[k], latest[k], k);

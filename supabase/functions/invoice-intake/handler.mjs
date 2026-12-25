@@ -4,7 +4,7 @@
 import { callModel, PROMPT_VERSION } from '../../../invoice/extract.mjs';
 import { evaluate, applyDuplicates, completesKnown, INFO_REASONS, COMPLETE_KNOWN_REASONS } from '../../../invoice/rules.mjs';
 import { sha256Hex, contentSignature, classifyDuplicates, aliasKey } from '../../../invoice/dedupe.mjs';
-import { postedName, uniqueName, monthFolders, reconciledFolders, FOLDER, extensionFor, exceptionName, exceptionLabels } from '../../../invoice/naming.mjs';
+import { postedName, uniqueName, monthFolders, reconciledFolders, FOLDER, extensionFor, exceptionName, exceptionLabels, forwardName } from '../../../invoice/naming.mjs';
 import { hstDate } from '../../../invoice/dates.mjs';
 import { createDrive, googleAccessToken, viewUrl, folderUrl } from '../../../invoice/drive.mjs';
 import { groupItems, relink } from '../../../invoice/link.mjs';
@@ -17,6 +17,12 @@ const READ = ['ceo', 'gm', 'office', 'office_crew'];
 // From the store folder itself only these are taken in (a HEIC photo is taken in to show how to send it again).
 const STORE_FOLDER_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/heif'];
 const QB_ROUTES = ['invoice-intake', 'external'];
+// QuickBooks へ全件（Moto 2026-12-24・20270111090000）: an original this system cannot read still goes when QuickBooks and Gmail can take it
+// (a HEIC photo, a locked PDF): its content is recorded for the ledger. A mail holds 25 MB after encoding: 18 MB of original.
+const QB_TAKES = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/heic', 'image/heif'];
+const QB_MAX_BYTES = 18 * 1048576;
+// Taken out after it was queued (a person marked it, or the same invoice went by another original): set aside, not a failure.
+const QB_SET_ASIDE = ['duplicate', 'rejected', 'superseded', 'not_voucher'];
 // A reserved row is let go (it waits, not a try) when this system is no longer the sender, the ledger was turned off or the Gmail
 // connection is not good.
 const QB_RELEASE = ['route_changed', 'gmail_not_ok', 'qb_off'];
@@ -140,7 +146,7 @@ export function createHandler(deps) {
     const c = await db.rpc('invoice_worker_context', {});
     const mode = c.settings.mode || {}, rules = c.settings.rules || {}, qb = c.settings.qb || {};
     const startAt = mode.start_at ? Date.parse(mode.start_at) : NaN;
-    return { ...c, mode, rules, qb, started: !!mode.intake && Number.isFinite(startAt) && startAt <= now() };
+    return { ...c, mode, rules, qb, qbAll: c.qb_all === true, started: !!mode.intake && Number.isFinite(startAt) && startAt <= now() };
   }
 
   // The vendor a key ends at, following merges (業者の統合, Moto 2026-10-15). Null for a key no vendor has.
@@ -277,13 +283,22 @@ export function createHandler(deps) {
       }
       if (g.status !== 200) throw new Error('drive_get_' + g.status);
       const mime = String(g.file.mimeType || '').toLowerCase();
-      if (!SUPPORTED[mime]) { await fail(/hei[cf]/.test(mime) ? 'heic_not_supported' : 'type_not_supported:' + mime.slice(0, 60), 'unsupported'); return; }
+      // What cannot be read here is recorded with its content all the same (qbAll): the ledger sends it to QuickBooks as it is.
+      const keepForQb = async got => {
+        if (!ctx.qbAll || !QB_TAKES.includes(mime) || !(Number(g.file.size || 0) <= QB_MAX_BYTES)) return;
+        const b = got || await drive.download(f.drive_file_id);
+        if (b.length && b.length <= QB_MAX_BYTES) await db.rpc('invoice_file_version', { file_id: f.id, sha256: await sha256Hex(b), md5: g.file.md5Checksum || null, size: b.length });
+      };
+      if (!SUPPORTED[mime]) {
+        await keepForQb(null);
+        await fail(/hei[cf]/.test(mime) ? 'heic_not_supported' : 'type_not_supported:' + mime.slice(0, 60), 'unsupported'); return;
+      }
       const maxBytes = (Number(ctx.rules.max_file_mb) || 20) * 1048576;
       if (Number(g.file.size || 0) > maxBytes) { await fail('too_large', 'unsupported'); return; }
       const bytes = await drive.download(f.drive_file_id);
       if (bytes.length > maxBytes) { await fail('too_large', 'unsupported'); return; }
       if (!looksLike(mime, bytes)) { await fail('corrupt_or_wrong_type', 'unsupported'); return; }
-      if (mime === 'application/pdf' && encryptedPdf(bytes)) { await fail('encrypted_pdf', 'unsupported'); return; }
+      if (mime === 'application/pdf' && encryptedPdf(bytes)) { await keepForQb(bytes); await fail('encrypted_pdf', 'unsupported'); return; }
       const sha = await sha256Hex(bytes);
       await db.rpc('invoice_file_version', { file_id: f.id, sha256: sha, md5: g.file.md5Checksum || null, size: bytes.length });
       let raw = await db.rpc('invoice_extraction', { sha256: sha, prompt_version: PROMPT_VERSION });
@@ -567,6 +582,12 @@ export function createHandler(deps) {
     const s = await qbSend('worker', { budgetMs: Math.max(0, Math.min(100000, left)) });
     for (const [k, v] of Object.entries(s)) if (typeof v === 'number') stats['qb_' + k] = (stats['qb_' + k] || 0) + v;
     await qbReconcile(stats);
+    // Looked for three times and not in the sent mail: it did not go, so it waits again by itself (searched once more before it goes).
+    if (ctx.qbAll) {
+      try { const q = await db.rpc('invoice_qb_unknown_requeue', {}); if (q && q.requeued) stats.qb_requeued = (stats.qb_requeued || 0) + q.requeued; }
+      catch (e) { stats.qb_errors = (stats.qb_errors || 0) + 1; console.error('invoice-intake qb requeue', safeErr(e)); }
+      await qbReplies(stats, deadline);
+    }
     await qbNotices(stats);
   }
 
@@ -648,6 +669,7 @@ export function createHandler(deps) {
       if (c.why === 'merge_changed' || c.why === 'part_already_sent') { await db.rpc('invoice_qb_content_changed', { id: o.id, owner, why: c.why }); return c.why; }
       // An app receipt that is gone or on another original now (Codex 2026-12-10T17:16Z): set aside, never sent; its new original can go.
       if (APP_SET_ASIDE.includes(c.why)) { await db.rpc('invoice_app_receipt_set_aside', { id: o.id, owner, why: c.why }); return c.why; }
+      if (QB_SET_ASIDE.includes(c.why)) { await db.rpc('invoice_qb_content_changed', { id: o.id, owner, why: c.why }); return 'set_aside'; }
       if (QB_RELEASE.includes(c.why)) { await release(c.why); return 'released'; }
       await fail('error', c.why); return 'error';
     }
@@ -670,7 +692,8 @@ export function createHandler(deps) {
       // Not written to the ledger (Codex 2026-12-18 P2): not counted as found; the row stays "sending", becomes unknown and is found again.
       return rec ? 'found' : 'record_failed';
     }
-    if (prev.state === 'conflict') {
+    // The same Drive original went before with other content and the ledger knows it: replaced in Drive, it goes as a correction (訂正_).
+    if (prev.state === 'conflict' && !(prev.reason === 'same_drive_id_other_content' && c.replaces)) {
       await fail('unknown', prev.reason, { via: 'gmail_history', seen_message: prev.messageId || null,
         note: prev.reason === 'same_drive_id_other_content' ? '同じ原本（Drive の ID）を前に別の中身で送っています。人が確かめてください（送っていない）'
           : '送信済みに同じ原本の印がありますが、添付を確かめられません。人が確かめてください（送っていない）' });
@@ -699,7 +722,11 @@ export function createHandler(deps) {
     }
     // 2) The original's bytes: the content that was posted and queued, or nothing is sent. Several originals: every page is read
     //    and checked against the content it was read from, then they are put together into one PDF (the same bytes each try).
-    let bytes, attName = f.current_name, attMime = f.mime_type || 'application/octet-stream', pages = null;
+    const k = c.known || {};
+    const goName = c.named === false || c.replaces
+      ? forwardName({ invoiceDate: k.invoice_date, vendor: k.vendor, invoiceNo: k.invoice_no, docType: k.doc_type, originalName: k.original_name || f.current_name, mimeType: f.mime_type, correction: !!c.replaces })
+      : f.current_name;
+    let bytes, attName = goName, attMime = f.mime_type || 'application/octet-stream', pages = null;
     if (parts) {
       const got = [];
       for (const pt of parts) {
@@ -710,7 +737,7 @@ export function createHandler(deps) {
       }
       try { const j = await joinParts(PDFDocument, got); bytes = j.bytes; pages = j.pages; }
       catch (e) { await fail('error', e instanceof PdfJoinError ? e.code : 'pdf_join_failed'); return 'error'; }
-      attName = joinedName(f.current_name); attMime = 'application/pdf';
+      attName = joinedName(goName); attMime = 'application/pdf';
     } else {
       try { bytes = await drive.download(f.drive_file_id); } catch (e) { await fail('error', 'drive_download_failed'); return 'error'; }
       if ((await sha256Hex(bytes)) !== o.sha256) { await db.rpc('invoice_qb_content_changed', { id: o.id, owner }); return 'content_changed'; }
@@ -724,6 +751,7 @@ export function createHandler(deps) {
       if (chk.why === 'content_changed') { await db.rpc('invoice_qb_content_changed', { id: o.id, owner }); return 'content_changed'; }
       if (chk.why === 'merge_changed' || chk.why === 'part_already_sent') { await db.rpc('invoice_qb_content_changed', { id: o.id, owner, why: chk.why }); return chk.why; }
       if (APP_SET_ASIDE.includes(chk.why)) { await db.rpc('invoice_app_receipt_set_aside', { id: o.id, owner, why: chk.why }); return chk.why; }
+      if (QB_SET_ASIDE.includes(chk.why)) { await db.rpc('invoice_qb_content_changed', { id: o.id, owner, why: chk.why }); return 'set_aside'; }
       if (QB_RELEASE.includes(chk.why)) { await release(chk.why); return 'released'; }
       await fail('error', chk.why); return 'error';
     }
@@ -772,6 +800,27 @@ export function createHandler(deps) {
         if (stats) { const k = rec ? 'qb_found_later' : 'qb_record_failed'; stats[k] = (stats[k] || 0) + 1; }
       } else await db.rpc('invoice_qb_gmail_checked', { id: r.id });
     }
+  }
+
+  // 「メール送信済み」と「QuickBooks が受け取った」は別（要確認を待たない転送）: Intuit's answers are read from the mailbox (every 30 minutes, 25 a run)
+  // and written beside the sends they name. Nothing is sent, moved or marked in the mailbox; a failure here never holds the sending.
+  async function qbReplies(stats, deadline) {
+    try {
+      const d = await db.rpc('invoice_qb_replies_due', {});
+      if (!d || !d.due) return;
+      const tr = newTransport();
+      if (!tr.replyIds) { await db.rpc('invoice_qb_replies_put', { rows: [], all: true }); return; }
+      const rd = await tr.ready(); if (!rd.ok) return;
+      const fresh = await db.rpc('invoice_qb_replies_new', { ids: await tr.replyIds(d.days) }), rows = [], left = () => !deadline || deadline - now() > 10000;
+      let n = 0;
+      for (const id of fresh.slice(0, 25)) {
+        if (!left()) break;
+        const r = await tr.reply(id); n++;
+        rows.push(r || { message_id: id, kind: 'other', subject: null, sha256: null, attempt_key: null, at: null });
+      }
+      const p = await db.rpc('invoice_qb_replies_put', { rows, all: n >= fresh.length });
+      if (p && p.matched) stats.qb_replies = (stats.qb_replies || 0) + p.matched;
+    } catch (e) { stats.qb_reply_errors = (stats.qb_reply_errors || 0) + 1; console.error('invoice-intake qb replies', safeErr(e)); }
   }
 
   // Notices to Moto (decisions 1・2・5): made once in the database, then the mail and LINE (the app reads its own copy).
@@ -1675,6 +1724,15 @@ export function createHandler(deps) {
     gmail_check: gmailCheck,
     gmail_disconnect: gmailDisconnect,
     qb_lookup: thenSummary(qbLookup, b => ({ outbox_id: String(b.id || '') })),
+    // QuickBooks へ全件: an original the rules leave out, sent because a person says so; and what is known of QuickBooks itself.
+    // 経理レビュー › QuickBooks (Moto 2026-12-24): every original of the period and store by what became of it; read only, also while the switch is off.
+    qb_board: (a, b) => db.rpc('invoice_qb_coverage', { actor: a, from: /^\d{4}-\d{2}-\d{2}$/.test(b.from) ? b.from : null, to: /^\d{4}-\d{2}-\d{2}$/.test(b.to) ? b.to : null, store_id: b.store_id ? String(b.store_id).slice(0, 12) : null })
+      .then(r => ({ ...r, rows: (r.rows || []).map(o => ({ ...o, original_url: viewUrl(o.drive_file_id) })) })),
+    qb_pick: async (a, b) => {
+      const r = await db.rpc('invoice_qb_pick', { actor: a, file_id: b.file_id || null, doc_id: b.doc_id || null });
+      return { ...r, sending: r && r.queued ? qbKick(await context(), 'picked') : false };
+    },
+    qb_ack: (a, b) => db.rpc('invoice_qb_ack', { actor: a, id: b.id, ack: b.ack || null, text: b.text ? String(b.text).slice(0, 200) : null }),
     // B-3: each invoice's send in six words (未転送・転送待ち・処理中・転送成功・転送失敗・結果確認待ち), 「もう一度送る」 for a send known
     // not to have gone, and 照合済みだが未転送 (what is known and what is not). The database checks who asks (actor) every time.
     qb_doc_states: (a, b) => db.rpc('invoice_qb_doc_states', { actor: a, doc_ids: Array.isArray(b.doc_ids) ? b.doc_ids.filter(x => typeof x === 'string').slice(0, 200) : [] }),
@@ -1693,7 +1751,7 @@ export function createHandler(deps) {
     reason_required: 400, note_required: 400, field_not_editable: 400, bad_value: 400, bad_key: 400, bad_result: 400, bad_relation: 400, bad_action: 400,
     bad_state: 400, bad_target: 400, duplicate_of_required: 400, relation_required: 409, auto_off: 409, not_eligible: 409, bad_supersede: 409,
     not_a_purchase: 409, header_incomplete: 409, posted_use_correction: 409, has_parts: 409, bad_merge: 409, route_not_assigned: 409, qb_in_progress: 409,
-    merged: 409, later_merge: 409, unknown_ingredient: 409, map_not_usable: 409, gmail_not_ready: 409, from_not_set: 409, not_configured: 409 };
+    merged: 409, later_merge: 409, unknown_ingredient: 409, map_not_usable: 409, gmail_not_ready: 409, from_not_set: 409, not_configured: 409, qb_all_off: 409 };
 
   // ------------------------------------------------------------------ Gmail (UI案56)
   // 「Gmail をつなぐ」 (CEO・GM): a Google page for the account of qb.from; the state and the PKCE verifier stay here.

@@ -4,7 +4,7 @@
 const KIND_TITLE = {
   first_sent: 'QuickBooks：このシステムから初めて送れました',
   unknown: 'QuickBooks：送ったか分からない原本があります',
-  error_final: 'QuickBooks：送れずに止まりました',
+  error_final: 'QuickBooks：送れない原本があります',
   content_changed: 'QuickBooks：原本が差し替わっていました（送っていません）',
   backlog: 'QuickBooks：処理が残っています',
   auth: 'Gmail の許可が切れました（QuickBooks への送信を止めています）',
@@ -56,7 +56,9 @@ export function noticeText(a) {
         NEXT + 'で「Gmail の送信済みを調べる」を押してください。見つかれば送信済みにします。見つからなければ、確かめて「もう一度送る」。'];
       break;
     case 'error_final':
-      body = [where(d) + '：やり直し ' + (Number(d.attempts) || 5) + ' 回を使い切りました（' + clip(d.error, 80) + '）。自動ではもう送りません。', NEXT + 'で確かめてください。'];
+      body = d.goes_on
+        ? [where(d) + '：' + (Number(d.attempts) || 5) + ' 回続けて送れていません（' + clip(d.error, 80) + '）。このあとも 6 時間ごとに自動でやり直します。', '続くときは、' + NEXT.replace('次にすること：', '') + 'で確かめてください。']
+        : [where(d) + '：やり直し ' + (Number(d.attempts) || 5) + ' 回を使い切りました（' + clip(d.error, 80) + '）。自動ではもう送りません。', NEXT + 'で確かめてください。'];
       break;
     case 'content_changed':
       body = [where(d) + '：台帳に積んだときと Drive の原本の中身が違うので、送っていません。', 'Invoice取込で新しい中身を確かめてください（確かめて反映すると、改めて送ります）。'];
@@ -79,7 +81,7 @@ export function noticeText(a) {
         NEXT + 'の「エラー」で確かめてください。'];
       break;
     case 'rename_error':
-      body = [where(d) + '：ファイル名を 3 回変えられませんでした（' + clip(d.error, 80) + '）。名前を変えるまで QuickBooks へ送りません。', NEXT + 'の「エラー」で確かめてください。'];
+      body = [where(d) + '：ファイル名を 3 回変えられませんでした（' + clip(d.error, 80) + '）。' + (d.holds === false ? 'QuickBooks への転送は名前を待たずに進みます。' : '名前を変えるまで QuickBooks へ送りません。'), NEXT + 'の「エラー」で確かめてください。'];
       break;
     case 'app_receipt_correction': {
       // Codex 2026-12-18 P1: which picture to keep is the newest one QuickBooks has (role keep); an older one found to have gone later is
