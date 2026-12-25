@@ -70,7 +70,7 @@ function app(o = {}) {
 }
 const run = (c, code) => vm.runInContext(code, c);
 const J = x => JSON.parse(JSON.stringify(x));
-const STORE4 = ['store_cmd', 'inventory', 'vacation'];   // v1279：シフト作成は廃止（前は 4 つ）
+const STORE4 = ['store_cmd', 'inventory'];   // v1279：シフト作成・v1281：休暇申請は廃止（前は 4 つ）
 const fullAns = (tabok, doc) => p => p.action === 'pv_full' ? { ok: true, j: Object.assign({ pvfn: 1, ver: doc ? 2 : 0, pv: doc ? { ver: 2, at: '2026-11-19T00:00:00Z', by_name: 'General M', doc } : null }, tabok ? { tabok: 1 } : {}) }
   : p.action === 'pv_save' ? { ok: true, j: { ok: true, ver: (doc ? 3 : 1) } } : { status: 400, error: 'unknown_action' };
 const tabAns = col => () => ({ status: 200, j: { fn: 1, pvfn: 1, pv: col ? { ver: 5, at: '2026-11-19T00:00:00Z', col } : null } });
@@ -120,18 +120,19 @@ test('editor: hiding every tablet screen is refused; a change to one cell is sav
 });
 
 test('store tablet: reads pv_tab without a sign-in, hides today\'s screens set to Hide (and their ways in), adds shown screens under their own group as view only', async () => {
-  const c = app({ tablet: true, tabf: tabAns({ 'p:vacation': 'h', 'p:menu': 's', 'p:budget': 's', 'p:recipe': 'h', 'p:store_cmd': 's' }) });
-  assert.deepEqual(J(run(c, '_navBaseGroups()')).map(g => g.id), ['g_store', 'g_inv', 'g_vac']);
+  const c = app({ tablet: true, tabf: tabAns({ 'p:vacation': 's', 'p:inventory': 'h', 'p:menu': 's', 'p:budget': 's', 'p:recipe': 'h', 'p:store_cmd': 's' }) });
+  assert.deepEqual(J(run(c, '_navBaseGroups()')).map(g => g.id), ['g_store', 'g_inv']);
   run(c, 'FUNERGY_PV.afterLogin()'); await settle();
   assert.equal(c.FETCH.length, 1); assert.deepEqual(c.FETCH[0].body, { action: 'pv_tab' }); assert.equal(c.FETCH[0].auth, 'Bearer anon-key');
   assert.equal(c.CALLS.length, 0, 'no signed-in call');
   assert.equal(run(c, 'FUNERGY_PV.on()'), true);
   const gs = J(run(c, 'groupsForRole()'));
-  assert.deepEqual(gs.map(g => g.id), ['g_store', 'g_inv', 'pvt_g_budget', 'pvt_g_food']);
+  assert.deepEqual(gs.map(g => g.id), ['g_store', 'pvt_g_budget', 'pvt_g_food']);
   assert.deepEqual(gs.find(g => g.id === 'pvt_g_food'), { id: 'pvt_g_food', label: '食材管理', icon: 'ti-receipt', children: ['menu'] });
   assert.deepEqual(gs.find(g => g.id === 'pvt_g_budget').children, ['budget']);
-  assert.equal(run(c, "navGuardAllows('vacation')"), false, 'a hidden screen of today does not open by a direct way in either');
-  assert.equal(run(c, "navResolvePage('vacation')"), 'store_cmd');
+  assert.equal(run(c, "navGuardAllows('inventory')"), false, 'a hidden screen of today does not open by a direct way in either');
+  assert.equal(run(c, "navResolvePage('inventory')"), 'store_cmd');
+  assert.equal(run(c, "navResolvePage('vacation')"), 'store_cmd', 'v1281: an old setting that showed 休暇申請 does not bring it back');
   assert.equal(run(c, "navGuardAllows('recipe')"), true, 'a screen that was not on the tablet keeps today\'s rule');
   assert.equal(run(c, "navGuardAllows('ar_settings')"), false, 'guarded screens never');
   assert.equal(run(c, "FUNERGY_PV.ro('menu')"), true, 'added screens are view only');
@@ -150,7 +151,7 @@ test('store tablet: an older function, a turned-off setting, before the SQL, off
     const c = app({ tablet: true, tabf: f });
     run(c, 'FUNERGY_PV.afterLogin()'); await settle();
     assert.equal(run(c, 'FUNERGY_PV.on()'), false, name);
-    assert.deepEqual(J(run(c, 'groupsForRole()')).map(g => g.id), ['g_store', 'g_inv', 'g_vac'], name);
+    assert.deepEqual(J(run(c, 'groupsForRole()')).map(g => g.id), ['g_store', 'g_inv'], name);
   }
   // a copy from an earlier answer is used while offline
   const c = app({ tablet: true, tabf: tabAns({ 'p:menu': 's' }) });
@@ -170,9 +171,9 @@ test('store tablet: an older function, a turned-off setting, before the SQL, off
 });
 
 test('signed-in people and the CEO/GM are unchanged by the tablet column', async () => {
-  const c = app({ role: 'sl', user: 'G3 Leader', ss: p => p.action === 'pv_get' ? { ok: true, j: { pvfn: 1, pv: { ver: 2, at: '', cols: { tab: { 'p:vacation': 'h' }, g3: {} }, mine: {}, only: {} } } } : { status: 400 } });
+  const c = app({ role: 'sl', user: 'G3 Leader', ss: p => p.action === 'pv_get' ? { ok: true, j: { pvfn: 1, pv: { ver: 2, at: '', cols: { tab: { 'p:inventory': 'h' }, g3: {} }, mine: {}, only: {} } } } : { status: 400 } });
   run(c, 'FUNERGY_PV.afterLogin()'); await settle();
-  assert.equal(run(c, "navGuardAllows('vacation')"), true, 'the tablet column does not apply to a signed-in G3');
+  assert.equal(run(c, "navGuardAllows('inventory')"), true, 'the tablet column does not apply to a signed-in G3');
   assert.equal(c.FETCH.length, 0);
   const g = app();
   run(g, 'FUNERGY_PV.afterLogin()'); await settle();

@@ -327,7 +327,7 @@ test('before the SQL (no table): nothing is watched and the 10-minute sync stays
 test('sign-in and sign-out start and stop the watcher; sign-out removes the channel and forgets the log view', async () => {
   assert.match(source, /async function enterAppWithSync\(\)\{\n  try\{ if\(window\.FUNERGY_SIGNAL\) FUNERGY_SIGNAL\.mark\(\); \}catch\(e\)\{\}/);
   assert.match(source, /tipLiveStart\(\); \}catch\(e\)\{\}   \/\* v1091[^\n]*\n  try\{ if\(window\.FUNERGY_SIGNAL\) FUNERGY_SIGNAL\.start\(\); \}catch\(e\)\{\}/);
-  assert.equal(source.split('FUNERGY_SIGNAL.stop(); FUNERGY_SIGNAL.clReset();').length - 1, 2, 'both copies of doLogout');
+  assert.equal(source.split('FUNERGY_SIGNAL.stop(); FUNERGY_SIGNAL.clReset();').length - 1, 1, 'doLogout (one copy from v1281)');
   const A = load();
   A.SG.start(); await tick(20);
   A.SG.stop();
@@ -734,6 +734,7 @@ test('Codex #145 6846570741 P2-2: the protected kinds read through the function 
   assert.equal(B.pulls.filter(p => p[0] === 'op').length, 50);
   assert.equal(B.pulls.filter(p => p[0] === 'pii').length, 1);
   assert.equal(B.autoN(), 0, 'no full sync (before: 52 keys → the full sync)');
+  assert.ok(!B.pulls.some(p => /growthhub/.test(JSON.stringify(p))), 'v1281: the consultation room is gone — its signal (from an older device) reads nothing');
   assert.equal(B.SG._oneAlways('_secure:bonus'), false, 'the kinds the full sync reads are not "one always"');
   assert.equal(B.SG._oneAlways('_secure:hiring'), true);
 });

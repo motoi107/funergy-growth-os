@@ -141,17 +141,6 @@ test('① specialists (部門別 96 points) and office staff (100 points): the s
   // a personal base in the person's own points wins
   c.STORE.bonus_eval_ovr['ray|2026-Q3'].set.c = { on: true, lo: 0.85, hi: 1.15, bp: 66, bs: 2, g2: 1, g3: 1 };
   assert.deepEqual([seg(c, 'ray').items.c.base.bp, seg(c, 'ray').items.c.base.bs, seg(c, 'ray').coefs.c], [66, 2, 1.05]);
-  // office: Ken on the office Career Score (G3: 70 of 100, step 3)
-  const o = co();
-  o.OCS['Ken Sample'] = true;
-  const ocs = (total, uc = 0) => { o.OCS['ev:ken'] = { conf: { at: '2026-09-29T10:00:00Z', by: 'CEO' }, state: { k: 'ok', calc: { total, counts: { uc } } } }; return seg(o, 'ken'); };
-  let s = ocs(72);
-  assert.deepEqual([s.items.c.total.sheet, s.items.c.max, s.items.c.base.bp, s.items.c.base.bs, s.coefs.c], ['office', 100, 70, 3, 1]);
-  assert.equal(ocs(73).coefs.c, 1.05);
-  assert.equal(ocs(69).coefs.c, 0.95);
-  assert.equal(ocs(80, 2).items.c.coef, null, 'unscored office items: 未評価');
-  o.OCS['ev:ken'].state.k = 'prov';
-  assert.match(person(o, 'ken').missing.join(), /まだ確定していません/);
 });
 
 test('7 levels: saved ranges must be on 0.85–1.15 by 0.05 with 1.00 inside; others block with 設定の確認が必要 and are listed, never converted', () => {

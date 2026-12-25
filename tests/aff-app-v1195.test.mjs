@@ -469,7 +469,7 @@ test('P2-2: an answer that arrives after a sign-out (even the same person signin
   // the hook is in ssOnLogout (both copies of doLogout call it)
   const so = src.slice(src.indexOf('function ssOnLogout(){'), src.indexOf('\n}', src.indexOf('function ssOnLogout(){')));
   assert.match(so, /if\(window\.FUNERGY_AFF\) FUNERGY_AFF\.onLogout\(\);/);
-  assert.equal(src.split("if(typeof ssOnLogout==='function') ssOnLogout();").length - 1, 2, 'both doLogout copies');
+  assert.equal(src.split("if(typeof ssOnLogout==='function') ssOnLogout();").length - 1, 1, 'doLogout (one copy from v1281)');
 });
 
 test('P2-2: a sign-in key that is rotated during the save (same login) does not drop the answer', async () => {

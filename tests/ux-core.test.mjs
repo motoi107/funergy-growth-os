@@ -57,7 +57,7 @@ test('共通の決まりは本体の最後（ほかの関数をすべて定義�
   assert.equal(html.split(head).length - 1, 1);
   const a = html.indexOf(head);
   const end = html.indexOf('</script>', a);
-  assert.ok(html.indexOf('<script type="module"', a) > end, 'Office のモジュールより前の本体のスクリプトの中');
+  assert.ok(end > a && !html.includes('<script type="module"'), 'v1281：Office のモジュールは無い');
   assert.ok(html.lastIndexOf('function renderPage(', a) > 0 && html.indexOf('function renderPage(', a) < 0, 'renderPage の定義より後');
 });
 
@@ -160,7 +160,7 @@ test('だれの保存か分からない前の印（v1127）は送らず、7 日�
 });
 
 test('描き直し：同期の帯は前に足すだけ（画面全体を 2 回読み直さない）', () => {
-  assert.equal(html.split("el.insertAdjacentHTML('afterbegin', pageSyncStrip(_psc));").length - 1, 2);
+  assert.equal(html.split("el.insertAdjacentHTML('afterbegin', pageSyncStrip(_psc));").length - 1, 1);
   assert.equal(html.indexOf('el.innerHTML = pageSyncStrip(_psc) + el.innerHTML'), -1);
 });
 

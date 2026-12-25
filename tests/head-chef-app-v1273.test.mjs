@@ -884,8 +884,8 @@ test('Codex 2026-12-20 #5: log out — unsaved Head Chef drafts, reply drafts an
   run(f, `FHC.newPatrol('F01')`); assert.equal(run(f, `FHC.unsaved()`), false, 'a form just opened');
   run(f, `FHC.fi('summary', '書いた')`); assert.equal(run(f, `FHC.unsaved()`), true);
   run(f, `FHC.cancel()`); assert.equal(run(f, `FHC.unsaved()`), false);
-  // doLogout asks about them and stops them, in both copies of the function
-  const lo0 = SRC.indexOf('function doLogout() {'), lo = SRC.slice(lo0, SRC.indexOf('}).apply(this,arguments);\n}', lo0));
-  assert.equal(lo.split('FHC.unsaved && FHC.unsaved()').length - 1, 2);
-  assert.equal(lo.split('FHC.onLogout()').length - 1, 2);
+  // doLogout asks about them and stops them (one copy of the function from v1281)
+  const lo0 = SRC.indexOf('function doLogout() {'), lo = SRC.slice(lo0, SRC.indexOf('\n}\n', lo0));
+  assert.equal(lo.split('FHC.unsaved && FHC.unsaved()').length - 1, 1);
+  assert.equal(lo.split('FHC.onLogout()').length - 1, 1);
 });

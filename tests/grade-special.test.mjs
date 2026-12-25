@@ -371,10 +371,10 @@ test('specialist / office G3 (from 2026 Q3): no track is asked for or recorded (
     kevGen3 = function(q){ return String(q) >= '2026-Q3'; };`, c);
   run(c, `saveEmp('ann'); ghSetChangeMode('special'); ghSpecialReason('経理の体制の変更');`);
   assert.deepEqual([run(c, `window._ghPend.g0`), run(c, `window._ghPend.g1`)], ['G3', 'G4']);
-  assert.match(lastModal(c), /職種（G3 の期間）<\/td><td[^>]*><span id="gh-sp-track"><span[^>]*>使いません（専門職・オフィス用の評価表の人は、職種で基準点が変わりません）/);
+  assert.match(lastModal(c), /職種（G3 の期間）<\/td><td[^>]*><span id="gh-sp-track"><span[^>]*>使いません（専門職の評価表の人は、職種で基準点が変わりません）/);
   assert.doesNotMatch(run(c, `ghConfirmBtnHtml(window._ghPend)`), /disabled/);
   run(c, `ghSpecialReview()`);
-  assert.match(lastModal(c), /職種（G3 の期間）<\/td><td>使いません（専門職・オフィス用）/);
+  assert.match(lastModal(c), /職種（G3 の期間）<\/td><td>使いません（専門職）/);
   run(c, `ghConfirmGo()`);
   const r = c.STORE.grade_hist.ann.recs[0];
   assert.deepEqual([empOf(c, 'ann').title, r.mode, r.track], ['Accountant', 'special', undefined]);

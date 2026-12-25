@@ -467,8 +467,8 @@ test('給与：PIN なしで入った人はログインの印で頼む／読め�
 
 test('本体への組み込み（名前を選ぶ・戻る・ログアウト 2 か所・セキュアページ・マイページ・版）', () => {
   assert.match(HTML, /function loginPickPerson\(empId, el\) \{[\s\S]{0,260}loginStoreMode = false;\n  try\{ if\(window\.FUNERGY_ML && FUNERGY_ML\.route\(emp\)\) return; \}catch\(e\)\{\}/);
-  assert.equal(HTML.split("try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}").length - 1, 2, 'doLogout の 2 つの写し');
-  assert.equal(HTML.split('if(window.FUNERGY_ML && FUNERGY_ML.secureLogout()) return;').length - 1, 2, 'managerLogout の 2 つの写し');
+  assert.equal(HTML.split("try{ if(window.FUNERGY_ML) FUNERGY_ML.onLogout(); }catch(e){}").length - 1, 1, 'doLogout（v1281 から 1 つ）');
+  assert.equal(HTML.split('if(window.FUNERGY_ML && FUNERGY_ML.secureLogout()) return;').length - 1, 1, 'managerLogout（v1281 から 1 つ）');
   assert.match(HTML, /FUNERGY_UX\.afterEnter\(\); \}catch\(e\)\{\}\n  try\{ if \(window\.FUNERGY_ML\) FUNERGY_ML\.afterEnter\(\); \}catch\(e\)\{\}/);
   assert.match(HTML, /FUNERGY_ML\.myCardHtml\(\)/);
   assert.match(HTML, /id="login-step-mail"/);

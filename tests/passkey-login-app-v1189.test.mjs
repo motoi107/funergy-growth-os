@@ -612,7 +612,7 @@ test('本体への組み込み（名前を選ぶ・PIN の段・戻る・ログ�
     const a = block.indexOf('FUNERGY_PK.onLogout'), b = block.indexOf('window._sessionPin = null');
     assert.ok(a > 0 && b > a, 'onLogout before _sessionPin is cleared');
   }
-  assert.equal(HTML.split('try{ if(window.FUNERGY_PK) FUNERGY_PK.onLogout(); }catch(e){}').length - 1, 2);
+  assert.equal(HTML.split('try{ if(window.FUNERGY_PK) FUNERGY_PK.onLogout(); }catch(e){}').length - 1, 1);
   assert.match(HTML, /function bootLogin\(\) \{[\s\S]{0,2600}FUNERGY_PK\.paintEntry\(\)/);
   assert.match(HTML, /function _dlBootWhenReady\(\)\{[\s\S]{0,900}window\.FUNERGY_PK\.boot\(\)/);
   assert.match(HTML, /FUNERGY_PK\.myCardHtml\(\)/);

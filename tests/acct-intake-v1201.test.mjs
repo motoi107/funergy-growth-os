@@ -149,7 +149,7 @@ test('badges are counted once: the old-route “no image” count moved with its
 test('screens shown inside the accounting center redraw inside it (their own page name while their tab is open); other pages and office_mgr are not touched', () => {
   const c = app();
   for (const [sub, page] of [['purchase', 'purchase_detail'], ['invoice', 'invoice'], ['export', 'acct_export'], ['vendor', 'vendor_master'], ['tip', 'tip'], ['tipsl', 'tip'],
-    ['gas', 'mileage'], ['vac', 'vacation'], ['exp', 'expense'], ['lost', 'lost_receipt'], ['appr', 'approval'], ['acctrev', 'acct_review'], ['reimb', 'acct_review'], ['all', 'acct_review']]) {
+    ['gas', 'mileage'], ['exp', 'expense'], ['lost', 'lost_receipt'], ['appr', 'approval'], ['acctrev', 'acct_review'], ['reimb', 'acct_review'], ['all', 'acct_review']]) {
     run(c, `_acSub=${JSON.stringify(sub)}`);
     assert.equal(run(c, `acPageInCenter(${JSON.stringify(page)})`), 'acct_center', sub + ' ' + page);
   }
@@ -157,7 +157,7 @@ test('screens shown inside the accounting center redraw inside it (their own pag
   assert.equal(run(c, "acPageInCenter('acct_export')"), 'acct_export', 'another tab’s page: not this tab');
   assert.equal(run(c, "acPageInCenter('office_mgr')"), 'office_mgr', 'office_mgr stays with acFromOfficeTab');
   run(c, "curPage='purchase_detail'"); assert.equal(run(c, "acPageInCenter('purchase_detail')"), 'purchase_detail', 'the page itself (go() changes curPage first)');
-  // both renderPage copies ask before the old-destination rules
-  assert.equal((SRC.match(/try \{ if \(typeof acPageInCenter === 'function'\) page = acPageInCenter\(page\); \} catch\(e\)\{\}[^\n]*\n  try \{ var _np = navResolvePage\(page\);/g) || []).length, 2);
+  // renderPage (one copy from v1281) asks before the old-destination rules
+  assert.equal((SRC.match(/try \{ if \(typeof acPageInCenter === 'function'\) page = acPageInCenter\(page\); \} catch\(e\)\{\}[^\n]*\n  try \{ var _np = navResolvePage\(page\);/g) || []).length, 1);
   for (const f of ['pdSetType', 'pdSetVendor']) assert.match(fnSrc(f), /renderPage\('purchase_detail'\)/, f);
 });

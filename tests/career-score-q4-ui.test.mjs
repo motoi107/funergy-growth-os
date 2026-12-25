@@ -102,10 +102,6 @@ function app(opts = {}) {
   c.go = (p) => { c._went = p; };
   c.setLssView = (v) => { c._view = v; };
   c.doLogout = () => { c._out = true; };
-  c.ocsStartEdit = () => { c._ocs = 'start'; };
-  c.ocsSaveEdit = () => { c._ocs = 'save'; return Promise.resolve('saved'); };
-  c.ocsConfirm = (id, per) => { c._ocs = 'confirm:' + per; return Promise.resolve('ok'); };
-  c.ocsPeriodNow = () => '2026-Q4';
   vm.createContext(c);
   vm.runInContext(CSQ4, c, { filename: 'csq4.js' });
   vm.runInContext(CS4, c, { filename: 'cs4.js' });
@@ -145,11 +141,10 @@ test('Q4 with a previous-version function (legacy) or no SQL: old screens stay, 
     assert.equal(F.oldBlocked('score'), '');
     assert.equal(F.bonusQ('2026-Q4'), false);
     same(F.bonusRow({ id: 'E1', name: 'Sue' }, '2026-Q4'), { code: 'off' });
-    assert.equal(F._t.ocsBlocked('2026-Q4'), '');
   }
 });
 
-test('Q4 with the new function: old scoring, requests, approvals, OJT and new office edits are stopped', async () => {
+test('Q4 with the new function: old scoring, requests, approvals and OJT are stopped', async () => {
   const c = app();
   c._reply = (p) => (p.action === 'cs4_me' ? { ok: true, j: meJ(null) } : { ok: true, j: rosterJ([]) });
   const F = c.FUNERGY_CS4;
@@ -161,17 +156,6 @@ test('Q4 with the new function: old scoring, requests, approvals, OJT and new of
   assert.match(F.oldBlocked('score'), /止めました/);
   assert.match(F.oldBlocked('approve'), /却下/);
   assert.match(F.oldBlocked('ojt'), /OJT/);
-  assert.equal(F._t.ocsBlocked('2026-Q3'), '');
-  assert.match(F._t.ocsBlocked('2026-Q4'), /2026 Q3 まで/);
-  // オフィス用の編集の 3 つの入口は止まる（前の記録は読むだけ）
-  c._ocs = null;
-  assert.equal(c.ocsStartEdit(), undefined);
-  assert.equal(c._ocs, null);
-  assert.equal(await c.ocsConfirm('E9', '2026-Q4'), undefined);
-  assert.equal(c._ocs, null);
-  await c.ocsConfirm('E9', '2026-Q3');
-  assert.equal(c._ocs, 'confirm:2026-Q3');
-  assert.ok(c._toasts.some(([m]) => /2026 Q3 まで/.test(m)));
 });
 
 test('no login mark (nosess): old screens stay, but the Q4 bonus ① does not fall back to the old Career Score', async () => {
@@ -434,52 +418,9 @@ test('kevCareer4: coefficient from the published total and base; capped by the r
 });
 
 /* ---------------------------------------------------------------- 4. #215 のルーティンのレビューの直し（P2-B・P3） */
-function tabsDom(c, periods) {
-  // 期間のタブ（選ばれているもの）：このページの ocsDetailHtml と Office のモジュールは同じ形で描く
-  const tabs = periods.map((p) => ({ getAttribute: (k) => (k === 'onclick' ? "ocsSetPeriod('" + p + "')" : null) }));
-  const main = { querySelectorAll: (q) => (q === '.phase-tab.active[onclick^="ocsSetPeriod("]' ? tabs : []) };
-  c.document.getElementById = (id) => (id === 'main-content' ? main : null);
-}
 function newServer(c) {
   c._reply = (p) => (p.action === 'cs4_me' ? { ok: true, j: meJ(null) } : { ok: true, j: rosterJ([]) });
 }
-
-test('office (module mode): the period comes from the selected tab, not the stale window._ocsPeriod / _ocsEdit', async () => {
-  const c = app({ page: 'office_career' });
-  newServer(c);
-  const F = c.FUNERGY_CS4;
-  F.on(); await settle();
-  assert.equal(F._t.srv(), 'new');
-  // モジュールが動いているときは、このページの _ocsPeriod・_ocsEdit は変わらない（空のまま・前の値のまま）
-  c._ocsPeriod = undefined; c._ocsEdit = null;
-  tabsDom(c, ['2026-Q3']);
-  c._ocs = null; c.ocsStartEdit();
-  assert.equal(c._ocs, 'start', 'Q3 tab: start goes');
-  c._ocs = null; await c.ocsSaveEdit();
-  assert.equal(c._ocs, 'save', 'Q3 tab: save goes');
-  tabsDom(c, ['2026-Q4']);
-  c._ocs = null; c.ocsStartEdit();
-  assert.equal(c._ocs, null, 'Q4 tab: start stopped');
-  c._ocs = null; await c.ocsSaveEdit();
-  assert.equal(c._ocs, null, 'Q4 tab: save stopped');
-  // 前に残った _ocsPeriod が Q4 でも、Q3 のタブなら Q3
-  c._ocsPeriod = '2026-Q4';
-  tabsDom(c, ['2026-Q3']);
-  assert.equal(F._t.ocsPer('ocsStartEdit', []), '2026-Q3');
-  // 前に残った _ocsPeriod が Q3 でも、Q4 のタブなら止める（前はここで Q3 として通っていた）
-  c._ocsPeriod = '2026-Q3'; c._ocsEdit = { period: '2026-Q3' };
-  tabsDom(c, ['2026-Q4']);
-  assert.equal(F._t.ocsPer('ocsStartEdit', []), '2026-Q4');
-  assert.equal(F._t.ocsPer('ocsSaveEdit', []), '2026-Q4');
-  c._ocs = null; c.ocsStartEdit();
-  assert.equal(c._ocs, null);
-  // タブが見つからないときは前と同じ（_ocsPeriod → 今の期間）
-  tabsDom(c, []);
-  c._ocsPeriod = undefined; c._ocsEdit = null;
-  assert.equal(F._t.ocsPer('ocsStartEdit', []), '2026-Q4');
-  assert.equal(F._t.ocsPer('ocsSaveEdit', []), '2026-Q4');
-  assert.equal(F._t.ocsPer('ocsConfirm', ['E9', '2026-Q3']), '2026-Q3');
-});
 
 test('store tablet (store login) in Q4: the old Career Score is stopped with a message that says to log in with your own PIN; nothing is asked of the server', async () => {
   const c = app({ page: 'leadership' });
@@ -492,8 +433,6 @@ test('store tablet (store login) in Q4: the old Career Score is stopped with a m
   assert.match(F.oldBlocked('approve'), /店のタブレット/);
   assert.match(F.oldBlocked('ojt'), /OJT/);
   assert.match(F.oldBlocked('ojt'), /自分の PIN/);
-  assert.match(F._t.ocsBlocked('2026-Q4'), /2026 Q3 まで/);
-  assert.equal(F._t.ocsBlocked('2026-Q3'), '');
   await settle();
   assert.equal(c._calls.length, 0, 'no call from a store login');
   // Q4 より前は今までどおり

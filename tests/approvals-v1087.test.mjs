@@ -94,7 +94,7 @@ function app(fns, { role = 'office', user = 'Marcia', st = {}, cloud = null, rou
     getExpenseRequests: () => (S.expense_requests || []).filter(x => !x._deleted), saveExpenseReqs: v => { S.expense_requests = v; },
     getSkillRequests: () => S.skill_requests || [], setSkillRequests: v => { S.skill_requests = v; }, getOffboardings: () => [], setOffboardings: () => {},
     getEmpSkillsStore: () => ({}), setEmpSkillStore: () => {}, addSkillHistory: () => {}, posLabel: p => p, curYm: () => '2026-10',
-    renderNotifBell: () => {}, renderNotifPanel: () => {}, document: { getElementById: () => null }, workTab: 'today', setTimeout, clearTimeout,
+    renderNotifBell: () => {}, renderNotifPanel: () => {}, leaveLogPaint: () => {}, document: { getElementById: () => null }, workTab: 'today', setTimeout, clearTimeout,
     SUPA_SYNC_ENABLED: !!cloud,
     // The app's split rows for request records (one row per applicant / store), as in _SPLIT_KEYS.
     _SPLIT_KEYS: { mileage_requests: { type: 'arr', by: r => r && r.employee }, expense_requests: { type: 'arr', by: r => r && r.employee },

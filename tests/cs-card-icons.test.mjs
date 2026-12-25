@@ -162,13 +162,10 @@ test('3. the breakdown on the list card is always open (no <details>): icon circ
   // the header says something else (e.g. 確認中 when the sheet changed) → the points line says 評価途中 itself
   for (const R of [{ state: 'set', un: 0 }, { state: 'done', un: 0 }, null]) assert.match(listOf(c, 'ken', R).pts, />評価途中</, JSON.stringify(R));
   assert.match(part.cats, /マーケティング<span style="display:block;font-size:10\.5px;font-weight:700;color:var\(--yellow\)">未評価 2<\/span>/);
-  // not evaluated yet → no rows of zeros; office sheet → its own tab
+  // not evaluated yet → no rows of zeros
   c.SCORES['Neo Sample'] = undefined; delete c.SCORES['Neo Sample'];
   const none = listOf(c, 'neo');
   assert.deepEqual([none.state, none.pts, none.cats], ['none', '', '']);
-  c.OCS['Mia Sample'] = true;
-  const off = listOf(c, 'mia');
-  assert.deepEqual([off.state, off.pts, off.cats], ['office', '', '']);
   // English
   c.curLang = 'en';
   const en = listOf(c, 'ken');
@@ -257,34 +254,3 @@ test('5. the growth-chart tile: every strength by name — no "ほか N" / "+N" 
   assert.equal((SRC.match(/_kTile\('Career Score', cssTileValHtml\(R(, true)?\), /g) || []).length, 2);   // v1114: the person's own view passes self (あなたの中で高い)
 });
 
-test('6. office Career Score groups get the icons of UI案63 (O-A / O-F / O-G = the office strengths; O-B〜O-E = briefcase): detail tiles, plan tags, weights table', () => {
-  const c = {}; vm.createContext(c);
-  vm.runInContext(varBlock('OCS_GROUPS', '\n];') + '\n' + fnSrc('ocsGrpIcon') + '\n' + varBlock('CS_STRENGTHS', '\n];') + `
-    function escapeHtml(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }`, c);
-  const G = run(c, 'OCS_GROUPS'), str = run(c, 'CS_STRENGTHS');
-  assert.deepEqual(G.map(g => [g.k, g.ic]), [['A', 'ti-user-check'], ['P', 'ti-briefcase'], ['F', 'ti-bulb'], ['G', 'ti-school']]);
-  for (const k of ['A', 'F', 'G']) assert.equal(G.find(g => g.k === k).ic, str.find(d => d.id === 'OF-' + k).ic, k);
-  for (const g of G) assert.ok(TABLER_2_44.includes(g.ic.slice(3)), g.ic);
-  // groups, names and weights are what they were (the icon is the only new field; ocsCalc reads g.k only)
-  assert.deepEqual(G.map(g => [g.k, g.ja, g.en]), [['A', 'O-A 基本姿勢', 'O-A Basics'], ['P', 'O-B〜O-E 専門実務', 'O-B–O-E Specialist work'], ['F', 'O-F 改善・標準化', 'O-F Improvement'], ['G', 'O-G 運営・育成', 'O-G Operations & development']]);
-  assert.equal(run(c, `ocsGrpIcon(OCS_GROUPS[1], 14)`), '<i class="ti ti-briefcase" aria-hidden="true" style="color:var(--accent);font-size:14px"></i>');
-  assert.equal(run(c, `ocsGrpIcon({}, 12)`), '<i class="ti ti-point" aria-hidden="true" style="color:var(--accent);font-size:12px"></i>');
-  assert.doesNotMatch(fnSrc('ocsCalc'), /\.ic\b/);
-  // where the four groups are drawn
-  assert.match(fnSrc('ocsDetailHtml'), /<span style="display:flex;align-items:center;gap:4px;min-width:0">'\+ocsGrpIcon\(g, 14\)\+'<span>'\+escapeHtml\(ocsTx\(g\)\)/);
-  assert.match(fnSrc('ocsAsgEditorHtml'), /font-size:10\.5px">'\+ocsGrpIcon\(g, 12\)\+' '\+escapeHtml\(ocsTx\(g\)\)/);
-  assert.match(fnSrc('ocsOpenItemsModal'), /border-bottom:1px solid var\(--border\)">'\+ocsGrpIcon\(g, 12\)\+' '\+escapeHtml\(ocsTx\(g\)\)/);
-  // the Office screens are drawn by the Office save-guard module (web-office-cas.<sha256>.js) from its own copies of this code:
-  // every copy of the groups carries the same icons, and every group tile / plan tag there draws them (the same HTML as ocsGrpIcon)
-  const ref = (SRC.match(/<script type="module" src="\.\/(web-office-cas\.[0-9a-f]{64}\.js)"><\/script>/) || [])[1];
-  assert.ok(ref, 'module');
-  const MOD = fs.readFileSync(process.env.FUNERGY_OFFICE_MODULE || new URL('../' + ref, import.meta.url), 'utf8');
-  const copies = [...MOD.matchAll(/\n  var OCS_GROUPS = (\[[\s\S]*?\n  \]);/g)].map(m => vm.runInNewContext('(' + m[1] + ')'));
-  assert.equal(copies.length, 6);
-  for (const cp of copies) assert.deepEqual(J(cp), G);
-  const tileNew = `<span style="display:flex;align-items:center;gap:4px;min-width:0"><i class="ti ' + escapeHtml(g && g.ic || "ti-point") + '" aria-hidden="true" style="color:var(--accent);font-size:14px"></i><span>' + escapeHtml(ocsTx(g)) + '</span></span>`;
-  assert.equal(MOD.split(tileNew).length - 1, 6, 'all six group-tile copies');
-  assert.equal(MOD.split(`font-weight:700"><span>' + escapeHtml(ocsTx(g)) + '</span>`).length - 1, 0, 'no copy without the icon');
-  assert.equal(MOD.split(`font-size:10.5px">' + '<i class="ti ' + escapeHtml(g && g.ic || "ti-point") + '" aria-hidden="true" style="color:var(--accent);font-size:12px"></i> ' + escapeHtml(ocsTx(g)) + " <b>"`).length - 1, 1, 'plan tags');
-  assert.equal(MOD.split(`font-size:10.5px">' + escapeHtml(ocsTx(g)) + " <b>"`).length - 1, 0);
-});

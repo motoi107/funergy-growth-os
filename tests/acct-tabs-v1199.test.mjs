@@ -113,8 +113,9 @@ test('nothing is lost: every screen of v1198 is still here, or moved out to a sc
   const v1198 = ['acDashBody', 'renderBotCenter', 'invInList', 'invInReview', 'invInRecon', 'invInHealth', 'invInSettings', 'invoice', 'receipt', 'reimb', 'check', 'lost', 'gas',
     'renderVacation', 'renderExpense', 'renderPurchaseDetail', 'renderVendorMaster', 'renderAcctReview', 'acErrBody', 'renderApproval', 'renderTipMgmt', 'renderTipShiftLeader',
     'renderAcctExport', 'renderOfficeAttend', 'renderHR', 'renderGrowthHub', 'renderHiring'];
-  const movedOut = ['renderBotCenter', 'acErrBody', 'renderHR', 'renderGrowthHub', 'renderHiring'];
+  const movedOut = ['renderBotCenter', 'acErrBody', 'renderHR', 'renderGrowthHub', 'renderHiring', 'renderVacation'];   // v1281：お悩み相談室と休暇の申請の画面は廃止
   for (const k of v1198) if (!movedOut.includes(k)) assert.ok(now.has(k), 'still in the accounting center: ' + k);
+  assert.ok(now.has('renderLeaveLog'), 'v1281: the records of leave asked for in Funergy+ stay (read-only list + the decisions of the managers)');
   for (const k of movedOut) assert.ok(!now.has(k), 'moved out: ' + k);
   assert.ok(now.has('renderOfficeExport'), 'the export hub is the first tab of 履歴・帳票');
   // where the moved ones live (the same screens)
@@ -124,7 +125,7 @@ test('nothing is lost: every screen of v1198 is still here, or moved out to a sc
   assert.match(SRC, /case 'hr':\s+el\.innerHTML = renderHR\(\); break;/);
   const ag = SRC.slice(SRC.indexOf('const ACCT_GROUPS = ['), SRC.indexOf('];', SRC.indexOf('const ACCT_GROUPS = [')));
   assert.ok(ag.length > 100);
-  for (const p of ['tasks', 'hr', 'growthhub', 'hiring']) assert.match(ag, new RegExp("'" + p + "'"), 'office roles can open ' + p);
+  for (const p of ['tasks', 'hr', 'hiring']) assert.match(ag, new RegExp("'" + p + "'"), 'office roles can open ' + p);
   // every function a tab calls exists
   for (const k of now) if (!/^(invoice|receipt|reimb|check|lost|gas)$/.test(k)) assert.match(SRC, new RegExp('^(async )?function ' + k + '\\(', 'm'), k);
   // the pending badges still point at review tabs (v886 rule)
@@ -197,7 +198,7 @@ test('the old Office buttons (出勤中・承認待ち・今月・給与CSV（Of
     assert.deepEqual(state(c), want, tab); assert.equal(run(c, 'officeMgrTab'), 'dash', 'reset so the next visit is home');
   }
   const cases = SRC.match(/var _wasAc = \(curPage === 'acct_center'\); curPage = 'acct_center'; acFromOfficeTab\(_wasAc\);/g) || [];
-  assert.equal(cases.length, 2, 'both renderPage copies (and they tell whether it came from inside the accounting center)');
+  assert.equal(cases.length, 1, 'renderPage (one copy from v1281; and they tell whether it came from inside the accounting center)');
   assert.ok(!/curPage = 'acct_center'; _acCat = 'dash'; _acSub = 'dash';/.test(SRC));
 });
 
