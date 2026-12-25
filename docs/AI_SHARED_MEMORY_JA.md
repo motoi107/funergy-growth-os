@@ -40,6 +40,23 @@
 - 予算の照合（アプリの計算の関数・日ごと）：承認した 19 件は 19 件とも一致。承認の写しのある 54 か月は 45 一致・9 は承認のあとの 1 日の変更。状態が戻っている月 1（F03 の 2026-07）。
 - 次：Moto さんの答え（決めること 5 つ）→ 実装（#296 の使える部分を取り込む）→ 試験 → Codex のレビュー → 本番の SQL と修復は一覧を見せて OK のあと。Codex（FTM 側）：未着 3 件の送り直し。#296 の再レビューは要らない。
 
+## 2026-12-20 19:4x HST　v1275 を本番に（SQL・mid-review v17）（Claude・Moto さん 19:42 HST「関数もアップデートしてください」）
+
+- 依頼：Moto さん 12/20 19:42 HST「関数もアップデートしてください」。Claude の問い「本番の Supabase に #297 の SQL（20270109090000）を入れ、mid-review の関数を #297 のコミット（`c2ae477`）に差し替えてよいですか？」への答えで、SQL と関数の両方と読んだ。**Codex のレビューは無いまま**。
+- 0 確認（読むだけ・`deploy/head-chef-v1275/2_確認_読むだけ.sql`）：1 OK・2〜6 NG・7 は「-」（表なし）。v1273 の 3 関数（mr_hc_data・mr_hc_review_submit・mr_hc_stamp）の本体の md5 がリポジトリの v1273 と一致。
+- 1 SQL（19:44 HST）：apply_migration（履歴 `20261221054405 mr_head_chef_actions`）。本番の DB が pg_net で GitHub の `c2ae477` の `20270109090000_mr_head_chef_actions.sql` を取り、SQL の中で sha256 `9193e303…` を確かめたときだけ実行（書き写していない）。
+- 2 確認：1〜6 OK・7 は 0／0／0／0。5 関数（mr_hc_action・mr_hc_action_json・mr_hc_data・mr_hc_review_submit・mr_hc_stamp）の本体の md5 と表の列が、同じファイルを PGlite に入れたものと一致。
+- 3 mid-review **v17**（19:46 HST）：非公開の入口の handler の固定を `e13e1396` → `c2ae477` に変えただけ（PIN と FTM の印の確かめは前のまま・リポジトリには入れていない）。読み戻して 2 ファイルが手元と同じ・Verify JWT OFF・起動 20ms。ログインなしの `hc_action`・`hc_data` は 401（前の handler なら `hc_action` は 400）・知らない action は 400。そのあとも `mr_hc_actions` は 0 行（何も書いていない）。
+- 次：Head Chef がやることボードを PC とスマホで使う（書くのは Head Chef だけ）→ GM・CEO が同じ画面で見る・日英の実機。Codex のレビュー（マージした中身）。#296 はマージの前に main を取り込み、版を 1276 に。戻すときは `deploy/head-chef-v1275/手順.md`（入口を `e13e1396` に戻す → `戻す.sql`）。
+
+## 2026-12-20 19:3x HST　#297（v1275 Head Chef Dashboard）をマージ（Claude・Moto さん 19:34 HST「マージしてください」）
+
+- head `c2ae477`（CI 18 成功・review は skipped）→ 19:35 HST にマージ（main `2433052`）。**Codex のレビューは無いまま**（PR にレビュー・コメントなし。Moto さんの判断）。
+- 公開：merge commit の pages build and deployment は成功。funergy-plus.com の `sw.js` は `SW_BUILD = '1275'`（19:4x HST に読んで確かめた）。
+- 本番の SQL（`20270109090000_mr_head_chef_actions`）と mid-review の非公開の入口の固定は**まだ**（答えはマージだけ）。それまでの見え方：数字・月のマス・取り組めていない（巡回の理由だけ）・中間レビューは使える。やることボードは「サーバーの更新のあとに使えます」と出し、数えない（v1275 の試験で確かめた形）。本番の mid-review は v16（handler `e13e1396`）のまま。
+- #296（v1274）は、マージする前に main を取り込み、版を 1276 にする（1275 より下げない）。
+- 次：Moto さんの OK で `deploy/head-chef-v1275/手順.md` の 0 → 1 SQL → 2 確認 → 3 mid-review の入口の固定を #297 のコミット（`c2ae477`）に → Head Chef・GM・CEO が PC とスマホで見る。Codex のレビュー（マージした中身）。
+
 ## 2026-12-20 17:0x〜 HST　UI案119 の答え → v1275 Head Chef Dashboard（Claude・ブランチ `claude/head-chef-ui119`・main `810727a` の上・PR #297・本番未反映）
 
 - 依頼：Moto さん 12/20 17:05 HST「１ A ２ A ３ A ４ A GMとCEOも何を入力するのか見えるようにしてください ５ A ６ A ７ B ８ A」（UI案119 の決めること 1〜8）。仕様：`docs/HEAD_CHEF_V1275_JA.md`。

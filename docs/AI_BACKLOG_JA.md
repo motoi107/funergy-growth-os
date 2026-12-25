@@ -30,7 +30,8 @@
 1. 済（Claude・ブランチ `claude/head-chef-ui119`）：目標と実績の出どころの確認・会議タブとずれる理由・UI案119（https://claude.ai/artifact/Dn9eyjwcYZwc6iWRFDRiXS ・`docs/HEAD_CHEF_UI119_JA.md`）。
 2. 済（Moto さん 12/20 17:05 HST）：1 A・2 A・3 A・4 A（GM と CEO も何を入力するのか見えるように）・5 A・6 A・7 B・8 A。
 3. 済（Claude・v1275・PR #297・本番未反映）：段階 1（締めた月は会計 PL・月のマス・言葉）→ 段階 2（やることボード・SQL `20270109090000`・handler）→ 段階 3（中間レビューの自動の欄と提出版）。試験（app 13・server 7・deploy 3・ブラウザ 59/59・わざと壊す 33/33）。`docs/HEAD_CHEF_V1275_JA.md`。
-4. 次：Codex のレビュー（#297 の最新の head）→ Moto さんの OK で `deploy/head-chef-v1275/手順.md`（SQL → mid-review の入口の固定 → マージ）→ Head Chef・GM・CEO が PC とスマホで見る。
+4. 済（Moto さん 12/20 19:34 HST「マージしてください」）：#297 をマージ（main `2433052`・アプリ 1275・公開済み・Codex のレビューは無いまま）。
+4b. 済（Claude 12/20 19:44〜19:47 HST・Moto さん 19:42 HST「関数もアップデートしてください」）：SQL（履歴 `20261221054405 mr_head_chef_actions`・確認 1〜6 OK・0 件・5 関数の本体が PGlite と一致）→ mid-review v17（handler を `c2ae477` に・ログインなしの `hc_action` は 401）。やることボードが使える。次：Head Chef・GM・CEO が PC とスマホ・日英で見る・Codex のレビュー（マージした中身）。#296 はマージの前に版を 1276 に。
 5. 決める（Moto さん・任意）：GM・CEO もやることを書くか（今は見るだけ）。
 6. 別に決める：8〜9 月の invoice の重なり・10 月の集計保留・棚卸の月ずれ（`docs/HEAD_CHEF_UI119_JA.md` の 5）。
 
