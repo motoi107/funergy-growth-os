@@ -1,5 +1,7 @@
 # v1275 Head Chef Dashboard（UI案119 の答え：締めた月は会計 PL・月のマス・やること・中間レビュー）
 
+> 画面は v1282 で置き換えた（`docs/HEAD_CHEF_V1282_JA.md`）。サーバー（SQL と関数）はこのまま使っている。
+
 - 依頼と答え：Moto さん 12/20 14:44 HST の依頼（UI案119・`docs/HEAD_CHEF_UI119_JA.md`）。答えは 12/20 17:05 HST「1 A 2 A 3 A 4 A（GM と CEO も何を入力するのか見えるように）5 A 6 A 7 B 8 A」。
 - ブランチ `claude/head-chef-ui119`（main `810727a` の上）。アプリ 1275（#296 が 1274）。SQL `20270109090000_mr_head_chef_actions`。関数 mid-review の `handler.mjs`。入れる一式 `deploy/head-chef-v1275/`。
 - 本番は何も変えていない（読むこともしていない）。数字はすべて合成データ。
