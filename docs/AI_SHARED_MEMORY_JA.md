@@ -7,7 +7,7 @@
 - 作った：アプリ 1282 だけ（SQL・関数・cron なし）。月と店は上の帯。目標原価と実績原価を 1 本のメーターに。印は 目標以下＝目標内／+1.5pt 未満＝少し高い／+1.5pt 以上＝高い（表示の 0.1 きざみで決める）。行を開いて前回の対応・推移・動いた仕入れ・次の確認。記録は 1 画面。店ごとに開いている確認は 1 つ。やることボードは外した（前のものは読める）。
 - 足した決まり「集計中」：速報は確認の済んだ請求書だけで数えるので、確認待ちを入れると印が変わる店は「目標内」と出さない。前の月に速報が確定から何 pt ずれたかも 1 行で出す。本番を読むだけで確かめて、これが無いと低すぎる数字に ✓ が付くと分かったため（数はチャットで報告・ここには書かない）。
 - 会議タブの線（目標の 1.08 倍）は変えていない。そろえるかは Moto さんに聞く。
-- 試験（合成データ）：`head-chef-v1282-app` 17/17・`head-chef-app-v1273` 37/37・サーバーの 4 ファイル 33/33（変えていない）・本物のブラウザ 59/59（PC・スマホ 390／360・Head Chef・GM・CEO・AM・日英・pageerror 0）・わざと壊す 21/21・static pass／1282。試験の全部を 1 ファイルずつ（422 ファイル）：4,531 成功・失敗 33（11 ファイル）は main `0f2fe2b` でも同じ（bot-database・cooking-sake・cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・meeting-budget・meeting-sales・perf-v1098・specialist-career・toast-alias）。時間のかかる approvals-v1087 は手元では流していない。CI（`f8dc2b3`）は 17 成功（review は skipped）。
+- 試験（合成データ）：`head-chef-v1282-app` 17/17・`head-chef-app-v1273` 37/37・サーバーの 4 ファイル 33/33（変えていない）・本物のブラウザ 59/59（PC・スマホ 390／360・Head Chef・GM・CEO・AM・日英・pageerror 0）・わざと壊す 21/21・static pass／1282。試験の全部を 1 ファイルずつ（423 ファイル）：4,571 成功・失敗 33（11 ファイル）は main `0f2fe2b` でも同じ（bot-database・cooking-sake・cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・meeting-budget・meeting-sales・perf-v1098・specialist-career・toast-alias）。CI（`f8dc2b3`）は 18 成功（review は skipped）。
 - UI案123 の Design とプレビューも +1.5pt に直した。
 - 直した：はじめの push（`eba5112`）は CI の段の名前に「: 」があり、`growth-checks.yml` が読めず CI が動いていなかった（`f8dc2b3` で直した）。
 - QuickBooks（12/25 09:5x HST・本番を読むだけ）：12 月分の始めの日より後の転送は、送れるものがすべて送信済み・送っている途中と結果不明は 0（数はチャットで報告）。

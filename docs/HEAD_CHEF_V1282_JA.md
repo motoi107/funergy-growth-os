@@ -48,7 +48,7 @@
 - サーバー（変えていない・PGlite）：`head-chef-server-v1273` 19/19・`head-chef-v1275-server` 7/7・`head-chef-deploy-v1273` 4/4・`head-chef-deploy-v1275` 3/3。
 - 本物のブラウザ（Chromium・模擬サーバー・中間レビューは本物の handler と SQL）：`tests/e2e-hc/head-chef-v1282.mjs` 59/59・pageerror 0。Head Chef（PC 1440・スマホ 390／360）・GM・CEO・AM・日本語と英語。
 - わざと壊す 21（印の線・ちょうど +1.5pt・丸め・集計中・合算・開店前の店・引き継ぎ・書きかけ・ほかの人の記録・版の番号 など）：21 とも意図した試験の assertion で気づく。はじめ気づかなかった 4 つ（集計中の店に前月からの上下を出す・「基準の外」を続けるで終える・ほかの人の記録を直す・絞り込みを変えても開いた店が残る）は試験を足した。
-- 試験の全部を 1 ファイルずつ（422 ファイル）：4,531 成功・失敗 33（11 ファイル）は main `0f2fe2b` でも同じ（bot-database・cooking-sake・cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・meeting-budget・meeting-sales・perf-v1098・specialist-career・toast-alias）。時間のかかる approvals-v1087 は手元では流していない。CI（`f8dc2b3`）は 17 成功（review は skipped）。
+- 試験の全部を 1 ファイルずつ（423 ファイル）：4,571 成功・失敗 33（11 ファイル）は main `0f2fe2b` でも同じ（bot-database・cooking-sake・cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・meeting-budget・meeting-sales・perf-v1098・specialist-career・toast-alias）。CI（`f8dc2b3`）は 18 成功（review は skipped）。
 - static pass／1282。
 - 確かめていない：本物の端末（iPhone の Safari・Mac）・Codex のレビュー。
 
