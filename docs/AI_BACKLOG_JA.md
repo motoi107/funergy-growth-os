@@ -2,13 +2,16 @@
 
 ## 2026-12-24 使わない 10 項目を外す（v1281）・Head Chef の UI 案（UI案123）
 
-1. 済（Claude・`claude/cleanup-12-1281`・本番未反映）：10 項目の入口・画面・専用の処理を外す・試験・前と後の比べ（`docs/CLEANUP_10_V1281_JA.md`）。評価履歴とキャリア・育成は残した（Moto さん 12/24 17:18・17:19 HST）。
-2. 次：Codex のレビュー → Moto さんの OK でマージ → PC とスマホで確かめる。
+1. 済（Claude・`claude/cleanup-12-1281`・PR #307）：10 項目の入口・画面・専用の処理を外す・試験・前と後の比べ（`docs/CLEANUP_10_V1281_JA.md`）。評価履歴とキャリア・育成は残した（Moto さん 12/24 17:18・17:19 HST）。
+2. 済（Moto さん 12/24 23:49 HST「マージ進めてください」）：#307 をマージ（main `03851ed`・アプリ 1281・Codex のレビューの前）。次：PC とスマホでマイページと Career Score を確かめる・Codex のレビュー（マージした中身）。
 3. あとで：`web-office-cas.f7f5…js` を消す（1280 の端末が無くなってから）・匿名の意見の箱の代わりが要るか（Moto さん）。
-4. 待ち（Moto さん）：UI案123 の 3 案から選ぶ。決まるまで本番の画面は変えない（#299 は止めたまま）。
+4. 済（Moto さん 12/24 23:49 HST）：UI案123 は**案 2 を中心に**。良し悪しをはっきり（色・アイコン）・目標原価と実績原価を分かりやすく → 案 2 を作り直す（本番の画面は、直した案を Moto さんが見てから。#299 は止めたまま）。
 
 ## 2026-12-24 全体点検（UI・機能の整理・QuickBooks 全件・出数・保存）
 
+0. 済（Claude 12/24 15:35〜17:19 HST・Moto さんの OK・Codex のレビューの前）：#303 → #305（アプリ 1280）→ #304（SQL・invoice-intake v33・**スイッチ OFF**）→ #302（SQL・hyper-worker v96・夜の予定に F06・閉店 2 店を外す・過去分の補完）。下の 1〜4 の「本番未反映」はこれで本番に入った。
+0b. 済（Claude 12/24 17:19 HST）：過去分（2026-06-25〜12-23・7 店・抜け 0・差 0）→ cron `toast-pmix-backfill` を外した。次：Moto さんの OK で `deploy/invoice-qb-all/4_ONにする.sql` → 1〜2 時間後に `2_確認_読むだけ.sql`（3 true・7 の waiting 0・8 は 0）。Codex のレビュー（マージした中身）。PC とスマホの実機。
+0c. 小さい直し（次に hyper-worker を直すとき）：「Open item」の「うち追加料金」をマイナスにしない。
 1. 済（Claude・`claude/remove-shift-price`・本番未反映）：v1279 シフト作成と価格変動アラートを外す・使われていないコード 282・天気だけの保存（`docs/CLEANUP_V1279_JA.md`）。次：Codex → Moto さんの OK でマージ。
 2. 済（Claude・`claude/qb-all-forward`・1 の上・本番未反映）：請求書とレシートを要確認を待たず全件 QuickBooks へ（`docs/INVOICE_QB_ALL_JA.md`・`deploy/invoice-qb-all/`・スイッチ OFF で入る）。次：Codex → Moto さんの OK で SQL → 関数 → 件数を見せる → OK で ON。
 3. 済（Claude・PR #302・本番未反映）：売れた時の名前と値段・全モディファイヤーを残す（`docs/MENU_PMIX_V1279_JA.md`）。次：Codex → OK で確認 → SQL → hyper-worker → LaLa の夜の取り込み → 過去分。画面は 4 のあと。
@@ -19,8 +22,9 @@
 ## 2026-12-23 承認の一覧の整理・FTM・予算の反映（UI案121 → v1278）
 
 1. 済（Moto さん 12/23 21:07 HST）：FTM で承認済みは確認なし／11/30 までは精算済みと記録／4 A／5 A。
-2. 済（Claude・PR #300・本番未反映）：アプリ 1278・SQL `20270110090000`・一回だけの SQL 3 つ・試験・手順（`docs/APPROVAL_CLEANUP_V1278_JA.md`・`deploy/approval-cleanup-v1278/`）。
-3. 次：Codex のレビュー → Moto さんの OK で ①〜⑤（`手順.md`）→ PC とスマホで確かめる（承認する・過去ログ・F04-P の 2026-11 を 1 回承認して、予算設定・予実・ダッシュボード・会議の額）。
+2. 済（Claude・PR #300）：アプリ 1278・SQL `20270110090000`・一回だけの SQL 3 つ・試験・手順（`docs/APPROVAL_CLEANUP_V1278_JA.md`・`deploy/approval-cleanup-v1278/`）。
+3. 済（12/24 02:16〜02:17 HST・Moto さんの OK 02:14・Codex のレビューの前）：①〜⑤（SQL 履歴 `20261224121636`・PR #300 をマージ・main `db05cec`・アプリ 1278）。07:11 HST に GM が F04-P の 2026-11 を 1 回承認 → そのまま反映。
+3b. 次：Codex のレビュー（マージした中身）→ PC とスマホで画面を確かめる（予算設定・予実・ダッシュボード・会議）。#299 は止めたまま（UI案123 の案 2 で作り直す。マージするときは main より大きい版に）。
 4. FTM 側（Codex）：承認された経費は届くとすぐ `checked_unpaid`（重複の候補が残るときだけ `accounting`）。FTM の画面の言葉を合わせる。
 5. 見る：反映エラーが出た月と理由（`wr_events` の `apply_fail`）。`format` が出たら、その店の予算を今の形で保存し直す。
 6. 止めた：#296（v1274）。この版に置き換え。
@@ -37,7 +41,8 @@
 1. 済（Claude・ブランチ `claude/head-chef-ui119`）：目標と実績の出どころの確認・会議タブとずれる理由・UI案119（https://claude.ai/artifact/Dn9eyjwcYZwc6iWRFDRiXS ・`docs/HEAD_CHEF_UI119_JA.md`）。
 2. 済（Moto さん 12/20 17:05 HST）：1 A・2 A・3 A・4 A（GM と CEO も何を入力するのか見えるように）・5 A・6 A・7 B・8 A。
 3. 済（Claude・v1275・PR #297・本番未反映）：段階 1（締めた月は会計 PL・月のマス・言葉）→ 段階 2（やることボード・SQL `20270109090000`・handler）→ 段階 3（中間レビューの自動の欄と提出版）。試験（app 13・server 7・deploy 3・ブラウザ 59/59・わざと壊す 33/33）。`docs/HEAD_CHEF_V1275_JA.md`。
-4. 次：Codex のレビュー（#297 の最新の head）→ Moto さんの OK で `deploy/head-chef-v1275/手順.md`（SQL → mid-review の入口の固定 → マージ）→ Head Chef・GM・CEO が PC とスマホで見る。
+4. 済（Moto さん 12/20 19:34 HST「マージしてください」）：#297 をマージ（main `2433052`・アプリ 1275・公開済み・Codex のレビューは無いまま）。
+4b. 済（Claude 12/20 19:44〜19:47 HST・Moto さん 19:42 HST「関数もアップデートしてください」）：SQL（履歴 `20261221054405 mr_head_chef_actions`・確認 1〜6 OK・0 件・5 関数の本体が PGlite と一致）→ mid-review v17（handler を `c2ae477` に・ログインなしの `hc_action` は 401）。やることボードが使える。次：Head Chef・GM・CEO が PC とスマホ・日英で見る・Codex のレビュー（マージした中身）。#296 はマージの前に版を 1276 に。
 5. 決める（Moto さん・任意）：GM・CEO もやることを書くか（今は見るだけ）。
 6. 別に決める：8〜9 月の invoice の重なり・10 月の集計保留・棚卸の月ずれ（`docs/HEAD_CHEF_UI119_JA.md` の 5）。
 

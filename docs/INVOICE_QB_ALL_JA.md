@@ -1,7 +1,7 @@
 # 請求書・レシートを全件 QuickBooks へ（要確認を待たない）
 
 依頼：Moto さん 2026-12-24（全体点検の作業指示の 3）。「経理が確認する場所を QuickBooks に統一。要確認・確認済み・承認などの手作業を転送の条件から外す」。
-作ったもの：SQL `20270111090000_invoice_qb_all`・関数 invoice-intake・入れる一式 `deploy/invoice-qb-all/`。**本番未反映**。スイッチ `qb_all` は OFF で入り、OFF のあいだは前と同じ動き。
+作ったもの：SQL `20270111090000_invoice_qb_all`・関数 invoice-intake・入れる一式 `deploy/invoice-qb-all/`。**SQL と関数は 2026-12-24 15:39〜15:41 HST に本番へ入れた（スイッチは OFF のまま）**。スイッチ `qb_all` は OFF で入り、OFF のあいだは前と同じ動き。
 
 ## 1. 今の決まり（調べた結果）
 
