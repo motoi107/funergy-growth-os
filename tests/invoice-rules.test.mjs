@@ -647,6 +647,15 @@ test('each migration changes only what it says', async () => {
   for (const f of fs.readdirSync(new URL('../supabase/migrations/', import.meta.url)).filter(f => /_invoice_/.test(f) && f < '20270111090000').sort())
     for (const m of read('supabase/migrations/' + f).matchAll(fn)) before[m[1]] = m[0].replace(/^create function/, 'create or replace function');
   assert.deepEqual(Object.fromEntries([...qaBack.matchAll(fn)].map(m => [m[1], m[0]])), Object.fromEntries(qaReplaced.map(k => [k, before[k]])), 'the rollback is the fourteen as they were');
+  // QuickBooks へ送るレシートは 12 月のものから (20270113090000, Moto 2026-12-24 23:49 HST): two functions replaced, each with one more condition and
+  // nothing else; no table, no setting (taking the day out of the settings puts the behaviour back).
+  const rcf = read('supabase/migrations/20270113090000_invoice_qb_receipts_from.sql'), rcfFns = Object.fromEntries([...rcf.matchAll(fn)].map(m => [m[1], m[0]]));
+  assert.deepEqual(Object.keys(rcfFns).sort(), ['invoice_app_receipt_due', 'invoice_qb_ready_all']);
+  assert.ok(!/^\s*(insert|update|delete|create table|alter|drop|truncate)\s/im.test(rcf.replace(fn, '').replace(/^--.*\n/gm, '')), 'nothing but the two functions');
+  const lines = s => s.replace(/^create (or replace )?function/, 'create function').split('\n'), qaFns = Object.fromEntries([...qa.matchAll(fn)].map(m => [m[1], m[0]]));
+  const added = (now, was) => lines(now).filter(l => !lines(was).includes(l)), gone = (now, was) => lines(was).filter(l => !lines(now).includes(l));
+  assert.deepEqual(gone(rcfFns.invoice_qb_ready_all, qaFns.invoice_qb_ready_all), []); assert.equal(added(rcfFns.invoice_qb_ready_all, qaFns.invoice_qb_ready_all).length, 7);
+  assert.equal(gone(rcfFns.invoice_app_receipt_due, before.invoice_app_receipt_due).length, 1); assert.equal(added(rcfFns.invoice_app_receipt_due, before.invoice_app_receipt_due).length, 3);
   // the revert puts back the 段階 3 version of the function, and nothing else
   const rv = read('db/invoice-purchase-posted-revert.sql'), mf3 = read('supabase/migrations/20261021090000_invoice_multi_file.sql');
   const pm3 = [...mf3.matchAll(fn)].find(m => m[1] === 'invoice_purchase_month')[0];
@@ -667,7 +676,7 @@ test('each migration changes only what it says', async () => {
     'supabase/migrations/20261103090000_invoice_price_compare.sql', 'supabase/migrations/20261203211532_invoice_drive_scan_stability.sql', 'supabase/migrations/20261203212104_invoice_drive_id_projection.sql', 'supabase/migrations/20261216090000_invoice_qb_reconcile.sql',
     'supabase/migrations/20261228090000_invoice_complete_known.sql', 'supabase/migrations/20261229090000_invoice_ftm_receipts.sql',
     'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'supabase/migrations/20270106090000_invoice_app_receipt_office.sql',
-    'supabase/migrations/20270111090000_invoice_qb_all.sql'])
+    'supabase/migrations/20270111090000_invoice_qb_all.sql', 'supabase/migrations/20270113090000_invoice_qb_receipts_from.sql'])
     for (const m of read(f).matchAll(fn)) latest[m[1]] = m[0].replace('create or replace function', 'create function');
   assert.deepEqual(Object.keys(inFull).sort(), Object.keys(latest).sort());
   for (const k of Object.keys(latest)) assert.equal(inFull[k], latest[k], k);

@@ -31,7 +31,7 @@ test('deploy/invoice-app-receipt-office: the files, the copy, the one-file funct
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(), ['0_照合の一覧_読むだけ.sql', '1_SQL_OFFICEと店舗の指定なし.sql', '2_確認_読むだけ.sql',
     '3_関数_invoice-intake_index.ts', '4_照合の結果_ひな形.sql', 'source.json', '手順.md'].sort());
   assert.equal(rd(D + '1_SQL_OFFICEと店舗の指定なし.sql'), rd('supabase/migrations/' + MIG));
-  assert.deepEqual(files.slice(files.indexOf(PREV)), [PREV, MIG, '20270111090000_invoice_qb_all.sql'], 'right after アプリのレシート → QuickBooks; QuickBooks へ全件 (deploy/invoice-qb-all) came after it');
+  assert.deepEqual(files.slice(files.indexOf(PREV)), [PREV, MIG, '20270111090000_invoice_qb_all.sql', '20270113090000_invoice_qb_receipts_from.sql'], 'right after アプリのレシート → QuickBooks; QuickBooks へ全件 (deploy/invoice-qb-all) came after it');
   // The one-file function: today's sources bundled (esbuild 0.28.2, the options in source.json's note); production's v31 differs only by
   // the notices' words (deploy/invoice-app-receipt-qb-v1266 holds v31 and its sources).
   const src = JSON.parse(rd(D + 'source.json')), v31 = JSON.parse(rd('deploy/invoice-app-receipt-qb-v1266/source.json'));

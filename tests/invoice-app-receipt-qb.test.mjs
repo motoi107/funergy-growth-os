@@ -1234,6 +1234,23 @@ test('Codex 2026-12-18 P2: a mail that went but that the ledger did not take is 
   assert.deepEqual((await corrections(E)).map(x => [x.data.role, x.data.gen]), [['keep', 2]]);
 });
 
+// Moto 2026-12-24 23:49 HST「レシートは12月のものは送ってください、それ以前は不要です」(20270113090000).
+test('receipts dated from a day on only: an older one is never taken up; since moved back takes the ones registered before, once', async () => {
+  const E = await setup();
+  const list = [await E.receipt('F06', '2026-12-10T07:30:00Z', 'DRV-0000009001', 'RF1', { date: '2026/12/01' }), await E.receipt('F06', '2026-12-10T07:31:00Z', 'DRV-0000009002', 'RF2', { date: '2026/11/30' }),
+    await E.receipt('F06', '2026-12-10T07:32:00Z', 'DRV-0000009003', 'RF3', { date: '2026-12-09' }), await E.receipt('F06', '2026-12-10T07:33:00Z', 'DRV-0000009004', 'RF4')];
+  const early = await E.receipt('F06', '2026-12-05T07:30:00Z', 'DRV-0000009005', 'RF5', { date: '2026/12/05' });
+  await E.setting('app_receipt_qb', { receipts_from: '2026-12-01' });
+  await E.app('F06', [...list, early]);
+  await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000009001', 'DRV-0000009003', 'DRV-0000009004'], 'the November one stays out; one without a date goes');
+  await E.setting('app_receipt_qb', { since: '2026-12-01T10:00:00Z' });
+  await E.asOwner(() => E.pg.query(`update storage.objects set created_at = '2026-12-05T07:30:00Z' where name = $1`, [early.imagePath]));
+  await E.worker(); await E.worker();
+  assert.deepEqual(sentIds(E), ['DRV-0000009001', 'DRV-0000009003', 'DRV-0000009004', 'DRV-0000009005'], 'registered before the switch was turned on: once');
+  assert.equal((await E.ledger()).some(r => r.drive_file_id === 'DRV-0000009002'), false);
+});
+
 test('Codex 2026-12-18 P2: four receipts registered before one run all go in that run; past the run\'s limits the rest goes the next run, oldest first', async () => {
   const E = await setup();
   const four = [];
