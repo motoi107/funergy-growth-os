@@ -98,13 +98,13 @@ test('予実の日次：左上が全店なら全店（前は最初の店だけ�
 });
 
 test('the screens that used STORES[0] with "All stores" now use soloStoreId; one-store chips/tabs do not switch the top-left', () => {
-  for (const [fn, page] of [['renderStoreCmd', 'store_cmd'], ['renderDailyOps', 'dailyops'], ['renderRequired', 'required'], ['renderGoals', 'goals'], ['renderShiftAdmin', 'shift_admin'], ['renderTipShiftLeader', 'tip']]) {
+  for (const [fn, page] of [['renderStoreCmd', 'store_cmd'], ['renderDailyOps', 'dailyops'], ['renderRequired', 'required'], ['renderGoals', 'goals'], ['renderTipShiftLeader', 'tip']]) {
     const b = fnFrom(fn);
     assert.match(b, new RegExp("soloStoreId\\('" + page + "'\\)"), fn);
     assert.doesNotMatch(b, /curStore *=== *'ALL' *\? *STORES\[0\]/, fn);
   }
   assert.match(fnFrom('renderInventory'), /soloStoreId\('inventory'\)/);
-  for (const fn of ['renderTipMgmt', 'renderShiftAdmin']) assert.doesNotMatch(fnFrom(fn), /bStoreChips\([^)]*'switchStore'/, fn + ': chips do not change the top-left');
+  for (const fn of ['renderTipMgmt']) assert.doesNotMatch(fnFrom(fn), /bStoreChips\([^)]*'switchStore'/, fn + ': chips do not change the top-left');
   // budget setup does not overwrite the store the meeting and annual plan share
   const rp = src.slice(src.indexOf("  /* v1129 ③：予算設定は 1 店ずつ。"), src.indexOf("  html += bStoreChips(_budgetStore, 'setBudgetStore', {showAll: true});"));
   assert.doesNotMatch(rp, /_budgetStore *= *[^=]/, 'the setup tab does not write _budgetStore');

@@ -1,4 +1,4 @@
-// 仕入れの単価を比べる（10/30 の依頼 ②）: the 仕入分析 tab and the dashboard alert in the app, fed by the row the real SQL writes.
+// 仕入れの単価を比べる（10/30 の依頼 ②）: the 仕入分析 tab in the app (the dashboard alert was given up in v1279), fed by the row the real SQL writes.
 // The app's module (index.html, FUNERGY_PRICE_COMPARE) in a VM; the database is PGlite with db/invoice-intake.sql. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,7 +72,7 @@ function app({ role = 'gm', visible = ['F01', 'F02'], lang = 'ja', data = STORE 
     renderPurchaseAnalysisApp: () => '<div id="app-reference">app prices</div>',
   };
   vm.createContext(c);
-  vm.runInContext(fnSrc('kpi') + '\n' + MOD + '\n' + fnSrc('renderPurchaseAnalysis') + fnSrc('renderPriceAlertCard'), c);
+  vm.runInContext(fnSrc('kpi') + '\n' + MOD + '\n' + fnSrc('renderPurchaseAnalysis'), c);
   c.run = src => vm.runInContext(src, c);
   return c;
 }
@@ -125,24 +125,10 @@ test('only the stores one can see; the filters; nothing yet / stopped are said p
   const off = app({ data: { invoice_purchase_prices: '{"v":1,"off":true}' } }); assert.match(off.run('pcxRender()'), /止めています/);
 });
 
-test('the dashboard alert: confirmed changes of the last 14 days in the visible stores only, from the small row; nothing from the app’s own prices', async () => {
-  const c = app(); const h = text(c.run('renderPriceAlertCard()')); await tick();
-  assert.ok(c.pulls.includes('invoice_purchase_prices_alerts') && !c.pulls.includes('invoice_purchase_prices'), 'the small row only');
-  assert.match(h, /値上げ1/); assert.match(h, /値下げ0/); assert.match(h, /要確認1/);
-  assert.match(h, /Eggs .* \$2\.000 \/ EA → \$2\.300 \/ EA \+15\.0%/);
-  assert.ok(!h.includes('Gyoza wrappers'), 'no change: not an alert');
-  assert.equal(app({ role: 'crew' }).run('renderPriceAlertCard()'), '');
-  assert.ok(!text(app({ role: 'sl', visible: ['F01'] }).run('renderPriceAlertCard()')).includes('Tofu'));
-  assert.equal(app({ data: {} }).run('renderPriceAlertCard()'), '');
-  // the app's own price changes are not used any more
-  assert.doesNotMatch(fnSrc('renderPriceAlertCard'), /priceChangesRecent/);
-  assert.match(fnSrc('renderPurchaseAnalysis'), /pcxRender\(\)/); assert.doesNotMatch(fnSrc('renderPurchaseAnalysis'), /priceChangesRecent/);
-});
-
 test('English', () => {
   const c = app({ lang: 'en' }); const h = text(c.run('renderPurchaseAnalysis()'));
   for (const s of ['Unit prices compared', 'per 1 LB, 1 L or 1 piece', 'Not comparable (no spec)', 'Check (over ±50%)', 'Reference: prices and totals from invoices entered in the app']) assert.ok(h.includes(s), s);
-  assert.match(text(c.run('renderPriceAlertCard()')), /last 14 days · confirmed/);
+  assert.ok(!/invoice_purchase_prices_alerts'|pcxAlertCard|renderPriceAlertCard/.test(html), 'v1279：価格変動アラートは廃止（仕入分析と単価の履歴は残る）');
 });
 
 test('review of e364f0c: a stale copy is said to be stale; a row taken back on the server is not shown any more', async () => {

@@ -118,7 +118,7 @@ test('the initial document is today\'s view for every column (with per-grade hid
   const GH = { G1: ['tiprate'], G2: ['tasks', 'hiring'], G3: ['labor'], G4: [], G5: ['purchase'], G6: [], _v1084: true };
   const doc = initialDoc(GH);
   const ACCT_NEW = run(app('e11'), 'FUNERGY_PV.ACCT_NEW');
-  assert.equal(ACCT_NEW.length, 15);   // v1257（Moto さん 12/6 ②）：LaLa オープン準備（lala）を外したので 16 → 15
+  assert.equal(ACCT_NEW.length, 14);   // v1257：LaLa オープン準備（lala）を外して 16 → 15・v1279：シフト作成を外して 14
   assert.ok(!ACCT_NEW.includes('lala'));
   for (const [id, col] of Object.entries(EMP_COL)) {
     if (col === 'g1' || col === 'acct') continue;
@@ -337,7 +337,7 @@ test('editor (CEO・GM): view-only badges per role, a conflicting save keeps my 
   const html = run(g, 'FUNERGY_PV.editorHtml()');
   const cell = (col, pid) => { const m = html.match(new RegExp("h\\.cell\\('" + col + "','p:" + pid + "'\\)\">[^<]*</button>(<span class=\"pv-new\"[^>]*>([^<]*)</span>)?")); return m ? (m[2] || '') : null; };
   assert.equal(cell('acct', 'dashboard'), '事務Crew は見るだけ', 'accountants open the dashboard at a store; office crew does not');
-  assert.equal(cell('acct', 'shift_admin'), '新・見るだけ', 'nobody in accounting opens shift admin today');
+  assert.equal(cell('acct', 'shift_admin'), null, 'v1279：シフト作成は廃止（表に行が無い）');
   assert.equal(cell('acct', 'invoice'), '', 'already open for accounting');
   assert.equal(cell('g3', 'budget'), '');
   assert.equal(cell('g2', 'store_master'), null, 'the code guard: no button');

@@ -285,7 +285,7 @@ test('one tree (3): the pages shown are the same as today (the union of the stor
   }
   // the G1 and the store tablet trees are unchanged
   const g1 = app(); await login(g1, 'Kai Crew'); assert.deepEqual(J(run(g1, '_navBaseGroups()')).map(g => g.id), J(run(g1, 'CREW_GROUPS.map(function(g){ return g.id; })')));
-  const tab = app(); run(tab, "curRole='sl'; curStoreLogin=true; curUserName='Store One'"); assert.deepEqual(J(run(tab, '_navBaseGroups()')).map(g => g.id), ['g_store', 'g_shift', 'g_inv', 'g_vac']);
+  const tab = app(); run(tab, "curRole='sl'; curStoreLogin=true; curUserName='Store One'"); assert.deepEqual(J(run(tab, '_navBaseGroups()')).map(g => g.id), ['g_store', 'g_inv', 'g_vac']);
   // without the new view, accounting at Office keeps the accounting tree
   const o = app({ rows: {} }); await login(o, 'Ofelia', { store: 'OFFICE' }); assert.equal(J(run(o, '_navBaseGroups()'))[0].id, 'ga_home');
 });
