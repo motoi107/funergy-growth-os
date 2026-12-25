@@ -302,7 +302,7 @@ test('sorting and filtering', () => {
   const h = run(c, 'renderErrorCenter(true)');
   const keys = plain(run(c, '_ecShown')).map(x => x.key);
   assert.deepEqual(keys, [TK]);
-  assert.match(h, /<option value="F01" selected>/);
+  assert.doesNotMatch(h, /ecSetStore\(this/, 'v1280: the store comes from the bar at the top (pageStoresFollow sets ecFStore)');
 });
 
 test('the past log does not count issues cleared as "not a problem" (7A); other reasons are counted; cleared issues are not logged after', () => {

@@ -104,7 +104,7 @@ const DATA = {
 test('③ インボイス取り込み now has 明細 and 前の経路の書類 (moved from ②, 9A); ② keeps the rest; the order', () => {
   const c = app({ data: DATA });
   assert.deepEqual(subs(c, 'drive'), ['dlist:一覧', 'dreview:要確認', 'drecon:照合', 'dhealth:取込状況', 'purchase:明細', 'invoice:前の経路の書類']);
-  assert.deepEqual(subs(c, 'review').map(x => x.split(':')[0]), ['all', 'receipt', 'reimb', 'check', 'lost', 'gas', 'vac', 'exp', 'acctrev', 'appr']);
+  assert.deepEqual(subs(c, 'review').map(x => x.split(':')[0]), ['qb', 'all', 'receipt', 'reimb', 'check', 'lost', 'gas', 'vac', 'exp', 'acctrev', 'appr']);
   const en = app({ lang: 'en' }); run(en, "acSetCat('drive'); acSetSub('invoice')");
   assert.match(run(en, 'renderAcctCenter()'), /acSetSub\('purchase'\)">Purchase lines[^]*acSetSub\('invoice'\)">Earlier-route documents/);
 });
@@ -114,11 +114,11 @@ test('件数と金額の照合：明細 in ③ is the same as the purchase detai
   const page = run(c, 'renderPurchaseDetail()');
   run(c, "acSetCat('drive'); acSetSub('purchase')");
   const center = run(c, 'renderAcctCenter()');
-  const body = s => s.slice(s.indexOf('<div class="section-header">'));
+  const at = page.slice(0, 60), body = s => s.slice(s.indexOf(at));   // v1280：見出しと月・店の選択は上の帯。画面の始まりから
   assert.ok(body(page).length > 100); assert.equal(body(center), body(page), 'the same body (count, total, rows)');
   const rows = /data-n="(\d+)">([^<]*)</.exec(center);
   assert.equal(rows[1], '6'); assert.deepEqual(rows[2].split(',').sort(), ['a:120.50', 'b:80.00', 'drv:999.00', 'noimg:10.00', 'r:30.25', 'split:50.00']);
-  assert.match(center, /<div style="font-size:20px;font-weight:800">6<\/div>[^]*\$1289\.75/);
+  assert.match(center, /<div style="font-size:20px;font-weight:800">6<\/div>[^]*\$1,289\.75/);
 });
 
 test('件数と金額の照合：前の経路の書類 is the same list as ②「Invoice」was (app-registered invoices only): no Drive copy (so nothing is listed twice with ③ 一覧), no receipts / reimbursements / deleted; read only', () => {
@@ -159,5 +159,5 @@ test('screens shown inside the accounting center redraw inside it (their own pag
   run(c, "curPage='purchase_detail'"); assert.equal(run(c, "acPageInCenter('purchase_detail')"), 'purchase_detail', 'the page itself (go() changes curPage first)');
   // both renderPage copies ask before the old-destination rules
   assert.equal((SRC.match(/try \{ if \(typeof acPageInCenter === 'function'\) page = acPageInCenter\(page\); \} catch\(e\)\{\}[^\n]*\n  try \{ var _np = navResolvePage\(page\);/g) || []).length, 2);
-  for (const f of ['pdNavMonth', 'pdSetStore', 'pdSetType', 'pdSetVendor']) assert.match(fnSrc(f), /renderPage\('purchase_detail'\)/, f);
+  for (const f of ['pdSetType', 'pdSetVendor']) assert.match(fnSrc(f), /renderPage\('purchase_detail'\)/, f);
 });

@@ -230,13 +230,16 @@ test('v1236 fit: nothing is hidden; it squeezes one step at a time only while th
   assert.deepEqual([narrow.lv, narrow.cls.length, narrow.scroll, narrow.hidden], [6, 5, true, 0], 'last: the tab row scrolls; still nothing hidden');
   const phone = run(390, false);
   assert.deepEqual([phone.lv, phone.cls, phone.inBar], [0, [], false], 'phone / tablet: the tabs stay in their own row under the bar');
-  assert.deepEqual(wide.api, ['after', 'closeSheet', 'fit', 'place', 'sheet'], 'no "more" menu any more');
+  assert.deepEqual(wide.api, ['after', 'closeSheet', 'fit', 'menuBtn', 'place', 'sheet'], 'no "more" menu any more');
 });
 
 test('v1236 static: one 52px bar on PC (tabs as icon over name), the phone row is pinned under the bar, and what stops on the page stops under --stk', () => {
   assert.match(src, /\.topbar > \.nav-bar \.nav-btn \{ flex-direction:column; justify-content:center; gap:3px; font-size:11\.5px;/);
-  assert.match(src, /@media \(max-width:1023px\) \{\n  #app-shell \{ --stk:100px; \}\n  #app-shell > \.nav-bar \{ position:sticky; top:52px; z-index:99; height:48px;/);
+  // v1280（UI案122 の 5 A）：スマホ・タブレットの上のナビは 1 段。タブの段は出さず「メニュー」から
+  assert.match(src, /@media \(max-width:1023px\) \{\n  #app-shell \{ --stk:108px; \}\n  #app-shell > \.nav-bar \{ display:none; \}/); assert.match(src, /\.nv-menu \{ display:none; \}/);
   assert.match(src, /#app-shell \{ --stk:52px; \}/);
+  // v1280（UI案122）：下に店と期間の帯が 1 段（PC 46px・スマホ 56px）。止まる位置はその下
+  assert.match(src, /#app-shell \{ --stk:98px; \}\n#app-shell\.sw-off \{ --stk:52px; \}/); assert.match(src, /  #app-shell \{ --stk:108px; \}/);
   for (const re of [/\.ac-nav\{position:sticky;top:var\(--stk, 52px\);/, /table\[data-stickh\] > thead > tr > th \{ position:sticky; top:var\(--stk, 52px\);/, /\.nc-mrbar \{ position:sticky; top:calc\(var\(--stk, 52px\) \+ 8px\);/,
     /\.bud-day-side\{[^}]*top:calc\(var\(--stk, 52px\) \+ 12px\)\}/, /scroll-margin-top:calc\(var\(--stk, 52px\) \+ 18px\)/])
     assert.match(src, re);

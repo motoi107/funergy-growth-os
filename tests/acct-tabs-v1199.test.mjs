@@ -97,8 +97,8 @@ const state = c => [run(c, '_acCat'), run(c, '_acSub')];
 
 test('the 7 middle tabs in Moto’s order: home (clock stays), review, intake, Tip & shift leaders (own tab), HQ time card (kept), records, masters', () => {
   const c = app();
-  assert.deepEqual(cats(c), ['dash:経理ホーム', 'review:経理レビュー', 'drive:インボイス取り込み', 'tip:Tip＆シフトリーダー', 'attend:本部タイムカード', 'reports:履歴・帳票', 'master:マスター・設定']);
-  assert.deepEqual(subsOf(c, 'review'), ['all', 'receipt', 'reimb', 'check', 'lost', 'gas', 'vac', 'exp', 'acctrev', 'appr']);   // v1200：確認する（1 つの一覧）が先頭・v1201：Invoice・仕入明細は ③ へ
+  assert.deepEqual(cats(c), ['dash:経理ホーム', 'review:QuickBooks・経理レビュー', 'drive:インボイス取り込み', 'tip:Tip＆シフトリーダー', 'attend:本部タイムカード', 'reports:履歴・帳票', 'master:マスター・設定']);
+  assert.deepEqual(subsOf(c, 'review'), ['qb', 'all', 'receipt', 'reimb', 'check', 'lost', 'gas', 'vac', 'exp', 'acctrev', 'appr']);   // v1200：確認する（1 つの一覧）が先頭・v1201：Invoice・仕入明細は ③ へ
   assert.deepEqual(subsOf(c, 'drive'), ['dlist', 'dreview', 'drecon', 'dhealth', 'purchase', 'invoice']);   // v1201（9A）
   assert.deepEqual(subsOf(c, 'tip'), ['tip', 'tipsl']);
   assert.deepEqual(subsOf(c, 'attend'), ['attend']);
@@ -136,7 +136,7 @@ test('old pairs open the new place: Invoice settings → マスター・設定; 
   const c = app();
   run(c, "_acCat='drive'; _acSub='dsettings'"); run(c, 'renderAcctCenter()'); assert.deepEqual(state(c), ['master', 'dsettings']);
   run(c, "_acCat='review'; _acSub='vendor'"); run(c, 'renderAcctCenter()'); assert.deepEqual(state(c), ['master', 'vendor']);
-  run(c, "_acCat='review'; _acSub='err'"); run(c, 'renderAcctCenter()'); assert.deepEqual(state(c), ['review', 'all']);
+  run(c, "_acCat='review'; _acSub='err'"); run(c, 'renderAcctCenter()'); assert.deepEqual(state(c), ['review', 'qb']);
   run(c, "_acCat='bot'; _acSub='bot'"); run(c, 'renderAcctCenter()'); assert.deepEqual(state(c), ['dash', 'dash']);
   run(c, "_acCat='hr'; _acSub='growth'"); run(c, 'renderAcctCenter()'); assert.deepEqual(state(c), ['dash', 'dash']);
   run(c, "_acCat='export'; _acSub='export'"); run(c, 'renderAcctCenter()'); assert.deepEqual(state(c), ['reports', 'export'], 'old 出力センター');
@@ -170,7 +170,7 @@ test('badges: review counts its own tabs, the intake counts 要確認; the tab b
   assert.match(bar, /acSetCat\('review'\)[^]*?経理レビュー<span class="ac-n">5<\/span>/);   // v1201：invoice（画像なし）は ③ へ
   assert.match(bar, /acSetCat\('drive'\)[^]*?インボイス取り込み<span class="ac-n">5<\/span>/);   // 要確認 3 ＋ 画像なし 2
   assert.ok(!/acSetCat\('(bot|hr|export)'\)/.test(html), 'no removed tabs');
-  assert.equal(run(c, '_acSub'), 'all', 'v1200 (3A): review opens on 確認する');
+  assert.equal(run(c, '_acSub'), 'qb', 'v1280（UI案122 の 6 A）：QuickBooks の送信状況から'); run(c, "acSetSub('all')"); run(c, 'renderAcctCenter()');
   assert.ok(!/PENDLIST/.test(html), 'the one list is the pending view');
   run(c, "acSetSub('acctrev')"); assert.match(run(c, 'renderAcctCenter()'), /PENDLIST/, 'the pending list stays on the other review tabs');
 });

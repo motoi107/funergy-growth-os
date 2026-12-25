@@ -28,15 +28,10 @@ test('アプリとサービスワーカーの版が一致する（1223 以上）
   assert.ok(app && sw && app[1] === sw[1] && Number(app[1]) >= 1223);
 });
 
-test('予実のタブは Daily/Monthly・Quarterly・Annual・予算設定・施策分析で、各タブに一行の目的がある', () => {
-  const tabs = SRC.slice(SRC.indexOf('class="phase-tabs bud-tabs"'), SRC.indexOf('</div>`+budPeriodBand()'));
-  assert.match(tabs, /budTabBtn\('daily','Daily\/Monthly','Daily\/Monthly','月の累計と日別'/);
-  assert.match(tabs, /budTabBtn\('quarter','Quarterly','Quarterly','四半期の約束と残り'/);
-  assert.match(tabs, /budTabBtn\('annual','Annual','Annual','12か月の予算と実績'/);
-  assert.match(tabs, /budTabBtn\('setup','予算設定','Budget Setup','日別の予算を入れる'/);
-  assert.match(tabs, /budTabBtn\('initiative','施策分析','Initiatives','施策の前後を見る'/);
-  assert.match(SRC, /function budPeriodBand\(\)/);
-  assert.match(SRC, /› Q/);
+test('予実のタブは 予算と実績・予算設定・施策分析（v1280・UI案122：月別／クオーター／年は上の帯）', () => {
+  const at = SRC.indexOf('class="phase-tabs bud-tabs"'), tabs = SRC.slice(at, at + 1200);
+  for (const x of ["'予算と実績','Budget vs actual'", "'予算設定','Budget setup'", "'施策分析','Initiatives'"]) assert.ok(tabs.includes(x), x);
+  assert.doesNotMatch(tabs.slice(0, tabs.indexOf('</div>')), /Daily\/Monthly|'Quarterly'|'Annual'/);
 });
 
 test('statusFromPct のしきい値は 100 と 90 のまま', () => {

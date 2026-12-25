@@ -29,21 +29,19 @@ function header(period) {
   return vm.runInContext('mdHeaderHtml(["S1"])', c);
 }
 
-test('the disabled "today" and "this week" tabs are gone; this month and last month still switch', () => {
+test('the disabled "today" and "this week" tabs are gone; v1280 the month switch is the bar at the top (no tab here at all)', () => {
   for (const p of ['month', 'prev']) {
     const h = header(p);
     assert.doesNotMatch(h, /準備中/, 'no "coming soon" tab');
     assert.doesNotMatch(h, />今日 </, 'no today tab');
     assert.doesNotMatch(h, />今週 </, 'no this-week tab');
-    assert.match(h, /onclick="mdSetPeriod\('month'\)">今月</);
-    assert.match(h, /onclick="mdSetPeriod\('prev'\)">前月</);
-    assert.match(h, new RegExp('phase-tab active" onclick="mdSetPeriod\\(\'' + p + '\'\\)'), 'the picked period is active');
+    assert.doesNotMatch(h, /mdSetPeriod|phase-tab/, 'v1280（UI案122）: 月・クオーターは上の帯');
   }
 });
 
 test('the first tile says how far the numbers run (yesterday for this month, the month end for last month)', () => {
   const strip = fn('mdSummaryStripHtml');
-  assert.match(strip, /tile\(\(mdState\.period === 'prev' \? '売上の進捗（月末まで）' : '売上の進捗（前日まで）'\)/, 'this month runs to yesterday; last month is the whole month');
+  assert.match(strip, /\(mdState\.period === 'prev' \? '売上の進捗（月末まで）' : '売上の進捗（前日まで）'\)/, 'this month runs to yesterday; last month is the whole month');
   assert.doesNotMatch(strip, /tile\('本日時点の進捗'/);
 });
 
