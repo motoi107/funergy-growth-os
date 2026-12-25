@@ -357,7 +357,7 @@ jobs:
           set -o pipefail
           node --test --test-concurrency=1 tests/head-chef-server-v1273.test.mjs tests/head-chef-app-v1273.test.mjs tests/head-chef-deploy-v1273.test.mjs | tee /tmp/head-chef.txt
           grep -q '^# skipped 0$' /tmp/head-chef.txt
-      - name: Check v1275 and v1282 Head Chef Dashboard (v1282: one month from the bar above, marks at the target and +1.5 pt, confirmed months on the accounting PL, one visit record per screen with one open check per store; v1275: actions written by the Head Chef only and seen by GM / CEO / AM, the review's automatic parts; real SQL on PGlite after v1273, the real mid-review handler, the screen module in a VM, the deploy files and the check / rollback SQL; synthetic data; no skipped test)
+      - name: Check v1275 and v1282 Head Chef Dashboard (v1282 one month from the bar above, marks at the target and +1.5 pt, confirmed months on the accounting PL, one visit record per screen with one open check per store; v1275 actions written by the Head Chef only and seen by GM / CEO / AM, the review's automatic parts; real SQL on PGlite after v1273, the real mid-review handler, the screen module in a VM, the deploy files and the check / rollback SQL; synthetic data; no skipped test)
         run: |
           set -o pipefail
           node --test --test-concurrency=1 tests/head-chef-v1275-server.test.mjs tests/head-chef-v1282-app.test.mjs tests/head-chef-deploy-v1275.test.mjs | tee /tmp/head-chef-1275.txt
