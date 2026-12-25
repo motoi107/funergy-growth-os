@@ -454,12 +454,7 @@ test('the screens: no confirmation status or buttons for a store this sign-in ca
   assert.match(req, /\$\{_wnCan\?`<button[^`]*logWarning/);
   assert.match(req, /escapeHtml\(String\(w\.reason\|\|''\)\)/); assert.match(req, /escapeHtml\(String\(w\.by\|\|''\)\)/);
   assert.match(body('logWarning'), /if \(!saveWarnings\(storeId, warnings\)\) \{ renderPage\('required'\); return; \}/);
-  const pgd = body('renderPGD');
-  assert.match(pgd, /var _wnSee = function\(sid\)\{ return \(typeof scSeesStore!=='function'\) \|\| scSeesStore\('wn', sid\); \};/);
-  assert.match(pgd, /STORES\.forEach\(s=>\{ if\(!_wnSee\(s\.id\)\) return; getWarnings\(s\.id\)/);
-  assert.match(pgd, /var _wnHidden = \[emp\.store\]\.concat\(emp\.support\|\|\[\]\)\.filter\(Boolean\)\.some\(function\(sid\)\{ return !_wnSee\(sid\); \}\);/);
-  assert.match(pgd, /\} else if \(_wnHidden\) \{/);
-  assert.match(pgd, /escapeHtml\(String\(w\.reason\|\|''\)\)/);
+  assert.ok(!source.includes('function renderPGD('), 'v1281: the Personal Growth Dashboard (it showed the warning log on My Page) is gone');
   // 前の名前の記録の移し替え：見られない店の分は移さない（送っても断られる）
   assert.match(body('v1136MoveLocalOnly'), /if\(typeof scLocalWriteOk==='function' && !scLocalWriteOk\(nk, true\)\) return; fold\(nk, tc\[nk\], mergeLocalRecMap\);/);
   // 画面で使う関数の動き（範囲が決まった端末）
@@ -471,37 +466,6 @@ test('the screens: no confirmation status or buttons for a store this sign-in ca
   assert.equal(c.scSeesStore('tip', 'S9'), true); assert.equal(c.scSeesStore('wn', 'S1'), false, 'office crew: tips but no warning log'); assert.equal(c.scTipUnlockOk(), true);
   c.localStorage.setItem('_sc_state', JSON.stringify({ level: 'all', stores: [], tip: true, wn: true, unlock: true, wnWrite: true, who: 'someone else', at: 1 }));
   assert.equal(c.scSeesStore('tip', 'S1'), false, 'the previous person’s scope is not used'); assert.equal(c.scTipUnlockOk(), false); assert.equal(c.scWnWritable('S1'), false);
-});
-
-test('Codex #141 6781928056 P2-3: the growth chart (renderPGD) shows warning logs only of stores this sign-in can see — a queued row of another store stays on the device but is not shown', () => {
-  const body = name => { const i = source.indexOf('\nfunction ' + name + '('); assert.ok(i >= 0, name); return source.slice(i + 1, source.indexOf('\n}', i) + 2); };
-  const MEMx = new Map();
-  const ctx = vm.createContext({
-    localStorage: { getItem: k => (MEMx.has(k) ? MEMx.get(k) : null), setItem: (k, v) => MEMx.set(k, String(v)), removeItem: k => MEMx.delete(k) },
-    csWho: () => 'me', console,
-    STORES: [{ id: 'S1', name: 'Store One' }, { id: 'S2', name: 'Store Two' }],
-    getEmployees: () => [{ name: 'Kai One', store: 'S1', support: ['S2'], step: 0, role: 'crew' }],
-    ls: (k, d) => (MEMx.has('ls:' + k) ? JSON.parse(MEMx.get('ls:' + k)) : d),
-    STEP_PROMO: { 0: { role: 'Crew', next: 'x', cond: [] } }, t: (a) => a, escapeHtml: x => String(x).replace(/</g, '&lt;'),
-    kpi: (l, v) => '<div>' + l + ' ' + v + '</div>', ROLE_CONFIG: { crew: { label: 'Crew' } }, curRole: 'gm', SKILL_TRAINING: {}, posLabel: x => x, getStorePositions: () => [], getEmpSkillsStore: () => ({}), empStoresOf: e => [e.store], tStatus: x => x, _tipLatestApproved: () => null,
-  });
-  vm.runInContext([varLine(/^var SC_STATE_KEY = .*$/m), body('scStateGet'), body('scSeesStore'), body('getWarnings'), body('renderPGD'),
-    'this.renderPGD = renderPGD;'].join('\n'), ctx);
-  const SECRET = 'Kai One — 必須タスク未完了 S2 のひみつ';
-  MEMx.set('ls:warnings_S2', JSON.stringify([{ date: '2026/11/10', by: 'x', reason: SECRET, id: 'w1', _mut: 1 }]));   // 送信待ちで残っている見られない店の行
-  MEMx.set('ls:warnings_S1', JSON.stringify([{ date: '2026/11/09', by: 'x', reason: 'Kai One — S1 の記録', id: 'w2', _mut: 1 }]));
-  MEMx.set('_sc_state', JSON.stringify({ level: 'scoped', stores: ['S1'], tip: true, wn: true, who: 'me', at: 1 }));
-  let html = ctx.renderPGD('Kai One');
-  assert.ok(!html.includes('ひみつ'), 'the S2 row is not shown'); assert.ok(html.includes('S1 の記録'), 'the S1 row is shown');
-  assert.ok(html.includes('このログインでは見られない店の注意ログは出していません'), 'it says some stores are not shown');
-  MEMx.set('_sc_state', JSON.stringify({ level: 'none', stores: [], tip: false, wn: false, who: 'me', at: 1 }));
-  html = ctx.renderPGD('Kai One');
-  assert.ok(!html.includes('ひみつ') && !html.includes('S1 の記録'), 'none: nothing'); assert.ok(html.includes('注意ログは、このログインでは見られません'));
-  assert.ok(!html.includes('注意ログなし・良好です'), 'not “no warnings, good”');
-  assert.ok(MEMx.has('ls:warnings_S2'), 'the queued row stays on the device');
-  MEMx.delete('_sc_state');   // 範囲がまだ決まっていない（関数が前の版）：今までどおり全部
-  html = ctx.renderPGD('Kai One');
-  assert.ok(html.includes('ひみつ') && html.includes('S1 の記録'));
 });
 
 // ---- Codex（#142 6785448408）P2 と同じ形（v1147 でも見た）：送信待ちの印がある行を共有の端末に残しても、次にログインした人の読み出し

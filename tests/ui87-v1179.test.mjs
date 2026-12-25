@@ -146,35 +146,6 @@ test('1 Career Score：画面は PC・スマホだけ新しい形、あいだは
 });
 
 /* ---------- 2. パイプライン ---------- */
-test('2 パイプライン：最上位帯は出さない・状態で絞る・データのある人から準備度の高い順・パネルに担当軸', () => {
-  const rows = [
-    { e: { name: 'A', store: 'S1' }, status: 'dev', readiness: 30, hasData: true, grade: 'G1', path: { nextGrade: 'G2', nextTitle: 'CL' }, axisL4: 1, axisTotal: 4, ojtNeeded: true, ojtOk: false, weakAxis: 'B', ax: { L4: 75, perAxis: [{ key: 'A', name: '基本', pct: 80 }, { key: 'B', name: '接客', pct: 40 }] } },
-    { e: { name: 'B', store: 'S2' }, status: 'nodata', readiness: 50, hasData: false, grade: 'G1', ax: {} },
-    { e: { name: 'C', store: 'S1' }, status: 'can', readiness: 100, hasData: true, grade: 'G2', path: null, axisL4: 4, axisTotal: 4, ojtNeeded: false, ax: { L4: 75, perAxis: [] } },
-    { e: { name: 'T', store: 'S1' }, topped: true, status: 'topped' }];
-  const c = u9Ctx(1440, { pipeStatusMeta: s => ({ label: s, color: '#000' }), pipeCandRow: x => '<cand>' + x.e.name + '</cand>', pipeBar: p => '<bar ' + p + '>' }, ['u9PipeListHtml', 'u9PipePanel']);
-  const h = c.u9PipeListHtml(rows, 'pc');
-  assert.deepEqual([...h.matchAll(/data-u9id="([^"]+)"/g)].map(m => m[1]), ['C', 'A', 'B'], 'データのある人が先（データの無い人の準備度が高くても後ろ）');
-  assert.match(h, /G1 → G2 CL/); assert.match(h, /<td class="num">1 \/ 4<\/td>/); assert.match(h, /<td>未<\/td>/); assert.match(h, /<td>不要<\/td>/);
-  c.u9St().f.pipe = 'dev'; assert.deepEqual([...c.u9PipeListHtml(rows, 'pc').matchAll(/data-u9id="([^"]+)"/g)].map(m => m[1]), ['A']);
-  const p = c.u9PipePanel(rows[0]);
-  assert.match(p, /^<cand>A<\/cand>/); assert.match(p, /<bar 80>/); assert.match(p, /<b style="color:var\(--green\)">80%/); assert.match(p, /<b style="color:var\(--tm\)">40%/);
-  assert.match(p, /ここでは昇格させません/);
-  assert.ok(!/u9-axl/.test(c.u9PipePanel(rows[1])), 'データの無い人は担当軸を出さない');
-});
-test('2 パイプライン：組織図はたたみ、開いたかはこの端末に覚える・リーダー不在の店と最有力候補', () => {
-  const ls = {};
-  const c = u9Ctx(1440, { localStorage: { getItem: k => ls[k] || null, setItem: (k, v) => { ls[k] = v; } }, renderPipeOrg: () => '<org>',
-    spStaffStats: id => ({ leader: id !== 'S2' }) }, ['u9PipeOrgHtml', 'u9PipeNoLeaderHtml']);
-  assert.match(c.u9PipeOrgHtml([]), /<details class="card u9-org" ontoggle=/); ls._u9_pipe_org = '1'; assert.match(c.u9PipeOrgHtml([]), /<details class="card u9-org" open/);
-  const rows = [{ e: { name: 'P', store: 'S2' }, gnum: 3, hasData: true, readiness: 60 }, { e: { name: 'Q', store: 'S2' }, gnum: 2, hasData: true, readiness: 90 }];
-  const n = c.u9PipeNoLeaderHtml([{ id: 'S1', name: 'One' }, { id: 'S2', name: 'Two' }], rows);
-  assert.match(n, /リーダー不在の店 1/); assert.match(n, /<b>Two<\/b> 最有力候補：P（準備度 60%）/, 'G3 のデータのある人を先に（今のマップと同じ）');
-  assert.equal(c.u9PipeNoLeaderHtml([{ id: 'S1', name: 'One' }], rows), '');
-  const src = fnSrc('renderTalentPipeline');
-  assert.match(src, /u9PipeOrgHtml\(stores\)/); assert.match(src, /!r\.topped && \(!_f9 \|\| r\.status === _f9\)/);
-});
-
 /* ---------- 3. スキル ---------- */
 test('3 スキル：店ごとの点・Lv3・未習得・次に取り組む／プレップの人は点を出さない／書きかけのコメントを聞く', () => {
   const c = u9Ctx(1440, { empStoresOf: e => e.stores, skillScoreStore: (n, s) => ({ total: s === 'S1' ? 5 : 2, lv3: 1 }), getEmpSkillsStore: () => ({ Grill: { status: '承認', level: 2 } }),

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { createHandler } from '../supabase/functions/work-requests/handler.mjs';
 
 const source = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const functions = ['benefitElig','ftmLegacyBenefitElig','ftmLegacyNotice','ftmManagerRequest','ftmOldPinServer','ftmPinBalance','ftmHrTotals','ftmVacationHints','renderHR','openBenefitManualModal'];
+const functions = ['benefitElig','ftmLegacyBenefitElig','ftmLegacyNotice','ftmManagerRequest','ftmOldPinServer','ftmHrTotals','renderHR','openBenefitManualModal'];
 const script = functions.map(name => {
   const start = source.indexOf('function ' + name + '(');
   assert.notEqual(start, -1);
@@ -34,30 +34,6 @@ function ui() {
   return {ctx,start,input,hint,status};
 }
 const missing=(fn)=>Response.json({code:'PGRST202',message:'Could not find the function public.'+fn+'(p_year) in the schema cache'},{status:404});
-test('an old verified PIN server retains the existing form and its original grade rules; a new denial never falls back',async()=>{
-  const {ctx,start,input,hint,status}=ui();
-  const old=async p=>{if(p.action==='whoami') return {me:{emp:grade.id,role:'gm'},fn:14};throw err('unknown_action');};
-  ctx.window.wrAPI=old;ctx.ftmVacationHints();await settle();
-  assert.equal(input.disabled,false);assert.equal(hint.textContent,'残4日');assert.match(status.textContent,/未反映/);
-  assert.equal(start.ftmEligibility.legacy,true);
-  ctx._curEmp=()=>({...grade,grade:'G1'});start.onchange();await settle();
-  assert.equal(input.disabled,true);assert.equal(input.value,'');
-  ctx._curEmp=()=>grade;ctx.window.wrAPI=async()=>({year:yr,eligible:false,balances:[]});
-  start.onchange();await settle();
-  assert.equal(start.ftmEligibility.eligible,false);assert.equal(start.ftmEligibility.legacy,undefined);assert.equal(input.disabled,true);
-  assert.doesNotMatch(status.textContent,/未反映/);
-});
-test('a partial authenticated rollout is distinct from an auth or network failure',async()=>{
-  const {ctx,start,input,status}=ui();
-  for(const code of ['forbidden','network','unauthorized','error','identity_unavailable']){
-    ctx.window.wrAPI=async()=>{throw err(code);};ctx.ftmVacationHints();await settle();
-    assert.equal(input.disabled,true);assert.equal(start.ftmEligibility,null);assert.doesNotMatch(status.textContent,/未反映/);
-  }
-  ctx.window.wrAPI=async p=>{if(p.action==='whoami')throw err('unauthorized');throw err('unknown_action');};
-  start.onchange();await settle();assert.equal(start.ftmEligibility,null);
-  ctx.window.wrAPI=async()=>{throw err('benefits_old');};start.onchange();await settle();
-  assert.equal(input.disabled,false);assert.match(status.textContent,/未反映/);
-});
 test('old HR totals keep real local rows, known account conflicts hide numbers, tagged errors show no false empty list',async()=>{
   const {ctx}=ui();ctx.window._authSession={access_token:'fixture'};
   ctx.fetch=async()=>missing('ftm_benefits_hr_year');
@@ -93,14 +69,7 @@ test('only a verified older HR PIN role can display the legacy totals, and signi
   ctx.window._hwSession=null;assert.equal(ctx.ftmHrTotals(yr).state,'signin');
 });
 
-test('a delayed response for an old session or older selected day cannot re-enable a paid field',async()=>{
-  const {ctx,start,input}=ui();
-  let previous;ctx.window.wrAPI=async()=>new Promise(resolve=>{previous=resolve;});
-  ctx.ftmVacationHints();
-  ctx.window.wrAPI=async()=>({year:yr,eligible:false,balances:[]});
-  start.value='2027-01-03';start.onchange();await settle();
-  previous({year:yr,eligible:true,balances:[{key:'paid',remaining:99}]});await settle();
-  assert.equal(start.ftmEligibility.day,'2027-01-03');assert.equal(start.ftmEligibility.eligible,false);assert.equal(input.disabled,true);
-  ctx.window.wrAPI=async()=>new Promise(resolve=>{previous=resolve;});start.onchange();ctx.window._hwSession='replacement';
-  previous({year:yr,eligible:true,balances:[]});await settle();assert.equal(start.ftmEligibility,null);assert.equal(input.disabled,true);
+test('v1281: the leave form of Funergy+ is gone (leave is asked for in FTM); the HR totals and the manual use stay',()=>{
+  for(const n of ['ftmVacationHints','ftmPinBalance','openVacationModal','submitVacation','renderVacation']) assert.ok(!source.includes('function '+n+'('),n);
+  for(const n of ['renderHR','openBenefitManualModal','ftmHrTotals','leaveLogHtml']) assert.ok(source.includes('function '+n+'('),n);
 });

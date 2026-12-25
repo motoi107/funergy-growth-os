@@ -41,8 +41,8 @@ function anyFn(name) { try { const t = fnSrc(name); if (/\nfunction /.test(t)) t
 function blockSrc(start) { const i = SRC.indexOf(start); if (i < 0) throw new Error('not found: ' + start); let d = 0, j = SRC.indexOf('{', i); for (; j < SRC.length; j++) { if (SRC[j] === '{' || SRC[j] === '[') d++; else if (SRC[j] === '}' || SRC[j] === ']') { d--; if (d === 0) break; } } return SRC.slice(i, SRC.indexOf(';', j) + 1); }
 
 const FNS = ['ghNormG', 'ghDate', 'ghT', 'ghAdd', 'ghDays', 'ghHire', 'ghResign', 'ghAll', 'ghCmp', 'ghRecs', 'ghTimeline', 'ghSegments', 'gradeOf', 'gradeNum', 'empGrade',
-  'benefitByType', 'benefitMinGradeOn', 'benefitGradeOn', 'benefitElig', 'vacationDays', 'getBenefitAdjust', 'benefitAdjust', 'getBenefitManual', 'benefitManualUsed',
-  'benefitUsed', 'ftmLegacyBenefitElig', 'ftmLegacyNotice', 'ftmHrTotals', 'renderHR', 'openVacationModal', 'submitVacation', 'shortBenefitLabel', 'openBenefitManualModal'];
+  'benefitMinGradeOn', 'benefitGradeOn', 'benefitElig', 'vacationDays', 'getBenefitAdjust', 'benefitAdjust', 'getBenefitManual', 'benefitManualUsed',
+  'benefitUsed', 'ftmLegacyBenefitElig', 'ftmLegacyNotice', 'ftmHrTotals', 'renderHR', 'openBenefitManualModal'];
 const STORES = [{ id: 'F01', name: 'Store One' }, { id: 'F02', name: 'Store Two' }];
 function app({ emps = [], gh = {}, vac = [], today = '2026-10-30', role = 'gm', user = 'Synthetic GM', st = {} } = {}) {
   const S = Object.assign({ grade_hist: gh, my_vacations: vac }, JSON.parse(JSON.stringify(st)));
@@ -124,28 +124,8 @@ test('HR list: only today\'s G3〜G6 with store, role, grade and reason; no grad
   assert.match(run(app({ emps, role: 'am' }), 'renderHR()'), /経理・GM・CEOのみ/, 'who can see the page is unchanged');
 });
 
-test('application: benefit types only for G3〜G6 by the master grade; a G2 with a manager role cannot apply for paid leave; dated by the start day', () => {
-  const emps = [E('b', 'Ben', 'Crew Leader'), E('a', 'Ann', 'Server Leader')];
-  const g2 = app({ emps, user: 'Ben', role: 'sl' });   // role sl used to lift the grade to 3 (myGradeNum)
-  run(g2, 'openVacationModal()');
-  assert.doesNotMatch(g2.modals[0], /v-bd-有給休暇/); assert.match(g2.modals[0], /v-bd-公休/); assert.match(g2.modals[0], /あなた：G2（G3 未満）/);
-  Object.assign(g2.inputs, { 'v-start': '2026-11-02', 'v-end': '2026-11-02', 'v-reason': '', 'v-bd-有給休暇': '1' });
-  run(g2, 'submitVacation()');
-  assert.match(g2.alerts[0], /G3〜G6/); assert.equal(g2.S.my_vacations.length, 0, 'nothing saved');
-  Object.assign(g2.inputs, { 'v-bd-有給休暇': '', 'v-bd-公休': '1' }); delete g2.inputs['v-bd-有給休暇'];
-  run(g2, 'submitVacation()');
-  assert.equal(g2.S.my_vacations.length, 1, 'a day off without a benefit type is fine');
-  const g3 = app({ emps, user: 'Ann' });
-  run(g3, 'openVacationModal()');
-  assert.match(g3.modals[0], /v-bd-有給休暇/);
-  Object.assign(g3.inputs, { 'v-start': '2026-11-02', 'v-end': '2026-11-02', 'v-reason': '', 'v-bd-有給休暇': '1' });
-  run(g3, 'submitVacation()');
-  assert.equal(g3.alerts.length, 0); assert.equal(g3.S.my_vacations[0].breakdown['有給休暇'], 1);
-});
-
 test('the rule table says G3〜G6; release markers are 1119 or later and match', () => {
   assert.match(anyFn('renderHR'), /G3〜G6・S3〜S6（Prepは対象外）/);
-  assert.doesNotMatch(anyFn('openVacationModal'), /myGradeNum\(\)/, 'the form does not use the permission-based grade');
   const v = Number((/const APP_VERSION = '(\d+)';/.exec(SRC) || [])[1]);
   assert.ok(v >= 1119, String(v)); assert.ok(SW.includes("const SW_BUILD = '" + v + "';"));
 });
@@ -163,10 +143,6 @@ test('Codex (PR #109・9efea22): before the hire day and after the resign day no
   assert.equal(el('g', '2026-10-31').ok, false, 'with history too'); assert.equal(el('g', '2026-11-01').ok, true);
   assert.equal(el('o', '2026-10-15').ok, true, 'up to the resign day'); assert.equal(el('o', '2026-10-16').ok, false);
   assert.match(el('o', '2026-10-16').why, /退職日（2026-10-15）より後/);
-  // An application dated before the hire day is stopped
-  Object.assign(c.inputs, { 'v-start': '2026-10-31', 'v-end': '2026-11-01', 'v-reason': '', 'v-bd-有給休暇': '1' });
-  run(c, 'submitVacation()');
-  assert.match(c.alerts[0], /入社日（2026-11-01）より前/); assert.equal(c.S.my_vacations.length, 0, 'nothing saved');
 });
 test('HR uses the signed-in grade of zero-usage S3 staff; a previous G6 does not override a Prep period',()=>{
   const c=app({emps:[E('S','Synthetic Specialist','Crew'),E('P','Synthetic Prep','General Manager')]});

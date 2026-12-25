@@ -154,7 +154,7 @@ test('4. current-grade achievement and the next grade (promotion) are separate',
   assert.doesNotMatch(f, /lssLevel|Needs Improvement|Strengths/);
 });
 
-test('bases that cannot be shown: G1 (no setting), G3 without a track (unless the three tracks agree), office sheet', () => {
+test('bases that cannot be shown: G1 (no setting), G3 without a track (unless the three tracks agree)', () => {
   const c = co();
   c.EMPS.push({ id: 'ivy', name: 'Ivy Sample', title: '', role: 'crew', store: 'S1', status: '在籍' });
   c.SCORES['Ivy Sample'] = J(c.SCORES['Aki Sample']);
@@ -171,9 +171,6 @@ test('bases that cannot be shown: G1 (no setting), G3 without a track (unless th
   // the quarter's track chosen by GM/CEO decides it
   c.STORE.bonus_track = { [`${Q}|ola`]: { t: 'kt', at: 'x', by: 'GM', _at: 1 } };
   assert.deepEqual([view(c, 'ola').scope, view(c, 'ola').bp, view(c, 'ola').state], ['G3-kt', 280, 'met']);
-  // office Career Score people are judged on the office sheet (Office tab), not here
-  c.OCS['Mia Sample'] = true;
-  assert.deepEqual([view(c, 'mia').state, view(c, 'mia').bp], ['office', null]);
 });
 
 test('a G2 base saved before v1100 (on the 225-point four-category sheet) is not used: listed, the amount waits, the person sees "確認中"', () => {

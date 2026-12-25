@@ -60,7 +60,7 @@ test('書きかけ：人（欄）ごとに残す・空にすると消える・�
   for (const src of [...HTML.matchAll(/function doLogout\(\) \{/g)].map(m => fnSrc('doLogout', m.index))) {
     assert.match(src, /if\(typeof u9Reset==='function'\) u9Reset\(\);/, 'ログアウトで u9 の状態と書きかけを消す');
   }
-  assert.equal((HTML.match(/if\(typeof u9Reset==='function'\) u9Reset\(\);/g) || []).length, 2, 'doLogout の 2 つの写しの両方');
+  assert.equal((HTML.match(/if\(typeof u9Reset==='function'\) u9Reset\(\);/g) || []).length, 1, 'doLogout（v1281 から 1 つ）');
 });
 
 test('P2-2：ほかの人を開く・ページ送り・名前で探す・店の切り替えで、書きかけが消えない（聞かずに残す）', () => {

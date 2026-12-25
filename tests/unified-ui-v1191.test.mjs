@@ -63,27 +63,31 @@ test('G1 (personal sign-in): accounting, store master, approval rules, settings,
   assert.ok(c.TOASTS.length >= 1, 'a short notice (once per 2 s) says the screen is not available');
   assert.equal(run(c, `navResolvePage('shift_staff')`), 'mypage', 'v1279：マイシフトは廃止 → マイページ');
   assert.equal(run(c, `navResolvePage('ojtmap')`), 'career', 'v1216（A-2-3）：OJTマップは廃止 → キャリア・育成');
-  for (const p of ['mypage', 'discount', 'crew_handbook', 'skill', 'career', 'tiprate', 'store_cmd', 'chat', 'vacation', 'expense', 'mileage', 'lost_receipt', 'goals', 'onboarding', 'notifications']) {
+  for (const p of ['mypage', 'discount', 'crew_handbook', 'skill', 'career', 'tiprate', 'store_cmd', 'chat', 'expense', 'mileage', 'lost_receipt', 'goals', 'onboarding', 'notifications']) {
     assert.equal(run(c, `navResolvePage(${JSON.stringify(p)})`), p, p + ' (nav or a button on a G1 screen) still opens');
   }
   // every page in the G1 nav opens
   for (const g of run(c, 'groupsForRole()')) for (const p of g.children) assert.equal(run(c, `navGuardAllows(${JSON.stringify(p)})`), true, p);
 });
 
-test('G1: a consultation reply notice (page growthhub) opens My Page (Past consultations) without the "not available" notice (PR #194 Claude P3)', () => {
+test('v1281: old notices of the removed screens open a valid page — the consultation room → My Page (no "not available" notice), leave → the Work Center (My Page for G1), office Career Score → Career Score', () => {
   for (const lang of ['ja', 'en']) {
     const c = navApp('crew', { store: 'F01' }); c.curLang = lang;
     assert.equal(run(c, "navResolvePage('growthhub')"), 'mypage');
     assert.equal(c.TOASTS.length, 0, lang + ': no notice');
+    assert.equal(run(c, "navResolvePage('vacation')"), 'mypage');
   }
-  // people who can open the consultation room still go there
-  for (const r of ['sl', 'am', 'gm']) assert.equal(run(navApp(r), "navResolvePage('growthhub')"), 'growthhub', r);
+  for (const r of ['sl', 'am', 'gm']) {
+    assert.equal(run(navApp(r), "navResolvePage('growthhub')"), 'mypage', r);
+    assert.equal(run(navApp(r), "navResolvePage('vacation')"), 'tasks', r);
+  }
+  assert.equal(run(navApp('gm'), "navResolvePage('office_career')"), 'leadership');
 });
 
 test('store tablet (shared store sign-in) is unchanged for its own pages and cannot open the guarded ones', () => {
   const c = navApp('sl', { storeLogin: true, store: 'F01' });
-  for (const p of ['store_cmd', 'inventory', 'vacation']) assert.equal(run(c, `navResolvePage(${JSON.stringify(p)})`), p, p);
-  for (const p of ['acct_center', 'ar_settings', 'store_master', 'growth_karte', 'settings']) assert.equal(run(c, `navResolvePage(${JSON.stringify(p)})`), 'store_cmd', p);
+  for (const p of ['store_cmd', 'inventory']) assert.equal(run(c, `navResolvePage(${JSON.stringify(p)})`), p, p);
+  for (const p of ['acct_center', 'ar_settings', 'store_master', 'growth_karte', 'settings', 'vacation', 'growthhub']) assert.equal(run(c, `navResolvePage(${JSON.stringify(p)})`), 'store_cmd', p);
 });
 
 test('accounting (office at HQ): the old 経理レビュー tab opens 経理センター › 経理レビュー; CEO/GM-only pages do not open', () => {

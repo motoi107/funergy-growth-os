@@ -42,8 +42,8 @@ test('wiring: version 1214 in the page and the worker; old functions say legacy;
   const v = (html.match(/const APP_VERSION = '(\d+)';/) || [])[1], w = (sw.match(/const SW_BUILD = '(\d+)';/) || [])[1];
   assert.ok(Number(v) >= 1214, v); assert.equal(v, w);
   assert.match(html, /if\(j\.gpfn!==1 && typeof payload\.action==='string' && payload\.action\.indexOf\('gp_'\)===0\) return \{ legacy:true \};/);
-  assert.equal((html.match(/case 'growth_mgr':\s+el\.innerHTML = \(window\.crOldBanner \? crOldBanner\(\) : ''\) \+ renderGrowthManager\(\);/g) || []).length, 2);
-  assert.equal((html.match(/case 'ojt_admin':\s+el\.innerHTML = \(window\.crOldBanner \? crOldBanner\(\) : ''\) \+ renderOjtAdmin\(\);/g) || []).length, 2);
+  assert.equal((html.match(/case 'growth_mgr':\s+el\.innerHTML = \(window\.crOldBanner \? crOldBanner\(\) : ''\) \+ renderGrowthManager\(\);/g) || []).length, 1);
+  assert.equal((html.match(/case 'ojt_admin':\s+el\.innerHTML = \(window\.crOldBanner \? crOldBanner\(\) : ''\) \+ renderOjtAdmin\(\);/g) || []).length, 1);
   assert.doesNotMatch(MOD, /localStorage|sessionStorage|indexedDB|lsSet\(|fetch\(/, 'nothing kept on the device; only the function');
 });
 

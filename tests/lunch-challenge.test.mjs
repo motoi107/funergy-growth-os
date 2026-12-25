@@ -341,7 +341,7 @@ test('photos: made small, saved as their own rows, never in the bulk pull, fetch
   // v1098: the bulk pull reads only the changed rows. The rows left out are kept in one list (KV_SKIP_PREFIX), used by every way
   // the pull reads app_state: the index of rows (app_state_index), the list of keys without the function, and the full read.
   const skip = JSON.parse(/var KV_SKIP_PREFIX = (\[[^\]]*\]);/.exec(html)[1].replace(/'/g, '"'));
-  assert.deepEqual(skip, ['invoice_purchase_', 'lunch_photo_']);
+  assert.deepEqual(skip.slice(0, 2), ['invoice_purchase_', 'lunch_photo_']);   // v1281: the rows of the removed features follow
   assert.match(html, /body:JSON\.stringify\(\{ p_skip_prefix:KV_SKIP_PREFIX \}\)/);
   assert.match(html, /supaFetchAll\('app_state', 'key,updated_at', KV_SKIP_PREFIX\.map\(function\(p\)\{ return 'key=not\.like\.'\+p\+'\*'; \}\)\.join\('&'\)\)/);
   assert.match(html, /var f=KV_SKIP_PREFIX\.map\(function\(p\)\{ return 'key=not\.like\.'\+p\+'\*'; \}\)\.join\('&'\);[\s\S]{0,900}rows=await supaFetchAll\('app_state', 'key,value,updated_at', f\)/);   // v1147：Tip の確定・注意ログを外す 1 行が増えた（600 → 900）

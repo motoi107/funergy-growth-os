@@ -491,8 +491,8 @@ test('the app keeps chat off the device and is wired into the navigation, logout
   assert.match(html, /\{id:'chat',\s+label:'DM・チャット', icon:'ti-messages',\s+roles:\['ceo','gm','office','am','sl','crew','office_crew','chef'\]\}/);
   assert.match(html, /\{id:'g_chat', label:'チャット', icon:'ti-messages', children:\['chat'\]\}/, 'G1 (crew) menu');
   assert.match(html, /children:\['tasks'\]\},   \/\* v1227：DM はワークセンターの「通知とチャット」 \/ v1257：LaLa オープン準備は外した \*\//);   // v1257（Moto さん 12/6 ②）
-  assert.equal(html.split("case 'chat':         el.innerHTML = (typeof renderChatPage==='function') ? renderChatPage() : ''; break;").length - 1, 2, 'both renderPage copies');
-  assert.equal(html.split("if(typeof chatReset==='function') chatReset();").length - 1, 2, 'both logout copies');
+  assert.equal(html.split("case 'chat':         el.innerHTML = (typeof renderChatPage==='function') ? renderChatPage() : ''; break;").length - 1, 1, 'renderPage (one copy from v1281)');
+  assert.equal(html.split("if(typeof chatReset==='function') chatReset();").length - 1, 1, 'logout (one copy from v1281)');
   assert.match(html, /if\(typeof chatStart==='function'\) chatStart\(\); \}, 3000\)/);
   assert.match(html, /'acct_center','lost_receipt','expense','diag_center','chat'(,'ar_settings')?(,'career_settings')?(,'view_settings')?\]/);   // v1190：承認・閲覧設定が後ろに足された
   assert.match(html, /if \(workTab==='chat' \|\| workTab==='announce'\) return bar \+ renderNoticeChat\(\);/);

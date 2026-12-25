@@ -221,7 +221,7 @@ test('wiring: the guarded key, its merge rule, the function flag and version 126
 
 test('a new opening: entering the page or switching store starts again from the rule month (or this device draft); the open screen redraws when the lock changes', () => {
   // ページに入り直すと開き直す（go の 2 つの写しの両方）
-  assert.equal(html.split("try { if (page==='inventory' && curPage!=='inventory') { _invYm = null; } } catch(e){}").length - 1, 2, 'go resets the month in both copies');
+  assert.equal(html.split("try { if (page==='inventory' && curPage!=='inventory') { _invYm = null; } } catch(e){}").length - 1, 1, 'go resets the month (one copy from v1281)');
   const c = load({ today: '2027-01-10' });
   run(c, "_invYmStore='S1'; _invYm='2026-11'");
   assert.match(run(c, 'renderInventory()'), /data-store="S1" data-ym="2026-11"/, 'the month the user chose stays while the store is the same');

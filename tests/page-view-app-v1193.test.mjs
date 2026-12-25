@@ -394,7 +394,7 @@ test('wiring: the nav, guards, writes, server calls, settings, sign-in and sign-
   assert.match(src, /FUNERGY_PV\.settingsCard\(\) : renderGradeHideConfig\(\)/);
   assert.match(src, /if \(window\.FUNERGY_PV\) FUNERGY_PV\.afterLogin\(\);/);
   assert.match(src, /if\(window\.FUNERGY_PV\) FUNERGY_PV\.onLogout\(\);/);
-  assert.equal((src.match(/if\(window\.FUNERGY_PV\) FUNERGY_PV\.band\(page\);/g) || []).length, 2, 'both renderPage copies show the band');
+  assert.equal((src.match(/if\(window\.FUNERGY_PV\) FUNERGY_PV\.band\(page\);/g) || []).length, 1, 'renderPage (one copy from v1281) shows the band');
   assert.match(src, /FUNERGY_PV\.cardShown\('times'\)/);
   assert.equal((src.match(/FUNERGY_PV\.cardShown\('exp'\)/g) || []).length, 2);
   assert.match(src, /if \(A\.tab === 'pv' && W\.FUNERGY_PV\) return tabsBar/);

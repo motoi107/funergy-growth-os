@@ -666,7 +666,7 @@ test('the pay save mode, the hourly check and the monthly mark', async () => {
 
 test('the page wires the server totals, the contacts-only save and release 1192', () => {
   const overlay = RAW.match(/else if\(pr\.ms===true\) _empSrvMs\(e\)/g) || [];
-  assert.equal(overlay.length, 2, 'both getEmployees overlays read the monthly mark');
+  assert.equal(overlay.length, 1, 'the getEmployees overlay (one copy from v1281) reads the monthly mark');
   const save = RAW.slice(RAW.indexOf('function saveEmpPrivate('), RAW.indexOf('function saveEmpPrivate(') + 6000);
   assert.match(save, /empPrivSaveMode\(curRole, window\._empPrivate\)/);
   assert.match(save, /contactsOnly:true/);

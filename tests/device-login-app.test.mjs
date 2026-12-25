@@ -126,7 +126,7 @@ test('招待のリンクの読み方（?dl= の 43 文字だけ）', async () =>
 
 test('本体への組み込み（ログアウト 2 か所・入口・起動・PIN が要る機能・版）', () => {
   const lo = HTML.split("try{ if(window.FUNERGY_DL) FUNERGY_DL.onLogout(); }catch(e){}").length - 1;
-  assert.equal(lo, 2, 'doLogout の 2 つの写しで、前の人の印を消す前に呼ぶ');
+  assert.equal(lo, 1, 'doLogout（v1281 から 1 つ）で、前の人の印を消す前に呼ぶ');
   for (const block of HTML.split('(function doLogout() {').slice(1, 3)) {
     const a = block.indexOf('FUNERGY_DL.onLogout'), b = block.indexOf('window._sessionPin = null');
     assert.ok(a > 0 && b > a, 'onLogout は _sessionPin を消す前');

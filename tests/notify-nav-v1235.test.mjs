@@ -191,7 +191,7 @@ test('buildNav: the top nav shows a round count on the icon, the second row a sq
 
 test('static: the panel is a drawer, logout clears it, login checks once, the bell no longer marks read on open, no push or email', () => {
   assert.match(src, /<div id="notif-panel" class="nc-drawer" role="dialog" aria-label="通知" style="display:none"><\/div>/);
-  assert.equal((src.match(/if\(typeof ncOnLogout==='function'\) ncOnLogout\(\);/g) || []).length, 2, 'both logout paths');
+  assert.equal((src.match(/if\(typeof ncOnLogout==='function'\) ncOnLogout\(\);/g) || []).length, 1, 'logout (one copy from v1281)');
   assert.match(src, /ncAfterLogin\(\)/);
   assert.doesNotMatch(NC, /Notification\.requestPermission|pushManager|showNotification|sendEmail|mailto:/);
   const panel = cut('\nfunction toggleNotifPanel(', '\nfunction notifOutside(');

@@ -588,9 +588,8 @@ test('tasks are retired: no task screens or entry points; the data and its merge
   assert.doesNotMatch(bodyOf('renderMgmtDash'), /taskList|mdTodayTasks/);
   assert.match(bodyOf('mdErrors'), /ecOpenIssues/);
   assert.doesNotMatch(bodyOf('enterAppWithSync'), /ensureRecurringTasks|taskDeadlineReminders/);
-  assert.doesNotMatch(bodyOf('saveGHPost'), /tasks_all|getTasks/);
-  assert.match(bodyOf('saveGHPost'), /addNotif\(\{ type:'consult'/, 'consultations still notify managers');
-  assert.doesNotMatch(bodyOf('setCashTips') + bodyOf('saveCashTipSides') + bodyOf('ghAssignMe'), /tasks_all|getTasks/);
+  for (const gone of ['saveGHPost', 'ghAssignMe', 'renderGrowthHub']) assert.equal(has(gone), false, gone + ' is gone (v1281: the consultation room)');
+  assert.doesNotMatch(bodyOf('setCashTips') + bodyOf('saveCashTipSides'), /tasks_all|getTasks/);
   // Old links: workTab tasks → today, office_mgr tasks → dash; favourites of the task tab are hidden.
   const nav = bodyOf('navResolvePage');
   assert.match(nav, /workTab === 'tasks' \|\| workTab === 'today'\)\) workTab = 'wr'/);

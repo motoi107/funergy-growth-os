@@ -311,7 +311,7 @@ test('the previous monthly screen is unchanged and both page renderers widen the
   let before = '';
   try { before = read(execFileSync('git', ['show', '6bcf6cd:index.html'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8', maxBuffer: 64 << 20 })); } catch (e) { }
   if (before) assert.equal(now, fnFrom(before, 'renderMenu'), 'v1125 renderMenu body');
-  assert.equal((source.match(/document\.body\.classList\.toggle\('mn-wide', page === 'menu'/g) || []).length, 2);
+  assert.equal((source.match(/document\.body\.classList\.toggle\('mn-wide', page === 'menu'/g) || []).length, 1);
   const av = /const APP_VERSION = '(\d+)'/.exec(source)[1], sv = /const SW_BUILD = '(\d+)'/.exec(sw)[1];
   assert.equal(av, sv); assert.ok(Number(av) >= 1126);
 });

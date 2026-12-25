@@ -201,7 +201,7 @@ test('v1223：保存・新しい通信を足さない（読むのは今までの
   assert.ok(w.calls.every(a => /^(cs4_me|cs4_roster|gp_me|gp_roster)$/.test(a)), JSON.stringify(w.calls.slice(t0)));
   const v = (html.match(/const APP_VERSION = '(\d+)';/) || [])[1]; assert.ok(Number(v) >= 1223, v);
   // PC の広い画面：キャリア・育成のマップ・マトリクス・組織図だけ .main を広げる（ほかの画面は今の幅）
-  assert.equal((html.match(/document\.body\.classList\.toggle\('cr-wide', page === 'career' && !!\(window\.FUNERGY_CAREER && FUNERGY_CAREER\.wideView && FUNERGY_CAREER\.wideView\(\)\)\)/g) || []).length, 2);
+  assert.equal((html.match(/document\.body\.classList\.toggle\('cr-wide', page === 'career' && !!\(window\.FUNERGY_CAREER && FUNERGY_CAREER\.wideView && FUNERGY_CAREER\.wideView\(\)\)\)/g) || []).length, 1);
   assert.match(html, /@media \(min-width:1180px\) \{ body\.cr-wide \.main \{ max-width:1500px; \} \}/);
   w.crSet('view', 'plan'); assert.equal(w.FUNERGY_CAREER.wideView(), false); w.crSet('view', 'map'); assert.equal(w.FUNERGY_CAREER.wideView(), true);
 });

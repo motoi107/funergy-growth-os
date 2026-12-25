@@ -32,7 +32,6 @@ const { createHandler: createHandler1141 } = await import(pathToFileURL(join(tmp
 const HIRING = ['getApplicants', 'setApplicants', 'getRejectLog', 'addRejectLog', 'findPriorRejects', 'visibleApplicants', 'saveApplicant', 'saveApplicantRest',
   'confirmHire', 'confirmHireRest', 'startOnboardingFromApplicant', 'startOnboardingRest', 'confirmReject', 'confirmRejectRest', 'updateApplicant',
   'hrBtn', 'hrApNoMeta', 'hrPutApplicant', 'hrSaveApplicant', 'hrNewApId', '_cjson', 'hrConfirmHire', 'hrStartOnboarding', 'hrConfirmReject', 'apRehireShow', 'apCheckRehire', 'renderRejectedList'];
-const GHF = ['hrGhOp', 'ghIsManager', 'ghScopeStores', 'ghAssignMe', 'ghAssignMeRest', 'ghPostCard', 'saveGHPost', 'saveGHPostRest', 'saveGHReply', 'saveGHReplyRest', 'ghSetStatus', 'ghSetStatusRest'];
 const CODE = [
   block('var SS_FN = ', 'var KV_SEEN_KEY'),
   varLine(/^var _OP_READ_TMO = .*$/m),
@@ -40,9 +39,8 @@ const CODE = [
   varLine(/^var _apRehireSeq = .*$/m),
   varLine(/^var _apResumeData = .*$/m),
   varLine(/^var _apNewId = .*$/m),
-  varLine(/^var _ghCid = .*$/m),
   ...['supaUpsert', '_supaWriteMs', 'supaHeaders', 'escapeHtml'].map(fn),
-  ...HIRING.map(fn), ...GHF.map(fn),
+  ...HIRING.map(fn),
   `var SUPABASE_URL=${JSON.stringify(URL0)}, SUPABASE_ANON=${JSON.stringify(ANON)};
    var _SPLIT_KEYS={}, _supaBooting=false, _lastSupaError=null, _opLastPushErr={}, _idbState='ready', _idbBootP=null;
    var curRole='', curRealRole='', curUserName='', curStoreLogin=null, curStore='', curPage='hiring', curLang='ja', __pending={}, __toasts=[], __notifs=[], __rendered=[], __closed=0, __obs=0;
@@ -57,7 +55,7 @@ const CODE = [
    /* アプリの lsSet と同じ順：v1142 の止め（hrLocalWriteOk）→ 端末に置く → REST で送る（前の版の道） */
    var __restPush=[];
    function lsSet(k, v){ if(typeof hrLocalWriteOk==='function' && !hrLocalWriteOk(k)) return false; MEM.set(k, JSON.stringify(v));
-     if(k==='applicants'||k==='reject_log'||k==='growthhub') __restPush.push(supaUpsert('app_state', [{ key:k, value:v, updated_at:new Date().toISOString() }])); return true; }
+     if(k==='applicants'||k==='reject_log') __restPush.push(supaUpsert('app_state', [{ key:k, value:v, updated_at:new Date().toISOString() }])); return true; }
    function lsKeys(){ return [...MEM.keys()]; }
    /* アプリの pullOpKey と同じ：REST で 1 行読んで置く。行があれば（全部の値）印を外す（本物の pullOpKey の該当の行は下の試験で確かめる） */
    async function pullOpKey(k){ var r=await fetch(SUPABASE_URL+'/rest/v1/app_state?key=eq.'+encodeURIComponent(k)+'&select=value,updated_at', { headers: supaHeaders() });
@@ -289,46 +287,26 @@ test('while routed, the old whole-row way is refused (a partial copy never overw
   assert.ok(c.__toasts.some(([k]) => k === 'warning'));
   // 前の版で送れていなかった変更：控えに移して送信待ちから外す
   const c2 = tab(W, 'tSL');
-  run(c2, "MEM.set('growthhub', JSON.stringify([{ id:'ghX', title:'unsent' }])); __pending.growthhub=1;");
-  assert.equal(await c2.hrLoad('growthhub'), 'ok');
-  assert.deepEqual([...c2.__outboxRemoved], ['growthhub']);
+  run(c2, "MEM.set('reject_log', JSON.stringify([{ name:'unsent' }])); __pending.reject_log=1;");
+  assert.equal(await c2.hrLoad('reject_log'), 'ok');
+  assert.deepEqual([...c2.__outboxRemoved], ['reject_log']);
   assert.match(c2.localStorage.getItem('_hr_unsent'), /unsent/);
-  assert.ok(!W.get('growthhub').some(x => x.id === 'ghX'));
+  assert.ok(!W.get('reject_log').some(x => x.name === 'unsent'));
 });
 
-test('the consultation room: post, reply and status through the function; notifications follow the server', async () => {
+test('v1281: the consultation room is gone — its rows stay in the cloud, are never asked for, and the copy on this device is removed (login and logout)', async () => {
   const W = world();
-  const c = tab(W, 't1');
-  await c.hrLoad('growthhub');
-  assert.deepEqual(local(c, 'growthhub').map(x => x.id), ['gh1'], 'only my own');
-  els(c, { 'gh-title': 'help', 'gh-body': 'please' });
-  run(c, 'saveGHPost();');
-  for (let i = 0; i < 30 && !c.__closed; i++) await flush();
-  const mine = W.get('growthhub').find(x => x.title === 'help');
-  assert.equal(mine.author, 'Kai One'); assert.equal(mine.store, 'S1');
-  assert.ok(c.__notifs.some(n => n.type === 'consult' && n.toStore === 'S1'));
-  els(c, { 'gh-reply': 'more' });
-  run(c, "saveGHReply('gh1');");
-  for (let i = 0; i < 30 && c.__closed < 2; i++) await flush();
-  assert.deepEqual(W.get('growthhub').find(x => x.id === 'gh1').replies.map(r => [r.author, r.byMgr]), [['Kai One', false]]);
-  // 店長：返信・解決（通知は相談した人へ）
-  const m = tab(W, 'tSM');
-  await m.hrLoad('growthhub');
-  els(m, { 'gh-reply': 'ok' });
-  run(m, "saveGHReply('gh1');");
-  for (let i = 0; i < 30 && !m.__closed; i++) await flush();
-  const p = W.get('growthhub').find(x => x.id === 'gh1');
-  assert.equal(p.replies[1].byMgr, true); assert.equal(p.status, '対応中');
-  assert.ok(m.__notifs.some(n => n.toUser === 'Kai One'));
-  run(m, "ghSetStatus('gh1','解決');");
-  for (let i = 0; i < 30 && W.get('growthhub').find(x => x.id === 'gh1').status !== '解決'; i++) await flush();
-  assert.equal(W.get('growthhub').find(x => x.id === 'gh1').status, '解決');
-  // ほかの店の相談：断られる（画面は文を出す）
-  run(m, "ghSetStatus('gh2','解決');");
-  for (let i = 0; i < 30 && !m.__toasts.some(([k]) => k === 'error'); i++) await flush();
-  assert.ok(m.__toasts.some(([k, t]) => k === 'error' && /範囲の外/.test(t)));
-  assert.equal(W.get('growthhub').find(x => x.id === 'gh2').status, '未対応');
-  assert.deepEqual([...new Set(writes(W, 'growthhub'))], ['service']);
+  const c = tab(W, 'tGM');
+  for (const n of ['saveGHPost', 'saveGHReply', 'ghSetStatus', 'renderGrowthHub', 'hrGhOp', 'ghPostCard']) assert.ok(!source.includes('function ' + n + '('), n);
+  assert.equal(c.hrIsKey('growthhub'), false);
+  run(c, "MEM.set('growthhub', JSON.stringify([{ id:'gh1', body:'private' }])); __pending.growthhub=1;");
+  c.localStorage.setItem('_hr_src', JSON.stringify({ growthhub: { tid: 'x' }, applicants: { tid: 'y' } }));
+  c.hrDropRetired();
+  assert.equal(c.MEM.has('growthhub'), false); assert.deepEqual([...c.__outboxRemoved], ['growthhub']);
+  assert.deepEqual(Object.keys(JSON.parse(c.localStorage.getItem('_hr_src'))), ['applicants']);
+  assert.deepEqual(W.get('growthhub').map(x => x.id), ['gh1', 'gh2'], 'the cloud keeps the records'); assert.deepEqual(writes(W, 'growthhub'), []);
+  run(c, "MEM.set('growthhub', '[]');"); c.hrOnLogout(); assert.equal(c.MEM.has('growthhub'), false, 'and at logout');
+  assert.match(source, /var KV_SKIP_PREFIX = \[[^\]]*'growthhub', 'dev_nominations', 'ocs_asg_', 'ocs_ev_'\];/, 'the bulk pull leaves the rows of the removed features');
 });
 
 test('the rehire check asks the server (matches from all stores); the device log is not used', async () => {
@@ -353,9 +331,6 @@ test('lists are text, not HTML (names and memos cannot run code)', () => {
   run(c, "MEM.set('reject_log', JSON.stringify([{ name:" + JSON.stringify(evil) + ", store:" + JSON.stringify(evil) + ", reason:" + JSON.stringify(evil) + ", memo:" + JSON.stringify(evil) + ", by:" + JSON.stringify(evil) + ", phone:" + JSON.stringify(evil) + " }])); window._showRejected=true; _ss.hrOld={ id:ssSess().id, at:Date.now() };");
   const h = c.renderRejectedList();
   assert.ok(!h.includes('<img'), 'no raw tag'); assert.ok(h.includes('&lt;img'));
-  const card = c.ghPostCard({ id: 'gh9', title: evil, body: evil, author: evil, date: evil, store: 'S1', replies: [{ author: evil, text: evil, date: evil, byMgr: true }] }, true);
-  assert.ok(!card.includes('<img')); assert.ok(card.includes('&lt;img'));
-  assert.equal(c.ghPostCard({ id: "gh1');alert(1);('", title: 't', body: 'b', author: 'a', date: 'd', replies: [] }, true), '', 'an id that does not fit the shape is not put in a button');
 });
 
 test('the bulk REST pull leaves the hiring keys to the function (source check)', () => {
@@ -413,13 +388,13 @@ test('the function turns out older (rolled back) while a partial copy is on the 
   // SQL のあと（公開の鍵で読めない）：読み直せないので、書かない
   const W2 = world({ rlsHr: true });
   const c2 = tab(W2, 'tSL');
-  await c2.hrLoad('growthhub'); W2.ssHandler = handlerFor(W2, true);
-  assert.equal(await c2.hrLoad('growthhub', true), 'rest');
-  assert.equal(c2.hrShow('growthhub'), false, 'the partial copy is not shown');
-  assert.equal(c2.MEM.has('growthhub'), false, 'and is gone from the device');
-  run(c2, "saveGHReplyRest('gh2', 'x');");
+  await c2.hrLoad('applicants'); W2.ssHandler = handlerFor(W2, true);
+  assert.equal(await c2.hrLoad('applicants', true), 'rest');
+  assert.equal(c2.hrShow('applicants'), false, 'the partial copy is not shown');
+  assert.equal(c2.MEM.has('applicants'), false, 'and is gone from the device');
+  run(c2, "updateApplicant('a2', { status:'面接' });");
   for (let i = 0; i < 20; i++) await flush();
-  assert.equal(c2.__restPush.length, 0); assert.equal(W2.get('growthhub').find(x => x.id === 'gh2').replies.length, 0);
+  assert.equal(c2.__restPush.length, 0); assert.equal(W2.get('applicants').find(x => x.id === 'a2').status, '応募中');
 });
 
 test('the PIN check (whoami) does not answer for a moment: a failure, never the REST way (review P1-1)', async () => {
@@ -465,25 +440,6 @@ test('an edit from an old copy keeps what another device changed (review P2-2)',
   for (let i = 0; i < 40 && !sm.__toasts.length; i++) await flush();
   const a1 = W.get('applicants').find(x => x.id === 'a1');
   assert.equal(a1.status, '面接予定', 'the GM change stays'); assert.equal(a1.memo, 'call back', 'the memo is added');
-});
-
-test('consultations: a re-sent post is one post; a post with no store goes to GM and AM; status shown as text', async () => {
-  const W = world();
-  let drop = true;
-  const c = tab(W, 'tGM', async (u, o) => {
-    const r = await W.fetch(u, o);
-    if (drop && String(u).includes('secure-state') && JSON.parse(o.body).op === 'post') { drop = false; throw new TypeError('lost'); }
-    return r;
-  });
-  await c.hrLoad('growthhub');
-  els(c, { 'gh-title': 'From HQ', 'gh-body': 'b' });
-  run(c, 'saveGHPost();'); for (let i = 0; i < 40 && !c.__toasts.length; i++) await flush();
-  run(c, 'saveGHPost();'); for (let i = 0; i < 40 && !c.__closed; i++) await flush();
-  assert.equal(W.get('growthhub').filter(x => x.title === 'From HQ').length, 1);
-  const n = c.__notifs.find(x => x.type === 'consult');
-  assert.ok(n && JSON.stringify(n.toRoles) === JSON.stringify(['gm', 'am']) && !n.toStore, 'GM and AM are told (as before)');
-  const html = c.ghPostCard({ id: 'gh9', title: 't', body: 'b', author: 'Kai One', store: 'S1', status: '<img src=x onerror=1>', replies: [] });
-  assert.ok(!html.includes('<img src=x'), 'the status is text');
 });
 
 test('the device does not keep copies from before (old full copies, the previous person, the stash) — sweep and logout (review P2-5)', async () => {

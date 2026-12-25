@@ -100,7 +100,7 @@ test('① 下書きはその店・ログインした人だけ。ほかの画面�
   d.kpiDraftReset();
   assert.equal(d.upsellDraftFor('F02'), null); assert.equal(d.window._upsEdits, null); assert.equal(d.window._upsEdit, null);
   /* ログアウト（doLogout の 2 つの写し）で呼ぶ */
-  assert.equal((SRC.match(/if\(typeof kpiDraftReset==='function'\) kpiDraftReset\(\);/g) || []).length, 2);
+  assert.equal((SRC.match(/if\(typeof kpiDraftReset==='function'\) kpiDraftReset\(\);/g) || []).length, 1);
   /* カード：下書きがあればそのチェックを出し、「保存していない変更」と出す */
   const card = fnSrc('renderKpiManualTab');
   assert.match(card, /var _upDraft = upsellDraftFor\(sid\);\n\s*if \(_upDraft\) upSel = _upDraft\.vals\.slice\(\);/);
