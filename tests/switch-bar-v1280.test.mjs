@@ -81,7 +81,7 @@ test('the accounting center uses the rule of the screen shown inside it', () => 
 test('English, a new month at midnight, and signing out', () => {
   const w = world({ lang: 'en' }); w.go('dashboard'); assert.match(text(w.bar()), /^All .* HQ .*‹ Dec 2026 › Month Quarter Year$/);
   w.c.NOWYM = '2027-01'; w.go('labor'); w.go('dashboard'); assert.equal(w.c.mdState.ym, '2027-01', 'who was on “this month” is on the new month');
-  w.S.mode('q'); w.S.reset(); assert.equal(w.S._t.S().mode, 'm'); assert.equal((src.match(/FUNERGY_SW\.reset\(\); if\(window\.FUNERGY_NAV\) FUNERGY_NAV\.closeSheet\(\)/g) || []).length, 2, 'both ways out');
+  w.S.mode('q'); w.S.reset(); assert.equal(w.S._t.S().mode, 'm'); assert.equal((src.match(/FUNERGY_SW\.reset\(\); if\(window\.FUNERGY_NAV\) FUNERGY_NAV\.closeSheet\(\)/g) || []).length, 1, 'signing out (one copy from v1281)');
   w.c.curRole = ''; assert.equal(w.bar(), ''); assert.ok(w.off());
 });
 

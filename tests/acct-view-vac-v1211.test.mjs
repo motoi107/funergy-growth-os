@@ -1,5 +1,6 @@
-// v1211（B-1・Moto さん 11/23）：経理・事務Crew は経理センター › 休暇で GM と同じ一覧を見る（見るだけ）。
-// 本物の renderVacation・vacAcctViewHtml・canManageVacations・canApproveVacation・vacManagerGrade（index.html）を VM で動かす。
+// v1211（B-1・Moto さん 11/23）：経理・事務Crew は経理センター › 休暇の記録で GM と同じ一覧を見る（見るだけ）。
+// v1281（Moto さん 12/24）：休暇の申請の画面は廃止（申請は FTM）。前に Funergy＋ で出した分の記録（leaveLogHtml）だけ残す。
+// 本物の leaveLogHtml・vacAcctViewHtml・canManageVacations・canApproveVacation・vacManagerGrade（index.html）を VM で動かす。
 // 合成データだけ。本番にはつながない。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -59,7 +60,7 @@ function device(o) {
   const c = { console: { log() {}, warn() {}, error() {} }, EMPS, VACS, ROLE: o.role, USER: o.user, SLOGIN: !!o.storeLogin, LANG: o.lang || 'ja', TODAY };
   vm.createContext(c);
   run(c, [between('const ROLE_CONFIG = {', '\n};').replace('const ', 'var '), between('var GRADE_TITLES = {', '\n};'),
-    ...['gradeOf', 'gradeNum', 'empGrade', 'vacManagerGrade', 'canManageVacations', 'canApproveVacation', 'renderVacation', 'vacAcctViewHtml', 'tStatus'].map(fnSrc)].join('\n') + `
+    ...['gradeOf', 'gradeNum', 'empGrade', 'vacManagerGrade', 'canManageVacations', 'canApproveVacation', 'leaveLogHtml', 'leaveLogOpenCount', 'vacAcctViewHtml', 'tStatus'].map(fnSrc)].join('\n') + `
     var curLang = LANG, curRole = ROLE, curUserName = USER, curStoreLogin = SLOGIN, curStore = SLOGIN ? 'F01' : 'ALL';
     var STORES = [{ id:'F01', name:'ToriTon' }, { id:'F02', name:'Tenkichi' }];
     function t(ja, en){ return curLang==='en' ? en : ja; }
@@ -72,7 +73,7 @@ function device(o) {
   `);
   return c;
 }
-const page = (o) => run(device(o), 'renderVacation()');
+const page = (o) => run(device(o), 'leaveLogHtml()');
 const acctPart = (h) => { const i = h.indexOf('vac-acct-view'); return i < 0 ? '' : h.slice(i, h.indexOf('自分の申請', i) < 0 ? undefined : h.indexOf('自分の申請', i)); };
 
 test('事務Crew・経理リーダー・経理マネージャー（G4）は GM と同じ全店の休暇を見るだけで見る', () => {
@@ -125,6 +126,17 @@ test('ほかの人の見え方は変わらない（GM・店長・Crew・店の�
   assert.ok(!crew.includes('vac-acct-view') && !crew.includes('<b>Bo</b>'), 'Crew はほかの人を見ない');
   const tab = page({ role: 'office_crew', user: 'Dee', storeLogin: true });
   assert.ok(!tab.includes('vac-acct-view'), '店のタブレットは今までの管理の一覧');
+});
+
+test('v1281：申請のボタン・フォームは無い。ワークセンターの入口に出す件数は、その人が見られる承認待ちとこれからの休みだけ', () => {
+  for (const o of [{ role: 'gm', user: 'Moto' }, { role: 'office', user: 'Lia' }, { role: 'sl', user: 'Sam' }, { role: 'crew', user: 'Ann' }]) assert.doesNotMatch(page(o), /openVacationModal|submitVacation/);
+  for (const n of ['renderVacation', 'openVacationModal', 'submitVacation', 'ftmVacationHints']) assert.ok(!SRC.includes('function ' + n + '('), n);
+  const n = o => run(device(o), 'leaveLogOpenCount()');
+  assert.equal(n({ role: 'gm', user: 'Moto' }), 3, 'Ann・Dee の承認待ちと Bo のこれからの休み（消した記録・終わった休み・却下は数えない）');
+  assert.equal(n({ role: 'office', user: 'Lia' }), 3); assert.equal(n({ role: 'sl', user: 'Sam' }), 1, '店長は自分の店だけ');
+  assert.equal(n({ role: 'crew', user: 'Ann' }), 0); assert.equal(n({ role: 'ceo', user: 'X' }), 0, 'CEO は前から休暇の承認の対象外');
+  // 自分の承認待ちは、本人がまだ取り消せる
+  assert.match(page({ role: 'crew', user: 'Ann' }), /deleteMyVacation\('v1'\)/);
 });
 
 test('版 1211（ページと SW が同じ）', () => {

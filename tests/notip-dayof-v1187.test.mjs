@@ -371,7 +371,7 @@ test('Codex re-review (#187 6959851589): a day the newer read found missing stay
 
 test('Codex P2-3: logging out (or another person logging in) drops what was read, the waiting exports and the late answers of the previous login', async () => {
   // doLogout calls the reset (both copies of the function)
-  assert.equal((SRC.match(/if\(typeof tipNtReset==='function'\) tipNtReset\(\);/g) || []).length, 2, 'both doLogout copies reset No Tip');
+  assert.equal((SRC.match(/if\(typeof tipNtReset==='function'\) tipNtReset\(\);/g) || []).length, 1, 'doLogout (one copy from v1281) resets No Tip');
   const c = device(DB0()); staff(c);
   local(c, 'F01', '2026-12-05', { N: [4, 5], V: [4, 5] });
   dist(c, 'F01', '2026-12-05'); await settle(c);

@@ -146,7 +146,7 @@ test('the module is in index.html after the chat; version 1157 everywhere; hooks
   assert.ok(html.indexOf(B) > html.indexOf('/* ==== FUNERGY_CHAT end ==== */'), 'after the chat module');
   const v = /const APP_VERSION = '(\d+)'/.exec(html)[1];
   assert.ok(Number(v) >= 1157); assert.match(sw, new RegExp("const SW_BUILD = '" + v + "'"));
-  assert.equal((html.match(/if\(typeof grReset==='function'\) grReset\(\);/g) || []).length, 2, 'both logout paths');
+  assert.equal((html.match(/if\(typeof grReset==='function'\) grReset\(\);/g) || []).length, 1, 'logout (one copy from v1281)');
   assert.match(html, /setTimeout\(function\(\)\{ if\(typeof grStart==='function'\) grStart\(\); \}, 3500\)/);
   assert.match(html, /window\._kpiTab==='google'\)\s*return html \+ \(\(typeof grTabHtml==='function'\) \? grTabHtml\(\) : ''\)/);
   assert.match(html, /function _meetGoogleCard\(store, ym\)\{\n  \/\*[^\n]*\*\/\n  try\{ if\(typeof grCardHtml==='function'\)\{ var _gh=grCardHtml\(store, ym\); if\(_gh\) return _gh; \} \}catch\(e\)\{\}/);

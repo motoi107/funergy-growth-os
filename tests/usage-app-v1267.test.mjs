@@ -548,11 +548,11 @@ test('Codex #284 の 5 回目の P1（アプリ）：答えが来た時に、ま
 });
 
 test('アプリに組み込んだ所：ログアウトの最初（印を消す前・ほかのログインを閉じる前）・go・同期しない端末の置き場・1267 以降の版の一致', () => {
-  const lo = [...html.matchAll(/function doLogout\(\) \{[\s\S]*?\}\)\.apply\(this,arguments\)/g)][0][0];
+  const lo = html.slice(html.indexOf('\nfunction doLogout() {'), html.indexOf('\n}\n', html.indexOf('\nfunction doLogout() {')));
   const hook = 'FUNERGY_USAGE.logout()';
   const parts = html.split('FUNERGY_USAGE.logout();');
-  assert.equal(parts.length, 3, 'doLogout の 2 か所');
-  for (const body of [lo, html.slice(html.indexOf('}).apply(this,arguments));return (function doLogout() {'))]) {
+  assert.equal(parts.length, 2, 'doLogout（v1281 から 1 か所）');
+  for (const body of [lo]) {
     const i = body.indexOf(hook);
     assert.ok(i > 0 && i < body.indexOf('FUNERGY_DL.onLogout') && i < body.indexOf('FUNERGY_ML.onLogout') && i < body.indexOf('window._hwSession = null'), '印を消す前');
     assert.ok(i > body.indexOf('mrUnsaved()'), 'ログアウトをやめたときは送らない');

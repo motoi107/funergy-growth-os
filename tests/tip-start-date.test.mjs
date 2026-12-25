@@ -340,7 +340,6 @@ test('review f1d567a P3-5: screens that show the current rate leave out a change
     { id: 'b', name: 'X', rate: 100, status: '承認', fromDay: '2026-10-25', decAt: HST(2026, 10, 19), decDay: '2026-10-19' }];
   assert.equal(run(c, "_tipLatestApproved('X', null, _tipNotFuture).id"), 'a');
   assert.equal(run(c, "_tipLiveRateSig('X')"), 'a|90');
-  assert.match(SRC, /_tipLatestApproved\(empName, null, \(typeof _tipNotFuture==='function'\)\?_tipNotFuture:null\)/);
 });
 
 /* ---------- v1129（Moto さん 11/01「10/16 開始の期間も選べるように」）：1 つ前の期間 ---------- */

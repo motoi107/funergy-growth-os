@@ -258,21 +258,6 @@ test('伸び盛り: the latest history entry only; same maximum; both evaluation
   assert.deepEqual(types(), []);
 });
 
-test('the office sheet: good points by category; Balancer; never 伸び盛り (its history is separate)', () => {
-  const c = app();
-  S.person(c, 'off', null, { title: 'Office Crew' });
-  c.OFFICE['off Sample'] = true;
-  const asg = {}, s = {};
-  for (const cat of 'ABCDEFG') for (let i = 1; i <= 5; i++) { asg['O-' + cat + i] = { scored: true, role: 'own' }; s['O-' + cat + i] = 2; }
-  s['O-A1'] = 3; s['O-A2'] = 3;
-  c.OCSEV.off = { period: '2026-Q3', conf: { state: 'confirmed', s, at: '2026-10-05T01:00:00Z', by: 'GM Sample' }, meta: { asg, weights: { A: 20, P: 60, F: 20, G: 0 } } };
-  hist(c, 'off Sample', { ts: 1, score: 300, prevScore: 200, max: 420, prevMax: 420, un: 0, prevUn: 0 });
-  const R = good(c, 'off');
-  assert.deepEqual(R.strengths, []);
-  assert.deepEqual(R.good.list, [['OF-A', 'near', 1], ['OF-B', 'steady', 3], ['OF-C', 'steady', 3]]);
-  assert.deepEqual(R.good.types.map(x => [x.k, x.ok, x.judged]), [['bal', 6, 6]], 'the weight-0 group (G) is not judged; no 伸び盛り');
-});
-
 test('the rule (GM/CEO): turn the good points off; the Balancer share; 伸び盛り; old records read as the defaults; saved and read back', () => {
   const c = app();
   S.person(c, 'aiko', rec(c, { S1: [3, 3, 2, 2, 2] }, ['S11', 'S12', 'S13', 'S14', 'S15', 'S9', 'S3']));   // ok 8 of 15

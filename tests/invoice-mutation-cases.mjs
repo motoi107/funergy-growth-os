@@ -501,7 +501,7 @@ export const CASES = [
   ['段階2: Drive rate limits sent as 403 are not marked', AD, [['invoice/drive.mjs', "const limited = r.status === 403 && errs.some(", "const limited = false && errs.some("]]],
   ['段階2: possible duplicates listed in the order the database gave', UNIT, [['invoice/rules.mjs', "add('duplicate_candidate', [...dup.candidates].map(String).sort().join(','));", "add('duplicate_candidate', dup.candidates.join(','));"]]],
   ['app: the month is fetched on every look', PU, [['index.html', "{ _ipsPull(key, key + '|' + at); return; }", "{ _ipsPull(key, key + '|' + at + '|' + Math.random()); return; }"]]],
-  ['app: the login pull takes the summaries', PU, [['index.html', "var KV_SKIP_PREFIX = ['invoice_purchase_', 'lunch_photo_'];", "var KV_SKIP_PREFIX = ['lunch_photo_'];"]], { expect: /logins leave the summaries out/ }],
+  ['app: the login pull takes the summaries', PU, [['index.html', "var KV_SKIP_PREFIX = ['invoice_purchase_', 'lunch_photo_', ", "var KV_SKIP_PREFIX = ['lunch_photo_', "]], { expect: /logins leave the summaries out/ }],
   ['app: the bonus lock does not read the summaries', PU, [['index.html', "  keys.push('invoice_purchase_status');", '']]],
   ['app: reload draws any page', PU, [['index.html', "    var onTab = typeof curPage !== 'undefined' && curPage === 'purchase';", '    var onTab = true;']]],   // v1084: 仕入れは独立したページ
   ['app: a month of the same version is never checked again', PU, [['index.html', '  if (got && Date.now() - got < IPS_MONTH_TTL) return;', '  return;']]],

@@ -575,12 +575,12 @@ test('右上：3 つ（保存・同期・診断）の入れ物があり、前の
   assert.doesNotMatch(html, /id="topbar-sync"/);
 });
 
-test('「設定 › 診断と記録」：ナビは GM・CEO・経理・事務Crew と AM・G4・SL（復旧の道具だけ）・2 つの renderPage に同じ case', () => {
+test('「設定 › 診断と記録」：ナビは GM・CEO・経理・事務Crew と AM・G4・SL（復旧の道具だけ）・renderPage に case', () => {
   const navLine = html.split('\n').find(l => /\{ *id: *'diag_center'/.test(l));
   assert.ok(navLine, 'NAV_ITEMS');
   const roles = (navLine.match(/roles: *\[([^\]]*)\]/) || [])[1] || '';
   assert.deepEqual(roles.split(',').map(s => s.trim().replace(/'/g, '')).filter(Boolean).sort(), ['am', 'ceo', 'g4', 'gm', 'office', 'office_crew', 'sl']);
-  assert.equal(html.split("case 'diag_center':").length - 1, 2);
+  assert.equal(html.split("case 'diag_center':").length - 1, 1);
 });
 
 test('「自動同期 OFF」「ログイン時同期 OFF」「全データリセット」は無い。クラウド同期はいつも ON', () => {

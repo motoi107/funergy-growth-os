@@ -53,6 +53,8 @@ jobs:
         run: node --test tests/removed-v1279.test.mjs tests/weather-save-v1279.test.mjs
       - name: v1280（店と期間の切り替えを 1 か所に・経理レビューの QuickBooks の送信状況・メニューの全商品とモディファイヤー）
         run: node --test tests/switch-bar-v1280.test.mjs tests/acct-qb-v1280.test.mjs tests/menu-all-items-v1280.test.mjs
+      - name: v1281（使わない 10 項目を外した：Career Score の育成パイプライン・育成指名・オフィス／お悩み相談室／休暇申請／パーソナル Growth Dashboard／今日やること。入口・読み書き・裏の処理が残っていない・評価履歴とキャリア・育成と休暇の記録は残る）
+        run: node --test tests/removed-v1281.test.mjs
       - name: Check v1138 (large values live only in IndexedDB, the device storage is freed, interrupted writes and unsent edits come back) with synthetic data
         run: node --test tests/storage-slim-v1138.test.mjs
       - name: Check v1218 links to the privacy policy and support pages inside the app (login screen before sign-in and My Page; Japanese or English page by the app language; public site URLs)

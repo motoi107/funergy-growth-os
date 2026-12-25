@@ -42,7 +42,7 @@ function co() {
     function ghBadge(g){ return '<badge>'+g+'</badge>'; }`, c);
   vm.runInContext([varBlock('SPECIALIST_DEPTS', '\n};'), varBlock('SPECIALIST_AXIS_ITEMS', '\n};'), fnSrc('specialistCats'), varBlock('JOB_TITLES', '\n];'), fnSrc('jobTitle'),
     varBlock('CS_GUIDE_DEF', '\n};'), CSV, SPEC,
-    ...['lssRoleRank', 'canEditLss', 'canViewOthersLss', 'lssG4Sees', 'lssIsSelf', 'lssCanSelfRequest', 'lssNeedsApproval', 'lssCanApproveScore', 'lssReqByMe', 'lssApproverName', 'gradeNum', 'ocsOfficeLike'].map(fnSrc)].join('\n'), c);
+    ...['lssRoleRank', 'canEditLss', 'canViewOthersLss', 'lssG4Sees', 'lssIsSelf', 'lssCanSelfRequest', 'lssNeedsApproval', 'lssCanApproveScore', 'lssReqByMe', 'lssApproverName', 'gradeNum'].map(fnSrc)].join('\n'), c);
   vm.runInContext(`
     lssCatsForName = function(n){ var e=EMPS.find(function(x){ return x.name===n; }), d=e ? empSpecialistDept(e) : null; return d ? specialistCats(d) : lssCatsOrdered(); };
     ROLE_CONFIG = { ceo:{name:'CEO', label:'CEO'}, gm:{name:'GM', label:'GM'}, am:{label:'AM'}, g4:{label:'Store Manager'}, sl:{label:'Store Leader'}, g2:{label:'Crew Leader'}, crew:{label:'Crew'}, office:{label:'経理'}, office_crew:{label:'事務Crew'}, chef:{label:'Head Chef'} };
@@ -83,8 +83,7 @@ test('4・5. titles: 事務Crew Leader (経理 G2, hourly) and Accounting Leader
   // the wage table keeps one input per title (ids are built from the letters of the key)
   const ids = run(c, `JOB_TITLES.map(function(t){ return t.key.replace(/[^A-Za-z]/g,''); })`);
   assert.equal(new Set(ids).size, ids.length);
-  // office-like titles (office Career Score assignment), tips follow the role (no new tip rule)
-  for (const k of ['Office Crew Leader', 'Accounting Leader', 'Office Manager']) assert.equal(run(c, `ocsOfficeLike({role:'crew', title:${JSON.stringify(k)}})`), true, k);
+  // tips follow the role (no new tip rule)
   assert.doesNotMatch(fnSrc('isTipEligibleRole') + (SRC.match(/var TIP_EXCLUDED_TITLES[^\n]*/) || [''])[0], /Accounting|Office Crew Leader/);
 });
 
@@ -167,18 +166,6 @@ test('3. from 2026 Q3: an earlier quarter keeps the old derived rule; a version 
   assert.deepEqual([lea.key, lea.items.c.base.bp, person(c, 'lea').blocked], ['G3-op', 60, null]);
   // the old code path (before 2026 Q3 / no career layer) is unchanged: the store share × 96
   assert.equal(run(c, `(function(){ var RF=kevRuleFor('G4', '2026-Q3', null, null, kbCfg()); return kevCsBase(RF.r, RF, {sheet:'spec', max:96}, 'G4').bp; })()`), Math.ceil(315 * 96 / 420 - 1e-9));
-});
-
-test('8. office Career Score: not set = the current rule (store share × 100); a base set in Score管理 is used', () => {
-  const c = co();
-  c.OCS['Ken Sample'] = true;
-  c.OCS['ev:ken'] = { conf: { at: '2026-09-29T10:00:00Z', by: 'CEO' }, state: { k: 'ok', calc: { total: 72, counts: { uc: 0 } } } };
-  let s = seg(c, 'ken');
-  assert.deepEqual([s.items.c.total.sheet, s.items.c.base.bp, s.items.c.base.bs, s.items.c.base.derived, s.items.c.base.cg.prefix, s.coefs.c], ['office', 70, 3, true, 'cg:office:G3', 1]);
-  setBase(c, 'office', 'G3', 75, 2);
-  s = seg(c, 'ken');
-  assert.deepEqual([s.items.c.base.bp, s.items.c.base.bs, s.items.c.base.srcBp, s.coefs.c], [75, 2, 'career', 0.9], '72 is 1.5 steps of 2 below 75 → 2 steps');
-  assert.equal(run(c, `cgOfficeDerived('G3', '${Q}').bp`), 70);
 });
 
 test('the person view: 基準未設定 with the career × grade named; then total / base; title and career shown; 期待されること', () => {
@@ -443,7 +430,7 @@ test('the expectation text is one cs_guide record per career × grade and langua
   assert.deepEqual(run(c, `csgDefOf('cg|経理|G3')`), {});
   assert.equal(run(c, `csgDefOf('cg|経理|G6')`), null);
   assert.equal(run(c, `csgDefOf('cg|nope|G3')`), null);
-  assert.deepEqual(run(c, `csgDefOf('cg|office|G4')`), {});
+  assert.equal(run(c, `csgDefOf('cg|office|G4')`), null, 'v1281: the office sheet is gone');
   vm.runInContext(`DOM = { 'csg-what': { value:'  月次締めを期限どおりに回す  ' } };`, c);
   assert.deepEqual(run(c, `csgReadForm('cg|経理|G3', 'ja')`), { what: '月次締めを期限どおりに回す' });
   assert.match(fnSrc('csgEdit'), /isCg/);
@@ -510,25 +497,17 @@ test('independent review P3-3・P3-4: the unset list follows the segments (a sto
   assert.ok(hit && /Neo Sample/.test(hit.t) && /cgBaseOpen\(&quot;調理&quot;,&quot;G3&quot;\)/.test(hit.act), JSON.stringify(M.block));
 });
 
-test('independent review P3-5: an accountant on the office sheet takes permissions and expectations from 経理 × G#, and the base from オフィス用 × G#', () => {
+test('v1281: the office sheet is gone — an accountant takes the base, permissions and expectations from 経理 × G#; an old office setting is not read', () => {
   const c = co();
-  c.OCS['Max Sample'] = true;
-  assert.deepEqual([run(c, `cgOf(EMPS.find(function(e){ return e.id==='max'; })).key`), run(c, `cgPermOf(EMPS.find(function(e){ return e.id==='max'; })).key`)], ['office|G4', '経理|G4']);
+  assert.deepEqual([run(c, `cgOf(EMPS.find(function(e){ return e.id==='max'; })).key`), run(c, `cgPermOf(EMPS.find(function(e){ return e.id==='max'; })).key`)], ['経理|G4', '経理|G4']);
   c.STORE.career_cfg = { '経理|G4': { csEdit: ['office_crew'], hide: ['budget'], _at: 1 }, 'office|G4': { csEdit: ['sl'], _at: 1 } };
   c.curRole = 'office_crew'; c.curUserName = 'Zed'; vm.runInContext(`curRealRole = 'office_crew';`, c);
   assert.equal(run(c, `canEditLss('Max Sample')`), true);
   c.curUserName = 'Max Sample';
   assert.deepEqual(run(c, 'cgHideForMe()'), ['budget']);
-  // Score管理 lists Max in both rows: 経理 × G4 (permissions) and オフィス用 × G4 (base); the office row has no permission card
-  vm.runInContext(`curRealRole = 'gm'; function navItemById(p){ return {label:p}; }`, c); c.curRole = 'gm'; c.curUserName = 'GM Sample';
+  vm.runInContext(`curRealRole = 'gm'; function renderScoreMgmtGeneral(){ return ''; } function navItemById(p){ return {label:p}; }`, c); c.curRole = 'gm'; c.curUserName = 'GM Sample';
   assert.deepEqual(run(c, `cgPeople('経理', 'G4').map(function(e){ return e.name; })`), ['Max Sample']);
-  assert.deepEqual(run(c, `cgPeople('office', 'G4').map(function(e){ return e.name; })`), ['Max Sample']);
-  vm.runInContext(`window._smSel = {c:'経理', g:'G4'};`, c);
-  assert.match(run(c, 'renderScoreMgmt()'), /オフィス用 Career Score で評価している人（Max Sample）の基準点は「オフィス用 × G4」の行/);
-  vm.runInContext(`window._smSel = {c:'office', g:'G4'};`, c);
-  const h = run(c, 'renderScoreMgmt()');
-  assert.doesNotMatch(h, /権限を設定する/);
-  assert.match(h, /肩書きの専門職（経理など）の行で決めます/);
+  for (const sel of [`{c:'経理', g:'G4'}`, `{c:'office', g:'G4'}`]) { vm.runInContext(`window._smSel = ${sel};`, c); assert.doesNotMatch(run(c, 'renderScoreMgmt()'), /オフィス用/, sel); }
 });
 
 test('independent review P3-6・P3-7: a role granted to score or approve can also view; the extra menu entry is not added to a page the grade rule hides', () => {

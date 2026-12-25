@@ -60,9 +60,7 @@ test('3A・4A マイページ：PC は「仕事」「成長」の 2 列・管理
   assert.equal(mg, 'P[W2]<div class="mp-pair">[ID][PIN]</div>[G1][W1][T3]', '管理者は並びのまま・証明と PIN だけ横に（中身の無い区切りは捨てる）');
 });
 
-test('4A GM の店ごとの表・5A 月間行動計画の設定の表は PC だけ', () => {
-  const pg = fnSrc('renderPGD');
-  assert.match(pg, /pgd-pos/); assert.match(pg, /_pgTbl/);
+test('5A 月間行動計画の設定の表は PC だけ（4A の店ごとの表は Personal Growth Dashboard と一緒に v1281 で廃止）', () => {
   const cc = fnSrc('renderCcSetting');
   assert.match(cc, /if \(typeof empSmIsPc === 'function' && empSmIsPc\(\)\) \{[\s\S]{0,1200}<table class="inv-table cc-mx">/, 'PC のときだけ指標 × 店の表');
   assert.match(cc, /id="ct-' \+ mt\.id \+ '-' \+ st\.id \+ '"/, '入力の id は今までと同じ（ct-指標-店）');

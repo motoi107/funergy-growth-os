@@ -51,7 +51,7 @@ const PHILO = { aki: [2, 16, 0], ken: [4, 14, 0], neo: [0, 16, 2], mia: [1, 17, 
 const LEVELS = { aki: [3, 3, 2], ken: [4, 3, 4], neo: [3, 4, 3], mia: [4, 4, 3], ray: [4, 5, 4], sam: [4, 4, 4], gus: [3, 3, 3] };
 
 function app() {
-  const c = { console, STORE: {}, EMPS: [], SEGS: {}, SCORES: {}, TOASTS: [], ALERTS: [], MODAL: [], RERENDER: 0, CONFIRM: true, POOL: 31858, curRole: 'gm', curLang: 'ja', curUserName: 'CEO Sample', OCS: {}, PREV: {} };
+  const c = { console, STORE: {}, EMPS: [], SEGS: {}, SCORES: {}, TOASTS: [], ALERTS: [], MODAL: [], RERENDER: 0, CONFIRM: true, POOL: 31858, curRole: 'gm', curLang: 'ja', curUserName: 'CEO Sample', PREV: {} };
   vm.createContext(c);
   vm.runInContext([varBlock('LSS_CATEGORIES', '\n];'), varBlock('GRADE_TITLES', '\n};'), varBlock('SPECIALIST_TITLE_DEPT', '\n};'), varBlock('LSS_EMP_PREFIX', ';'),
     ...['ghNormG', 'lssCatsOrdered', 'lssItemId', 'gradeOf', 'empGrade', 'empSpecialistDept', 'ghRecs', 'ghAll', 'ghCmp', 'ghDate', 'ghMD', 'bqProfitOf', 'bqProfitMonths', '_quarterMonths',
@@ -64,8 +64,7 @@ function app() {
     function escapeHtml(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function nowJP(){ return '2026/10/11 10:40'; } function myName(){ return curUserName; } var ROLE_CONFIG = { gm:{ name:'GM' } };
     function todayISO(){ return '2026-10-11'; }
-    function getEmployees(){ return EMPS; } function ocsOldLocked(n){ return !!OCS[n]; }
-    function ocsEv(id, q){ return OCS['ev:'+id] || null; } function ocsEvState(ev){ return ev.state; }
+    function getEmployees(){ return EMPS; }
     function _bqNow(){ return '2026/10/11 10:40'; } function _bqWho(){ return curUserName; }
     function showToast(m, k){ TOASTS.push([m, k]); } function alert(m){ ALERTS.push(m); } function kbRefresh(){} function karteRerender(){ RERENDER++; } function bqRefresh(){}
     function openModal(h){ MODAL.push(h); } function closeModalDirect(){} function confirm(){ return CONFIRM; } function renderPage(){} function openKarteDetail(){}
@@ -304,7 +303,7 @@ test('FL: a result far below target is capped at 75 points until the evaluator c
   assert.match(person(c, 'mia').missing.join(), /品質・量・サービスへの影響の確認が未チェック/);
 });
 
-test('philosophy source: the grade change record for the earlier segment, a frozen score, office staff use the office Career Score', () => {
+test('philosophy source: the grade change record for the earlier segment, a frozen score', () => {
   const c = company();
   c.SCORES['Ken Sample'] = undefined;
   c.STORE.bonus_q[Q].csFreeze = { ken: { kv: 1, at: '2026/10/01 09:00', date: '2026-09-28', ev: 'AM', hUn: 0, cats: [{ key: 'H', score: 40, max: 54 }] } };
@@ -328,16 +327,6 @@ test('philosophy source: the grade change record for the earlier segment, a froz
   run(c3, `bqLockQuarter('${Q}')`);
   const fz = run(c3, `bqGet('${Q}').csFreeze.aki`);
   assert.deepEqual([run(c3, `bqGet('${Q}').locked`), fz.kv, fz.date, fz.hUn], [true, 2, '2026-09-22', 0]);   // v1099: the freeze also keeps the unscored count per category (kv 2)
-  // office staff: the office Career Score of the quarter, category A
-  const c2 = company();
-  c2.OCS['Gus Sample'] = true;
-  c2.OCS['ev:gus'] = { conf: { at: '2026-09-29T10:00:00Z', by: 'CEO' }, state: { k: 'ok', calc: { cats: { A: { targets: 6, num: 6, uc: 0, sum: 12, max: 18 } } } } };
-  ph = person(c2, 'gus').segs[0].items.c.parts.ph;
-  assert.deepEqual([ph.src, ph.missing, ph.pts], ['ocs', null, 50]);
-  c2.OCS['ev:gus'].state.calc.cats.A.uc = 1;
-  assert.equal(person(c2, 'gus').segs[0].items.c.parts.ph.missing, 'unscored');
-  delete c2.OCS['ev:gus'];
-  assert.equal(person(c2, 'gus').segs[0].items.c.parts.ph.missing, 'none');
 });
 
 test('a G1 → G2 change mid-quarter: the G1 part is not paid; the G2 part waits for the missing philosophy items', () => {

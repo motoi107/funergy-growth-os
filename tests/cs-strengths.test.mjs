@@ -24,12 +24,11 @@ const CSS = between('/* FUNERGY_CS_STRENGTH_BEGIN */', '/* FUNERGY_CS_STRENGTH_E
 const J = x => JSON.parse(JSON.stringify(x));
 
 function app() {
-  const c = { console, STORE: {}, EMPS: [], SCORES: {}, PENDING: {}, KARTE: {}, OCSEV: {}, OFFICE: {}, TOASTS: [], MODALS: [], CSV: [], curLang: 'ja', curRole: 'gm', curStoreLogin: false, curUserName: 'GM Sample', curPage: 'leadership' };
+  const c = { console, STORE: {}, EMPS: [], SCORES: {}, PENDING: {}, KARTE: {}, TOASTS: [], MODALS: [], CSV: [], curLang: 'ja', curRole: 'gm', curStoreLogin: false, curUserName: 'GM Sample', curPage: 'leadership' };
   vm.createContext(c);
   vm.runInContext([varBlock('LSS_CATEGORIES', '\n];'), varBlock('SPECIALIST_DEPTS', '\n};'), varBlock('SPECIALIST_AXIS_ITEMS', '\n};'), varBlock('SPECIALIST_TITLE_DEPT', '\n};'),
-    varBlock('OCS_GROUPS', '\n];'), varBlock('OCS_CATS', '\n];'), varBlock('OCS_ITEMS', '\n];'),
     ...['lssCatsOrdered', 'lssItemId', 'specialistCats', 'empSpecialistDept', 'kevCsSheet', 'ghDate', 'ghYMD', 'cscN', 'defaultEvalRubric', 'getEvalRubric',
-      'ocsGrpOfCat', 'ocsNum', 'ocsIsTarget', 'ocsFmt', '_recAt', 'mergeMapByTime', '_coversMapByTime'].map(fn), CSS].join('\n') + `
+      '_recAt', 'mergeMapByTime', '_coversMapByTime'].map(fn), CSS].join('\n') + `
     var window = this;
     function ls(k, d){ return Object.prototype.hasOwnProperty.call(STORE, k) ? JSON.parse(JSON.stringify(STORE[k])) : d; }
     function lsSet(k, v){ STORE[k] = JSON.parse(JSON.stringify(v)); return true; }
@@ -40,8 +39,6 @@ function app() {
     function getEmployees(){ return EMPS; }
     function getLssRequests(){ return Object.keys(PENDING).filter(function(n){ return PENDING[n]; }).map(function(n){ return {id:'r-'+n, name:n, kind:'score', status:'申請中'}; })
       .concat([{id:'r-x', name:'Other Sample', kind:'score', status:'承認'}, {id:'r-y', name:'Skill Sample', kind:'skill', status:'申請中'}]); }
-    function ocsOldLocked(n){ return !!OFFICE[n]; }
-    function ocsLastConfirmed(id){ return OCSEV[id] || null; }
     function getKarte(id){ return KARTE[id] || {}; }
     function cscStoreCats(){ return lssCatsOrdered(); }
     function csvGradeHtml(V){ return '<grade>' + V.g + '</grade>'; }
@@ -78,8 +75,8 @@ test('the strength table: one table, real item IDs, line icons from the app font
     assert.ok(d.it.length >= 3, d.id + ' has at least 3 evidence items');
     for (const id of d.it) assert.ok(items.has(id), d.id + ' → ' + id);
   }
-  // 経理・調理: one strength per axis (8 each); the office sheet: one per category (7); サービス・マーケ have no rows (1 item per axis)
-  assert.deepEqual(['経理', '調理', 'office', 'サービス', 'マーケ'].map(sh => T.filter(d => d.sh === sh).length), [8, 8, 7, 0, 0]);
+  // 経理・調理: one strength per axis (8 each); サービス・マーケ have no rows (1 item per axis); the office sheet is gone (v1281)
+  assert.deepEqual(['経理', '調理', 'office', 'サービス', 'マーケ'].map(sh => T.filter(d => d.sh === sh).length), [8, 8, 0, 0, 0]);
   // icons: Tabler line icons that exist in the app's webfont 2.44.0 (checked against its CSS when the table was written)
   assert.match(SRC, /@tabler\/icons-webfont@2\.44\.0\/tabler-icons\.min\.css/);
   const KNOWN = ['message-circle', 'coin', 'heart', 'school', 'clipboard-check', 'chef-hat', 'shield-check', 'package', 'bulb', 'friends', 'flag', 'chart-bar', 'speakerphone', 'message-2', 'rocket',
@@ -311,7 +308,7 @@ test('the strength rule (GM/CEO, display only): stored values change the judgeme
   c.curRole = 'ceo';
   run(c, 'openCssRuleModal()');
   assert.match(c.MODALS.at(-1), /変わるのは表示だけで、点・基準点・昇格の判定・賞与は変わりません/);
-  assert.match(c.MODALS.at(-1), /強みの対応表（38）/);
+  assert.match(c.MODALS.at(-1), /強みの対応表（31）/);
 });
 
 test('department sheets: 経理 and 調理 by axis (not the store categories); サービス・マーケ cannot be judged (1 item per axis)', () => {
@@ -333,32 +330,6 @@ test('department sheets: 経理 and 調理 by axis (not the store categories); �
   person(c, 'cs', sv, { title: 'Customer Service Manager' });
   assert.equal(evalOf(c, 'cs').state, 'few');
   assert.match(html(c, 'cs'), /この評価表は分野ごとの項目が少ないため、強みを判定していません。/);
-});
-
-test('the office sheet: only the latest confirmed evaluation, only the items in the person’s scope, not the weight-0 group', () => {
-  const c = app();
-  const e = person(c, 'off', null, { title: 'Office Crew' });
-  c.OFFICE['off Sample'] = true;
-  assert.equal(evalOf(c, 'off').state, 'none');
-  assert.match(html(c, 'off'), /オフィス用 Career Score の確定した評価がまだありません/);
-  const asg = {}, s = {};
-  for (const cat of 'ABCDEFG') for (let i = 1; i <= 5; i++) { asg['O-' + cat + i] = { scored: true, role: 'own' }; s['O-' + cat + i] = 2; }
-  Object.assign(s, { 'O-A1': 3, 'O-A2': 3, 'O-A3': 3, 'O-G1': 3, 'O-G2': 3, 'O-G3': 3, 'O-G4': 3, 'O-G5': 3 });
-  asg['O-B4'] = { scored: false, role: 'na' }; asg['O-B5'] = { scored: false, role: 'na' }; asg['O-B3'] = { scored: false, role: 'na' };   // B: only 2 items in scope
-  s['O-B1'] = 3; s['O-B2'] = 3; s['O-B3'] = 3; s['O-B4'] = 3; s['O-B5'] = 3;   // the out-of-scope items are high too (must not count)
-  c.OCSEV.off = { period: '2026-Q3', conf: { state: 'confirmed', s, at: '2026-10-05T01:00:00Z', by: 'GM Sample' }, meta: { asg, weights: { A: 20, P: 60, F: 20, G: 0 } } };
-  const R = evalOf(c, 'off');
-  // A: 3 of 5 at 3 → strength. B: 2 items in scope < 3 → not judged. G: the weight-0 group (development record) is not used.
-  // The date is the Hawaii date (10/05 01:00 UTC is 10/04 in Hawaii; review P3-4)
-  assert.deepEqual([R.kind, R.state, R.q, R.date, R.by, R.list], ['office', 'done', '2026 Q3', '2026/10/04', 'GM Sample', [['OF-A', 3, 5]]]);
-  // a revised confirmation shows who revised it and when
-  c.OCSEV.off.conf.revisedAt = '2026-10-20T20:00:00Z'; c.OCSEV.off.conf.revisedBy = 'CEO Sample';
-  assert.deepEqual([evalOf(c, 'off').date, evalOf(c, 'off').by], ['2026/10/20', 'CEO Sample']);
-  delete c.OCSEV.off.conf.revisedAt; delete c.OCSEV.off.conf.revisedBy;
-  // the mgr / self parts are never read: only conf.s
-  c.OCSEV.off.mgr = { s: Object.fromEntries(Object.keys(s).map(k => [k, 3])) };
-  assert.deepEqual(evalOf(c, 'off').list, [['OF-A', 3, 5]]);
-  void e;
 });
 
 test('伸ばしていること: one agreed goal from the growth chart (not done, nearest due); none → nothing is shown or made up', () => {

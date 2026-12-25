@@ -39,7 +39,6 @@ function fnSrc(name) {
 
 const FNS = ['nowHM', 'officeAttendKey', 'getOfficeAttendRaw', 'getOfficeAttend', 'oaTouch', 'setOfficeAttend', 'officeCalcHours', 'officeOpenRec', 'hmDiffMin', 'officeSumBreaks', 'getOfficeAttendCfg',
   'officePunchRerender', 'mpHqPunch', 'officeAttendReady', 'officeClockRepaint', 'officeNotReadyToast', 'officeClockIn', 'officeBreakStart', 'officeBreakEnd', 'officeClockOut', 'officeClockCard', 'officeTodayStr', 'escapeHtml'];
-const BLK = SRC.slice(SRC.indexOf('/* ===== v1203（UI案98・段階 4'), SRC.indexOf('function renderMypage() {'));
 const MYPAGE = SRC.slice(SRC.indexOf('function renderMypage() {'), SRC.indexOf('\n/* ============================================================\n   SETTINGS'));
 
 function app({ page = 'mypage', me = 'Gina Sato', role = 'chef', lang = 'ja', emps, fetched = true, pull } = {}) {
@@ -63,7 +62,6 @@ function app({ page = 'mypage', me = 'Gina Sato', role = 'chef', lang = 'ja', em
   vm.createContext(ctx);
   vm.runInContext(FNS.map(fnSrc).join('\n') + '\nfunction nowHM(){ return HM(); }', ctx);
   ctx.HM = () => hm;
-  vm.runInContext(BLK.slice(BLK.indexOf('function mpTodayRow('), BLK.indexOf('/* 申請の行が読み終わったら')), ctx);
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
   return { ctx, store, pages, toasts, pulls, timers, els, settle, at: v => { hm = v; } };
 }
@@ -108,19 +106,9 @@ test('the punch card: the same buttons (officeClockIn …); on My Page the note 
   assert.deepEqual(en.toasts[0], ['success', 'Clocked in']);
 });
 
-test('① Today: with only the punch card in ①, the “Nothing to do today” card is hidden; with rows it shows them', () => {
-  const a = app();
-  assert.match(a.ctx.mpTodayHtml({ punch: true }), /id="mp-today"[^>]*style="display:none"/);
-  assert.doesNotMatch(a.ctx.mpTodayHtml({ punch: false }), /id="mp-today"[^>]*display:none/);
-  assert.match(a.ctx.mpTodayHtml({ punch: true, consult: 1 }), /相談に返事があります/);
-  assert.doesNotMatch(a.ctx.mpTodayHtml({ punch: true, consult: 1 }), /id="mp-today"[^>]*display:none/);
-});
-
-test('renderMypage: the punch card is the first card of ① for those people (manager side); the same function as the accounting home', () => {
+test('renderMypage: the punch card is the first card of 仕事 (v1281; ① before) for those people (manager side); the same function as the accounting home', () => {
   const mg = MYPAGE.slice(MYPAGE.indexOf('  if (!isCrewView) {\n    /* v1203'), MYPAGE.indexOf("    return mpSecLayout(html) + legalLinksHtml('mypage');"));
-  assert.match(mg, /var _punch = false; try \{ _punch = mpHqPunch\(\); \} catch\(e\) \{\}\n\s*if \(_punch\) html \+= _ms\(1,5\) \+ officeClockCard\(\);/);
-  assert.match(mg, /mpTodayHtml\(\{ punch:_punch \}\)/);
-  assert.ok(mg.indexOf('_ms(1,5)') < mg.indexOf('_ms(1,10)'));
+  assert.match(mg, /var _punch = false; try \{ _punch = mpHqPunch\(\); \} catch\(e\) \{\}\n\s*if \(_punch\) html \+= _ms\(3,5\) \+ officeClockCard\(\);/);
   // 打刻のあとの描き直し：出勤・退勤・休憩・打刻もれの締め
   for (const f of ['officeClockIn', 'officeClockOut', 'officeBreakStart', 'officeBreakEnd', 'officeCloseStaleShift']) assert.match(fnSrc(f), /officePunchRerender\(\)/, f);
 });

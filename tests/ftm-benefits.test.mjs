@@ -87,23 +87,6 @@ test('bridge rejects wrong credential before RPC, bounds input, and filters upst
   assert.equal(calls,0);
   const r=await handler(req(token,{operation:'balance'}));assert.equal(r.status,409);assert.deepEqual(await r.json(),{error:'identity_unavailable'});
 });
-test('Plus form updates the signed-in balance on year change without losing entered values',async()=>{
-  const vm=await import('node:vm');
-  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  const snippet=html.slice(html.indexOf('function ftmOldPinServer(who)'),html.indexOf('var _hrYear ='));
-  const label={textContent:''}, input={previousElementSibling:{querySelector:()=>label},value:'0.5'};
-  let change, respond;
-  const start={value:'2026-12-30',isConnected:true,addEventListener:(_,cb)=>{change=cb;}};
-  const win={_hwSession:'signed-fixture',wrAPI:async({year})=>new Promise(r=>{respond=()=>r({year,eligible:true,balances:[{key:'paid',remaining:year===2027?3:4.5}]});})};
-  const scope={window:win,document:{getElementById:id=>id==='v-start'?start:input},BENEFITS:[{key:'paid',type:'有給休暇'}],t:j=>j};
-  vm.runInNewContext(snippet,scope);scope.ftmVacationHints();
-  assert.match(label.textContent,/確認中/);
-  const tick=()=>new Promise(r=>setImmediate(r));
-  await tick();respond();await tick();assert.equal(label.textContent,'残4.5日');
-  start.value='2027-01-01';change();await tick();respond();await tick();assert.equal(label.textContent,'残3日');
-  assert.equal(input.value,'0.5');
-  win.wrAPI=()=>Promise.reject(new Error('offline'));start.value='2028-04-01';change();await tick();assert.match(label.textContent,/確認できません/);
-});
 test('PIN route uses verified employee ID only, ignoring browser supplied names and IDs',async()=>{
   const {createHandler:workRequests}=await import('../supabase/functions/work-requests/handler.mjs');
   let called;
@@ -164,30 +147,6 @@ test('unmigrated assignment is scoped to its quarter; deleted or migrated-only p
     await db.exec("set role authenticated; set fixture.uid='12547124-a32a-4679-9238-b93a613e159f'");
     assert.equal((await db.query("select grade from public.ftm_benefits_hr_year(2026) where kind='grade' and employee_id=$1",[employeeId])).rows[0].grade,'S3');
   }finally{await db.close();}
-});
-test('same-year transitions in the Plus form use the selected day and ignore reversed responses',async()=>{
-  const vm=await import('node:vm');
-  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  const snippet=html.slice(html.indexOf('function ftmOldPinServer(who)'),html.indexOf('var _hrYear ='));
-  const label={}, status={}, field={value:'0.5',previousElementSibling:{querySelector:()=>label}};
-  let changed;
-  const start={value:'2026-02-01',isConnected:true,addEventListener:(_,f)=>{changed=f;}};
-  const requests=new Map();
-  const win={_hwSession:'fixture-session',wrAPI:({day})=>new Promise(res=>requests.set(day,res))};
-  const ctx={window:win,document:{getElementById:id=>id==='v-start'?start:id==='ftm-benefit-status'?status:field},
-     BENEFITS:[{key:'sick',type:'傷病休暇'}],t:s=>s};
-  const tick=()=>new Promise(r=>setImmediate(r));
-  const result=eligible=>({year:2026,eligible,balances:eligible?[{key:'sick',remaining:3}]:[]});
-  vm.runInNewContext(snippet,ctx);ctx.ftmVacationHints();await tick();
-  assert.equal(field.disabled,true);
-  start.value='2026-02-02';changed();await tick();
-  requests.get(start.value)(result(true));await tick();
-  assert.equal(field.disabled,false); assert.equal(field.value,'0.5');
-  requests.get('2026-02-01')(result(false));await tick();
-  assert.equal(start.ftmEligibility.day,'2026-02-02');assert.equal(field.disabled,false);
-  start.value='2026-03-01';changed();await tick();requests.get(start.value)(result(false));await tick();
-  assert.equal(start.ftmEligibility.eligible,false);assert.equal(field.disabled,true);assert.equal(field.value,'');
-  assert.match(status.textContent,/公休・無給休暇/);
 });
 test('split cleanup cannot resurrect a root day after FTM records it; hidden full-roster rewrites stay possible',async()=>{
  const db=await fixture();try{
