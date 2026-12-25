@@ -273,6 +273,32 @@ test('turned on with a backlog: what waited in 要確認 goes, what a person too
   assert.equal(E.sent.length, 5);
 });
 
+// Moto 2026-12-24 23:49 HST「却下したものは転送不要、レシートは12月のものは送ってください、それ以前は不要です」(20270113090000). The day here is a synthetic one.
+test('receipts from a day on only: an older receipt does not go (Drive and FTM), an older invoice does; a person can still send it; without the day, as before', async () => {
+  const E = await setup();
+  await E.enableKey();
+  await E.q('reset role'); await E.q(`update invoice_settings set value = value || '{"receipts_from":"2026-10-05"}' where key = 'qb_all'`); await E.q('set role service_role');
+  drop(E, 'old-receipt.jpg', 'RF01', receipt('2026-10-04', [['Tape', '1', '3.00', '3.00']], { vendor: 'Hardware X' }), { bytes: jpg('RF01'), mime: 'image/jpeg' });
+  drop(E, 'new-receipt.jpg', 'RF02', receipt('2026-10-05', [['Glue', '1', '4.00', '4.00']], { vendor: 'Hardware X' }), { bytes: jpg('RF02'), mime: 'image/jpeg' });
+  drop(E, 'old-invoice.pdf', 'RF03', inv('5001', '10.00', { printed: '99.00', date: '2026-10-01' }));
+  const noDate = receipt('2026-10-04', [['Rope', '1', '5.00', '5.00']], { vendor: 'Hardware X' }); noDate.invoice_date = null; noDate.invoice_date_text = null;
+  drop(E, 'no-date.jpg', 'RF04', noDate, { bytes: jpg('RF04'), mime: 'image/jpeg' });                      // no date on it: the day it came in (10/6)
+  E.fixtures.set('RF05', { documents: [receipt('2026-10-03', [['Cups', '1', '7.00', '7.00']], { vendor: 'Mart Y' })] });
+  assert.equal((await E.ftm(put('EV-0005', pdf('RF05'), 'application/pdf'))).status, 200);
+  await runs(E, 2);
+  const st = Object.fromEntries((await E.q(`select f.original_name n, f.source s, (select o.state from invoice_qb_outbox o where o.file_id=f.id) q from invoice_files f`)).map(r => [r.s === 'ftm' ? 'ftm' : r.n, r.q]));
+  assert.deepEqual(st, { 'old-receipt.jpg': null, 'new-receipt.jpg': 'sent', 'old-invoice.pdf': 'sent', 'no-date.jpg': 'sent', ftm: null });
+  const c = await cov(E); assert.equal(c.by_source.drive.before_since, 1); assert.equal(c.by_source.ftm.before_since, 1);
+  const [f] = await E.q(`select id from invoice_files where original_name = 'old-receipt.jpg'`);
+  assert.equal((await E.api({ action: 'qb_pick', file_id: f.id })).body.queued, true, 'a person picks it: it goes');
+  await runs(E, 1); assert.equal(E.sent.length, 4);
+  // the switch on the screen keeps the day
+  await E.api({ action: 'settings_save', key: 'qb_all', value: { enabled: true } }, 'tok-gm');
+  assert.equal((await E.q(`select value->>'receipts_from' d from invoice_settings where key = 'qb_all'`))[0].d, '2026-10-05');
+  await E.q('reset role'); await E.q(`update invoice_settings set value = value - 'receipts_from' where key = 'qb_all'`); await E.q('set role service_role');
+  await runs(E, 1); assert.equal(E.sent.length, 5, 'without the day: every receipt, as before');
+});
+
 test('the reading is down: 30 minutes later the original goes all the same; read later, it does not go again', async () => {
   const E = await setup(); E.flags.aiDown = true;
   drop(E, 'x.pdf', 'EE01', inv('5001', '10.00'));

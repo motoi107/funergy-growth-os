@@ -26,7 +26,8 @@ export const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-pre
   'tests/invoice-ftm-transactions.test.mjs', 'tests/invoice-ftm-receipts-ui.test.mjs',
   'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'db/invoice-app-receipt-qb-rollback.sql', 'tests/invoice-app-receipt-qb.test.mjs', 'deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql',
   'supabase/migrations/20270106090000_invoice_app_receipt_office.sql', 'db/invoice-app-receipt-office-rollback.sql', 'deploy/invoice-app-receipt-office/0_照合の一覧_読むだけ.sql',
-  'supabase/migrations/20270111090000_invoice_qb_all.sql', 'db/invoice-qb-all-rollback.sql', 'tests/invoice-qb-all.test.mjs'];
+  'supabase/migrations/20270111090000_invoice_qb_all.sql', 'db/invoice-qb-all-rollback.sql', 'tests/invoice-qb-all.test.mjs',
+  'supabase/migrations/20270113090000_invoice_qb_receipts_from.sql'];
 
 export const E2E = 'tests/invoice-intake.test.mjs', UNIT = 'tests/invoice-rules.test.mjs';
 export const AD = 'tests/invoice-adapters.test.mjs';   // the Google Drive / AI / database adapters
@@ -45,6 +46,10 @@ export const AR = 'tests/invoice-app-receipt-qb.test.mjs';   // アプリのレ�
 export const QA = 'tests/invoice-qb-all.test.mjs';   // QuickBooks へ全件（Moto 2026-12-24）
 export const FU = 'tests/invoice-ftm-receipts-ui.test.mjs';   // FTM のレシートの画面（v1262）・まとめて反映（v1263）
 export const CASES = [
+  // QuickBooks へ送るレシートは 12 月のものから（20270113090000・Moto 2026-12-24）
+  ['レシートは 12 月から: an older receipt goes', QA, [['db/invoice-intake.sql', " if v_from is not null and n_live > 0 and f.qb_pick_at is null and not exists(", " if false and not exists("]]],
+  ['レシートは 12 月から: an older invoice is left out too', QA, [['db/invoice-intake.sql', "    and (d.doc_type is distinct from 'receipt' or coalesce(d.invoice_date,", "    and (coalesce(d.invoice_date,"]]],
+  ['レシートは 12 月から: an older receipt of the app is taken up', AR, [['db/invoice-intake.sql', "   and (w.rfrom is null or coalesce(x->>'date', '')", "   and (true or coalesce(x->>'date', '')"]]],
   // QuickBooks へ全件（20270111090000・Moto 2026-12-24）
   ['全件: 要確認 holds an original again', QA, [['db/invoice-intake.sql', " if n > 0 and f.qb_pick_at is null then\n", " if f.intake_status <> 'posted' then return jsonb_build_object('why', 'not_ready'); end if;\n if n > 0 and f.qb_pick_at is null then\n"]]],
   ['全件: the switch does nothing (always on)', QA, [['db/invoice-intake.sql', " select coalesce(public.invoice_setting('qb_all')->>'enabled', '') = 'true' and", " select true and"]]],

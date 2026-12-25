@@ -5134,7 +5134,7 @@ end $$;
 create function public.invoice_app_receipt_due(p jsonb) returns jsonb
 language sql stable security invoker set search_path=public,pg_temp as $$
  with s as (select public.invoice_setting('app_receipt_qb') s, public.invoice_setting('qb') q),
- w as (select nullif(s->>'since', '')::timestamptz since, nullif(s->>'until', '')::timestamptz until from s
+ w as (select nullif(s->>'since', '')::timestamptz since, nullif(s->>'until', '')::timestamptz until, nullif(s->>'receipts_from', '') rfrom from s
        where coalesce((s->>'enabled')::boolean, false) and coalesce((q->>'enabled')::boolean, false) and coalesce(q->>'route', '') = 'invoice-intake'
          and coalesce(q->>'to', '') <> '' and nullif(s->>'since', '') is not null),
  e as (
@@ -5146,6 +5146,8 @@ language sql stable security invoker set search_path=public,pg_temp as $$
   where a.key like 'spl\_invoices\_%' and (a.updated_at is null or a.updated_at >= w.since)
    and jsonb_typeof(x) = 'object' and x->>'docType' = 'Receipt' and coalesce(x->>'_deleted', '') not in ('true', '1')
    and x->>'storeId' = substring(a.key from 14)
+   -- receipts dated from this day on (Moto 2026-12-24: 12 月のものだけ); a date the app does not have is not a reason to leave it out
+   and (w.rfrom is null or coalesce(x->>'date', '') !~ '^\d{4}[/-]\d{2}[/-]\d{2}' or left(replace(x->>'date', '/', '-'), 10) >= w.rfrom)
    and coalesce(x->>'id', '') ~ '^inv[0-9]{13}' and coalesce(x->>'driveFileId', '') ~ '^[A-Za-z0-9_-]{10,200}$'
   order by substring(a.key from 14), x->>'id', x->>'driveFileId')
  select coalesce(jsonb_agg(to_jsonb(z) order by z.registered_at, z.store_id, z.entry_id), '[]'::jsonb) from (
@@ -5635,6 +5637,7 @@ create function public.invoice_qb_ready_all(p_file uuid, p_row uuid default null
 language plpgsql stable security invoker set search_path=public,pg_temp as $$
 declare q jsonb := public.invoice_setting('qb'); f public.invoice_files; m record; v_doc uuid; v_same uuid;
  n int; n_dup int; n_rej int; n_sup int; n_none int; n_live int; v_head uuid; v_busy boolean;
+ v_from date := nullif(public.invoice_setting('qb_all')->>'receipts_from', '')::date;
 begin
  select * into f from public.invoice_files where id=p_file;
  if f.id is null then return jsonb_build_object('why', 'not_found'); end if;
@@ -5671,6 +5674,13 @@ begin
     where d.file_id=f.id and d.sha256=f.current_sha256 and d.status='review';
    if v_same is not null then return jsonb_build_object('why', 'duplicate', 'doc_id', v_doc, 'same_as', v_same); end if;
   end if;
+ end if;
+ -- Receipts from this day on only (Moto 2026-12-24 23:49 HST「レシートは12月のものは送ってください、それ以前は不要です」): the date on the receipt; not
+ -- read, the day it came in (Hawaii). Invoices are not looked at. A person's word (invoice_qb_pick) goes over it.
+ if v_from is not null and n_live > 0 and f.qb_pick_at is null and not exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256
+    and d.status not in ('duplicate','rejected','superseded')
+    and (d.doc_type is distinct from 'receipt' or coalesce(d.invoice_date, (f.drive_created_at at time zone 'Pacific/Honolulu')::date) >= v_from)) then
+  return jsonb_build_object('why', 'before_since', 'doc_id', v_doc);
  end if;
  -- The same content already went (or waits) as a page of an invoice of several originals: never again alone.
  if exists(select 1 from public.invoice_qb_outbox o where o.parts is not null and o.state <> 'cancelled' and o.to_address=q->>'to' and o.id is distinct from p_row

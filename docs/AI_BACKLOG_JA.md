@@ -5,12 +5,13 @@
 1. 済（Claude・`claude/cleanup-12-1281`・PR #307）：10 項目の入口・画面・専用の処理を外す・試験・前と後の比べ（`docs/CLEANUP_10_V1281_JA.md`）。評価履歴とキャリア・育成は残した（Moto さん 12/24 17:18・17:19 HST）。
 2. 済（Moto さん 12/24 23:49 HST「マージ進めてください」）：#307 をマージ（main `03851ed`・アプリ 1281・Codex のレビューの前）。次：PC とスマホでマイページと Career Score を確かめる・Codex のレビュー（マージした中身）。
 3. あとで：`web-office-cas.f7f5…js` を消す（1280 の端末が無くなってから）・匿名の意見の箱の代わりが要るか（Moto さん）。
-4. 済（Moto さん 12/24 23:49 HST）：UI案123 は**案 2 を中心に**。良し悪しをはっきり（色・アイコン）・目標原価と実績原価を分かりやすく → 案 2 を作り直す（本番の画面は、直した案を Moto さんが見てから。#299 は止めたまま）。
+4. 済（Moto さん 12/24 23:49 HST）：UI案123 は**案 2 を中心に**。良し悪しをはっきり（色・アイコン）・目標原価と実績原価を分かりやすく → 済（Claude 12/25 00:1x HST）：直した版の UI 案と操作できるプレビュー。待ち（Moto さん）：この形で実装してよいか・「高い」の線（今は目標の 1.08 倍）。実装のときは main から新しいブランチで（#299 は止めたまま・使える部分だけ取り込む）。
+5. あとで（Claude・関数の入れ替えは OK のあと）：invoice-intake の 1 回の上限を小さくする（たまったときに CPU の上限で止まる）。
 
 ## 2026-12-24 全体点検（UI・機能の整理・QuickBooks 全件・出数・保存）
 
 0. 済（Claude 12/24 15:35〜17:19 HST・Moto さんの OK・Codex のレビューの前）：#303 → #305（アプリ 1280）→ #304（SQL・invoice-intake v33・**スイッチ OFF**）→ #302（SQL・hyper-worker v96・夜の予定に F06・閉店 2 店を外す・過去分の補完）。下の 1〜4 の「本番未反映」はこれで本番に入った。
-0b. 済（Claude 12/24 17:19 HST）：過去分（2026-06-25〜12-23・7 店・抜け 0・差 0）→ cron `toast-pmix-backfill` を外した。次：Moto さんの OK で `deploy/invoice-qb-all/4_ONにする.sql` → 1〜2 時間後に `2_確認_読むだけ.sql`（3 true・7 の waiting 0・8 は 0）。Codex のレビュー（マージした中身）。PC とスマホの実機。
+0b. 済（Claude 12/24 17:19 HST）：過去分（2026-06-25〜12-23・7 店・抜け 0・差 0）→ cron `toast-pmix-backfill` を外した。済（Moto さん 12/24 23:49 HST・Claude 12/25 00:01 HST）：**ON**（却下は送らない・レシートは 12 月から・SQL `20270113090000`・`deploy/invoice-qb-receipts-from/`・ブランチ `claude/qb-receipts-december`）。次：1〜2 時間後に確認の SQL・この PR のレビューとマージ（本番には入っている）。Codex のレビュー（マージした中身）。PC とスマホの実機。
 0c. 小さい直し（次に hyper-worker を直すとき）：「Open item」の「うち追加料金」をマイナスにしない。
 1. 済（Claude・`claude/remove-shift-price`・本番未反映）：v1279 シフト作成と価格変動アラートを外す・使われていないコード 282・天気だけの保存（`docs/CLEANUP_V1279_JA.md`）。次：Codex → Moto さんの OK でマージ。
 2. 済（Claude・`claude/qb-all-forward`・1 の上・本番未反映）：請求書とレシートを要確認を待たず全件 QuickBooks へ（`docs/INVOICE_QB_ALL_JA.md`・`deploy/invoice-qb-all/`・スイッチ OFF で入る）。次：Codex → Moto さんの OK で SQL → 関数 → 件数を見せる → OK で ON。
