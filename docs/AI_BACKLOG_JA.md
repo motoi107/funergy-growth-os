@@ -2,7 +2,7 @@
 
 ## 2026-12-25 Head Chef Dashboard を案 2 で作り直す（v1282）
 
-1. 済（Claude・`claude/head-chef-v2-1282`・本番未反映）：+1.5pt の線・1 本のメーター・1 画面の記録・集計中・中間レビュー・試験（`docs/HEAD_CHEF_V1282_JA.md`）。アプリだけ。
+1. 済（Claude・`claude/head-chef-v2-1282`・PR #309・本番未反映）：+1.5pt の線・1 本のメーター・1 画面の記録・集計中・中間レビュー・試験（`docs/HEAD_CHEF_V1282_JA.md`）。アプリだけ。
 2. 次：Codex のレビュー → Moto さんの OK でマージ → Head Chef・GM・CEO が PC とスマホ・日英で見る。
 3. 決める（Moto さん）：会議タブの原価率の線（今は目標の 1.08 倍まで △）も +1.5pt にそろえるか。
 4. #299（前の画面の直し）は使わない。閉じるか（Moto さん・Codex）。
