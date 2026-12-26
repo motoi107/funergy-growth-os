@@ -32,7 +32,7 @@ const J = v => JSON.stringify(v);
 const REAL = ['_mdFcInvByDay', 'mdFcDayMap', '_mdFcIso', '_mdFcUsd', 'isoLocalDate', 'isoOf', 'parseJaDate', '_invDate', '_invStoreIds', 'fcCostPurposes', '_fcInCost',
   'k2On', 'k2DefaultOn', 'k2ExplicitTarget', 'k2Resolved', 'k2TgtField', 'k2YmAdd', 'k2Period', '_k2Num', 'getStoreKpiOverride', 'getKpiManual', '_kpiManualRaw', 'kpiManualKey',
   'monthInvoiceCostYm', 'monthPurchaseCostYm', 'monthTransferNetYm', 'dateInYm', 'getPurchases', 'getIngTransfers', 'foodCostOf', 'daysOfYm',
-  '_meetKpiDef', 'getMeetThreshold', '_meetHasAct', '_meetStatus', '_meetPlKpi', '_meetPlProv'];
+  '_meetKpiDef', 'getMeetThreshold', '_meetHasAct', '_meetPtGap', '_meetStatus', '_meetPlKpi', '_meetPlProv'];
 
 function device(o = {}) {
   const c = vm.createContext({ console, Math, Date, JSON, Number, String, Array, Object, isFinite, isNaN, parseInt, parseFloat, RegExp, Promise, setTimeout, clearTimeout });
@@ -122,7 +122,7 @@ const refuse = async (c, i, code) => { run(c, `CALLS[${i}].rej(ERR(${J(code)}))`
 const model = (c, ym) => plain(run(c, `(function(){ var M = FHC._.modelOf(${J(ym)}); return { ym:M.ym, now:M.now, co:M.co, pre:M.pre, rows:M.rows.map(function(r){ return { id:r.id, k:r.k, gap:r.gap, pgap:r.pgap, rate:r.rate, money:r.money, late:r.late, dec:r.dec, vis:r.vis.length, mode:r.n.mode, state:r.n.state }; }) }; })()`));
 const row = (M, sid) => M.rows.find(r => r.id === sid);
 
-test('the marks: at or below the target / under +1.5 pt / +1.5 pt or more, decided on the figures shown (0.1 steps); the meeting tab’s own line is not touched', () => {
+test('the marks: at or below the target / under +1.5 pt / +1.5 pt or more, decided on the figures shown (0.1 steps); one line shared with the meeting tab (v1283)', () => {
   const c = scene(); data(c);
   const j = (r, t) => run(c, `FHC._.judge(${r}, ${t})`), g = (r, t) => run(c, `FHC._.gapOf(${r}, ${t})`);
   assert.deepEqual([j(32, 32), j(31.9, 32), j(32.1, 32), j(33.4, 32), j(33.5, 32), j(40, 32)], ['ok', 'ok', 'warn', 'warn', 'miss', 'miss']);
@@ -130,9 +130,12 @@ test('the marks: at or below the target / under +1.5 pt / +1.5 pt or more, decid
   assert.deepEqual([j(33.44, 32), g(33.44, 32)], ['warn', 1.4]);
   assert.deepEqual([j(32.04, 32), g(32.04, 32)], ['ok', 0], 'shown as 32.0% → on target');
   assert.deepEqual([j('null', 32), j(32, 'null')], ['none', 'none']);
-  assert.equal(run(c, `_meetStatus('fc', 33.5, 32, true)`), 'warn', 'the meeting tab still uses 1.08 × the target');
+  assert.equal(run(c, `_meetStatus('fc', 33.5, 32, true)`), 'miss', 'v1283: the meeting tab says the same');
   set(c, 'meeting_kpi_thresholds', { fc: { green: 100, yellow: 101 } });
-  assert.equal(j(33.4, 32), 'warn', 'and its setting does not move this screen');
+  assert.deepEqual([j(33.4, 32), j(33.5, 32)], ['warn', 'miss'], 'a % saved by an older version is not read as points');
+  set(c, 'meeting_kpi_thresholds', { fc_pt: { yellow: 2 } });
+  assert.deepEqual([j(33.9, 32), j(34, 32), run(c, `_meetStatus('fc', 33.9, 32, true)`), run(c, `_meetStatus('fc', 34, 32, true)`)], ['warn', 'miss', 'warn', 'miss'], 'the meeting tab’s setting moves both');
+  assert.ok(run(c, `FHC.render()`).includes('+2.0pt 以上＝高い'));
 });
 
 test('a confirmed month: every store on the accounting PL with its mark, the group on Σ cogs ÷ Σ sales against the sales-weighted target; rate only, no money; a store not open yet is not listed', () => {

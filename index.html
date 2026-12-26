@@ -6192,8 +6192,8 @@ function renderKpi2Store(){
   });
   h+='</div>';
   h+='<div style="font-size:10.5px;color:var(--muted);margin-top:8px;line-height:1.6"><i class="ti ti-info-circle"></i> '
-    +t('判定は会議タブと同じしきい値です。原価率・人件費率は目標を上限に、1営業日あたりの総労働時間は目標（h/営業日）以内なら達成・超えたら計画超です。売上・客数・客単価の目標は予算設定で決めます。この月の目標を変えても、前の月とほかの店は変わりません。目標を空にすると前の月の目標を引き継ぎます。前の月間計画（h/月）は換算しません（h/営業日で入れ直してください）。',
-      'Same thresholds as the meeting tab. Food cost and labor use the target as a ceiling; labor hours per business day are met at or under the target (h/business day). Sales, guest and check targets come from the budget. Changing this month leaves earlier months and other stores unchanged; an empty target carries over the earlier one. Old monthly plans (h/month) are not converted.')+'</div>';
+    +t('判定は会議タブと同じしきい値です。原価率は目標以下なら達成・+'+getMeetThreshold('fc').yellow.toFixed(1)+'pt 以上で未達、人件費率は目標を上限に、1営業日あたりの総労働時間は目標（h/営業日）以内なら達成・超えたら計画超です。売上・客数・客単価の目標は予算設定で決めます。この月の目標を変えても、前の月とほかの店は変わりません。目標を空にすると前の月の目標を引き継ぎます。前の月間計画（h/月）は換算しません（h/営業日で入れ直してください）。',
+      'Same thresholds as the meeting tab. Food cost is met at or under the target and a miss at '+getMeetThreshold('fc').yellow.toFixed(1)+' pt or more above it; labor uses the target as a ceiling; labor hours per business day are met at or under the target (h/business day). Sales, guest and check targets come from the budget. Changing this month leaves earlier months and other stores unchanged; an empty target carries over the earlier one. Old monthly plans (h/month) are not converted.')+'</div>';
   if(can) h+='<div class="btn-row" style="margin-top:10px"><button class="btn btn-primary" onclick="k2SaveMonth(\''+escapeHtml(sid)+'\',\''+ym+'\')"><i class="ti ti-device-floppy"></i> '+escapeHtml(k2YmLabel(ym))+t('の目標を保存',' — save targets')+'</button></div>';
   else h+='<div style="font-size:11px;color:var(--accent);margin-top:8px">'+t('この店舗の目標を変える権限がありません（見るだけ）','You can view but not change this store')+'</div>';
   h+='</div>';
@@ -35227,13 +35227,15 @@ function meetActionToTask(storeId, ym, kpiKey){
 }
 /* 1店舗の会議カード */
 /* 目標vs実績の1行: 実績を主役（大・色）、目標は併記、あと◯◯は小さく */
-/* ===== KPIしきい値（店舗共通・GMが設定）: 目標に対する% ===== */
+/* ===== KPIしきい値（店舗共通・GMが設定）: 目標に対する% =====
+   v1283（Moto さん 12/25 14:36 HST「揃えてください」）：原価率だけは目標との差（pt）で決める。目標以下＝達成・+1.5pt 未満＝注意・+1.5pt 以上＝未達。
+   Head Chef Dashboard も同じ 1 つの線（getMeetThreshold('fc')）を使う。保存は fc_pt の欄（前の版の端末が書く fc の % は読まない）。 */
 var MEET_KPI_DEF=[
  {key:'sales',  label:'売上',        labelEn:'Sales',      icon:'ti-trending-up',   lower:false, defG:100, defY:95},
  {key:'guests', label:'客数/丼数',    labelEn:'Guests/Bowls',icon:'ti-friends',      lower:false, defG:100, defY:95},
  {key:'ppa',    label:'客単価',       labelEn:'Avg check',  icon:'ti-coin',          lower:false, defG:100, defY:95},
  {key:'repeat', label:'リピート率',   labelEn:'Repeat',     icon:'ti-repeat',        lower:false, defG:100, defY:90},
- {key:'fc',     label:'原価率',       labelEn:'Food cost',  icon:'ti-percentage',    lower:true,  defG:100, defY:108},
+ {key:'fc',     label:'原価率',       labelEn:'Food cost',  icon:'ti-percentage',    lower:true,  defG:0,   defY:1.5, pt:true, ptMax:4},   /* pt の線は 0.1〜4.0（Head Chef のメーターの幅に収まる） */
  {key:'labor',  label:'人件費率',     labelEn:'Labor',      icon:'ti-users-group',   lower:true,  defG:100, defY:108},
  {key:'miso',   label:'アップグレード率',labelEn:'Upgrade',       icon:'ti-soup',          lower:false, defG:100, defY:90},
  {key:'ikura',  label:'いくらシャワー率',labelEn:'Ikura',    icon:'ti-fish',          lower:false, defG:100, defY:90},
@@ -35241,14 +35243,19 @@ var MEET_KPI_DEF=[
  {key:'google', label:'Googleレビュー',labelEn:'Google review', icon:'ti-star',          lower:false, defG:100, defY:95}
 ];
 function _meetKpiDef(key){ return MEET_KPI_DEF.find(function(x){return x.key===key;})||{lower:false,defG:100,defY:90,icon:'ti-target',label:key,labelEn:key}; }
-function getMeetThreshold(key){ var all=ls('meeting_kpi_thresholds',{})||{}; var d=_meetKpiDef(key); var o=all[key]||{}; return {green:(o.green!=null?o.green:d.defG), yellow:(o.yellow!=null?o.yellow:d.defY)}; }
-function setMeetThreshold(key, green, yellow){ var all=ls('meeting_kpi_thresholds',{})||{}; all[key]={green:Number(green), yellow:Number(yellow)}; lsSet('meeting_kpi_thresholds', all); }
+function getMeetThreshold(key){ var all=ls('meeting_kpi_thresholds',{})||{}; var d=_meetKpiDef(key);
+  if(d.pt){ var py=Number((all[key+'_pt']||{}).yellow); return {green:d.defG, yellow:(py>0&&py<=d.ptMax)?py:d.defY, pt:true}; }
+  var o=all[key]||{}; return {green:(o.green!=null?o.green:d.defG), yellow:(o.yellow!=null?o.yellow:d.defY)}; }
+function setMeetThreshold(key, green, yellow){ var all=ls('meeting_kpi_thresholds',{})||{}; if(_meetKpiDef(key).pt) all[key+'_pt']={yellow:Number(yellow)}; else all[key]={green:Number(green), yellow:Number(yellow)}; lsSet('meeting_kpi_thresholds', all); }
 /* 0 が本当の値になる KPI（率の 0%）。ほかの 0 は「データなし」と同じに扱う（今までどおり）。v1184：中間レビューの画面も同じ 1 つを使うので _meetStatus のすぐ前に置く */
 var MEET_ZERO_OK = { repeat:1, drink:1, miso:1, ikura:1 };
 function _meetHasAct(key, act){ return (typeof act==='number' && isFinite(act)) && (act>0 || (act===0 && !!MEET_ZERO_OK[key])); }
+/* 差（pt）＝画面に出ている数（0.1 刻み）どうしの差。判定も表示もこの差（+1.5pt と出ているのに「注意」にならない） */
+function _meetPtGap(act, tgt){ return Math.round((Math.round(act*10)/10-Math.round(tgt*10)/10)*10)/10; }
 function _meetStatus(key, act, tgt, lower){
   if(!(tgt>0) || !_meetHasAct(key, act)) return 'none';   /* v1129：リピート率の 0 は本当の 0%（データなしは null）。v1184：率の KPI（MEET_ZERO_OK）も */
   var th=getMeetThreshold(key); var r=act/tgt*100;
+  if(th.pt){ var g=_meetPtGap(act, tgt); return g<=th.green?'ok':(g<th.yellow?'warn':'miss'); }
   if(lower){ if(r<=th.green) return 'ok'; if(r<=th.yellow) return 'warn'; return 'miss'; }
   if(r>=th.green) return 'ok'; if(r>=th.yellow) return 'warn'; return 'miss';
 }
@@ -35257,7 +35264,7 @@ function _meetStatTint(st){ return st==='ok'?'rgba(93,181,84,.10)':st==='warn'?'
 function _meetStatLabel(st){ return st==='ok'?t('達成','MET'):st==='warn'?t('注意','WATCH'):st==='miss'?t('未達','MISS'):'—'; }
 function _meetDiffStr(key, act, tgt, lower, unit, money){
   if(!(tgt>0)||!_meetHasAct(key, act)) return '';   /* v1129：リピート率の 0 は本当の 0%。v1184：率の KPI も */
-  var raw=act-tgt, sign=(raw>=0?'+':'−'), mag=Math.abs(raw), s;
+  var raw=_meetKpiDef(key).pt?_meetPtGap(act, tgt):(act-tgt), sign=(raw>=0?'+':'−'), mag=Math.abs(raw), s;
   if(money){ s=(key==='ppa')?('$'+(Math.round(mag*100)/100)):fmtK(mag); }
   else if(unit==='%'){ s=(Math.round(mag*10)/10)+'pt'; }
   else if(key==='google'){ s=(Math.round(mag*10)/10)+''; }
@@ -35265,8 +35272,13 @@ function _meetDiffStr(key, act, tgt, lower, unit, money){
   return sign+s;
 }
 function openMeetThresholdModal(){
-  var body='<div style="font-size:11px;color:var(--muted);margin-bottom:8px;line-height:1.6">'+t('各KPIの「達成」「注意」しきい値を目標に対する%で設定。原価率・人件費率は低い程良いため、大きい%ほど緩い判定です。','Set MET / WATCH thresholds as % of target for each KPI. Food cost & labor are lower-is-better, so larger % = looser.')+'</div><div style="display:grid;gap:6px">';
+  var body='<div style="font-size:11px;color:var(--muted);margin-bottom:8px;line-height:1.6">'+t('各KPIの「達成」「注意」しきい値を目標に対する%で設定。人件費率は低い程良いため、大きい%ほど緩い判定です。原価率は目標との差（pt）で決めます：目標以下＝達成、下の pt 未満＝注意、それ以上＝未達。Head Chef Dashboard も同じ線です。','Set MET / WATCH thresholds as % of target for each KPI. Labor is lower-is-better, so a larger % is looser. Food cost uses points above target: at or below target = MET, under the points below = WATCH, more = MISS. The Head Chef Dashboard uses the same line.')+'</div><div style="display:grid;gap:6px">';
   MEET_KPI_DEF.forEach(function(d){ var th=getMeetThreshold(d.key);
+    if(th.pt){ body+='<div style="display:flex;align-items:center;gap:6px"><i class="ti '+d.icon+'" style="width:18px;color:var(--muted);text-align:center"></i>'
+      +'<span style="flex:1;font-size:12px">'+t(d.label,d.labelEn)+' <span style="color:var(--muted);font-size:9px">'+t('低い程良い','lower better')+'</span></span>'
+      +'<span style="font-size:9.5px;color:var(--green);font-weight:700">'+t('達成','MET')+'</span><span style="width:54px;font-size:10.5px;text-align:center;white-space:nowrap">'+t('目標以下','≤ target')+'</span>'
+      +'<span style="font-size:9.5px;color:var(--yellow);font-weight:700">'+t('注意','WATCH')+'</span><input id="mth-y-'+d.key+'" class="form-input" inputmode="decimal" aria-label="'+t('原価率の注意（目標からの pt・これ未満）','Food cost WATCH (points above target, under)')+'" style="width:54px;font-size:12px;padding:5px" value="'+th.yellow+'">'
+      +'<span style="font-size:10px;color:var(--muted)">pt</span></div>'; return; }
     body+='<div style="display:flex;align-items:center;gap:6px"><i class="ti '+d.icon+'" style="width:18px;color:var(--muted);text-align:center"></i>'
       +'<span style="flex:1;font-size:12px">'+t(d.label,d.labelEn)+(d.lower?' <span style="color:var(--muted);font-size:9px">'+t('低い程良い','lower better')+'</span>':'')+'</span>'
       +'<span style="font-size:9.5px;color:var(--green);font-weight:700">'+t('達成','MET')+'</span><input id="mth-g-'+d.key+'" class="form-input" style="width:54px;font-size:12px;padding:5px" value="'+th.green+'">'
@@ -35278,7 +35290,9 @@ function openMeetThresholdModal(){
     +'<div class="btn-row"><button class="btn btn-secondary" onclick="closeModalDirect()">'+t('キャンセル','Cancel')+'</button><button class="btn btn-primary" onclick="saveMeetThresholds()">'+t('保存','Save')+'</button></div>');
 }
 function saveMeetThresholds(){
-  MEET_KPI_DEF.forEach(function(d){ var g=parseFloat((document.getElementById('mth-g-'+d.key)||{}).value); var y=parseFloat((document.getElementById('mth-y-'+d.key)||{}).value); if(!isNaN(g)&&!isNaN(y)) setMeetThreshold(d.key, g, y); });
+  var bad=MEET_KPI_DEF.some(function(d){ if(!d.pt) return false; var v=Number(String((document.getElementById('mth-y-'+d.key)||{}).value||'').trim()); return !(v>=0.1&&v<=d.ptMax); });
+  if(bad){ if(typeof showToast==='function') showToast(t('原価率の注意は 0.1〜4.0 の pt で入れてください（まだ保存していません）','Enter food cost WATCH as 0.1–4.0 points (not saved yet)'),'error'); return; }
+  MEET_KPI_DEF.forEach(function(d){ if(d.pt){ setMeetThreshold(d.key, 0, Math.round(Number(document.getElementById('mth-y-'+d.key).value)*10)/10); return; } var g=parseFloat((document.getElementById('mth-g-'+d.key)||{}).value); var y=parseFloat((document.getElementById('mth-y-'+d.key)||{}).value); if(!isNaN(g)&&!isNaN(y)) setMeetThreshold(d.key, g, y); });
   closeModalDirect(); if(typeof showToast==='function') showToast(t('しきい値を保存しました','Thresholds saved'),'success'); renderPage(budPage());
 }
 /* ============================================================
@@ -37358,7 +37372,7 @@ function _meetYearMatrix(store, y, selYm){
     +'<div style="font-size:10px;color:var(--muted);margin-bottom:6px;line-height:1.5"><i class="ti ti-target"></i> '+t('行は KPI設定で '+k2YmLabel(selYm)+' に「使う」の KPI（KPI設定の並び）。その月に使っていないマスは「対象外」。','Rows are the KPIs set to "Use" for '+k2YmLabel(selYm)+' in KPI settings (same order). Months where a KPI was not used say "Not used".')
       +(KEYS.length<=1?('<b style="color:var(--tm)"> '+t('表示するKPIが設定されていません（売上のほか）。','No KPIs set to show (other than sales).')+'</b>'):'')+'</div>'
     +'<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="border-collapse:collapse;min-width:100%"><thead><tr>'+th+'</tr></thead><tbody>'+body+'</tbody></table></div>'
-    +'<div style="font-size:9px;color:var(--muted);margin-top:6px;line-height:1.6">'+t('各KPIに「目標」行と「実績」行。実績下段＝差異(実績−目標)。緑=達成/黄=注意/赤=未達。1〜6月=Excel取込／7月〜=月次進捗のライブ値。7月からの目標は KPI設定の目標（売上・客数・客単価は予算）で、KPI設定で直します。'+t('「PL」の印＝その数字が会計PLの確定値（1〜6月のExcel値と手入力には付かない）。「速報（アプリ）」行＝アプリの日次実績。下段はPL−速報（確定でどれだけ動いたか）。売上の「昨年」行＝2025年の確定PL（消費税を除いて当年と定義をそろえた額）。下段は昨対。Aiea・Marujuuは前年データがありません。','')+(canEd?'数値をタップで編集（✎＝手編集済）。':''),'Target & Actual rows per KPI; below actual = difference. Jan–Jun = Excel import; Jul+ = live Monthly. From July, targets are the KPI settings targets (sales, guests and spend per guest come from the budget); change them in KPI settings.'+(canEd?' Tap a value to edit.':''))+'</div></div>';
+    +'<div style="font-size:9px;color:var(--muted);margin-top:6px;line-height:1.6">'+t('各KPIに「目標」行と「実績」行。実績下段＝差異(実績−目標)。緑=達成/黄=注意/赤=未達（原価率は目標 +'+getMeetThreshold('fc').yellow.toFixed(1)+'pt 以上で未達）。1〜6月=Excel取込／7月〜=月次進捗のライブ値。7月からの目標は KPI設定の目標（売上・客数・客単価は予算）で、KPI設定で直します。'+t('「PL」の印＝その数字が会計PLの確定値（1〜6月のExcel値と手入力には付かない）。「速報（アプリ）」行＝アプリの日次実績。下段はPL−速報（確定でどれだけ動いたか）。売上の「昨年」行＝2025年の確定PL（消費税を除いて当年と定義をそろえた額）。下段は昨対。Aiea・Marujuuは前年データがありません。','')+(canEd?'数値をタップで編集（✎＝手編集済）。':''),'Target & Actual rows per KPI; below actual = difference (food cost is a miss at '+getMeetThreshold('fc').yellow.toFixed(1)+' pt or more above target). Jan–Jun = Excel import; Jul+ = live Monthly. From July, targets are the KPI settings targets (sales, guests and spend per guest come from the budget); change them in KPI settings.'+(canEd?' Tap a value to edit.':''))+'</div></div>';
 }
 function renderMeetingReview(){
   var ym0=budgetYM(); var ym=ym0.y+'-'+String(ym0.m).padStart(2,'0');
@@ -52181,7 +52195,7 @@ function saveLaborHour(storeId, name) {
 
 
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1282';
+const APP_VERSION = '1283';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -100565,7 +100579,7 @@ function renderAnnounce(){
   /* ---------------------------------------------------------------- 1b) v1275：月ごとのマス（UI案119 の答え 1A・2A・3A。Moto さん 12/20 17:05 HST）
      ・締めた月＝会計 PL（pl_public の原価 ÷ 売上・会議タブと同じ _meetPlKpi の 0.1 に丸めた率）。暫定の会計 PL も会議タブと同じに使う（「暫定」と出す）。
      ・良し悪し（v1282・Moto さん 12/25 09:02 HST）：目標以下＝目標内・目標 +1.5pt 未満＝少し高い・+1.5pt 以上＝高い。画面に出ている数どうしの差で決める。
-       会議タブの線（目標の 1.08 倍）は変えていない。
+       v1283：会議タブと同じ 1 つの線（getMeetThreshold('fc')・既定 1.5pt・会議タブの「しきい値設定」）。
      ・今月は前日までの仕入れ ÷ 売上、終わったのに会計 PL がまだの月は月の全部の仕入れ ÷ 売上。どちらも「速報」と出して印を付ける（v1282・UI案123）。
      ・開店の月より前は「—」（開店前）。目標は KPI設定（tgtOf）。 */
   function plOf(sid, ym){
@@ -100574,11 +100588,11 @@ function renderAnnounce(){
     var prov = false; try { prov = (typeof _meetPlProv === 'function') ? !!_meetPlProv(sid, ym) : false; } catch(e){ prov = false; }
     return { sales:k.sales, cogs:k.cogs, rate:k.fcRate, prov:prov };
   }
-  var HI_PT = 1.5;
+  function hiPt(){ var y = null; try { y = num(getMeetThreshold('fc').yellow); } catch(e){ y = null; } return y > 0 ? y : 1.5; }
   /* 差＝画面に出ている数（0.1 刻み）どうしの差。印もこの差で決める（+1.5pt と出ているのに「少し高い」にならない） */
   function gapOf(rate, tgt){ return (num(rate) == null || num(tgt) == null) ? null : r1(r1(rate) - r1(tgt)); }
   /* ok（目標内）・warn（少し高い）・miss（高い）・none（目標が無い・数が無い） */
-  function judge(rate, tgt){ var d = gapOf(rate, tgt); return d == null ? 'none' : d <= 0 ? 'ok' : d < HI_PT ? 'warn' : 'miss'; }
+  function judge(rate, tgt){ var d = gapOf(rate, tgt); return d == null ? 'none' : d <= 0 ? 'ok' : d < hiPt() ? 'warn' : 'miss'; }
   function r1(v){ return Math.round(v * 10) / 10; }
   function cellOf(sid, ym){
     var cy = curYm(), tg = tgtOf(sid, ym), od = openOf(sid);
@@ -100941,7 +100955,7 @@ function renderAnnounce(){
   function mx(d){ return (Math.max(LO, Math.min(HI, d)) - LO) / (HI - LO) * 100; }
   function f1(v){ return r1(v).toFixed(1); }
   function meter(v, tg, k, name, why, vp){
-    var z = mx(0), l = mx(HI_PT), g = kc(k), jd = judged(k), P = function(n){ return n.toFixed(2) + '%'; };
+    var z = mx(0), l = mx(hiPt()), g = kc(k), jd = judged(k), P = function(n){ return n.toFixed(2) + '%'; };
     var lab = (name ? name + ' ' : '') + T('目標原価 ','target ') + (tg == null ? T('未設定','not set') : f1(tg) + '%') + T('・実績原価 ',', actual ') + (v == null ? T('まだ','no data') : f1(v) + '%') + T('・',', ') + kWord(k);
     var o = '<span class="hc-m hc-k-' + g + (jd ? '' : ' nj') + (v == null ? ' hw' : '') + (tg == null || k === 'comb' ? ' hn' : '') + '" role="img" aria-label="' + E(lab) + '">';
     if (v == null) o += '<span class="hc-mw">' + T('実績はまだ','No actual yet') + (why ? T('（' + E(why) + '）', ' (' + E(why) + ')') : '') + '</span>';
@@ -100956,7 +100970,7 @@ function renderAnnounce(){
     if (vp != null) { var kv = tg == null ? '' : judge(vp, tg); o += '<span class="hc-mq hc-k-' + kc(kv) + '">' + T('確認待ちを入れると ','With invoices under review ') + '<b>' + f1(vp) + '%</b>' + (judged(kv) && kv !== k ? T('（' + kWord(kv) + '）', ' (' + kWord(kv).toLowerCase() + ')') : '') + '</span>'; }
     return o;
   }
-  function zones(){ var z = mx(0), l = mx(HI_PT), it = function(k, a, b){ return '<span class="hc-k-' + k + '" style="left:' + a.toFixed(2) + '%;width:' + (b - a).toFixed(2) + '%">' + si(k, 14) + kWord(k) + '</span>'; }; return '<span class="hc-zs" aria-hidden="true">' + it('ok', 0, z) + it('warn', z, l) + it('miss', l, 100) + '</span>'; }
+  function zones(){ var z = mx(0), l = mx(hiPt()), it = function(k, a, b){ return '<span class="hc-k-' + k + '" style="left:' + a.toFixed(2) + '%;width:' + (b - a).toFixed(2) + '%">' + si(k, 14) + kWord(k) + '</span>'; }; return '<span class="hc-zs" aria-hidden="true">' + it('ok', 0, z) + it('warn', z, l) + it('miss', l, 100) + '</span>'; }
   /* 目標原価 → 実績原価 → 差 */
   function pairHtml(tg, v, gap, k, money){
     return '<div class="hc-pair hc-k-' + kc(k) + '"><div><div class="hc-lab">' + T('目標原価','Target cost') + '</div><div class="hc-pv">' + (tg == null ? '<small>' + T('未設定','Not set') + '</small>' : f1(tg) + '%') + '</div></div><i class="ti ti-chevron-right hc-par"></i>'
@@ -101035,7 +101049,7 @@ function renderAnnounce(){
   }
   function homeHtml(){
     var ym = viewYm(), M = modelOf(ym), h = '<div class="hc-hd2">' + coCard(M) + tilesHtml(M) + '</div>' + listHtml(M), f = '';
-    f += '<p class="hc-small hc-mut">' + T('良し悪し：目標以下＝目標内／+' + HI_PT.toFixed(1) + 'pt 未満＝少し高い／+' + HI_PT.toFixed(1) + 'pt 以上＝高い。確定は会計PL、速報は前日までの仕入れ ÷ 売上。目標は KPI設定（GM・CEO）。','Marks: at or below target = on target; under +' + HI_PT.toFixed(1) + ' pt = a little high; +' + HI_PT.toFixed(1) + ' pt or more = high. Confirmed = P&L; estimate = purchases ÷ sales through yesterday. Targets come from KPI settings.') + '</p>';
+    f += '<p class="hc-small hc-mut">' + T('良し悪し：目標以下＝目標内／+' + hiPt().toFixed(1) + 'pt 未満＝少し高い／+' + hiPt().toFixed(1) + 'pt 以上＝高い。確定は会計PL、速報は前日までの仕入れ ÷ 売上。目標は KPI設定（GM・CEO）。','Marks: at or below target = on target; under +' + hiPt().toFixed(1) + ' pt = a little high; +' + hiPt().toFixed(1) + ' pt or more = high. Confirmed = P&L; estimate = purchases ÷ sales through yesterday. Targets come from KPI settings.') + '</p>';
     var lk = [];
     /* 総合点（仮）は GM・CEO の画面だけ（12/20 の答え 7 B）。Head Chef は中間レビューで見る */
     if (isBoss()) { var sc = scoreOf(ym, rowsOf(ym)); lk.push('<button type="button" class="hc-btn" onclick="FHC.go(\'score\')"><i class="ti ti-list-details"></i>' + T('総合点 ' + r1(sc.total) + ' / ' + sc.max + (sc.confirmed ? '' : '（仮）') + '：7 項目の内訳と設定（GM・CEO だけ）', 'Total score ' + r1(sc.total) + ' / ' + sc.max + (sc.confirmed ? '' : ' (provisional)') + ': 7 items & settings (GM/CEO only)') + '</button>'); }
@@ -101505,7 +101519,7 @@ function renderAnnounce(){
       partial:co.partial,
       company:{ act:num(co.act), tgt:num(co.tgt), diff:num(co.diff), act_t:num(co.actT), prev:num(co.prev), prev_diff:num(co.prevDiff), prev_n:co.prevN, prev_hold:co.prevHold, prev_miss:co.prevMiss,
         n:co.n, of:co.of, tgt_n:co.tgtN, no_tgt:co.noTgt, final_n:co.finalN, partial:co.partial, pend_n:co.pendN, pend:co.pend, out:co.out,
-        view:{ v:num(cv.v), t:num(cv.t), gap:num(cv.gap), k:cv.k, vp:num(cv.vp), mode:cv.mode, prov:cv.prov, n:cv.n, of:cv.of, out:cv.out, hi_pt:HI_PT } },
+        view:{ v:num(cv.v), t:num(cv.t), gap:num(cv.gap), k:cv.k, vp:num(cv.vp), mode:cv.mode, prov:cv.prov, n:cv.n, of:cv.of, out:cv.out, hi_pt:hiPt() } },
       stores:M.rows.map(one),
       counts:counts(sts),
       score:{ total:sc.total, max:sc.max, open:sc.open, lo:sc.lo, hi:sc.hi, confirmed:sc.confirmed,

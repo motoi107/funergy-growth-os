@@ -30,7 +30,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
 const REAL = ['_mdFcInvByDay', 'mdFcDayMap', '_mdFcIso', '_mdFcUsd', 'isoLocalDate', 'isoOf', 'parseJaDate', '_invDate', '_invStoreIds', 'fcCostPurposes', '_fcInCost',
   'k2On', 'k2DefaultOn', 'k2ExplicitTarget', 'k2Resolved', 'k2TgtField', 'k2YmAdd', 'k2Period', '_k2Num', 'getStoreKpiOverride', 'getKpiManual', '_kpiManualRaw', 'kpiManualKey',
   'monthInvoiceCostYm', 'monthPurchaseCostYm', 'monthTransferNetYm', 'dateInYm', 'getPurchases', 'getIngTransfers', 'foodCostOf', 'daysOfYm',
-  '_meetKpiDef', 'getMeetThreshold', '_meetHasAct', '_meetStatus', '_meetPlKpi', '_meetPlProv'];   // v1275: closed months = accounting PL, the meeting tab's line
+  '_meetKpiDef', 'getMeetThreshold', '_meetHasAct', '_meetPtGap', '_meetStatus', '_meetPlKpi', '_meetPlProv'];   // v1275: closed months = accounting PL, the meeting tab's line
 
 function device(o = {}) {
   const c = vm.createContext({ console, Math, Date, JSON, Number, String, Array, Object, isFinite, isNaN, parseInt, parseFloat, RegExp, Promise, setTimeout, clearTimeout });
