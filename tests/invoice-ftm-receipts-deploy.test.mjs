@@ -28,13 +28,13 @@ test('deploy/invoice-ftm-receipts-v1262: the copy, the two bundles of today\'s s
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(),
     ['1_追加のSQL_FTMのレシート.sql', '2_確認のSQL_読むだけ.sql', '3_関数_invoice-intake_index.ts', '4_関数_ftm-expense_index.ts', 'source.json', '手順.md'].sort());
   assert.ok(rd(D + '1_追加のSQL_FTMのレシート.sql').equals(rd('supabase/migrations/' + MIG)));
-  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20261231110000_invoice_app_receipt_qb.sql', '20270106090000_invoice_app_receipt_office.sql', '20270111090000_invoice_qb_all.sql', '20270113090000_invoice_qb_receipts_from.sql'], 'what came after it');
+  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20261231110000_invoice_app_receipt_qb.sql', '20270106090000_invoice_app_receipt_office.sql', '20270111090000_invoice_qb_all.sql', '20270113090000_invoice_qb_receipts_from.sql', '20270114090000_invoice_no_review.sql'], 'what came after it');
   const src = JSON.parse(rd(D + 'source.json'));
   assert.equal(src.migration, 'supabase/migrations/' + MIG);
   // Any source edited after the bundle was made fails here: build again (esbuild 0.28.2, the options in source.json's note).
   for (const [key, file, want] of [
     ['intake', '3_関数_invoice-intake_index.ts', ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
-      ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).sort().map(f => 'invoice/' + f)]],
+      ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs') && f !== 'settle.mjs').sort().map(f => 'invoice/' + f)]],
     ['ftm_expense', '4_関数_ftm-expense_index.ts', ['supabase/functions/ftm-expense/index.ts', 'supabase/functions/ftm-expense/handler.mjs',
       'invoice/dates.mjs', 'invoice/decimal.mjs', 'invoice/dedupe.mjs', 'invoice/drive.mjs', 'invoice/rules.mjs', 'invoice/units.mjs']]]) {
     assert.equal(sha(rd(D + file)), src[key].bundle_sha256, file);

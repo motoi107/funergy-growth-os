@@ -1,5 +1,15 @@
 # Claude / Codex 共通記録
 
+## 2026-12-26 02:3x〜 HST　確認なしの反映：「分かれば完了」を ON・残りも決まりで決める v1284（Claude・ブランチ `claude/invoice-no-review`・`claude/meeting-pending-ui124` の上・main `5e25f74`・v1284 は本番未反映）
+
+- 依頼：Moto さん 12/26 02:31 HST「Invoiceの取り込み…ここも確認なしで反映させてください」「全てアップロードされたフォルダを正として反映させてください　確認作業自体を無くしてください」。仕様：`docs/INVOICE_NO_REVIEW_JA.md`。
+- 本番でした（この依頼の範囲・前からある設定）：02:34 HST に `mode.complete_known`（分かれば完了・v1261）を ON。当てはまるものは 5 分ごとの回（10 件ずつ）で全部反映・拒否 0・エラー 0。ほかの本番は読むだけ。
+- 分かったこと：自動で反映したものは、仕入れの集計では照合するまで「確認待ち」のまま（10/29 の決まり）＝ ON だけでは原価に入らない。v1284 の `mode.auto_confirmed` で確認済みに入れる。
+- 作った（PR・本番未反映）：`invoice/settle.mjs`（店＝フォルダ・合計・業者・日付・同じ番号・対象外の決まり）、関数 invoice-intake の `decideStep`、SQL `20270114090000_invoice_no_review`（関数 5・列 1・差し替え 4）、アプリ 1284（スイッチ・自動で決めたこと）、入れる一式 `deploy/invoice-no-review/`、戻す `db/invoice-no-review-rollback.sql`。設定が OFF の間は前と同じ動き。
+- 試験（合成データ）：no-review 21・画面 3・入れる一式 2・Invoice の試験 57 ファイルすべて成功・わざと壊す 12（新しい分）と動かした目印・本物のブラウザで PC・スマホ・日英（pageerror 0）・static pass／1284。過去に人が決めたものとの比べと、待っているものの原本の確かめは手元だけ（数はチャットだけ）。`meeting-budget` の失敗は main と同じ。
+- 本番の関数は v33（`deploy/invoice-qb-all/` と sha256 一致・12/26 に読んで確かめた）。
+- 次：Codex のレビュー → Moto さんの OK で `deploy/invoice-no-review/手順.md`（SQL → 関数 → 確認 → ON）→ マージ（1284）→ 「要確認」のタブをどう残すかの UI 案。反映したら確認待ちがほぼ無くなるので、UI案124「集計中」はほとんど出なくなる（Moto さんに伝える）。
+
 ## 2026-12-25 16:4x〜 HST　#310 をマージ（アプリ 1283）・UI案124 会議タブの「集計中」の提案（Claude・ブランチ `claude/meeting-pending-ui124`・main `5e25f74` の上）
 
 - 依頼：Moto さん 12/25 16:40 HST「１ はい ２ はい 進めてください」（問い：1 「集計中」を会議タブにも出すか・2 PR #310 を Codex のレビューを待たずにマージするか）。

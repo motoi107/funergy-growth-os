@@ -27,12 +27,12 @@ test('deploy/invoice-app-receipt-qb-v1266: the copy, the bundle of today\'s sour
   assert.deepEqual(fs.readdirSync(new URL('../' + D, import.meta.url)).sort(),
     ['1_追加のSQL_アプリのレシート.sql', '2_確認のSQL_読むだけ.sql', '3_関数_invoice-intake_index.ts', '4_ONにする_いまから.sql', '5_要確認の一覧_読むだけ.sql', '9_OFFにする.sql', 'source.json', '手順.md'].sort());
   assert.ok(rd(D + '1_追加のSQL_アプリのレシート.sql').equals(rd('supabase/migrations/' + MIG)));
-  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20270106090000_invoice_app_receipt_office.sql', '20270111090000_invoice_qb_all.sql', '20270113090000_invoice_qb_receipts_from.sql'], 'what came after it (OFFICE と店舗の指定なし, deploy/invoice-app-receipt-office)');
+  assert.deepEqual(files.slice(files.indexOf(MIG)), [MIG, '20270106090000_invoice_app_receipt_office.sql', '20270111090000_invoice_qb_all.sql', '20270113090000_invoice_qb_receipts_from.sql', '20270114090000_invoice_no_review.sql'], 'what came after it (OFFICE と店舗の指定なし, deploy/invoice-app-receipt-office)');
   const src = JSON.parse(rd(D + 'source.json'));
   assert.equal(src.migration, 'supabase/migrations/' + MIG);
   assert.equal(sha(rd(D + '3_関数_invoice-intake_index.ts')), src.intake.bundle_sha256);
   assert.deepEqual(Object.keys(src.intake.sources).sort(), ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
-    ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).sort().map(f => 'invoice/' + f)].sort());
+    ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs') && f !== 'settle.mjs').sort().map(f => 'invoice/' + f)].sort());
   // Frozen: this one file is what production runs as invoice-intake v31 (2026-12-19 00:45 HST) and what to go back to; the sources have
   // moved on since (the notices' words, deploy/invoice-app-receipt-office, whose test watches today's sources).
   assert.equal(src.intake.bundle_sha256, '07fc369bdf3b8f1fc5fc5b8556094ce94cd64ebb48af9ed46aa225231e46037e');

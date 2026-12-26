@@ -753,7 +753,7 @@ test('deploy/invoice-qb-reconcile-v1210: copies of the repository files; the one
   assert.equal(sha(rd(D + '3_関数_invoice-intake_index.ts')), src.bundle_sha256);
   assert.equal(src.bundle_sha256, '0cd71abd2eaa4356154bc159bbe2d48e9c81316a97c8a096905825e257ca259a');
   const want = ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
-    ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).sort().map(f => 'invoice/' + f)];
+    ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs') && f !== 'settle.mjs').sort().map(f => 'invoice/' + f)];
   assert.deepEqual(Object.keys(src.sources).sort(), want.sort());
   const bundle = rd(D + '3_関数_invoice-intake_index.ts').toString();
   const imports = bundle.match(/^\s*import\s.*$/gm) || [];

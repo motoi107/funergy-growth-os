@@ -27,8 +27,10 @@ test('deploy/invoice-qb-all: the files, the copy, the one-file function, the ste
   const src = JSON.parse(rd(D + 'source.json')), prev = JSON.parse(rd('deploy/invoice-app-receipt-office/source.json'));
   assert.equal(src.migration, 'supabase/migrations/' + MIG); assert.equal(sha(D + '3_関数_invoice-intake_index.ts'), src.intake.bundle_sha256);
   assert.deepEqual(Object.keys(src.intake.sources).sort(), ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
-    ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).map(f => 'invoice/' + f)].sort());
-  for (const [f, h] of Object.entries(src.intake.sources)) assert.equal(sha(f), h, f + ': rebuild the one-file function');
+    ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs') && f !== 'settle.mjs').map(f => 'invoice/' + f)].sort());
+  // The sources moved on with 確認なしの反映 (deploy/invoice-no-review is built from the current ones): this folder is production's v33 until then,
+  // the function to go back to.
+  assert.equal(src.intake.bundle_sha256, '2b076fd4689b8a60947fee9a1b236aa0bb1bcbcd4e5a2dc5cd6f296c6f55b853');
   assert.deepEqual(Object.keys(src.intake.sources).filter(f => src.intake.sources[f] !== prev.intake.sources[f]).sort(), ['invoice/gmail.mjs', 'invoice/naming.mjs', 'invoice/notices.mjs', 'supabase/functions/invoice-intake/handler.mjs']);
   const b = rd(D + '3_関数_invoice-intake_index.ts');
   assert.deepEqual((b.match(/^\s*import\s.*$/gm) || []).map(s => s.trim()), ['import { PDFDocument } from "npm:pdf-lib@1.17.1";']);

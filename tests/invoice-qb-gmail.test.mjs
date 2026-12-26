@@ -188,7 +188,7 @@ const hst = t => new Date(t).toISOString();
 
 // ---------------------------------------------------------------- the mail and the judging of the sent mail
 // invoice/*.mjs added after the bundles handed over (they stay as handed over): pdfjoin.mjs (v1210, B-3).
-const AFTER_BUNDLE = ['pdfjoin.mjs'];
+const AFTER_BUNDLE = ['pdfjoin.mjs', 'settle.mjs'];
 
 test('(10) the mail: from, to, the three marks, one attachment of the original bytes and type, no body, no CC/BCC', () => {
   const bytes = Buffer.from(pdf('MIME-1') + 'x'.repeat(500));

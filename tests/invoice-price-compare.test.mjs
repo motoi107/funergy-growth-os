@@ -67,7 +67,7 @@ const today = new Date(Date.now() - 10 * 3600e3).toISOString().slice(0, 10);
 const day = k => { const d = new Date(today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - k); return d.toISOString().slice(0, 10); };
 
 // invoice/*.mjs added after the bundles handed over (they stay as handed over): pdfjoin.mjs (v1210, B-3).
-const AFTER_BUNDLE = ['pdfjoin.mjs'];
+const AFTER_BUNDLE = ['pdfjoin.mjs', 'settle.mjs'];
 
 test('the request’s example: 2 cases of 12 at $120 then 4 cases at $240 is $5 a piece both times — not a rise; a real change is', async () => {
   const S = await setup();
