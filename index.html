@@ -52196,7 +52196,7 @@ function saveLaborHour(storeId, name) {
 
 
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1284';
+const APP_VERSION = '1285';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -95400,6 +95400,8 @@ function invReceiptAdd() {
 /* v1055: 登録の画面で店舗を変えたとき。Drive を使う店舗で業者 Invoice を選んでいたらレシートに切り替えて描き直す */
 function invSetStore(id) {
   window._invoiceStore = id;
+  /* v1285: レシートの「対象店舗」（金額を入れる店）が 1 つだけなら、選び直した店に合わせる。2 つ以上は人が選んだ按分なので変えない */
+  if (invoiceDocType==='Receipt') { var ms = Array.prototype.slice.call(document.querySelectorAll('.inv-mstore')); if (ms.filter(function(c){ return c.checked; }).length < 2 && ms.some(function(c){ return c.value===id; })) ms.forEach(function(c){ c.checked = (c.value===id); }); }
   if (invoiceDocType==='Invoice' && invInUsesDrive(id)) { invoiceDocType = 'Receipt'; openInvoiceModal(); return; }
   if (invoiceDocType!=='Check') { var w = document.getElementById('inv-drive-note'); if (w) w.innerHTML = invInModalNoteHtml(id); var b = document.getElementById('inv-type-btns'); if (b) b.innerHTML = invDocTypeButtons(); }
 }
@@ -98184,7 +98186,8 @@ async function runInvoiceOCR(file){
     // 店舗名の自動判定（OCR応答に storeName / shipTo 等があれば対象店舗を自動選択）
     try{
       var _stTxt = data && (data.storeName || data.store || data.shipTo || data.customer || '');
-      if (_stTxt){
+      /* v1285: レシートに印刷されているのは買ったお店の名前と住所（地名が店舗の名前と同じことがある）。それで店舗を変えない */
+      if (_stTxt && invoiceDocType!=='Receipt'){
         var _hit = _invStoreFromText(_stTxt);   /* v1035: まとめて取り込みと同じ判定を使うため関数に出した（中身は同じ） */
         if (_hit){
           window._invoiceStore = _hit.id;
@@ -98619,7 +98622,8 @@ pendingImgId: ((!imagePath && _pendImg) ? _pendImg : undefined),
     try{
       var _iso = todayISO();
       var _ext = (String(imagePath).split('.').pop()||'jpg');
-      var _recStore0 = safeFileName(storeObj?storeObj.name:invStoreId);
+      /* v1285: 名前の店舗は金額を入れる「対象店舗」（チェックした店）。上の店舗は、レシートに印刷された、買ったお店の住所の地名で自動で変わることがあり、名前だけ別の店になっていた */
+      var _recStore0 = invReceiptStoreName(rcptStores, invStoreId);
       var _dn = (_docType==='Receipt'
         ? safeFileName(_rcptEmp.name||'未割当')+'_'+_iso+'_'+_recStore0+(_purpose?'_'+safeFileName(_purpose):'')+'_'+(total||0).toFixed(2)
         : safeFileName(vendor)+'.'+_iso) + '.' + _ext;
@@ -99509,7 +99513,7 @@ async function submitRejectReply(id){
         var _iso=todayISO();
         var _ext=(String(newPath).split('.').pop()||'jpg');
         var _dn=((inv.docType==='Receipt')
-          ? safeFileName(inv.empName||'未割当')+'_'+_iso+'_'+safeFileName(so?so.name:inv.storeId)+(inv.purpose?'_'+safeFileName(inv.purpose):'')+'_'+((Number(inv.total)||0).toFixed(2))
+          ? safeFileName(inv.empName||'未割当')+'_'+_iso+'_'+invReceiptStoreName(inv.splitStores, inv.storeId)+(inv.purpose?'_'+safeFileName(inv.purpose):'')+'_'+((Number(inv.total)||0).toFixed(2))
           : safeFileName(inv.vendor)+'.'+_iso)+'.'+_ext;
         var _pl={ bucket:'invoices', storagePath:newPath, fileName:_dn, kind:(inv.docType==='Receipt'?'receipt':'invoice') };
         if(inv.docType==='Receipt'){ _pl.empName=inv.empName||'未割当'; _pl.subfolder='Credit Card Receipts/'+safeFileName(inv.empName||'未割当')+'/'+_iso.slice(0,7); }
@@ -109794,6 +109798,11 @@ function _bootMigrations(){
    ⑫ ペーパーレス：Invoice / カードレシート アップロード
 /* ===== ペーパーレス共通ヘルパー（請求書タブで使用） ===== */
 function docVal(id){ var e=document.getElementById(id); return e?e.value:''; }
+/* レシートのファイル名の店舗（v1285）：金額を入れる店（複数なら「・」でつなぐ）。無ければ登録した店 */
+function invReceiptStoreName(ids, storeId){
+  var a=(Array.isArray(ids)?ids:[]).filter(Boolean); if(!a.length && storeId) a=[storeId];
+  return a.map(function(id){ return safeFileName((STORES.find(function(s){ return s.id===id; })||{}).name||id); }).join('・') || '店舗未設定';
+}
 function safeFileName(s){ return String(s||'').trim().replace(/[\/\\:*?"<>|]+/g,'_').replace(/\s+/g,'_'); }
 async function notifyMessage(to, subject, text){
   if(!to) return false;

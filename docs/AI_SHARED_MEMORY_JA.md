@@ -1,5 +1,14 @@
 # Claude / Codex 共通記録
 
+## 2026-12-26 12:0x〜 HST　レシートの名前を 1 つの形に v1285（Claude・ブランチ `claude/receipt-names`・#312 の上・本番未反映）
+
+- 依頼：Moto さん 12/26 11:54 HST「レシートの転送が始まりました ファイル名を今までと同じ 担当者、日付、該当店舗、内容の順に自動で変更…既に転送されてるファイル名も変更…統一されてる事が重要です 内容確認して報告してください」。
+- 分かったこと（読むだけ）：アプリのレシートは前から `担当者_日付_店舗_内容_金額`。FTM のレシートだけ `日付_業者名_番号`（v1284 で反映されたあと）。アプリの名前の店舗が対象店舗と違うものがある＝レシートに印刷された買ったお店の住所で、上の店舗だけが自動で変わっていた（原本で確かめた）。
+- 作った：`invoice/naming.mjs` の `receiptName`、SQL `20270115090000_invoice_receipt_names`（新しい 2・差し替え 5）、関数 invoice-intake・ftm-expense、アプリ 1285（名前の店舗＝対象店舗・レシートの住所で店舗を変えない）、入れる一式 `deploy/receipt-names/`（関数 → SQL の順）、戻す `db/receipt-names-rollback.sql`、CI の段。仕様：`docs/RECEIPT_NAMES_JA.md`。
+- 試験（合成データ）：レシートの名前 6・入れる一式 2・わざと壊す 11。invoice・FTM の試験は全部通る。アプリの変えた所に触れる 97 ファイルの失敗は、main と同じ 6 ファイルだけ（cs-card-icons・cs-grade-rollback・cs-grade-view・cs-strengths・perf-v1098・toast-alias）。static pass／1285。差し替える 5 つの関数の本番の本体は、リポジトリの前の版と同じ（1 つは改行の種類だけ違う）。
+- できないこと：QuickBooks にもう届いた添付の名前は変えられない。Drive の名前はこの一式の関数が変える（手元の Drive の接続では変える権限が無い）。
+- 次：Moto さんの OK → `deploy/receipt-names/手順.md` の 1〜6。Codex のレビュー。未対応：同じ買い物の 2 回目の登録を、登録の前に聞く案。
+
 ## 2026-12-26 04:0x HST　確認なしの反映（v1284）を本番に・#311 をマージ・年の読み違いの直し（Claude・Moto さんの OK・Codex のレビューの前）
 
 - 依頼：Moto さん 12/26 04:01 HST「１ はい ２ はい」（問い：1 SQL・関数 invoice-intake の入れ替え・「確認なしで反映」の ON・PR #311 のマージを Codex のレビューを待たずに・2 年が違うものを正しい年に）。

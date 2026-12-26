@@ -27,8 +27,8 @@ test('deploy/ftm-reimburse-v1264：写し・今のソースの 1 ファイル・
   assert.equal(sha(rd(D + '3_関数_ftm-expense_index.ts')), s.ftm_expense.bundle_sha256);
   assert.deepEqual(Object.keys(s.ftm_expense.sources).sort(), ['supabase/functions/ftm-expense/index.ts', 'supabase/functions/ftm-expense/handler.mjs',
     'invoice/dates.mjs', 'invoice/decimal.mjs', 'invoice/dedupe.mjs', 'invoice/drive.mjs', 'invoice/rules.mjs', 'invoice/units.mjs'].sort());
-  // どれかを直したら作り直す（esbuild 0.28.2・source.json の note の options）
-  for (const [f, h] of Object.entries(s.ftm_expense.sources)) assert.equal(sha(rd(f)), h, `${f} changed after the bundle was built`);
+  // ソースはレシートの名前（deploy/receipt-names・今のソースから作る）で先へ進んだ。このフォルダは、それまでの本番 v3 と同じ中身＝戻すときの関数
+  assert.equal(s.ftm_expense.bundle_sha256, '27dabea04134845c6504274d77687ae3f76710ed2b45882022d3f13dd85d074b');
   const b = rd(D + '3_関数_ftm-expense_index.ts').toString();
   assert.deepEqual(b.match(/^\s*import\s.*$/gm) || [], [], 'ftm-expense imports nothing');
   assert.ok(/Deno\.serve\(createHandler/.test(b));

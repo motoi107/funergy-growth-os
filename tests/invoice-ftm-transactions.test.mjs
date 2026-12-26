@@ -205,7 +205,7 @@ test('1. FTM receipt 食材 $40 + 備品 $10 = $50, complete_known OFF (vendor i
     assert.deepEqual(await counts(S, W, ev), { drive: 1, rec: 1, files: 1, docs: 0, lines: 0, ledger: 0, mails: 0 });
     const f0 = W.drive.copies(ev)[0];
     assert.equal(W.drive.pathOf(f0.id), 'LaLa/FTM Receipts');
-    assert.equal(f0.name, 'FTM_2026-10-06_EV-TX0001.pdf');
+    assert.match(f0.name, /^Test_Crew_A_\d{4}-\d{2}-\d{2}_LaLa_仕入れ・仕込み_50\.00\.pdf$/, 'with the amount the employee entered; named as the app names its receipts (Moto 2026-12-26)');
 
     // 取込: read like an invoice; the vendor's 確認 mode holds it for accounting (complete_known OFF): nothing confirmed, nothing queued
     assert.equal((await S.worker()).status, 200);
@@ -226,7 +226,7 @@ test('1. FTM receipt 食材 $40 + 備品 $10 = $50, complete_known OFF (vendor i
     d = await docOf(S, ev);
     assert.deepEqual([d.status, d.posted_mode], ['posted', 'manual']);
     const f1 = W.drive.copies(ev)[0];
-    assert.match(f1.name, /^2026-10-06_VendorA_INT-[0-9A-F]+\.pdf$/);
+    assert.match(f1.name, /^Test_Crew_A_\d{4}-\d{2}-\d{2}_LaLa_仕入れ・仕込み_50\.00\.pdf$/);
     assert.equal(W.drive.pathOf(f1.id), 'LaLa/2026/10/未照合', 'filed in the month folder (未照合)');
     assert.deepEqual(await counts(S, W, ev), { drive: 1, rec: 1, files: 1, docs: 1, lines: 2, ledger: 1, mails: 1 });
     assert.equal(W.sent[0].attachment.name, f1.name);
@@ -350,7 +350,7 @@ test('2. sent again and stopped half way: every completed step is reused, the re
       for (const ev of ['EV-TX0101', 'EV-TX0102', 'EV-TX0103', 'EV-TX0105']) {
         assert.deepEqual(await counts(S, W, ev).then(c => ({ ...c, mails: undefined })), { drive: 1, rec: 1, files: 1, docs: 1, lines: 2, ledger: 1, mails: undefined }, ev);
         assert.equal((await docOf(S, ev)).status, 'posted');
-        assert.match(W.drive.copies(ev)[0].name, /^2026-10-06_VendorA_INT-/);
+        assert.match(W.drive.copies(ev)[0].name, /^Test_Crew_A_\d{4}-\d{2}-\d{2}_LaLa_仕入れ・仕込み_\d+\.\d{2}(_\d+)?\.pdf$/);
         assert.equal((await S.status([ev]))[0].state, 'qb_sent');
       }
       assert.equal(W.sent.length, 4);
@@ -559,7 +559,7 @@ test('5b. a try that uploaded and stopped, the folder moved out of the store fol
     await S.worker(); await S.worker();
     assert.equal((await S.status([A]))[0].state, 'qb_sent');
     assert.equal((await counts(S, W, A)).ledger, 1);
-    assert.match(W.drive.items.get(pinned).name, /^2026-10-06_/);
+    assert.match(W.drive.items.get(pinned).name, /^Test_Crew_A_.*_\d+\.\d{2}\.pdf$/);
     assert.equal(W.drive.copies(A).length, 1);
     await S.pg.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

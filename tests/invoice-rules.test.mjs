@@ -665,6 +665,14 @@ test('each migration changes only what it says', async () => {
   const was = { ...before }; for (const f of ['20270111090000_invoice_qb_all.sql', '20270113090000_invoice_qb_receipts_from.sql']) for (const m of read('supabase/migrations/' + f).matchAll(fn)) was[m[1]] = m[0];
   assert.deepEqual(Object.fromEntries([...nrBack.matchAll(fn)].map(m => [m[1], m[0]])), Object.fromEntries(nrReplaced.map(k => [k, was[k].replace(/^create function/, 'create or replace function')])));
   assert.equal(gone(nrFns.invoice_purchase_month, was.invoice_purchase_month).length, 1); assert.equal(gone(nrFns.invoice_list, was.invoice_list).length, 1);
+  // レシートの名前 (20270115090000, Moto 2026-12-26): two new functions, five replaced (each only with what is written there); the rollback is the five
+  // as they were, and the keys back in their earlier form so that nothing is renamed again.
+  const rcn = read('supabase/migrations/20270115090000_invoice_receipt_names.sql'), rcnBack = read('db/receipt-names-rollback.sql'), rcnFns = Object.fromEntries([...rcn.matchAll(fn)].map(m => [m[1], m[0]]));
+  const rcnReplaced = ['invoice_ftm_receipt_begin', 'invoice_qb_send_context', 'invoice_rename_due', 'invoice_rename_waiting', 'invoice_rename_waiting_all'], rcnWas = { ...was, ...nrFns };
+  assert.deepEqual(Object.keys(rcnFns).sort(), [...rcnReplaced, 'invoice_receipt_named', 'invoice_receipt_parts'].sort());
+  assert.ok(!/^[ \t]*(insert|update|delete|create table|alter|drop|truncate)\s/im.test(rcn.replace(fn, '').replace(/^--.*\n/gm, '')), 'nothing but the functions');
+  assert.deepEqual(Object.fromEntries([...rcnBack.matchAll(fn)].map(m => [m[1], m[0]])), Object.fromEntries(rcnReplaced.map(k => [k, rcnWas[k].replace(/^create function/, 'create or replace function')])));
+  assert.deepEqual(rcnReplaced.map(k => gone(rcnFns[k], rcnWas[k]).length), [2, 1, 2, 1, 2]);
   // the revert puts back the 段階 3 version of the function, and nothing else
   const rv = read('db/invoice-purchase-posted-revert.sql'), mf3 = read('supabase/migrations/20261021090000_invoice_multi_file.sql');
   const pm3 = [...mf3.matchAll(fn)].find(m => m[1] === 'invoice_purchase_month')[0];
@@ -686,7 +694,7 @@ test('each migration changes only what it says', async () => {
     'supabase/migrations/20261228090000_invoice_complete_known.sql', 'supabase/migrations/20261229090000_invoice_ftm_receipts.sql',
     'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'supabase/migrations/20270106090000_invoice_app_receipt_office.sql',
     'supabase/migrations/20270111090000_invoice_qb_all.sql', 'supabase/migrations/20270113090000_invoice_qb_receipts_from.sql',
-    'supabase/migrations/20270114090000_invoice_no_review.sql'])
+    'supabase/migrations/20270114090000_invoice_no_review.sql', 'supabase/migrations/20270115090000_invoice_receipt_names.sql'])
     for (const m of read(f).matchAll(fn)) latest[m[1]] = m[0].replace('create or replace function', 'create function');
   assert.deepEqual(Object.keys(inFull).sort(), Object.keys(latest).sort());
   for (const k of Object.keys(latest)) assert.equal(inFull[k], latest[k], k);

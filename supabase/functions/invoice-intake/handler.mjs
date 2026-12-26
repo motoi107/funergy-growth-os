@@ -5,7 +5,7 @@ import { callModel, PROMPT_VERSION } from '../../../invoice/extract.mjs';
 import { evaluate, applyDuplicates, completesKnown, INFO_REASONS, COMPLETE_KNOWN_REASONS } from '../../../invoice/rules.mjs';
 import { identify, planFor, decision, withCorrections } from '../../../invoice/settle.mjs';
 import { sha256Hex, contentSignature, classifyDuplicates, aliasKey } from '../../../invoice/dedupe.mjs';
-import { postedName, uniqueName, monthFolders, reconciledFolders, FOLDER, extensionFor, exceptionName, exceptionLabels, forwardName } from '../../../invoice/naming.mjs';
+import { postedName, uniqueName, monthFolders, reconciledFolders, FOLDER, extensionFor, exceptionName, exceptionLabels, forwardName, receiptName, receiptFields } from '../../../invoice/naming.mjs';
 import { hstDate } from '../../../invoice/dates.mjs';
 import { createDrive, googleAccessToken, viewUrl, folderUrl } from '../../../invoice/drive.mjs';
 import { groupItems, relink } from '../../../invoice/link.mjs';
@@ -456,19 +456,22 @@ export function createHandler(deps) {
   }
 
   // t: a row of invoice_rename_due. actor: the person whose posting or correction asked for it (null: the worker).
+  // t.receipt: a receipt from FTM, named as the app names its receipts (担当者_日付_店舗_内容_金額, Moto 2026-12-26). t.want: a receipt of the app
+  // whose name is put right once (deploy/receipt-names): in the folder the app keeps it in, and only while its name is the one known.
   async function renameOne(t, ctx, actor) {
     const store = ctx.all_stores.find(s => s.store_id === t.store_id);
     let name = null;
     try {
-      if (!store) throw new Error('store_not_found');
+      if (!store && !t.want) throw new Error('store_not_found');
       const g = await drive.get(t.drive_file_id);
       if (g.status !== 200 || !g.file || g.file.trashed) throw new Error('original_unavailable_' + (g.status === 200 ? 'trashed' : g.status));
       const parents = g.file.parents || [];
-      if (!(await renamable(parents, store, ctx, t))) throw new Error('outside_store_folders');
+      if (!t.want && !(await renamable(parents, store, ctx, t))) throw new Error('outside_store_folders');
       // An invoice of several originals: _p1, _p2 … in page order (UI案50 5).
-      name = postedName({ invoiceDate: t.invoice_date, vendor: t.vendor_name, docType: t.doc_type, invoiceNo: t.invoice_no, internalNo: t.internal_no,
-        part: Number(t.parts) > 1 ? Number(t.part_no) || 1 : null,
-        ext: extensionFor(t.original_name, g.file.mimeType), version: t.version_no });
+      const part = Number(t.parts) > 1 ? Number(t.part_no) || 1 : null, ext = extensionFor(t.original_name, g.file.mimeType);
+      // (t.want) A person gave it another name since: that name stays.
+      name = t.want ? (g.file.name === t.current_name ? t.want : g.file.name) : (t.receipt ? receiptName({ ...receiptFields(t.receipt), part, ext, version: t.version_no })
+        : postedName({ invoiceDate: t.invoice_date, vendor: t.vendor_name, docType: t.doc_type, invoiceNo: t.invoice_no, internalNo: t.internal_no, part, ext, version: t.version_no }));
       if (!name) throw new Error('name_not_determined');
       if (g.file.name !== name) name = await freeName(name, parents, t.drive_file_id);
       if (g.file.name !== name) { const done = await drive.update(t.drive_file_id, { name }); name = (done && done.name) || name; }
@@ -762,8 +765,9 @@ export function createHandler(deps) {
     // 2) The original's bytes: the content that was posted and queued, or nothing is sent. Several originals: every page is read
     //    and checked against the content it was read from, then they are put together into one PDF (the same bytes each try).
     const k = c.known || {};
+    // A receipt from FTM goes with the name its original gets (担当者_日付_店舗_内容_金額), also before it is posted.
     const goName = c.named === false || c.replaces
-      ? forwardName({ invoiceDate: k.invoice_date, vendor: k.vendor, invoiceNo: k.invoice_no, docType: k.doc_type, originalName: k.original_name || f.current_name, mimeType: f.mime_type, correction: !!c.replaces })
+      ? (k.receipt && receiptName({ ...receiptFields(k.receipt), ext: extensionFor(k.original_name || f.current_name, f.mime_type), correction: !!c.replaces })) || forwardName({ invoiceDate: k.invoice_date, vendor: k.vendor, invoiceNo: k.invoice_no, docType: k.doc_type, originalName: k.original_name || f.current_name, mimeType: f.mime_type, correction: !!c.replaces })
       : f.current_name;
     let bytes, attName = goName, attMime = f.mime_type || 'application/octet-stream', pages = null;
     if (parts) {

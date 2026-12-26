@@ -18,6 +18,7 @@
 -- （20270106090000＝OFFICE と店舗の指定なしのレシートも送る（Moto 2026-12-19・Codex 2026-12-19 #292）を入れる前は functions 150・app_receipt_office false。入れたあとは 151・true。表の数は変わらない）
 -- （20270111090000＝QuickBooks へ全件（Moto 2026-12-24）を入れる前は functions 151・qb_all false。入れたあとは 164・true。表は 1 つ増える（invoice_qb_replies））
 -- （20270114090000＝確認なしの反映（Moto 2026-12-26）を入れる前は functions 164・no_review false。入れたあとは 169・true。表の数は変わらない）
+-- （20270115090000＝レシートの名前（Moto 2026-12-26）を入れる前は functions 169・receipt_names false。入れたあとは 171・true。表の数は変わらない）
 with mine as (select unnest(array['invoice_qb_replies', 'invoice_settings', 'invoice_stores', 'invoice_folders', 'invoice_files', 'invoice_file_versions', 'invoice_extractions', 'invoice_vendor_rules', 'invoice_docs', 'invoice_lines', 'invoice_item_maps', 'invoice_price_history', 'invoice_events', 'invoice_qb_outbox', 'invoice_leases', 'invoice_runs', 'invoice_app_mirror', 'invoice_purchase_checks', 'invoice_purchase_published', 'invoice_vendor_merges', 'invoice_link_members', 'invoice_link_marks', 'invoice_gmail_auth', 'invoice_gmail_oauth', 'invoice_qb_alerts', 'invoice_purchase_snapshots', 'invoice_expense_categories', 'invoice_ftm_receipts', 'invoice_app_receipts']) as t), fn as (select unnest(array[
    'invoice_actor_role', 'invoice_app_drive_ids', 'invoice_app_records', 'invoice_backfill_register', 'invoice_config', 'invoice_drive_conn',
    'invoice_drive_credentials', 'invoice_drive_status', 'invoice_scan_unchanged', 'invoice_dup_scope', 'invoice_edit', 'invoice_event', 'invoice_extraction',
@@ -40,6 +41,7 @@ with mine as (select unnest(array['invoice_qb_replies', 'invoice_settings', 'inv
    'invoice_qb_alert_done', 'invoice_line_route', 'invoice_qb_release', 'invoice_qb_probe_row',
    'invoice_price_cmp', 'invoice_price_compare_data', 'invoice_price_compare_publish',
    'invoice_qb_merges_of', 'invoice_qb_merges', 'invoice_qb_ready', 'invoice_qb_doc_states', 'invoice_qb_retry', 'invoice_qb_unsent',
+   'invoice_receipt_named', 'invoice_receipt_parts',
    'invoice_no_review_on', 'invoice_auto_kept', 'invoice_auto_waiting', 'invoice_auto_scope', 'invoice_auto_decide',
    'invoice_auto_codes', 'invoice_auto_due', 'invoice_exc_name_waiting', 'invoice_exc_name_due',
    'invoice_qb_replies_due', 'invoice_qb_replies_new', 'invoice_qb_replies_put', 'invoice_qb_all_on', 'invoice_qb_max_tries', 'invoice_qb_all_resumable', 'invoice_qb_same_elsewhere', 'invoice_qb_ready_all', 'invoice_qb_unknown_auto', 'invoice_qb_unknown_requeue', 'invoice_qb_pick', 'invoice_qb_ack', 'invoice_qb_coverage',
@@ -275,4 +277,7 @@ select
   -- 確認なしの反映（20270114090000・Moto 2026-12-26）: the decisions and where they are kept; the switch is mode.no_review (設定 › 運用)
   (to_regprocedure('public.invoice_auto_decide(jsonb)') is not null
    and exists(select 1 from pg_proc p where p.oid = to_regprocedure('public.invoice_post(jsonb)') and p.prosrc like '%invoice_no_review_on%')
-   and exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'invoice_docs' and column_name = 'auto_result')) as no_review;
+   and exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'invoice_docs' and column_name = 'auto_result')) as no_review,
+  -- レシートの名前（20270115090000・Moto 2026-12-26）: 担当者_日付_店舗_内容_金額
+  (to_regprocedure('public.invoice_receipt_parts(uuid)') is not null
+   and exists(select 1 from pg_proc p where p.oid = to_regprocedure('public.invoice_rename_due(jsonb)') and p.prosrc like '%invoice_receipt_parts%')) as receipt_names;
