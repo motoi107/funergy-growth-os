@@ -2,7 +2,7 @@
 
 ## 2026-12-25 原価率の線を会議タブも +1.5pt に（v1283）
 
-1. 済（Claude・`claude/meeting-fc-line-1283`・本番未反映）：会議タブ・KPI設定・中間レビュー・Head Chef を同じ 1 つの線に（`docs/MEETING_FC_LINE_V1283_JA.md`）。アプリだけ。
+1. 済（Claude・`claude/meeting-fc-line-1283`・PR #310・本番未反映）：会議タブ・KPI設定・中間レビュー・Head Chef を同じ 1 つの線に（`docs/MEETING_FC_LINE_V1283_JA.md`）。アプリだけ。
 2. 次：Codex のレビュー → Moto さんの OK でマージ。
 3. 決める（Moto さん）：確認待ちの請求書があるときの「集計中」を会議タブにも出すか。
 
