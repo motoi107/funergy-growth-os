@@ -608,7 +608,7 @@ end $$;
 create function public.invoice_post(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
 declare d public.invoice_docs; old public.invoice_docs; actor uuid := nullif(p->>'actor','')::uuid; who text; mode text; rules jsonb; m jsonb;
- closed text; n int := 0; l public.invoice_lines; skipped int := 0; blocking text; ack text[]; known boolean := false; fl public.invoice_files;
+ closed text; n int := 0; l public.invoice_lines; skipped int := 0; blocking text; ack text[]; known boolean := false; settled boolean := false; fl public.invoice_files;
  -- Accounting checks the vendor, the invoice number, the amount and the store (Moto 2026-10-07). Products and unit prices
  -- are kept for reference only: they never stop posting (info), and a line that cannot be matched is not price history.
  must_fix text[] := array['duplicate_certain','total_missing','date_missing','date_unreadable','date_disagree','vendor_unknown',
@@ -627,9 +627,12 @@ begin
  if d.effective_date is null or d.vendor_key is null or d.total_cents is null then raise exception 'header_incomplete'; end if;
  rules := public.invoice_setting('rules'); m := public.invoice_setting('mode');
  ack := coalesce(array(select jsonb_array_elements_text(p->'ack')), '{}');
- select r->>'code' into blocking from jsonb_array_elements(d.reasons) r where r->>'code' = any(must_fix) limit 1;
+ -- 確認なしの反映（20270114090000）: invoice_auto_decide has written what it chose for every reason this document waited for (auto_result), in
+ -- this transaction. The reasons stay on the document as a record; none of them holds it any more.
+ settled := actor is null and coalesce(d.auto_result->>'action','') = 'post' and coalesce(d.auto_result->>'ver','') = d.version::text and public.invoice_no_review_on();
+ select r->>'code' into blocking from jsonb_array_elements(d.reasons) r where r->>'code' = any(must_fix) and not settled limit 1;
  if blocking is not null then raise exception 'blocked:%', blocking; end if;
- select r->>'code' into blocking from jsonb_array_elements(d.reasons) r where r->>'code' = any(may_ack) and not (r->>'code' = any(ack))
+ select r->>'code' into blocking from jsonb_array_elements(d.reasons) r where r->>'code' = any(may_ack) and not settled and not (r->>'code' = any(ack))
   and not (r->>'code' = 'original_replaced' and nullif(p->>'supersedes','') is not null) limit 1;
  if blocking is not null then raise exception 'blocked:%', blocking; end if;
  if d.doc_type='credit_memo' and (d.related_doc_id is null or d.relation is distinct from 'credit_for') then raise exception 'relation_required'; end if;
@@ -642,7 +645,7 @@ begin
   known := coalesce((m->>'complete_known')::boolean,false);
   if known then info := public.invoice_auto_codes(true); end if;
   -- A receipt an employee sent through FTM is a purchase like an invoice (UI案114 段階 2); one put in Drive never is (receipt_route).
-  if not (d.auto_eligible or known) or d.doc_type not in ('invoice','receipt') then raise exception 'not_eligible'; end if;
+  if not (d.auto_eligible or known or settled) or d.doc_type not in ('invoice','receipt') then raise exception 'not_eligible'; end if;
   -- Codex 2026-12-09 (#270): only the document of the original as it is now in Drive. One whose original was replaced (read again with
   -- other content), waits to be read again or is being read by another run waits for a person. The file is locked so it cannot change
   -- meanwhile; p.owner: the run that is reading it now (a document it has just read, before the file settles).
@@ -653,12 +656,12 @@ begin
   end if;
   if exists(select 1 from public.invoice_docs x join public.invoice_files xf on xf.id=x.file_id
             where x.merged_into=d.id and xf.current_sha256 is distinct from x.sha256) then raise exception 'not_current'; end if;
-  if exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;
-  if exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;
+  if not settled and exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;
+  if not settled and exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;
   if not exists(select 1 from public.invoice_stores where store_id=d.store_id and auto_post and active) then raise exception 'not_eligible'; end if;
-  if not exists(select 1 from public.invoice_vendor_rules where vendor_key=d.vendor_key and (auto_post or known)) then raise exception 'not_eligible'; end if;
+  if not exists(select 1 from public.invoice_vendor_rules where vendor_key=d.vendor_key and (auto_post or known or settled)) then raise exception 'not_eligible'; end if;
   -- A file whose store a person chose waits for a person (UI案50).
-  if exists(select 1 from public.invoice_files where id=d.file_id and store_assigned_by is not null) then raise exception 'not_eligible'; end if;
+  if not settled and exists(select 1 from public.invoice_files where id=d.file_id and store_assigned_by is not null) then raise exception 'not_eligible'; end if;
   who := 'auto'; mode := 'auto';
  else
   -- 事務Crew (office_crew) posts like accounting (Moto 2026-10-09: 事務Crew completes the invoice work on their own).
@@ -1114,7 +1117,8 @@ begin
   select d.id, d.store_id, d.doc_type, d.vendor_key, d.vendor_name, d.vendor_raw, d.invoice_no, d.invoice_date, d.delivery_date, d.total_cents,
    d.status, d.recon_status, d.reasons, d.needs_adjustment, d.posted_mode, d.version, f.drive_file_id, f.current_name, f.organize_status, f.drive_state,
    f.ingested_at, (select state from public.invoice_qb_outbox o where o.file_id=f.id and o.state<>'cancelled' order by created_at desc limit 1) qb_state,
-   (select count(*) from public.invoice_docs x where x.merged_into=d.id) parts, d.part_no, f.source
+   (select count(*) from public.invoice_docs x where x.merged_into=d.id) parts, d.part_no, f.source,
+   case when d.auto_result->>'ver'=d.version::text then jsonb_build_object('action', d.auto_result->'action', 'why', d.auto_result->'why') end auto_result
   from public.invoice_docs d join public.invoice_files f on f.id=d.file_id
   where (jsonb_typeof(p->'stores') is distinct from 'array' or d.store_id in (select jsonb_array_elements_text(case when jsonb_typeof(p->'stores')='array' then p->'stores' else '[]'::jsonb end)))
    and (p->>'vendor' is null or d.vendor_name ilike '%'||(p->>'vendor')||'%' or d.vendor_raw ilike '%'||(p->>'vendor')||'%')
@@ -2258,6 +2262,9 @@ begin
     when recon_status='discrepancy' then 'C'
     when recon_status='reconciled' then 'A'
     when posted_mode='manual' and not appdup then 'A'
+    -- 確認なしの反映（Moto 2026-12-26 02:31 HST「確認なしで反映」）: once mode.auto_confirmed is set (with the switch), what was posted automatically
+    -- counts too, without waiting to be reconciled.
+    when posted_mode='auto' and not appdup and (select public.invoice_setting('mode')->>'auto_confirmed') = 'true' then 'A'
     else 'C' end cat
   from dd1
  ),
@@ -2278,7 +2285,7 @@ begin
      else array['unreconciled'] end
     when 'B' then array['qb_' || coalesce(qbs, 'none')]
     -- A: how it was confirmed first (the breakdown groups by it), then whether its original was sent to QuickBooks.
-    else array_remove(array[case when recon_status='reconciled' then 'reconciled' else 'posted_manual' end,
+    else array_remove(array[case when recon_status='reconciled' then 'reconciled' when posted_mode='auto' then 'posted_auto' else 'posted_manual' end,
       case when qbs is distinct from 'sent' then case when preledger then 'pre_ledger' else 'qb_' || coalesce(qbs, 'none') end end], null) end why
   from dd2
  ),
@@ -5646,9 +5653,11 @@ begin
  if not coalesce(f.drive_created_at >= public.invoice_qb_since_at(), false) then return jsonb_build_object('why', 'before_since'); end if;
  if f.current_sha256 is null then return jsonb_build_object('why', case when f.intake_status = 'unsupported' then 'cannot_send' else 'reading' end); end if;
  if f.drive_state in ('missing','trashed') then return jsonb_build_object('why', 'original_' || f.drive_state); end if;
- select count(*), count(*) filter (where d.status='duplicate'), count(*) filter (where d.status='rejected'), count(*) filter (where d.status='superseded'),
-   count(*) filter (where d.status not in ('duplicate','rejected','superseded') and d.posting_kind='none' and d.doc_type in ('statement','other')),
-   count(*) filter (where d.status not in ('duplicate','rejected','superseded'))
+ -- What the system set aside by itself (確認なしの反映・20270114090000) still goes, as while it waited for a person: only a person's 対象外
+ -- (or the same invoice twice) keeps an original out. invoice_auto_kept: a page, a statement, one without a legible amount …
+ select count(*), count(*) filter (where d.status='duplicate' and not public.invoice_auto_kept(d)), count(*) filter (where d.status='rejected' and not public.invoice_auto_kept(d)), count(*) filter (where d.status='superseded'),
+   count(*) filter (where (d.status not in ('duplicate','rejected','superseded') or public.invoice_auto_kept(d)) and d.posting_kind='none' and d.doc_type in ('statement','other')),
+   count(*) filter (where d.status not in ('duplicate','rejected','superseded') or public.invoice_auto_kept(d))
   into n, n_dup, n_rej, n_sup, n_none, n_live
   from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256;
  -- Being read: it goes when the reading is over, or 30 minutes later when it could not be read (an error, no answer): never waits for good.
@@ -5678,7 +5687,7 @@ begin
  -- Receipts from this day on only (Moto 2026-12-24 23:49 HST「レシートは12月のものは送ってください、それ以前は不要です」): the date on the receipt; not
  -- read, the day it came in (Hawaii). Invoices are not looked at. A person's word (invoice_qb_pick) goes over it.
  if v_from is not null and n_live > 0 and f.qb_pick_at is null and not exists(select 1 from public.invoice_docs d where d.file_id=f.id and d.sha256=f.current_sha256
-    and d.status not in ('duplicate','rejected','superseded')
+    and (d.status not in ('duplicate','rejected','superseded') or public.invoice_auto_kept(d))
     and (d.doc_type is distinct from 'receipt' or coalesce(d.invoice_date, (f.drive_created_at at time zone 'Pacific/Honolulu')::date) >= v_from)) then
   return jsonb_build_object('why', 'before_since', 'doc_id', v_doc);
  end if;
@@ -5849,6 +5858,165 @@ do $$ declare f text; begin
  foreach f in array array['invoice_qb_all_on()','invoice_qb_max_tries()','invoice_qb_all_resumable()','invoice_qb_same_elsewhere(uuid,uuid)','invoice_qb_ready_all(uuid,uuid)','invoice_qb_unknown_auto(uuid)',
    'invoice_qb_unknown_requeue(jsonb)','invoice_qb_pick(jsonb)','invoice_qb_ack(jsonb)','invoice_qb_coverage(jsonb)','invoice_qb_replies_due(jsonb)','invoice_qb_replies_new(jsonb)','invoice_qb_replies_put(jsonb)','invoice_qb_ready(uuid)','invoice_qb_candidates(jsonb)','invoice_qb_enqueue(jsonb)','invoice_qb_send_context(jsonb)',
    'invoice_qb_content_changed(jsonb)','invoice_qb_has_due(jsonb)','invoice_qb_reserve(jsonb)','invoice_qb_status(jsonb)','invoice_qb_doc_states(jsonb)','invoice_qb_result(jsonb)','invoice_qb_alert_scan(jsonb)','invoice_worker_context(jsonb)','invoice_settings_save(jsonb)'] loop
+  execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  execute format('grant execute on function public.%s to service_role', f);
+ end loop;
+end $$;
+
+-- ================================================================ 確認なしの反映（20270114090000・Moto 2026-12-26）
+alter table public.invoice_docs add column if not exists auto_result jsonb;
+
+create function public.invoice_no_review_on() returns boolean
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select coalesce(m->>'no_review','') = 'true' and coalesce(m->>'intake','') = 'true' and coalesce(m->>'auto_post','') = 'true'
+  and coalesce(nullif(m->>'start_at','')::timestamptz <= now(), false)
+ from (select public.invoice_setting('mode') m) s;
+$$;
+
+-- Set aside by the system and not touched since: still an original QuickBooks should have (a page of an invoice, a statement, a receipt, one
+-- whose amount cannot be read). The same invoice twice is not.
+create function public.invoice_auto_kept(d public.invoice_docs) returns boolean
+language sql immutable security invoker set search_path=public,pg_temp as $$
+ select coalesce(d.auto_result->>'ver' = d.version::text
+  and ((d.status='rejected' and d.auto_result->>'action'='exclude') or (d.status='duplicate' and d.auto_result->>'action'='duplicate' and d.auto_result->>'why'='page')), false);
+$$;
+
+-- What waits and may be decided now, oldest first, with its reading (raw.documents[doc_index]). Only a document of the original as it is now in
+-- Drive, or one of an earlier content of it (stale: set aside); never one being read, nor one decided before (a person brought it back).
+create function public.invoice_auto_waiting(p jsonb) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ with w as (
+  select d.*, f.source, f.drive_created_at, f.ingested_at, f.current_sha256 is distinct from d.sha256 stale,
+   (select count(*) from public.invoice_docs x where x.merged_into=d.id) parts
+  from public.invoice_docs d join public.invoice_files f on f.id=d.file_id
+  where public.invoice_no_review_on() and d.status='review' and d.auto_result is null and f.intake_status not in ('pending','processing')
+   and exists(select 1 from public.invoice_stores s where s.store_id=d.store_id and s.active and s.auto_post)
+   and (jsonb_typeof(p->'stores') is distinct from 'array' or d.store_id in (select jsonb_array_elements_text(case when jsonb_typeof(p->'stores')='array' then p->'stores' else '[]'::jsonb end)))
+  order by d.created_at, d.doc_index limit least(greatest(coalesce((p->>'limit')::int, 20), 1), 50))
+ select jsonb_build_object(
+  'closed', public.invoice_setting('rules')->>'closed_through',
+  'uses', case when exists(select 1 from w where w.vendor_key is null) then
+    (select coalesce(jsonb_object_agg(u.vendor_key, u.n), '{}') from (select x.vendor_key, count(*) n from public.invoice_docs x where x.status='posted' and x.vendor_key is not null group by 1) u) else '{}'::jsonb end,
+  -- How long each vendor's posted invoice numbers usually are.
+  'lens', (select coalesce(jsonb_object_agg(u.vendor_key, u.len), '{}') from (select x.vendor_key, mode() within group (order by length(x.invoice_no_norm)) len from public.invoice_docs x
+    where x.status='posted' and x.vendor_key is not null and x.invoice_no_norm is not null group by 1 having count(*) >= 10) u),
+  'items', coalesce((select jsonb_agg(jsonb_build_object(
+    'doc', jsonb_build_object('id', w.id, 'version', w.version, 'file_id', w.file_id, 'store_id', w.store_id, 'doc_type', w.doc_type, 'vendor_key', w.vendor_key,
+      'vendor_name', w.vendor_name, 'vendor_raw', w.vendor_raw, 'food_kind', w.food_kind, 'invoice_no_norm', w.invoice_no_norm, 'invoice_date', w.invoice_date,
+      'delivery_date', w.delivery_date, 'currency', w.currency, 'subtotal_cents', w.subtotal_cents, 'tax_cents', w.tax_cents, 'shipping_cents', w.shipping_cents,
+      'discount_cents', w.discount_cents, 'total_cents', w.total_cents, 'reasons', w.reasons, 'overrides', w.overrides, 'created_at', w.created_at),
+    'stale', w.stale, 'parts', w.parts, 'source', w.source, 'up', (coalesce(w.drive_created_at, w.ingested_at) at time zone 'Pacific/Honolulu')::date,
+    'raw', (select e.raw->'documents'->w.doc_index from public.invoice_extractions e where e.sha256=w.sha256 order by e.created_at desc limit 1),
+    -- The only vendor whose invoice numbers begin and are as long as this one's (for a name that cannot be read).
+    'by_number', case when w.vendor_key is null and length(w.invoice_no_norm) >= 5 then (select min(z.vendor_key) from (select x.vendor_key, count(*) n from public.invoice_docs x
+       where x.status='posted' and x.vendor_key is not null and left(x.invoice_no_norm, 3)=left(w.invoice_no_norm, 3) and length(x.invoice_no_norm)=length(w.invoice_no_norm) group by 1) z
+       having count(*) = 1 and sum(z.n) >= 20) end) order by w.created_at, w.doc_index) from w), '[]'::jsonb));
+$$;
+
+-- What the decision is compared with, once the vendor and the date are known: how large the vendor's invoices get, the posted ones with the same
+-- number (every store), those of the same store within two days whose number is as long (the other page, a digit of its number misread) and
+-- the posted ones of the same store and day.
+create function public.invoice_auto_scope(p jsonb) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ with x as (
+  select d.id, d.store_id, d.total_cents, d.invoice_date, d.invoice_no_norm, d.created_at, coalesce((d.auto_result->>'estimated')::boolean, false) estimated,
+   d.lines_sum_cents lines_cents, substring(d.pages_marked[1] from '\d+')::int page,
+   d.reasons @> '[{"code":"packing_list"}]'::jsonb packing, exists(select 1 from public.invoice_docs c where c.merged_into=d.id) parts
+  from public.invoice_docs d where d.status='posted' and d.posting_kind='purchase' and d.doc_type in ('invoice','receipt') and d.total_cents is not null
+   and d.vendor_key=p->>'vendor_key' and d.id::text is distinct from p->>'doc_id')
+ select jsonb_build_object(
+  'hist', (select jsonb_build_object('n', count(*), 'max', coalesce(max(total_cents), 0)) from x),
+  'same', (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at, x.id), '[]') from x where nullif(p->>'invoice_no_norm','') is not null and split_part(x.invoice_no_norm, '~', 1)=p->>'invoice_no_norm'),
+  'near', (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at, x.id), '[]') from x where nullif(p->>'invoice_no_norm','') is not null and x.store_id=p->>'store_id'
+    and abs(x.invoice_date - (p->>'invoice_date')::date) <= 2 and x.invoice_no_norm <> p->>'invoice_no_norm' and length(x.invoice_no_norm)=length(p->>'invoice_no_norm')),
+  'day', (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at, x.id), '[]') from x where x.store_id=p->>'store_id' and x.invoice_date=(p->>'invoice_date')::date));
+$$;
+
+-- Applies one decision, all of it or nothing. p: {doc_id, version, plan, header}. header: what the plan chose {vendor_key | vendor: {display_name,
+-- food_kind}, invoice_no_norm, invoice_date, delivery_date, effective_date, effective_basis, total_cents}.
+create function public.invoice_auto_decide(p jsonb) returns jsonb
+language plpgsql security invoker set search_path=public,pg_temp as $$
+declare d public.invoice_docs; o public.invoice_docs; v public.invoice_vendor_rules; plan jsonb := p->'plan'; h jsonb := coalesce(p->'header', '{}'::jsonb);
+ a text := p->'plan'->>'action'; res jsonb; r jsonb; v_key text; v_name text; v_kind text; v_no text; v_words text; v_closed text := public.invoice_setting('rules')->>'closed_through'; v_new boolean := false;
+begin
+ if not public.invoice_no_review_on() then raise exception 'auto_off'; end if;
+ if a is null or a not in ('post','duplicate','exclude','hold') then raise exception 'bad_action'; end if;
+ select * into d from public.invoice_docs where id=(p->>'doc_id')::uuid for update;
+ if d.id is null then raise exception 'not_found'; end if;
+ if d.version <> (p->>'version')::int then raise exception 'conflict'; end if;
+ if d.status <> 'review' or d.auto_result is not null then raise exception 'invalid_state'; end if;
+ if not exists(select 1 from public.invoice_stores s where s.store_id=d.store_id and s.active and s.auto_post) then raise exception 'not_eligible'; end if;
+ res := plan || jsonb_build_object('ver', d.version + 1, 'at', now());
+ -- It could not be applied: it stays for a person and is not tried again.
+ if a = 'hold' then
+  update public.invoice_docs set auto_result=res || jsonb_build_object('ver', d.version), updated_at=now() where id=d.id;
+  perform public.invoice_event(d.id, d.file_id, 'auto', 'auto_hold', jsonb_build_object('why', plan->>'why'));
+  return jsonb_build_object('ok', true, 'action', a);
+ end if;
+ if a = 'exclude' then
+  update public.invoice_docs set status='rejected', auto_result=res, version=version+1, updated_at=now() where id=d.id;
+  perform public.invoice_event(d.id, d.file_id, 'auto', 'marked_reject', jsonb_build_object('reason', '自動：' || coalesce(nullif(plan->>'text',''), plan->>'why'), 'why', plan->>'why', 'notes', plan->'notes'));
+  perform public.invoice_file_settle(jsonb_build_object('file_id', d.file_id));
+  return jsonb_build_object('ok', true, 'action', a, 'version', d.version + 1);
+ end if;
+ if a = 'duplicate' then
+  select * into o from public.invoice_docs where id=(plan->>'of')::uuid;
+  if o.id is null or o.status <> 'posted' or o.id = d.id then raise exception 'bad_duplicate'; end if;
+  update public.invoice_docs set status='duplicate', duplicate_of=o.id, auto_result=res, version=version+1, updated_at=now() where id=d.id;
+  perform public.invoice_event(d.id, d.file_id, 'auto', 'marked_duplicate', jsonb_build_object('reason', '自動：' || coalesce(nullif(plan->>'text',''), plan->>'why'), 'why', plan->>'why', 'duplicate_of', o.id, 'notes', plan->'notes'));
+  perform public.invoice_file_settle(jsonb_build_object('file_id', d.file_id));
+  return jsonb_build_object('ok', true, 'action', a, 'version', d.version + 1);
+ end if;
+ -- post. The vendor: one of the master, or the printed name as a new one (two originals at once make one vendor).
+ if nullif(h->>'vendor_key','') is not null then
+  select * into v from public.invoice_vendor_rules where vendor_key=public.invoice_vendor_final(h->>'vendor_key');
+  if v.vendor_key is null then raise exception 'vendor_not_found'; end if;
+ else
+  v_name := left(btrim(regexp_replace(coalesce(h->'vendor'->>'display_name',''), '\s+', ' ', 'g')), 200); v_kind := h->'vendor'->>'food_kind';
+  if v_name = '' or v_kind is null or v_kind not in ('food','nonfood') then raise exception 'bad_value'; end if;
+  v_words := btrim(regexp_replace(lower(normalize(v_name, NFKC)), '\s+', ' ', 'g'));
+  perform pg_advisory_xact_lock(hashtext('invoice_vendor_rules'));
+  select x.* into v from public.invoice_vendor_rules x, unnest(array[x.display_name] || x.aliases) n
+   where x.merged_into is null and btrim(regexp_replace(lower(normalize(n, NFKC)), '\s+', ' ', 'g')) = v_words order by x.vendor_key limit 1;
+  if v.vendor_key is null then
+   v_key := 'auto-' || left(md5(v_words), 16);
+   insert into public.invoice_vendor_rules(vendor_key, display_name, food_kind, auto_post, verified_by, verified_at) values(v_key, v_name, v_kind, true, 'auto', now()) on conflict (vendor_key) do nothing;
+   select * into v from public.invoice_vendor_rules where vendor_key=public.invoice_vendor_final(v_key);
+   v_new := true;
+  end if;
+ end if;
+ v_kind := coalesce(d.food_kind, v.food_kind, h->>'food_kind');
+ if (h->>'total_cents')::bigint is null or (h->>'total_cents')::bigint = 0 or (h->>'invoice_date')::date is null or (h->>'effective_date')::date is null or v_kind is null then raise exception 'header_incomplete'; end if;
+ -- The invoices this one takes the place of (its first page counted from the lines, an earlier version, the same paper put in another store's folder).
+ for r in select * from jsonb_array_elements(coalesce(plan->'replace', '[]'::jsonb)) loop
+  select * into o from public.invoice_docs where id=(r->>'id')::uuid for update;
+  if o.id is null or o.status <> 'posted' or o.vendor_key is distinct from v.vendor_key or exists(select 1 from public.invoice_docs c where c.merged_into=o.id) then raise exception 'bad_supersede'; end if;
+  if v_closed is not null and to_char(coalesce(o.invoice_date, o.effective_date),'YYYY-MM') <= v_closed then raise exception 'closed_month'; end if;
+  update public.invoice_price_history set status='voided', voided_by='auto', voided_at=now(), void_reason='superseded' where doc_id=o.id and status='active';
+  update public.invoice_docs set status='superseded', version=version+1, updated_at=now() where id=o.id;
+  update public.invoice_docs set related_doc_id=o.id, relation='correction_of' where id=d.id;
+  perform public.invoice_event(o.id, o.file_id, 'auto', 'superseded', jsonb_build_object('by', d.id, 'why', r->>'why'));
+  perform public.invoice_file_settle(jsonb_build_object('file_id', o.file_id));
+ end loop;
+ -- Another invoice of this store and vendor has the same number (a number misread): both stay, this one's key is marked.
+ v_no := coalesce(nullif(h->>'invoice_no_norm',''), d.invoice_no_norm);
+ if v_no is not null and exists(select 1 from public.invoice_docs x where x.status='posted' and x.store_id=d.store_id and x.vendor_key=v.vendor_key and x.invoice_no_norm=v_no and x.id<>d.id
+    and x.doc_type=case when d.doc_type='receipt' then 'receipt' else 'invoice' end) then v_no := v_no || '~' || left(d.id::text, 8); end if;
+ update public.invoice_docs set vendor_key=v.vendor_key, vendor_name=v.display_name, food_kind=v_kind, invoice_no_norm=v_no,
+  doc_type=case when doc_type='receipt' then doc_type else 'invoice' end, posting_kind='purchase', currency='USD', total_cents=(h->>'total_cents')::bigint,
+  invoice_date=(h->>'invoice_date')::date, delivery_date=(h->>'delivery_date')::date, effective_date=(h->>'effective_date')::date, posting_date=(h->>'effective_date')::date,
+  effective_basis=case when h->>'effective_basis'='delivery' then 'delivery' else 'invoice' end, auto_result=res, version=version+1, updated_at=now()
+ where id=d.id;
+ if jsonb_array_length(coalesce(plan->'notes','[]'::jsonb)) > 0 or v_new then
+  perform public.invoice_event(d.id, d.file_id, 'auto', 'auto_decided', jsonb_build_object('notes', plan->'notes', 'new_vendor', v_new, 'estimated', plan->'estimated'));
+ end if;
+ r := public.invoice_post(jsonb_build_object('doc_id', d.id, 'version', d.version + 1));
+ return r || jsonb_build_object('action', a);
+end $$;
+
+do $$ declare f text; begin
+ foreach f in array array['invoice_no_review_on()','invoice_auto_kept(public.invoice_docs)','invoice_auto_waiting(jsonb)','invoice_auto_scope(jsonb)','invoice_auto_decide(jsonb)',
+   'invoice_post(jsonb)','invoice_purchase_month(text,jsonb)','invoice_qb_ready_all(uuid,uuid)','invoice_list(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

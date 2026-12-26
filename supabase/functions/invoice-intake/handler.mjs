@@ -3,6 +3,7 @@
 // keeps the QuickBooks forwarding ledger. Runs from a schedule; no browser needed.
 import { callModel, PROMPT_VERSION } from '../../../invoice/extract.mjs';
 import { evaluate, applyDuplicates, completesKnown, INFO_REASONS, COMPLETE_KNOWN_REASONS } from '../../../invoice/rules.mjs';
+import { identify, planFor, decision, withCorrections } from '../../../invoice/settle.mjs';
 import { sha256Hex, contentSignature, classifyDuplicates, aliasKey } from '../../../invoice/dedupe.mjs';
 import { postedName, uniqueName, monthFolders, reconciledFolders, FOLDER, extensionFor, exceptionName, exceptionLabels, forwardName } from '../../../invoice/naming.mjs';
 import { hstDate } from '../../../invoice/dates.mjs';
@@ -254,7 +255,8 @@ export function createHandler(deps) {
         auto_eligible: result.autoEligible, content_sig: h.content_sig || null, duplicate_of: certain ? certain.detail : null,
         ai: ext ? { prompt_version: PROMPT_VERSION, doc_index: i } : null });
       stats.staged = (stats.staged || 0) + (st.existed ? 0 : 1);
-      if (!st.existed && result.autoEligible && ctx.mode.auto_post && ctx.started) {
+      // With mode.no_review every document is decided the same way, by decideStep in this run (never here).
+      if (!st.existed && result.autoEligible && ctx.mode.auto_post && ctx.started && !ctx.mode.no_review) {
         // owner: this run reads the file now (the database posts automatically only the document of the original as it is now).
         try { await db.rpc('invoice_post', { doc_id: st.doc_id, version: st.version, owner }); stats.posted = (stats.posted || 0) + 1; posted++; }
         catch (e) { stats.post_refused = (stats.post_refused || 0) + 1; }
@@ -317,7 +319,7 @@ export function createHandler(deps) {
         await renameNow(null, f.id, ctx);   // only an original that waits for its name (invoice_rename_due)
         const q = await qbAfterPost([f.id], ctx, 'auto');
         if (q && q.queued) stats.qb_queued = (stats.qb_queued || 0) + q.queued;
-      } else if (ctx.mode.exc_name) await excNameNow(f.id, ctx);   // waits for a person: 要確認_… (UI案114 1)
+      } else if (ctx.mode.exc_name && !ctx.mode.no_review) await excNameNow(f.id, ctx);   // waits for a person: 要確認_… (UI案114 1)
     } catch (e) {
       stats.file_errors = (stats.file_errors || 0) + 1;
       await fail(safeErr(e));
@@ -560,6 +562,43 @@ export function createHandler(deps) {
       await renameNow(null, c.file_id, ctx);
       try {
         const q = await qbAfterPost([c.file_id], ctx, 'auto');
+        if (q && q.queued) stats.qb_queued = (stats.qb_queued || 0) + q.queued;
+      } catch (e) { stats.qb_errors = (stats.qb_errors || 0) + 1; }
+    }
+  }
+
+  // 確認なしの反映 (Moto 2026-12-26 02:31 HST「確認作業自体を無くしてください」): with mode.no_review every document that waits is decided here, oldest
+  // first: the rules are in invoice/settle.mjs, invoice_auto_decide applies one decision in one transaction. One that cannot be applied stays
+  // for a person (hold) and is not tried again; a database that does not answer is tried in the next run.
+  async function decideStep(ctx, stores, stats, until) {
+    if (!ctx.mode.no_review || !ctx.mode.auto_post || !ctx.started) return;
+    const w = await db.rpc('invoice_auto_waiting', { limit: 20, stores: stores.map(s => s.store_id) });
+    const vendors = [...ctx.vendors];
+    for (const x of w.items) {
+      if (now() > until) break;
+      x.raw = withCorrections(x.raw, x.doc);
+      let plan, r;
+      try {
+        const who = identify(x, vendors, w.closed || null, w.uses, w.lens);
+        const scope = await db.rpc('invoice_auto_scope', { doc_id: x.doc.id, store_id: x.doc.store_id, vendor_key: who.vendor ? who.vendor.vendor_key : null,
+          invoice_no_norm: who.invoice_no_norm, invoice_date: who.invoice_date });
+        plan = planFor(x, who, scope);
+        r = await db.rpc('invoice_auto_decide', decision(x, who, plan));
+        stats['decided_' + plan.action] = (stats['decided_' + plan.action] || 0) + 1;
+      } catch (e) {
+        // What the database refuses for good (a rule of its own) waits for a person. A person who was quicker (conflict, invalid_state) and a
+        // database that does not answer do not: the next run.
+        const why = String((e && e.message) || ''), refused = e && (e.code === 'P0001' || /^23/.test(String(e.code || '')));
+        if (!refused || /^(conflict|invalid_state|auto_off|not_found|not_current)/.test(why)) { stats.decide_later = (stats.decide_later || 0) + 1; continue; }
+        stats.decided_hold = (stats.decided_hold || 0) + 1;
+        try { await db.rpc('invoice_auto_decide', { doc_id: x.doc.id, version: x.doc.version, plan: { v: 1, action: 'hold', why: (e.code === 'P0001' ? why : String(e.code)).slice(0, 80) } }); }
+        catch (e2) { /* the next run */ }
+        continue;
+      }
+      if (plan.action !== 'post') continue;
+      await renameNow(null, x.doc.file_id, ctx);
+      try {
+        const q = await qbAfterPost([x.doc.file_id], ctx, 'auto');
         if (q && q.queued) stats.qb_queued = (stats.qb_queued || 0) + q.queued;
       } catch (e) { stats.qb_errors = (stats.qb_errors || 0) + 1; }
     }
@@ -1072,7 +1111,8 @@ export function createHandler(deps) {
       const targets = [ctx.mode.organize && 'unreconciled', rec && 'reconciled'].filter(Boolean), back = !!rec && !ctx.mode.organize;
       if (targets.length) for (const o of await db.rpc('invoice_organize_due', { limit: 10, targets, back })) { if (now() - t0 > budget * 1.3) break; await organizeOne(o, ctx, stats); }
       // Invoices already waiting that are complete with what is known (mode.complete_known, UI案114 1), before the names.
-      await autoStep(ctx, stores, stats, t0 + budget * 1.3);
+      if (ctx.mode.no_review) await decideStep(ctx, stores, stats, t0 + budget * 1.3);
+      else await autoStep(ctx, stores, stats, t0 + budget * 1.3);
       // Posted originals are renamed before the QuickBooks step queues them (Moto 2026-10-12).
       await renameStep(ctx, stats, t0 + budget * 1.3);
       // The app's receipts (レシート管理) are queued as soon as they are in Drive (Moto 2026-12-09「登録したらすぐ送る」), then sent below.

@@ -27,7 +27,8 @@ export const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-pre
   'supabase/migrations/20261231110000_invoice_app_receipt_qb.sql', 'db/invoice-app-receipt-qb-rollback.sql', 'tests/invoice-app-receipt-qb.test.mjs', 'deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql',
   'supabase/migrations/20270106090000_invoice_app_receipt_office.sql', 'db/invoice-app-receipt-office-rollback.sql', 'deploy/invoice-app-receipt-office/0_照合の一覧_読むだけ.sql',
   'supabase/migrations/20270111090000_invoice_qb_all.sql', 'db/invoice-qb-all-rollback.sql', 'tests/invoice-qb-all.test.mjs',
-  'supabase/migrations/20270113090000_invoice_qb_receipts_from.sql'];
+  'supabase/migrations/20270113090000_invoice_qb_receipts_from.sql',
+  'supabase/migrations/20270114090000_invoice_no_review.sql', 'db/invoice-no-review-rollback.sql', 'tests/invoice-no-review.test.mjs', 'tests/invoice-harness.mjs'];
 
 export const E2E = 'tests/invoice-intake.test.mjs', UNIT = 'tests/invoice-rules.test.mjs';
 export const AD = 'tests/invoice-adapters.test.mjs';   // the Google Drive / AI / database adapters
@@ -44,8 +45,22 @@ export const FT = 'tests/invoice-ftm-receipts.test.mjs';   // FTM のレシー�
 export const TX = 'tests/invoice-ftm-transactions.test.mjs';
 export const AR = 'tests/invoice-app-receipt-qb.test.mjs';   // アプリのレシート → QuickBooks（Moto 2026-12-09「登録したらすぐ送る」）   // 保存・同期の通し（2026-12-08 の依頼 3）
 export const QA = 'tests/invoice-qb-all.test.mjs';   // QuickBooks へ全件（Moto 2026-12-24）
+export const NR = 'tests/invoice-no-review.test.mjs';   // 確認なしの反映（Moto 2026-12-26）
 export const FU = 'tests/invoice-ftm-receipts-ui.test.mjs';   // FTM のレシートの画面（v1262）・まとめて反映（v1263）
 export const CASES = [
+  // 確認なしの反映（20270114090000・Moto 2026-12-26）
+  ['確認なし: decided with the switch off', NR, [['db/invoice-intake.sql', " select coalesce(m->>'no_review','') = 'true' and", " select true and"]]],
+  ['確認なし: the browser may decide', NR, [['db/invoice-intake.sql', " foreach f in array array['invoice_no_review_on()','invoice_auto_kept(public.invoice_docs)','invoice_auto_waiting(jsonb)',", " foreach f in array array['invoice_no_review_on()','invoice_auto_kept(public.invoice_docs)',"]]],
+  ['確認なし: what a person brought back is decided again', NR, [['db/invoice-intake.sql', "and d.status='review' and d.auto_result is null and f.intake_status", "and d.status='review' and f.intake_status"], ['db/invoice-intake.sql', " if d.status <> 'review' or d.auto_result is not null then", " if d.status <> 'review' then"]]],
+  ['確認なし: posted automatically still waits in the purchases', NR, [['db/invoice-intake.sql', "    when posted_mode='auto' and not appdup and (select public.invoice_setting('mode')->>'auto_confirmed') = 'true' then 'A'", ""]]],
+  ['確認なし: a total misread on the last page is not checked against page 1', NR, [['invoice/settle.mjs', "  if (own >= total * 0.9 || total >= lines * 0.97)", "  if (true)"]]],
+  ['確認なし: the other page is not found when a digit of its number was misread', NR, [['invoice/settle.mjs', "  if (pair.length === 1) same.push(pair[0]);\n", ""]]],
+  ['確認なし: a lost decimal point is posted as it was read', NR, [['invoice/settle.mjs', "    if (!read.point && T >= 100000 && !fits(T) && (fits(T / 100) || big(T))) return", "    if (false) return"]]],
+  ['確認なし: a year misread is kept', NR, [['invoice/settle.mjs', "    for (const y of [0, -1, 1]) {", "    for (const y of []) {"]]],
+  ['確認なし: the same invoice in another store counts twice', NR, [['invoice/settle.mjs', "      if (eq && gap(s) <= CLOSE_DAYS) {", "      if (false) {"]]],
+  ['確認なし: an original the system set aside is kept from QuickBooks', NR, [['db/invoice-intake.sql', " select coalesce(d.auto_result->>'ver' = d.version::text", " select coalesce(false"]]],
+  ['確認なし: one a person set aside goes to QuickBooks', NR, [['db/invoice-intake.sql', " select coalesce(d.auto_result->>'ver' = d.version::text", " select coalesce(true"]]],
+  ['確認なし: a refusal is tried in every run', NR, [['supabase/functions/invoice-intake/handler.mjs', "        try { await db.rpc('invoice_auto_decide', { doc_id: x.doc.id, version: x.doc.version, plan: { v: 1, action: 'hold',", "        try { await db.rpc('invoice_none', { doc_id: x.doc.id, version: x.doc.version, plan: { v: 1, action: 'hold',"]]],
   // QuickBooks へ送るレシートは 12 月のものから（20270113090000・Moto 2026-12-24）
   ['レシートは 12 月から: an older receipt goes', QA, [['db/invoice-intake.sql', " if v_from is not null and n_live > 0 and f.qb_pick_at is null and not exists(", " if false and not exists("]]],
   ['レシートは 12 月から: an older invoice is left out too', QA, [['db/invoice-intake.sql', "    and (d.doc_type is distinct from 'receipt' or coalesce(d.invoice_date,", "    and (coalesce(d.invoice_date,"]]],
@@ -159,7 +174,7 @@ export const CASES = [
     " from public.invoice_files f\n where f.source in ('drive','ftm') and f.intake_status='posted' and f.rename_key like 'exc:%'\n", " from public.invoice_files f\n where false and f.rename_key like 'exc:%'\n"],
     ['db/invoice-intake.sql', "  or exists(select 1 from public.invoice_files f where f.id=p_file and f.source in ('drive','ftm') and f.intake_status='posted' and f.rename_key like 'exc:%'\n", "  or exists(select 1 from public.invoice_files f where false and f.rename_key like 'exc:%'\n"]]],
   ['UI案114: the worker never completes the invoices already waiting', E2E, [['supabase/functions/invoice-intake/handler.mjs',
-    "      await autoStep(ctx, stores, stats, t0 + budget * 1.3);\n", ""]]],
+    "      else await autoStep(ctx, stores, stats, t0 + budget * 1.3);\n", ""]]],
   // B-3 の画面（照合待ちの表・6 つの言葉・もう一度送る・照合済みだが未転送）
   ['app B-3: rows not posted or already reconciled can be chosen', RU, [['index.html', "function invInReconSel(r){ return !!(r && r.status==='posted' && (!r.recon_status || r.recon_status==='unreconciled') && invInId(r.id)); }", "function invInReconSel(r){ return !!(r && invInId(r.id)); }"]]],
   ['app B-3: the bulk save sends the version of now, not the one seen', RU, [['index.html', "var r = await invInAPI({ action:'reconcile', doc_id:p.id, version:p.version, result:'reconciled', note:'' });", "var cur = ((_invIn.recon && _invIn.recon.rows) || []).filter(function(x){ return x.id===p.id; })[0]; var r = await invInAPI({ action:'reconcile', doc_id:p.id, version:cur ? cur.version : p.version, result:'reconciled', note:'' });"]]],
@@ -189,11 +204,11 @@ export const CASES = [
   ['latest price chosen by posting time', E2E, [['db/invoice-intake.sql', "h.effective_date desc, h.invoice_date desc nulls last, lpad(h.invoice_no_norm, 40, '0') desc nulls last, h.id desc) x;", 'h.id desc) x;']]],
   ['invoice numbers compared as text for the latest price', E2E, [['db/invoice-intake.sql', "h.effective_date desc, h.invoice_date desc nulls last, lpad(h.invoice_no_norm, 40, '0') desc nulls last, h.id desc) x;", 'h.effective_date desc, h.invoice_date desc nulls last, h.invoice_no_norm desc nulls last, h.id desc) x;']]],
   ['auto-post allowed with open reasons (worker and database)', E2E, [
-    ['supabase/functions/invoice-intake/handler.mjs', 'if (!st.existed && result.autoEligible && ctx.mode.auto_post && ctx.started)', 'if (!st.existed && ctx.mode.auto_post)'],
-    ['db/invoice-intake.sql', "  if not (d.auto_eligible or known) or d.doc_type not in ('invoice','receipt') then raise exception 'not_eligible'; end if;", ''],
-    ['db/invoice-intake.sql', "  if exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;", ''],
-    ['db/invoice-intake.sql', "  if exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;", ''],
-    ['db/invoice-intake.sql', "select r->>'code' into blocking from jsonb_array_elements(d.reasons) r where r->>'code' = any(must_fix) limit 1;", 'blocking := null;']]],
+    ['supabase/functions/invoice-intake/handler.mjs', 'if (!st.existed && result.autoEligible && ctx.mode.auto_post && ctx.started && !ctx.mode.no_review)', 'if (!st.existed && ctx.mode.auto_post)'],
+    ['db/invoice-intake.sql', "  if not (d.auto_eligible or known or settled) or d.doc_type not in ('invoice','receipt') then raise exception 'not_eligible'; end if;", ''],
+    ['db/invoice-intake.sql', "  if not settled and exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;", ''],
+    ['db/invoice-intake.sql', "  if not settled and exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;", ''],
+    ['db/invoice-intake.sql', "select r->>'code' into blocking from jsonb_array_elements(d.reasons) r where r->>'code' = any(must_fix) and not settled limit 1;", 'blocking := null;']]],
   ['unknown QuickBooks results resent automatically', QG, [['db/invoice-intake.sql', "where state in ('pending','error') and (next_at is null or next_at<=now())", "where state in ('pending','error','unknown') and (next_at is null or next_at<=now())"]]],
   ['QuickBooks route not checked (worker, posting and database)', E2E, [
     ['supabase/functions/invoice-intake/handler.mjs', "    if (ctx.qb.enabled && QB_ROUTES.includes(ctx.qb.route)) {", '    if (ctx.qb.enabled) {'],
@@ -275,8 +290,8 @@ export const CASES = [
   ['a line amount that cannot be read no longer holds the invoice', UNIT, [['invoice/rules.mjs', "if (amount === null || ldisc === null) { r.push('line_amount_missing'); lineBad = true; }", "if (amount === null || ldisc === null) { lineBad = true; }"]]],
   ['every reason is treated as for reference', UNIT, [['invoice/rules.mjs', 'export const blocksPosting = reasons => (reasons || []).some(r => !INFO.has(r.code));', 'export const blocksPosting = reasons => false;']]],
   ['the database posts automatically despite a reason accounting checks', E2E, [
-    ['db/invoice-intake.sql', "  if exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;", ''],
-    ['db/invoice-intake.sql', "  if exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;", '']]],
+    ['db/invoice-intake.sql', "  if not settled and exists(select 1 from jsonb_array_elements(d.reasons) r where not (r->>'code' = any(info))) then raise exception 'not_eligible'; end if;", ''],
+    ['db/invoice-intake.sql', "  if not settled and exists(select 1 from public.invoice_lines il, jsonb_array_elements_text(il.reasons) c where il.doc_id=d.id and not (c = any(info))) then raise exception 'not_eligible'; end if;", '']]],
   // The vendor known check is in the handler and in the database; the name check only in the database (both removed).
   ['a vendor name is taught when one known vendor is changed to another', E2E, [
     ['supabase/functions/invoice-intake/handler.mjs', 'b.learn !== false && !!(header.vendor_key && !g.doc.vendor_key && aliasKey(g.doc.vendor_raw))', 'b.learn !== false && !!header.vendor_key'],
@@ -474,7 +489,7 @@ export const CASES = [
   ['段階2: packing_list saved as a document type', E2E, [['supabase/functions/invoice-intake/handler.mjs', "    if ('doc_type' in header) { header.doc_type = h.doc_type; header.posting_kind = h.posting_kind; }", "    if ('doc_type' in header) header.posting_kind = h.posting_kind;"]]],
   ['段階2: any document type accepted', E2E, [['supabase/functions/invoice-intake/handler.mjs', "    if ('doc_type' in header && !['invoice', 'packing_list', 'credit_memo', 'statement', 'receipt', 'other', 'unknown'].includes(header.doc_type)) throw new Error('bad_value');\n", '']]],
   ['段階2: a chosen store is posted automatically (worker)', E2E, [['supabase/functions/invoice-intake/handler.mjs', "      if (f.store_assigned && !result.reasons.some(r => r.code === 'store_assigned'))", "      if (false && !result.reasons.some(r => r.code === 'store_assigned'))"]]],
-  ['段階2: a chosen store is posted automatically (database)', E2E, [['db/invoice-intake.sql', "  if exists(select 1 from public.invoice_files where id=d.file_id and store_assigned_by is not null) then raise exception 'not_eligible'; end if;\n", '']]],
+  ['段階2: a chosen store is posted automatically (database)', E2E, [['db/invoice-intake.sql', "  if not settled and exists(select 1 from public.invoice_files where id=d.file_id and store_assigned_by is not null) then raise exception 'not_eligible'; end if;\n", '']]],
   ['段階2: the files due do not say the store was chosen', E2E, [['db/invoice-intake.sql', ", f.store_assigned_by is not null store_assigned, f.source from public.invoice_files f", ", f.source from public.invoice_files f"]]],
   ['段階2: a correction forgets a document that could not be read', E2E, [['supabase/functions/invoice-intake/handler.mjs', "'original_replaced', 'unreadable', 'ai_failed', 'store_assigned'].includes(r.code)", "'original_replaced', 'store_assigned'].includes(r.code)"]]],
   ['段階2: a correction forgets the chosen store', E2E, [['supabase/functions/invoice-intake/handler.mjs', "'original_replaced', 'unreadable', 'ai_failed', 'store_assigned'].includes(r.code)", "'original_replaced', 'unreadable', 'ai_failed'].includes(r.code)"]]],
@@ -594,7 +609,7 @@ export const CASES = [
   ["段階3: the manual entry is recorded while QuickBooks is sending", E2E, [["db/invoice-intake.sql", "  elsif o.state in ('sending','unknown') then raise exception 'qb_in_progress';\n", ""]]],
   ["段階3: adding pages resets the kind of purchase", E2E, [["supabase/functions/invoice-intake/handler.mjs", "food_kind: first('food_kind') ?? h.food_kind ?? null, ", ""]]],
   ["段階3: a duplicate is set aside without its version (worker and database)", E2E, [["supabase/functions/invoice-intake/handler.mjs", "    if (!b.preview) for (const id of dupIds) if (versions[id] == null || !Number.isInteger(Number(versions[id]))) throw new Error('conflict');\n", ""], ["db/invoice-intake.sql", "  if x.version is distinct from (e->>'version')::int then raise exception 'conflict'; end if;\n  if x.status <> 'review' or x.id = any(ids) or x.id = any(dups)", "  if x.version <> (e->>'version')::int then raise exception 'conflict'; end if;\n  if x.status <> 'review' or x.id = any(ids) or x.id = any(dups)"]]],
-  ["段階3: the list does not say which page an original is", E2E, [["db/invoice-intake.sql", "parts, d.part_no, f.source\n", "parts, f.source\n"]]],
+  ["段階3: the list does not say which page an original is", E2E, [["db/invoice-intake.sql", "parts, d.part_no, f.source,\n", "parts, f.source,\n"]]],
   ["段階3 screen: a replaced original is added without a tick", MU, [["db/invoice-intake.sql", " may_ack text[] := array['total_mismatch','original_replaced','line_amount_missing','line_value_missing'];\n ack text[] := coalesce(array(select jsonb_array_elements_text(p->'ack')), '{}');\nbegin\n perform public.invoice_require(actor, array['ceo','gm','office','office_crew']);\n if jsonb_typeof(p->'parts')", " may_ack text[] := array['total_mismatch','line_amount_missing','line_value_missing'];\n ack text[] := coalesce(array(select jsonb_array_elements_text(p->'ack')), '{}');\nbegin\n perform public.invoice_require(actor, array['ceo','gm','office','office_crew']);\n if jsonb_typeof(p->'parts')"]]],
   ["段階3 screen: a page is added while QuickBooks is sending", MU, [["index.html", "  if (invInSameQb(S, S.pv.main).busy) return invInL(INVIN_ERR.qb_in_progress);", "  if (false) return invInL(INVIN_ERR.qb_in_progress);"]]],
   ["段階3 screen: the waiting QuickBooks row is not mentioned", MU, [["index.html", "        : qb.wait ? (invInQbRoute()==='invoice-intake' ? t('足したページと合わせ", "        : false ? (invInQbRoute()==='invoice-intake' ? t('足したページと合わせ"]]],

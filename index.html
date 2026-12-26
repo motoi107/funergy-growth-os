@@ -44979,7 +44979,7 @@ var IPS_WHY = {
   closed_adjustment:['締め済みの月の調整（今までの手順で）','Closed-month adjustment (existing procedure)'],
   no_class:['費用区分が決まっていない（業者の区分か商品の対応を決める）','No class (set the vendor class or map the products)'],
   pre_ledger:['QuickBooks の台帳の前に入った原本（送信の記録なし）','Before the QuickBooks ledger (no send record)'],
-  posted_manual:['経理が反映した（照合はまだ）','Posted by accounting (not reconciled yet)'], reconciled:['経理の照合済み','Reconciled by accounting'],
+  posted_manual:['経理が反映した（照合はまだ）','Posted by accounting (not reconciled yet)'], posted_auto:['自動で反映した（人の確認は要らない）','Posted automatically (no check needed)'], reconciled:['経理の照合済み','Reconciled by accounting'],
   app_dup:['アプリでの登録と同じかもしれない（照合で確かめる）','May be the same as an app entry (check by reconciling)'],
   rejected:['対象外にした','Rejected'], duplicate:['重複','Duplicate'], superseded:['訂正で置き換えた','Replaced by a correction']
 };
@@ -45217,7 +45217,8 @@ function ipsTilesHtml(ym, d, withData, sum, sales){
     + '<br>' + t('うち業者の区分で仮分類 ', 'Classed by vendor for now ') + ipsMoney(A.pc + A.pn)
     + (sum.cr.n ? '<br>' + t('返品・クレジット ', 'Credits ') + ipsMoney(sum.cr.c) + t('（', ' (') + sum.cr.n + t('件）', ')') : '')
     + (sum.pre.n ? '<br>' + t('台帳の前の原本 ', 'Before the ledger ') + sum.pre.n + t('件（送信の記録なし）', ' (no send record)') : '')
-    + (_ipsHas(A.by, 'posted_manual') && A.by.posted_manual.n ? '<br>' + t('うち経理が反映（照合はまだ） ', 'Posted by accounting, not reconciled yet ') + A.by.posted_manual.n + t('件', '') : '') + '<br>' + A.n + t('件', ' invoices'));
+    + (_ipsHas(A.by, 'posted_manual') && A.by.posted_manual.n ? '<br>' + t('うち経理が反映（照合はまだ） ', 'Posted by accounting, not reconciled yet ') + A.by.posted_manual.n + t('件', '') : '')
+    + (_ipsHas(A.by, 'posted_auto') && A.by.posted_auto.n ? '<br>' + t('うち自動で反映 ', 'Posted automatically ') + A.by.posted_auto.n + t('件', '') : '') + '<br>' + A.n + t('件', ' invoices'));
   /* 10/29 より前の決まりで作った月（締めた月など）は「確認済み・未転送」（原価に入っていない）。v1112 からは、確認済み（原価に入っている）のうち
      QuickBooks へ原本をまだ送っていないものを別に出す（送るのは今までどおり Invoice取込・転送の仕組み。ここからは送らない） */
   if (B.n) h += _ipsTile(t('確認済み・未転送', 'Confirmed, not forwarded'), ipsMoney(B.c) + ' <span style="font-size:12px">' + B.n + t('件', '') + '</span>', _ipsByLine(B, ['qb_pending', 'qb_sending', 'qb_error', 'qb_unknown', 'qb_none']) + unk(B));
@@ -52195,7 +52196,7 @@ function saveLaborHour(storeId, name) {
 
 
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1283';
+const APP_VERSION = '1284';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
@@ -54936,7 +54937,7 @@ function invInProcChip(r){
   if (r.status==='posted') return invInChip(r.posted_mode==='auto' ? t('反映済み・自動','Posted · auto') : t('反映済み・確認後','Posted · reviewed'), INVIN_COL.green)
     + (r.needs_adjustment ? '<div class="ivx-sub">'+t('締め後の調整あり','Adjustment after close')+'</div>' : '');
   if (r.status==='review') { var rs = invInToCheck(r.reasons); return invInChip(t('要確認','Review'), INVIN_COL.yel) + '<div class="ivx-sub">'+(rs.length ? escapeHtml(invInHint(rs[0]))+(rs.length>1?' '+t('ほか','+')+(rs.length-1):'') : invInOkLabel(invInNoNA(r)))+'</div>'; }
-  if (r.status==='rejected') return invInChip(t('対象外','Excluded'), INVIN_COL.gray);
+  if (r.status==='rejected') return invInChip(t('対象外','Excluded'), INVIN_COL.gray) + (r.auto_result && INVIN_AUTO_WHY[r.auto_result.why] ? '<div class="ivx-sub">'+t('自動：','Auto: ')+escapeHtml(invInL(INVIN_AUTO_WHY[r.auto_result.why]))+'</div>' : '');
   if (r.status==='duplicate') return invInChip(t('重複','Duplicate'), INVIN_COL.gray);
   if (r.status==='superseded') return invInChip(t('訂正版に置き換え','Replaced'), INVIN_COL.gray);
   /* v1082（段階 3）：複数枚で 1 つの invoice のページ（明細はまとめた invoice に入っている） */
@@ -56648,6 +56649,34 @@ function invInMapLabel(m){
   var ing = invInIng(m.ingredient_code);
   return (ing ? ing.name : m.ingredient_code) + '（' + [m.vendor_item_code, m.spec_key, m.purchase_unit].filter(Boolean).join(' · ') + '）' + (m.verified ? '' : ' ' + t('未確認','unverified'));
 }
+/* v1284（確認なしの反映・Moto さん 12/26）：自動で決めたこと（サーバーの auto_result）。印字・読み取りから変えた値と、数えなかった理由 */
+var INVIN_AUTO_WHY = {
+  same:['同じ番号・同じ金額の invoice を反映済み','The same number and amount is already posted'], page:['同じ invoice の別のページ','Another page of the same invoice'],
+  reading:['同じ番号の invoice を反映済み（読み取りの差）','The same number is already posted (read differently)'], other_store:['同じ invoice をほかの店舗で反映済み','The same invoice is already posted for another store'],
+  day:['同じ業者・同じ日・同じ金額の invoice を反映済み','The same vendor, day and amount is already posted'], unreadable:['読み取れない','Not legible'],
+  statement:['Statement（請求の一覧・仕入ではない）','Statement (not a purchase)'], receipt:['レシート（会社カード・立替の流れで処理）','Receipt (handled with card and reimbursement receipts)'],
+  credit_memo:['Credit memo（返金の書類）','Credit memo'], not_invoice:['Invoice ではない書類','Not an invoice'], currency:['USD 以外の通貨','Not in USD'],
+  no_amount:['金額が読めない','No legible amount'], app:['アプリで登録済み','Already registered in the app'], replaced:['差し替える前の版','An earlier version of the file']
+};
+var INVIN_AUTO_HOW = {
+  vendor:{ name:['印字の名前に近い登録の業者','the registered vendor nearest to the printed name'], number:['invoice 番号の形が同じ業者','the vendor with this form of number'], 'new':['新しい業者として登録','registered as a new vendor'] },
+  total:{ printed:['印字の合計','the printed total'], point:['小数点の抜けを直した','a lost decimal point put back'], first_digit:['先頭の「$」が数字に読まれていた','a “$” had been read as a digit'], digit:['1 桁の読み違いを明細の合計で直した','one digit corrected by the sum of the lines'],
+    sum:['合計が読めないため明細の合計','the sum of the lines (no legible total)'], pages:['1 枚目の明細と合わない 1 桁を直した','one digit corrected by the lines of page 1'], part:['合計が読めないため、読めた明細の合計','the sum of the legible lines (no legible total)'] },
+  number:{ barcode:['番号と注文番号がつながって読まれていた','the invoice and order numbers had been read as one'] },
+  date:{ printed:['印字の日付','the printed date'], year:['年の読み違いを直した','the year corrected'], upload:['日付が合わないためアップロードした日','the upload day (the printed date is not possible)'], missing:['日付が読めないため納品日かアップロードした日','the delivery or upload day (no legible date)'] }
+};
+function invInAutoHtml(d){
+  var A = d && d.auto_result; if (!A || typeof A!=='object' || !A.action) return '';
+  var e = escapeHtml, L = { vendor:t('業者','Vendor'), number:t('番号','Number'), total:t('合計','Total'), invoice_date:t('請求日','Invoice date'), delivery_date:t('納品日','Delivery date') };
+  var val = function(c, v){ return v===null || v===undefined || v==='' ? t('（読めない）','(not legible)') : c==='total' ? invInMoney(v) : String(v); };
+  var how = function(n){ var g = INVIN_AUTO_HOW[/_date$/.test(n.code) ? 'date' : n.code] || {}, w = Object.prototype.hasOwnProperty.call(g, n.how) ? g[n.how] : null; return w ? invInL(w) : ''; };
+  var why = Object.prototype.hasOwnProperty.call(INVIN_AUTO_WHY, A.why) ? invInL(INVIN_AUTO_WHY[A.why]) : '';
+  var head = A.action==='post' ? t('自動で反映しました（人の確認は要りません）','Posted automatically (no check needed)') : A.action==='duplicate' ? t('自動で重複にしました：','Set aside automatically as a duplicate: ')+why
+    : A.action==='exclude' ? t('自動で対象外にしました：','Not counted (decided automatically): ')+why : t('自動では決められませんでした','Could not be decided automatically');
+  var rows = (Array.isArray(A.notes) ? A.notes : []).filter(function(n){ return n && Object.prototype.hasOwnProperty.call(L, n.code); }).map(function(n){
+    return '<div style="overflow-wrap:anywhere"><b>'+L[n.code]+'</b> '+e(val(n.code, n.from))+' → '+e(val(n.code, n.to))+(how(n) ? ' <span style="color:var(--muted)">'+e(how(n))+'</span>' : '')+'</div>'; }).join('');
+  return '<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-top:8px;font-size:12px;line-height:1.7"><div style="font-weight:700"><i class="ti ti-bolt"></i> '+e(head)+'</div>'+rows+'</div>';
+}
 function invInDetail(mode){
   var G = _invIn.doc, e = escapeHtml, rv = mode==='review';
   var back = '<button class="btn btn-secondary btn-sm" style="margin-bottom:8px" onclick="invInBack()"><i class="ti ti-chevron-left"></i> '+(rv?t('要確認の一覧へ','Back to review list'):t('照合の一覧へ','Back to reconciliation list'))+'</button>';
@@ -56661,7 +56690,7 @@ function invInDetail(mode){
     + ((G.parts||[]).length ? ' '+invInPartsChip((G.parts||[]).length + 1) : '')
     + invInFtmChip(f)
     + '<span style="margin-left:auto;font-size:11px;color:var(--muted)">'+t('取込','Received')+' '+e(invInTime(f.ingested_at))+(f.submitter?' · '+t('提出者','by')+' '+e(f.submitter)+(f.source==='ftm'?t('（FTM）',' (FTM)'):t('（Drive の記録）',' (Drive record)')):'')+'</span></div>'
-    + invInFtmLine(G);
+    + invInFtmLine(G) + invInAutoHtml(d);
   if (rv) {
     /* v1056：経理が確かめることだけ（商品・単価は明細の中）。確認モードは灰色 */
     var md = invInModeOf(d.reasons);
@@ -56671,7 +56700,7 @@ function invInDetail(mode){
           return invInChip('<i class="ti ti-'+(invInHintCol(r.code)===INVIN_COL.red?'alert-triangle':'info-circle')+'"></i> '+e(invInHint(r)), invInHintCol(r.code)); }).join('')
           : d.status==='review' && (d.doc_type==='invoice' || d.doc_type==='receipt') ? invInChip('<i class="ti ti-circle-check"></i> '+invInOkLabel(d.doc_type==='receipt' && !!(G && G.ftm) && !(invInHVal(d, 'invoice_no') || d.invoice_no)), INVIN_COL.green) : '')
       + md.map(function(c){ return invInChip(e(invInReason(c)), INVIN_COL.gray); }).join('') + '</div>';
-  } else if ((d.reasons||[]).length) h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + d.reasons.map(function(r){
+  } else if ((d.reasons||[]).length && !(d.auto_result && d.auto_result.action==='post')) h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + d.reasons.map(function(r){
       return invInChip('<i class="ti ti-'+(INVIN_MUST_FIX.indexOf(r.code)>=0?'alert-triangle':'info-circle')+'"></i> '+e(invInReason(r.code)), INVIN_MUST_FIX.indexOf(r.code)>=0 ? INVIN_COL.red : INVIN_COL.yel); }).join('') + '</div>';
   h += '</div>';
   /* スマホは「原本」「確認（照合では明細）」を切り替える */
@@ -57633,6 +57662,9 @@ function invInSettings(){
     /* v1261（Moto さん 12/8・UI案114 の 1）：店・業者・日付・合計が分かれば完了。業者の「確認」と宛先の住所の不一致では止めない */
     + tog('mode','complete_known',M.complete_known,t('店舗・業者・日付・合計が分かれば完了する（業者の「確認」・宛先の住所の不一致では止めない）','Complete when the store, vendor, date and total are known (a vendor in review mode or a ship-to mismatch does not hold it)'),!admin)
     + '<div class="ivx-note" style="margin:-2px 0 4px 26px">'+t('上の「自動で反映する」が ON のときに働きます。合計が合わない・明細の金額が読めない・重複の疑い・締めた月・店舗を人が選んだ・業者が分からないものは、今までどおり要確認です。ON にすると、今の要確認のうち当てはまるものも 5 分ごとに少しずつ反映します（人が直したものは直した人が反映）。','Works while automatic posting is on. Totals that do not add up, unreadable line amounts, possible duplicates, closed months, stores chosen by a person and unknown vendors still wait for a check. When turned on, invoices already waiting that meet it are posted a few at a time every 5 minutes (one a person corrected is posted by that person).')+'</div>'
+    /* v1284（Moto さん 12/26 02:31「確認作業自体を無くしてください」「アップロードされたフォルダを正として反映」）：残りも決まりで決めて、要確認を作らない */
+    + tog('mode','no_review',M.no_review,t('確認なしで反映する（要確認を作らない）','Post without a check (nothing waits for review)'),!admin)
+    + '<div class="ivx-note" style="margin:-2px 0 4px 26px">'+t('店舗は、アップロードしたフォルダの店舗です。業者・日付・合計が読みにくいものも、印字・明細の合計・その業者のいつもの金額から決めて反映します。同じ番号の invoice は 1 回だけ数えます。Statement・レシート・Credit memo・金額の読めないものは数えません（理由を残します）。あとから 1 件ずつ直す・取り消す・戻すことができ、人が戻したものは自動では決めません。','The store is the one whose folder it was uploaded to. When the vendor, date or total is hard to read, it is decided from what is printed, the sum of the lines and what the vendor usually bills. The same number counts once. Statements, receipts, credit memos and originals without a legible amount are not counted (the reason is kept). Every one can be corrected, cancelled or brought back later; one a person brought back is not decided again.')+'</div>'
     + tog('mode','organize',M.organize,t('00_Upload の原本を月ごとのフォルダに整理する（年 / 月 / 未照合）','File originals in 00_Upload by month (year / month / unreconciled)'),!admin)
     /* v1081（Moto 10/14・UI案50 1A・3A・4A）：照合したら「照合済み / 年-月」へ。決めるまでは上と同じ（前は上のスイッチで照合済みも整理していた） */
     + tog('mode','organize_reconciled',(M.organize_reconciled===undefined || M.organize_reconciled===null) ? !!M.organize : !!M.organize_reconciled,
@@ -57670,6 +57702,7 @@ function invInSettings(){
     + '<span>'+t('店舗：取込中 ','Stores reading: ')+actSt.length+t(' 店のうち「自動」 ',', set to auto: ')+'<b>'+autoSt.length+'</b>'+t(' 店','')+'</span>'
     + (admin && autoSt.length < actSt.length ? '<button class="btn btn-secondary btn-sm" onclick="invInStoreAutoAll()">'+t('取込中の店舗をすべて「自動」にする','Set all reading stores to auto')+'</button>' : '')
     + '<span style="color:var(--muted)">'+t('（店舗ごとに止めるときは下の表の「編集」）','(to stop one store, use Edit below)')+'</span></div>'
+    + (M.no_review ? '<div style="font-size:12px;margin-bottom:6px;font-weight:700">'+t('「確認なしで反映する」が ON です。下の条件に当てはまらないものも、要確認にせず自動で決めます。','“Post without a check” is on: what does not meet the conditions below is decided automatically too, not sent to review.')+'</div>' : '')
     + '<ol style="margin:0;padding-left:20px;font-size:12px;line-height:1.85">'
     + '<li>'+(M.complete_known ? t('<b>業者</b>がマスターと一致している（食材／食材以外も決めてある）。業者の「自動」「確認」は問わない','<b>Vendor</b> matches the master (food/non-food set); the vendor’s auto/review setting does not matter')
         : t('<b>業者</b>がマスターと一致し、その業者を「自動」にしてある（食材／食材以外も決めてある）','<b>Vendor</b> matches the master and is set to auto (food/non-food set)'))+'</li>'
@@ -57812,6 +57845,13 @@ function invInSetting(key, sub, on){
     openModal('<div class="modal-title">'+t('分かれば完了を ON にする','Turn on: complete when known')+' <button class="modal-close" onclick="closeModalDirect();invInRerender()">×</button></div>'
       + '<div style="font-size:12px;line-height:1.75">'+t('店舗・業者・日付・合計が分かる invoice は、業者が「確認」のままでも、宛先の住所が登録と一致しなくても、自動で反映します（「自動で反映する」が ON のとき）。今の要確認のうち当てはまるものも、5 分ごとに少しずつ反映し、名前を変えて QuickBooks へ送ります。人が直したもの・合計が合わないもの・重複の疑い・締めた月などは今までどおり要確認です。OFF にすれば止まります（反映したものは戻りません）。','Invoices whose store, vendor, date and total are known are posted automatically even if the vendor is in review mode or the ship-to does not match (while automatic posting is on). Invoices already waiting that meet it are also posted a few at a time every 5 minutes, renamed and sent to QuickBooks. Corrected ones, totals that do not add up, possible duplicates and closed months still wait. Turning it off stops it (posted invoices stay posted).')+'</div>'
       + '<div class="btn-row"><button class="btn btn-secondary" onclick="closeModalDirect();invInRerender()">'+t('キャンセル','Cancel')+'</button><button class="btn btn-primary" onclick="closeModalDirect();invInSaveSetting(\'mode\',{complete_known:true})">'+t('ON にする','Turn on')+'</button></div>');
+    return;
+  }
+  /* v1284：ON にすると、今の要確認もすべて決まる。先に何が変わるかを確かめる */
+  if (key==='mode' && sub==='no_review' && on) {
+    openModal('<div class="modal-title">'+t('確認なしの反映を ON にする','Turn on posting without a check')+' <button class="modal-close" onclick="closeModalDirect();invInRerender()">×</button></div>'
+      + '<div style="font-size:12px;line-height:1.75">'+t('今の要確認も、これから入るものも、5 分ごとに自動で決まります（「自動で反映する」が ON のとき）。反映・重複・対象外のどれになったかと、その理由は 1 件ずつ残ります。自動で反映したものは、照合を待たずに仕入れ（原価）に入ります。','What waits now and what comes in is decided automatically every 5 minutes (while automatic posting is on). What became of each one (posted, duplicate, not counted) and why is kept. What is posted automatically counts in the purchases (food cost) without waiting to be reconciled.')+'</div>'
+      + '<div class="btn-row"><button class="btn btn-secondary" onclick="closeModalDirect();invInRerender()">'+t('キャンセル','Cancel')+'</button><button class="btn btn-primary" onclick="closeModalDirect();invInSaveSetting(\'mode\',{no_review:true,auto_confirmed:true})">'+t('ON にする','Turn on')+'</button></div>');
     return;
   }
   if (key==='mode' && sub==='auto_post' && on) {

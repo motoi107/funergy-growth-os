@@ -1,10 +1,18 @@
 # 改修・自動化の作業記録
 
+## 2026-12-26 確認なしの反映（要確認を無くす・v1284）
+
+1. 済（Claude 12/26 02:34 HST・Moto さんの依頼）：本番の `mode.complete_known`（分かれば完了）を ON → 当てはまるものはすべて反映済み。
+2. 済（Claude・`claude/invoice-no-review`・本番未反映）：残りも決まりで決める SQL・関数・アプリ・試験・入れる一式（`docs/INVOICE_NO_REVIEW_JA.md`）。
+3. 待ち（Moto さん）：本番に入れる OK（SQL → 関数 → 確認 → ON → マージ）。Codex のレビュー。
+4. 次（UI 案から）：「要確認」のタブを自動の結果の一覧にするか・UI案124「集計中」がまだ要るか。
+5. 見えたこと：前に人が反映したものに、年の読み違い（前の年・先の年）のまま残っているものがある。直すかは Moto さん（対象と内容はチャット）。
+
 ## 2026-12-25 原価率の線を会議タブも +1.5pt に（v1283）
 
-1. 済（Claude・`claude/meeting-fc-line-1283`・PR #310・本番未反映）：会議タブ・KPI設定・中間レビュー・Head Chef を同じ 1 つの線に（`docs/MEETING_FC_LINE_V1283_JA.md`）。アプリだけ。
-2. 次：Codex のレビュー → Moto さんの OK でマージ。
-3. 決める（Moto さん）：確認待ちの請求書があるときの「集計中」を会議タブにも出すか。
+1. 済（Claude・`claude/meeting-fc-line-1283`・PR #310・本番済み）：会議タブ・KPI設定・中間レビュー・Head Chef を同じ 1 つの線に（`docs/MEETING_FC_LINE_V1283_JA.md`）。アプリだけ。
+2. 済（Claude 12/25 16:40 HST・Moto さんの OK）：#310 をマージ（main `5e25f74`・アプリ 1283）。次：Codex のレビュー（マージした中身）。
+3. 済（Moto さん 12/25 16:40 HST「はい」）：「集計中」を会議タブにも出す。済（Claude）：UI案124（`docs/MEETING_PENDING_UI124_JA.md`）。待ち（Moto さん）：A／B の答え → 実装（1284）。
 
 ## 2026-12-25 Head Chef Dashboard を案 2 で作り直す（v1282）
 
