@@ -241,21 +241,21 @@ test('what to check carries over months until improved; another record does not 
   assert.deepEqual([s.decision, s.open.length, s.overdue.length], ['change', 1, 1]);
 });
 
-test('the patrol form: 変える・確認する need the next check; 続ける may skip it; follow-ups need a result and a date to continue; new uses client_id, edit uses the version', () => {
-  const c = scene(); data(c);
+test('the visit form (v1282): what was found and the decision; 変える・確認する need the next check with its standard; 続ける may be resolved; new uses client_id, edit uses the version', () => {
+  const c = scene(); data(c, { patrols: [] });
   const miss = f => plain(run(c, `FHC._.formMissing(${J(f)})`));
   const base = plain(run(c, `FHC._.blankForm('F04-K')`));
-  assert.deepEqual(miss(base), ['decision', 'summary']);
-  assert.deepEqual(miss({ ...base, decision: 'change', summary: 'x' }), ['next_date', 'next_what', 'next_how']);
-  assert.deepEqual(miss({ ...base, decision: 'keep', summary: 'x' }), []);
-  assert.deepEqual(miss({ ...base, decision: 'keep', summary: 'x', next_date: '2026-12-20' }), ['next_what']);
-  assert.deepEqual(miss({ ...base, decision: 'check', summary: 'x', day: '2026-12-19', next_date: '2026-12-20', next_what: 'a', next_how: 'b' }), ['day'], 'not a future day');
-  const fol = { ...base, decision: 'keep', summary: 'x', follow: { 'id-1': { on: true, result: '', state: 'continue', next_date: '' } } };
-  assert.deepEqual(miss(fol), ['follow:id-1:result', 'follow:id-1:next']);
-  const p = plain(run(c, `FHC._.payload(${J({ ...base, decision: 'keep', summary: 'x', extra: { ...base.extra, recipe: [{ dish: '', std: '', measured: '', ok: null }, { dish: 'Take', std: '80g', measured: '86g', ok: false }], notes: '  ' } })})`));
-  assert.ok(p.client_id && !p.id); assert.equal(p.next_date, '');
+  assert.deepEqual(miss(base), ['facts', 'decision', 'next_date', 'next_what']);
+  assert.deepEqual(miss({ ...base, decision: 'change', facts: 'x' }), ['next_date', 'next_what', 'next_how']);
+  assert.deepEqual(miss({ ...base, decision: 'keep', facts: 'x', solved: true }), []);
+  assert.deepEqual(miss({ ...base, decision: 'check', facts: 'x', solved: true }), ['solved'], '確認する cannot be “no next check”');
+  assert.deepEqual(miss({ ...base, decision: 'keep', facts: 'x', next_date: '2026-12-20' }), ['next_what']);
+  assert.deepEqual(miss({ ...base, decision: 'check', facts: 'x', day: '2026-12-19', next_date: '2026-12-20', next_what: 'a', next_how: 'b' }), ['day'], 'not a future day');
+  const p = plain(run(c, `FHC._.payload(${J({ ...base, decision: 'keep', facts: '10 食の平均 81g\n2 行目', solved: true, next_date: '2026-12-25', extra: { ...base.extra, recipe: [{ dish: '', std: '', measured: '', ok: null }, { dish: 'Take', std: '80g', measured: '86g', ok: false }], notes: '  ' } })})`));
+  assert.ok(p.client_id && !p.id); assert.equal(p.next_date, '', 'resolved: no next check is sent');
+  assert.equal(p.summary, '10 食の平均 81g', 'the one line in the lists comes from what was done, or found');
   assert.deepEqual(p.extra, { recipe: [{ dish: 'Take', std: '80g', measured: '86g', ok: false }] }, 'empty rows and blank notes are not sent');
-  const e = plain(run(c, `FHC._.payload(Object.assign(FHC._.blankForm('F02'), { id:'00000000-0000-4000-8000-000000000001', ver:3, decision:'keep', summary:'x' }))`));
+  const e = plain(run(c, `FHC._.payload(Object.assign(FHC._.blankForm('F02'), { id:'00000000-0000-4000-8000-000000000001', ver:3, decision:'keep', facts:'x' }))`));
   assert.equal(e.id, '00000000-0000-4000-8000-000000000001'); assert.equal(e.expect_version, 3); assert.ok(!('client_id' in e));
   assert.deepEqual(plain(run(c, `FHC._.hcMissingClient({ consult:'yes' })`)), hcMissing({ consult: 'yes' }), 'the screen and the server use the same missing rule');
 });
@@ -271,28 +271,12 @@ test('the review snapshot: the shape the server accepts; the numbers are the sam
   assert.ok(JSON.stringify(n).length < 60000);
 });
 
-test('the screens (v1275): all stores now, a store, the patrol form; English too; no NaN or undefined; no flash / pt / prev-month / held / total score words for the Head Chef', () => {
-  for (const lang of ['ja', 'en']) {
-    const c = scene({ lang }); data(c);
-    pl(c, '2026-11', { 'F04-K': { sales: 80000, cogs: 28000 }, F02: { sales: 60000, cogs: 19000 }, F01: { sales: 45000, cogs: 13000 }, F05: { sales: 24000, cogs: 8000 } });
-    target(c, 'F04-K', '2026-11', 32.0); target(c, 'F02', '2026-11', 31.0); target(c, 'F01', '2026-11', 30.0);
-    const h = run(c, `FHC.render()`);
-    for (const s of lang === 'ja' ? ['原価管理', '巡回記録', '中間レビュー', '11月の結果（締めた月・会計 PL）', '全社', '◎ 目標内', '△ 少し高い', '✕ 高い', '12月（途中）', 'Head Chef の取り組み（12月）', '巡回した店', '取り組めていない', '取り組めている', '月ごとの原価率', '会議タブと同じ線']
-      : ['Food cost', 'Patrols', 'Mid-month review', 'result (closed month, accounting PL)', 'Company', 'On target', 'A little high', 'High', '(in progress)', 'Head Chef’s work', 'Stores visited', 'Not acting yet', 'Acting', 'Food cost by month', 'same as the meeting tab'])
-      assert.ok(h.includes(s), lang + ': ' + s);
-    for (const s of lang === 'ja' ? ['速報', 'pt', '前月同期間比', '比較保留', '総合点'] : ['Flash', 'pt', 'prev. month', 'Held', 'Total score']) assert.ok(!h.includes(s), lang + ': not ' + s);
-    assert.ok(!/NaN|undefined|\[object Object\]/.test(h), lang + ': no broken values');
-    run(c, `FHC.pick('F04-K')`);
-    const d = run(c, `FHC.render()`);
-    for (const s of lang === 'ja' ? ['Totoya Kaimuki', '35.0%', '✕ 高い', '目標 32.0%・目標より 3.0 高い', '12月（途中）', '巡回の記録', '次の確認（巡回の記録から）', '平均 80g±3g', '巡回を記録', '記録の履歴', 'KPI設定']
-      : ['Totoya Kaimuki', '35.0%', 'High', '3.0 above target', '(in progress)', 'Patrols', 'Next check (from patrols)', '平均 80g±3g', 'Record a patrol', 'History'])
-      assert.ok(d.includes(s), lang + ' store: ' + s);
-    assert.ok(!/NaN|undefined|\[object Object\]|速報|前月同期間比|比較保留/.test(d), lang + ' store: no broken values or old words');
-    run(c, `FHC.go('score')`); assert.ok(!run(c, `FHC.render()`).includes(lang === 'ja' ? '総合点の内訳' : 'Total score (7 items)'), 'the Head Chef has no score view (6A)');
-    run(c, `FHC.go('patrols')`); assert.ok(!/NaN|undefined/.test(run(c, `FHC.render()`)), lang + ' patrols');
-    run(c, `FHC.newPatrol('F04-K')`); const f = run(c, `FHC.render()`);
-    assert.ok(f.includes(lang === 'ja' ? '前回の対策と確認の予定' : 'Last action and check plan')); assert.ok(f.includes('ランチとディナーで 5 食ずつ量る'), 'the open item of the store is above the form');
-  }
+test('the Head Chef has no score view (12/20 answer 7 B); GM and CEO do', () => {
+  const c = scene(); data(c);
+  run(c, `FHC.go('score')`); assert.ok(!run(c, `FHC.render()`).includes('総合点'));
+  const g = scene({ role: 'gm' }); data(g, { me: { role: 'gm', user: 'u-gm', name: 'GM' }, perms: { settings: true, reply: true } });
+  assert.ok(run(g, `FHC.render()`).includes('7 項目の内訳と設定'));
+  run(g, `FHC.go('score')`); assert.ok(run(g, `FHC.render()`).includes('総合点の内訳（7 項目）'));
 });
 
 test('the nav entry follows the real role: CEO, GM, AM, Head Chef and a G4 titled Head Chef; never a store manager (a G4 is am only by alias), a shift leader, crew or the store tablet', () => {
@@ -406,7 +390,7 @@ test('Codex #1: switching the month right after typing saves the draft to its ow
   assert.equal(run(c, `LEFT`), false);
   assert.equal(run(c, `FHC._.S().rv.ed.body.summary`), '12 月の所見（追記）');
   // another way the month changed (not through the month menu): the draft is still saved to December, and kept for December if that fails
-  run(c, `var MRYM = '2026-11'; function mrYm(){ return MRYM; }`);
+  run(c, `var MRYM = '2026-11'; function mrYm(){ return MRYM; } curPage = 'mid_review';`);
   run(c, `FHC.reviewHtml()`);
   const saves = calls(c).filter(p => p.action === 'hc_review_save');
   assert.equal(saves.length, 3, 'the draft is saved at once when the month changed');
@@ -547,11 +531,11 @@ test('Codex #4: a company total with a store missing is "some stores · flash", 
   assert.equal(R.co.n, 3); assert.equal(R.co.partial, true);
   assert.equal(R.co.mode, 'flash', 'not final with a store missing');
   run(c, `FHC._.setData({ ym:'2026-12', me:{ role:'gm' }, perms:{}, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } });`);
-  const h = run(c, `FHC.render()`);
-  // v1275: November’s company waits for every store’s PL (grey, not judged), and says “some stores”
-  const co = plain(run(c, `FHC._.gridOf().co['2026-11']`));
-  assert.deepEqual([co.kind, co.out], ['wait', [{ id: 'F05', why: 'not_loaded' }]]);
-  assert.ok(h.includes('一部の店')); assert.ok(h.includes('会計待ち'));
+  // v1282: November’s company says it is an estimate and which store is left out, and why
+  run(c, `FHC._.S().data.ym = '2026-11'; FHC.setYm('2026-11')`);
+  const h = run(c, `FHC.render()`), co = plain(run(c, `FHC._.modelOf('2026-11').co`));
+  assert.deepEqual([co.mode, co.out], ['flash', [{ id: 'F01', why: 'notgt' }, { id: 'F02', why: 'notgt' }, { id: 'F04-K', why: 'notgt' }, { id: 'F05', why: 'not_loaded' }]]);
+  assert.ok(!h.includes('全店の会計PLの合計')); assert.ok(h.includes('実績と目標のある店がまだありません'));
   const sn = plain(run(c, `FHC._.makeSnap('2026-11')`));
   assert.deepEqual([sn.mode, sn.partial, sn.company.partial], ['flash', true, true]);
   const cost = sn.score.rows.find(r => r.k === 'cost');
@@ -589,36 +573,31 @@ test('Codex #5: each item offers only the conversions its number can use; a stor
   assert.ok(!/NaN/.test(run(c, `FHC.render()`)));
 });
 
-test('patrol form: changing the store clears the old store’s follow-ups; a date before an item drops it; an edit still shows the item it already followed after it was closed', () => {
+test('visit form: only the open check can be answered; a date before it drops the answer; an edit still shows the check it already answered after it was closed', () => {
   const c = scene(); controlled(c);
   const item = P('F04-K', '2026-12-10', 'change', { next_date: '2026-12-15', next_what: '計量', next_how: '80g' });
-  const kid = P('F04-K', '2026-12-12', 'keep', { follow: [{ of: item.id, state: 'continue', result: '84g', next_date: '2026-12-16' }] });
+  const kid = P('F04-K', '2026-12-12', 'keep', { facts: '84g', follow: [{ of: item.id, state: 'continue', result: '84g', next_date: '2026-12-16' }] });
   const close = P('F04-K', '2026-12-16', 'keep', { follow: [{ of: item.id, state: 'improved', result: '80g' }] });
-  data(c, { patrols: [item, kid, close], stamp: STAMP });
-  // a new record cannot follow the closed item; open a fresh item to follow
   const open = P('F04-K', '2026-12-14', 'check', { next_date: '2026-12-20', next_what: '油', next_how: '色見本' });
   data(c, { patrols: [item, kid, close, open], stamp: STAMP });
-  run(c, `FHC.newPatrol('F04-K')`);
+  run(c, `FHC.render(); FHC.rec('F04-K')`);
   let h = run(c, `FHC.render()`);
-  assert.ok(h.includes(`FHC.ff('${open.id}'`) && !h.includes(`FHC.ff('${item.id}'`), 'only the open item');
-  run(c, `FHC.ff(${J(open.id)}, 'on', true, 1); FHC.ff(${J(open.id)}, 'result', 'ok'); FHC.ff(${J(open.id)}, 'state', 'improved')`);
-  run(c, `FHC.fi('day', '2026-12-13', 1)`);
-  assert.deepEqual(Object.keys(plain(run(c, `FHC._.S().form.follow`))), [], 'the item is from 12/14: a 12/13 record cannot follow it');
+  assert.ok(h.includes(`FHC.res('${open.id}'`) && !h.includes(`FHC.res('${item.id}'`), 'only the open check');
+  run(c, `FHC.res(${J(open.id)}, 'in')`);
+  run(c, `FHC.fi('day', '2026-12-13')`);
+  assert.deepEqual(plain(run(c, `FHC._.S().form.res`)), {}, 'the check is from 12/14: a 12/13 record cannot answer it');
   assert.ok(run(c, `TOASTS.join('|')`).includes('その日より後'));
-  run(c, `FHC.fi('day', '2026-12-18', 1); FHC.ff(${J(open.id)}, 'on', true, 1); FHC.fi('store_id', 'F02', 1)`);
-  assert.deepEqual(plain(run(c, `FHC._.S().form.follow`)), {}, 'another store: the previous store’s items are cleared');
-  assert.ok(run(c, `TOASTS.join('|')`).includes('前の店'));
   assert.equal(plain(run(c, `FHC._.payload(FHC._.S().form)`)).follow.length, 0);
-  // editing the record that continued the (now closed) item: it is shown and sent as it was
-  run(c, `FHC.cancel(); FHC.edit(${J(kid.id)})`);
+  // editing the record that continued the (now closed) check: it is shown and sent as it was
+  run(c, `FHC.recX(); FHC.edit(${J(kid.id)})`);
   h = run(c, `FHC.render()`);
-  assert.ok(h.includes(`FHC.ff('${item.id}'`), 'the item this record already followed is shown');
-  assert.equal(plain(run(c, `FHC._.payload(FHC._.S().form)`)).follow[0].of, item.id);
+  assert.ok(h.includes(`FHC.res('${item.id}'`), 'the check this record already answered is shown');
+  assert.deepEqual(plain(run(c, `FHC._.payload(FHC._.S().form)`)).follow, [{ of: item.id, state: 'continue', result: '84g', next_date: '2026-12-16' }]);
 });
 
 test('a patrol save answered after a login change (or after a refresh) is not put into the next person’s screen', async () => {
   const c = scene(); controlled(c); data(c, { stamp: STAMP });
-  run(c, `FHC.render(); FHC.newPatrol('F01'); FHC.render(); FHC.fi('decision', 'keep'); FHC.fi('summary', '続ける'); FHC.save()`);
+  run(c, `FHC.render(); FHC.rec('F01'); FHC.render(); FHC.fi('decision', 'keep'); FHC.fi('facts', '続ける'); FHC.solved(); FHC.save()`);
   const [, i] = last(c, 'hc_patrol_save');
   run(c, `mrAuthKey = function(){ return 'pin|p:E99'; }; FHC.render()`);   // another person logs in: their own data is asked for
   await answer(c, last(c, 'hc_data')[1], { me: { role: 'chef', user: 'u-other', name: 'Other Chef' }, perms: { patrol: true }, patrols: [], settings: { score: { value: {}, version: 0 }, split: { value: {}, version: 0 } }, stamp: 'e'.repeat(32) });
@@ -629,7 +608,7 @@ test('a patrol save answered after a login change (or after a refresh) is not pu
   assert.deepEqual(calls(c).slice(n).map(p => p.action), [], 'and no refetch is made for them');
   // same person: a refetch that arrives after a newer one is dropped
   const d = scene(); controlled(d); data(d, { stamp: STAMP });
-  run(d, `FHC.render(); FHC.newPatrol('F01'); FHC.render(); FHC.fi('decision', 'keep'); FHC.fi('summary', '続ける'); FHC.save()`);
+  run(d, `FHC.render(); FHC.rec('F01'); FHC.render(); FHC.fi('decision', 'keep'); FHC.fi('facts', '続ける'); FHC.solved(); FHC.save()`);
   await answer(d, last(d, 'hc_patrol_save')[1], P('F01', '2026-12-18', 'keep', { summary: '続ける' }));
   const [, r1] = last(d, 'hc_data');
   run(d, `FHC.refresh(); FHC.render()`);
@@ -688,8 +667,9 @@ test('Codex 2026-12-20 #2 (v1275): one business day without sales keeps the stor
   assert.equal(D.co.prevDiff, null); assert.deepEqual(D.co.prevMiss, [{ id: 'F02', why: 'sales_missing' }]);
   assert.equal(D.rows.find(r => r.id === 'F02').prevHold, 'sales_missing');
   run(c, `FHC._.setData({ ym:'2026-12', me:{ role:'chef' }, perms:{ patrol:true }, patrols:[], settings:{ score:{ value:{}, version:0 }, split:{ value:{}, version:0 } } });`);
-  const h = run(c, `FHC.render()`);
-  assert.ok(h.includes('売上が未入力の営業日がある（集計できない）'), 'the month table shows the reason in Tenkichi’s November');
+  run(c, `FHC._.S().data.ym = '2026-11'; FHC.setYm('2026-11')`);
+  assert.ok(run(c, `FHC.render()`).includes('実績はまだ（売上が未入力の営業日がある）'), 'Tenkichi’s row says why there is no figure');
+  run(c, `FHC._.S().data.ym = '2026-12'; FHC.setYm('2026-12')`);
   // a store that opened on 11/15: the days before are not missing
   run(c, `STORES_ALL.forEach(function(s){ if (s.id === 'F02') s.openDate = '2026-11-15'; }); for (var d = 1; d <= 14; d++) delete ACTS['F02']['2026-11-' + (d < 10 ? '0' + d : d)];`);
   const O = plain(run(c, `FHC._.rowsOf('2026-11')`)).rows.find(r => r.id === 'F02');
@@ -768,7 +748,7 @@ test('Codex 2026-12-20 #4: development counts by the day certified (not the patr
   assert.ok(b.ja.includes('認定日がこの月の独り立ち 1 人') && b.ja.includes('そろっていない 2 行は数えない'), b.ja);
   assert.ok(b.en.includes('1 people certified this month') && b.en.includes('2 incomplete rows'), b.en);
   // the form: the day certified is up to the patrol day (the server refuses later days)
-  run(c, `FHC.newPatrol('F01'); FHC.fi('day', '2026-12-10'); FHC.fxAdd('process'); FHC.fx('process', 0, 'person', 'Ken'); FHC.fx('process', 0, 'process', '揚げ場'); FHC.fx('process', 0, 'day', '2026-12-11')`);
+  run(c, `FHC.render(); FHC.rec('F01'); FHC.fi('day', '2026-12-10'); FHC.fo('process'); FHC.fx('process', 0, 'person', 'Ken'); FHC.fx('process', 0, 'process', '揚げ場'); FHC.fx('process', 0, 'day', '2026-12-11')`);
   assert.ok(plain(run(c, `FHC._.formMissing(FHC._.S().form)`)).includes('process:0'));
   run(c, `FHC.fx('process', 0, 'day', '2026-12-10')`);
   assert.ok(!plain(run(c, `FHC._.formMissing(FHC._.S().form)`)).includes('process:0'));
@@ -839,25 +819,23 @@ test('Codex 2026-12-20 #5: English — the history of a submitted version shows 
   const c = await managerReview('gm', { status: 'submitted', submitted_no: 2, state_ver: 2 }, { reply: true });
   const sub = run(c, `FHC._.S().rv.get.submissions[0]`);
   assert.equal(typeof plain(sub.snapshot.score.rows[0].basis), 'object', 'the basis keeps both languages');
-  run(c, `var g = FHC._.S().rv.get; g.submissions.forEach(function(s){ s.snapshot.records = [{ id:'r1', store_id:'F04-K', day:'2026-12-15', decision:'change', summary:'計量に変える' }]; }); FHC._.S().rv.open = { 'F04-K': true }; curLang = 'en';`);
+  run(c, `var g = FHC._.S().rv.get; g.submissions.forEach(function(s){ s.snapshot.records = [{ id:'r1', store_id:'F04-K', day:'2026-12-15', decision:'change', summary:'計量に変える', facts:'平均 86g', done:'計量に変える' }]; }); curLang = 'en';`);
   const h = run(c, `FHC.reviewHtml()`);
-  assert.ok(h.includes('12/15 Change: 計量に変える'), 'Change, not 変える');
-  assert.ok(!h.includes('変える：'));
+  assert.ok(/Change<\/span> <span class="hc-small">12\/15　平均 86g → 計量に変える/.test(h), 'Change, not 変える');
+  assert.ok(!h.includes('</i>変える'));
   assert.ok(h.includes('Company ') && !h.includes('全社 '), 'the basis in English');
   // an old version whose basis is plain text is shown as it was
   assert.equal(run(c, `FHC._.bl('前の文')`), '前の文');
 });
 
-test('Codex 2026-12-20 #5: the dashboard’s 中間レビュー opens the Head Chef review, not the store page or the settings left open (asking first when they have unsaved input)', () => {
-  const c = scene(); data(c);
-  run(c, `var VIEW = { id:'F01' }, ASKED = 0, LEAVE = true; function mrViewOpen(){ return !!VIEW; } function mrCloseView(){ VIEW = null; } function mrLeaveOk(){ ASKED++; return LEAVE; }`);
-  run(c, `LEAVE = false; FHC.go('review')`);
-  assert.deepEqual([run(c, `VIEW && VIEW.id`), run(c, `curPage`), run(c, `ASKED`)], ['F01', 'hc_dash', 1], 'unsaved input there: asked, and nothing moved');
-  run(c, `LEAVE = true; FHC.go('review')`);
-  assert.deepEqual([run(c, `VIEW`), run(c, `curPage`), run(c, `FHC.isMode()`)], [null, 'mid_review', true]);
-  const close = fnSrc('mrCloseView');
-  for (const f of ['mrEdStop()', 'mrClearRec()', '_mr.view = null', 'mrDropList()', 'mrAccDrop()']) assert.ok(close.includes(f), f);
-  assert.ok(fnSrc('mrViewOpen').includes('_mr.view'));
+test('v1282: 中間レビュー is a tab of the dashboard (the month of the bar above); the mid-review page keeps its own month', () => {
+  const c = scene(); controlled(c); data(c, { ym: '2026-11', stamp: STAMP });
+  run(c, `function mrYm(){ return '2026-10'; } FHC.setYm('2026-11'); FHC.go('review')`);
+  assert.equal(run(c, `curPage`), 'hc_dash', 'it does not leave the dashboard');
+  run(c, `FHC.render()`);
+  assert.equal(last(c, 'hc_review_list')[0].ym, '2026-11');
+  run(c, `curPage = 'mid_review'; FHC.reviewHtml()`);
+  assert.equal(run(c, `FHC._.S().rv.ym`), '2026-10');
 });
 
 test('Codex 2026-12-20 #5: log out — unsaved Head Chef drafts, reply drafts and patrol forms are asked about; the autosave timer is stopped and nothing of the previous person is saved under the next login', async () => {
@@ -881,9 +859,11 @@ test('Codex 2026-12-20 #5: log out — unsaved Head Chef drafts, reply drafts an
   run(e, `FHC.reviewHtml(); FHC.repOpen('review')`); assert.equal(run(e, `FHC.unsaved()`), false, 'an empty reply box');
   run(e, `FHC.repV('review', 'text', '送っていない返信')`); assert.equal(run(e, `FHC.unsaved()`), true);
   const f = scene(); data(f);
-  run(f, `FHC.newPatrol('F01')`); assert.equal(run(f, `FHC.unsaved()`), false, 'a form just opened');
-  run(f, `FHC.fi('summary', '書いた')`); assert.equal(run(f, `FHC.unsaved()`), true);
-  run(f, `FHC.cancel()`); assert.equal(run(f, `FHC.unsaved()`), false);
+  run(f, `FHC.render(); FHC.rec('F01')`); assert.equal(run(f, `FHC.unsaved()`), false, 'a form just opened');
+  run(f, `FHC.fi('facts', '書いた')`); assert.equal(run(f, `FHC.unsaved()`), true);
+  run(f, `FHC.recX()`); assert.equal(run(f, `FHC.unsaved()`), true, 'closing the form keeps the draft (v1282)');
+  run(f, `FHC.rec('F01')`); assert.equal(run(f, `FHC._.S().form.facts`), '書いた');
+  run(f, `window.confirm = function(){ return true; }; FHC.recDel()`); assert.equal(run(f, `FHC.unsaved()`), false, 'thrown away on purpose');
   // doLogout asks about them and stops them (one copy of the function from v1281)
   const lo0 = SRC.indexOf('function doLogout() {'), lo = SRC.slice(lo0, SRC.indexOf('\n}\n', lo0));
   assert.equal(lo.split('FHC.unsaved && FHC.unsaved()').length - 1, 1);

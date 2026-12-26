@@ -40,7 +40,7 @@ UI案122：https://claude.ai/artifact/EUQUqb84x2tzHqtqFzbcum 。帯の細かい 
 | 予実 | 中間レビュー（`mid_review`） | 月別（公開後） | 全店・1 店 |
 | 予実 | 会議（`meeting`） | 月別 | 全店・1 店 |
 | 予実 | 仕入れ（`purchase`） | 月別・クオーター | 全店・1 店 |
-| 予実 | Head Chef Dashboard（`hc_dash`） | — | 全店・1 店 |
+| 予実 | Head Chef Dashboard（`hc_dash`） | 月別（v1282 から） | 全店・1 店 |
 | 予実 | 人件費・勤怠（`labor`） | 月別 | 全店・1 店 |
 | 予実 | KPI設定（`kpi_master`） | 月別 | 1 店ずつ |
 | ワークセンター | ワークセンター（`tasks`） | — | 全店・1 店 |
