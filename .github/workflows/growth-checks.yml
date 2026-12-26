@@ -362,6 +362,11 @@ jobs:
           set -o pipefail
           node --test --test-concurrency=1 tests/head-chef-v1275-server.test.mjs tests/head-chef-v1282-app.test.mjs tests/head-chef-deploy-v1275.test.mjs | tee /tmp/head-chef-1275.txt
           grep -q '^# skipped 0$' /tmp/head-chef-1275.txt
+      - name: Check v1283 one food cost line (the meeting tab, KPI settings, the mid review and the Head Chef Dashboard give the same mark for the same figures, at the target and +1.5 pt; the other KPIs keep their lines; the setting in points; synthetic data; no skipped test)
+        run: |
+          set -o pipefail
+          node --test --test-concurrency=1 tests/meeting-fc-line-v1283.test.mjs | tee /tmp/meeting-fc-line.txt
+          grep -q '^# skipped 0$' /tmp/meeting-fc-line.txt
       - name: Check v1278 approvals (only what needs approval now, the past log, FTM-approved claims without a second check, one budget approval writes the official budget on the server and only a failed month is retried, the 11/30 record and the two repairs; real SQL on PGlite and the real handlers; synthetic data; no skipped test)
         run: |
           set -o pipefail

@@ -17,7 +17,7 @@ function ctx(extra) {
   vm.runInContext(html.match(/^var CH_PC=.*$/m)[0] + '\nCH=CH_PC;', c);
   // v1184：実績があるかは 1 つの決まり（_meetHasAct・率の 0 は本当の 0＝MEET_ZERO_OK）
   vm.runInContext(html.match(/^var MEET_ZERO_OK = \{.*\};$/m)[0] + '\n' + fn('_meetHasAct'), c);
-  for (const n of ['getMeetThreshold', '_meetStatus', '_meetJudge', '_meetDiffStr', '_meetStatColor', '_meetStatTint', '_meetStatLabel', '_meetKpiTile', 'mrJudgeOf', '_msPh', '_msFs', '_msW', '_msSvg', '_msLDLine', 'repeatStats'])
+  for (const n of ['getMeetThreshold', '_meetPtGap', '_meetStatus', '_meetJudge', '_meetDiffStr', '_meetStatColor', '_meetStatTint', '_meetStatLabel', '_meetKpiTile', 'mrJudgeOf', '_msPh', '_msFs', '_msW', '_msSvg', '_msLDLine', 'repeatStats'])
     vm.runInContext(fn(n), c);
   vm.runInContext('var MR_LOWER = { fc:true, labor:true };', c);
   return c;

@@ -44,7 +44,7 @@ function load({ seed = {}, pub = {}, now = '2026-11-15', on = ON_DEFAULT } = {})
   };
   vm.createContext(ctx);
   vm.runInContext([line('var MEET_KPI_DEF', '\n];'), line('var MEETING_KGI_SEED_UNTIL'), line('var K2_DEFS = [', '\n];'), line('var MEET_K2 = {', '};\n'), line('var MEET_K2R = '), line('var MEET_ZERO_OK = {', '};\n'), fnSrc('_meetHasAct'), fnSrc('k2Def'), fnSrc('k2Label'), fnSrc('k2YmLabel'), 'var MEETING_KGI_SEED = ' + JSON.stringify(seed) + ';',
-    ...['_ymToOffset', '_meetKpiDef', 'getMeetThreshold', '_meetStatus', '_meetStatColor', '_meetStatTint', '_meetDiffStr',
+    ...['_ymToOffset', '_meetKpiDef', 'getMeetThreshold', '_meetPtGap', '_meetStatus', '_meetStatColor', '_meetStatTint', '_meetDiffStr',
       '_meetIsConfirmed', '_meetPlProv', '_meetConfirmSrc', '_meetConfirmBadge', '_meetPlKpi', '_meetConfirmState', '_meetApplyPl', '_meetYearMatrix'].map(fnSrc)].join('\n'), ctx);
   return Object.assign(ctx, { calls });
 }

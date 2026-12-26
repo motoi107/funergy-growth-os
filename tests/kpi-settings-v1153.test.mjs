@@ -52,7 +52,7 @@ const run = (c, code) => vm.runInContext(code, c);
 const MERGE = ['_cjson', '_lrObj', '_lrOwn', '_lrAt', '_fsHas', '_fsT', '_fsObj', '_fsFiOf', '_fsCont', '_fsSubs', '_fsSameEntry', '_fsStamp'];
 const REAL = ['kpiManualKey', '_kpiManualRaw', 'getKpiManual', 'setKpiManual', 'getFormatKpi', 'getStoreKpiTargets', 'getStoreKpiOverride',
   'periodForOffset', 'daysOfYm', 'isOrderOnlyAccount', '_laborHrs', 'toastSystemAccount', 'guestCountType', 'isDrinkRateStore',
-  '_meetKpiDef', 'getMeetThreshold', '_meetHasAct', '_meetStatus', '_meetStatColor', '_meetStatLabel', '_meetDiffStr', 'fmtK'];
+  '_meetKpiDef', 'getMeetThreshold', '_meetHasAct', '_meetPtGap', '_meetStatus', '_meetStatColor', '_meetStatLabel', '_meetDiffStr', 'fmtK'];
 
 const STORES = [
   { id: 'F01', name: 'ToriTon', format: 'izakaya', brand: 'ToriTon' },

@@ -235,7 +235,7 @@ function matrixWorld({ edits = {}, seed = {}, tgt = 30, on = ['sales', 'foodCost
   vm.createContext(c);
   vm.runInContext([lineSrc('var MEET_KPI_DEF', '\n];'), lineSrc('var MEETING_KGI_SEED_UNTIL'), varSrc('K2_DEFS'), varSrc('MEET_K2'), varSrc('MEET_K2R'), varSrc('MEET_ZERO_OK'),
     'var MEETING_KGI_SEED = ' + JSON.stringify(seed) + ';',
-    ...['_meetHasAct', 'k2Def', 'k2Label', 'k2YmLabel', '_ymToOffset', '_meetKpiDef', 'getMeetThreshold', '_meetStatus', '_meetStatColor', '_meetStatTint', '_meetDiffStr',
+    ...['_meetHasAct', 'k2Def', 'k2Label', 'k2YmLabel', '_ymToOffset', '_meetKpiDef', 'getMeetThreshold', '_meetPtGap', '_meetStatus', '_meetStatColor', '_meetStatTint', '_meetDiffStr',
       '_meetIsConfirmed', '_meetPlProv', '_meetConfirmSrc', '_meetConfirmBadge', '_meetPlKpi', '_meetConfirmState', '_meetApplyPl', '_meetYearMatrix', 'meetTgtFromCfg'].map(fnSrc)].join('\n'), c);
   return c;
 }
