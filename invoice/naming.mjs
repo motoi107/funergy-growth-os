@@ -107,6 +107,31 @@ export function forwardName({ invoiceDate, vendor, invoiceNo, docType, originalN
   return base + '.' + ext;
 }
 
+// Receipts (Moto 2026-12-26「ファイル名を今までと同じ 担当者、日付、該当店舗、内容の順に…統一されてる事が重要」): one an employee sent through FTM is named
+// as the app has always named its receipts: 担当者_日付_店舗_内容_金額.ext (Taro_Test_2026-12-23_Kaimuki_備品・消耗品_12.34.jpg). The date is the day it was
+// registered (Hawaii), as in the app. The amount is left out while it is not known; nothing is guessed.
+const appPart = (v, max = 60) => cutText(String(v ?? '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim()
+  .replace(/[\/\\:*?"<>|]+/g, '_').replace(/\s+/g, '_').replace(/_{2,}/g, '_'), max);   // the app's safeFileName, with a limit
+const cutText = (s, max) => Array.from(s).slice(0, max).join('').replace(/[._、。，．,・\s-]+$/, '');
+// 内容: the app's own words for the categories FTM has too; for the others what the person wrote (what stands in 【】 first), short.
+const RECEIPT_CONTENT = { food: '仕入れ・仕込み', supply: '備品・消耗品', repair: '修繕・設備' };
+export function receiptContent({ category, purpose } = {}) {
+  if (Object.hasOwn(RECEIPT_CONTENT, String(category))) return RECEIPT_CONTENT[category];
+  const text = String(purpose ?? '').trim(), head = /^【([^】]+)】/.exec(text);
+  return appPart(head ? head[1] : text.replace(/[【】]/g, ''), 20) || (category === 'mixed' ? '複数費目' : 'その他');
+}
+// What the database gives for one (invoice_receipt_parts) as receiptName takes it.
+export const receiptFields = r => ({ person: r.person, date: r.date, store: r.store, category: r.category, purpose: r.purpose, amountCents: r.amount_cents });
+export function receiptName({ person, date, store, category, purpose, amountCents, ext, part, version, correction }) {
+  const e = String(ext || '').toLowerCase().replace(/[^a-z0-9]/g, ''), s = appPart(store, 24), n = Number(amountCents);
+  if (!e || !s || !validYmd(date)) return null;
+  let base = [appPart(person, 40) || '未割当', date, s, receiptContent({ category, purpose }),
+    amountCents != null && Number.isFinite(n) && n > 0 ? (n / 100).toFixed(2) : ''].filter(Boolean).join('_');
+  if (Number(part) > 0) base += '_p' + Math.floor(Number(part));
+  if (Number(version) >= 2) base += '_v' + Math.floor(Number(version));
+  return (correction ? '訂正_' : '') + base + '.' + e;
+}
+
 // Avoids a name clash in the destination folder without overwriting anything.
 export function uniqueName(name, taken) {
   const set = new Set(taken || []);

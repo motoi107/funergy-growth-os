@@ -28,7 +28,8 @@ export const FILES = ['invoice', 'db/invoice-intake.sql', 'db/invoice-intake-pre
   'supabase/migrations/20270106090000_invoice_app_receipt_office.sql', 'db/invoice-app-receipt-office-rollback.sql', 'deploy/invoice-app-receipt-office/0_照合の一覧_読むだけ.sql',
   'supabase/migrations/20270111090000_invoice_qb_all.sql', 'db/invoice-qb-all-rollback.sql', 'tests/invoice-qb-all.test.mjs',
   'supabase/migrations/20270113090000_invoice_qb_receipts_from.sql',
-  'supabase/migrations/20270114090000_invoice_no_review.sql', 'db/invoice-no-review-rollback.sql', 'tests/invoice-no-review.test.mjs', 'tests/invoice-harness.mjs'];
+  'supabase/migrations/20270114090000_invoice_no_review.sql', 'db/invoice-no-review-rollback.sql', 'tests/invoice-no-review.test.mjs', 'tests/invoice-harness.mjs',
+  'supabase/migrations/20270115090000_invoice_receipt_names.sql', 'db/receipt-names-rollback.sql', 'deploy/receipt-names', 'tests/receipt-names.test.mjs', 'tests/ftm-receipt-world.mjs'];
 
 export const E2E = 'tests/invoice-intake.test.mjs', UNIT = 'tests/invoice-rules.test.mjs';
 export const AD = 'tests/invoice-adapters.test.mjs';   // the Google Drive / AI / database adapters
@@ -45,6 +46,7 @@ export const FT = 'tests/invoice-ftm-receipts.test.mjs';   // FTM のレシー�
 export const TX = 'tests/invoice-ftm-transactions.test.mjs';
 export const AR = 'tests/invoice-app-receipt-qb.test.mjs';   // アプリのレシート → QuickBooks（Moto 2026-12-09「登録したらすぐ送る」）   // 保存・同期の通し（2026-12-08 の依頼 3）
 export const QA = 'tests/invoice-qb-all.test.mjs';   // QuickBooks へ全件（Moto 2026-12-24）
+export const RN = 'tests/receipt-names.test.mjs';   // レシートの名前（Moto 2026-12-26）
 export const NR = 'tests/invoice-no-review.test.mjs';   // 確認なしの反映（Moto 2026-12-26）
 export const FU = 'tests/invoice-ftm-receipts-ui.test.mjs';   // FTM のレシートの画面（v1262）・まとめて反映（v1263）
 export const CASES = [
@@ -564,8 +566,8 @@ export const CASES = [
   ["段階3: an invoice of pages goes to the ledger (enqueue)", E2E, [["db/invoice-intake.sql", "  if coalesce(q->>'route','') <> 'invoice-intake' then return jsonb_build_object('why', 'multi_file', 'doc_id', m.head_doc); end if;\n", ""]]],
   ["段階3: an invoice of pages is a ledger candidate", E2E, [["db/invoice-intake.sql", "   and (m.head_file is null or (coalesce(q->>'route','') = 'invoice-intake' and m.why is null))\n", "   and (m.head_file is null or m.why is null)\n"]]],
   ["段階3: pages are named without _p", E2E, [["invoice/naming.mjs", "  if (Number(part) >= 1) base += '_p' + Math.floor(Number(part));\n", ""]]],
-  ["段階3: the page number is not passed to the name", E2E, [["supabase/functions/invoice-intake/handler.mjs", "part: Number(t.parts) > 1 ? Number(t.part_no) || 1 : null,", "part: null,"]]],
-  ["段階3: the rename key is the same for every page", E2E, [["db/invoice-intake.sql", " select f.id, d.id, d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end\n", " select f.id, d.id, d.id::text || ':' || d.version\n"]]],
+  ["段階3: the page number is not passed to the name", E2E, [["supabase/functions/invoice-intake/handler.mjs", "const part = Number(t.parts) > 1 ? Number(t.part_no) || 1 : null,", "const part = null,"]]],
+  ["段階3: the rename key is the same for every page", E2E, [["db/invoice-intake.sql", " select f.id, d.id, d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end || case when f.source='ftm' then ':rcpt' else '' end\n", " select f.id, d.id, d.id::text || ':' || d.version || case when f.source='ftm' then ':rcpt' else '' end\n"]]],
   ["段階3: a posted invoice of pages is taken back", E2E, [["db/invoice-intake.sql", " if m.status <> 'review' or m.merge_base is null then raise exception 'invalid_state'; end if;", " if m.merge_base is null then raise exception 'invalid_state'; end if;"]]],
   ["段階3: an invoice of pages is excluded or set aside on its own", E2E, [["db/invoice-intake.sql", " if d.status = 'merged' then raise exception 'invalid_state'; end if;\n if exists(select 1 from public.invoice_docs c where c.merged_into=d.id) then raise exception 'has_parts'; end if;\n", " if d.status = 'merged' then raise exception 'invalid_state'; end if;\n"]]],
   ["段階3: the store of an invoice of pages is changed", E2E, [["db/invoice-intake.sql", " if exists(select 1 from public.invoice_docs d where d.file_id=f.id and (d.status='merged' or exists(select 1 from public.invoice_docs c where c.merged_into=d.id))) then", " if false then"]]],
@@ -1054,4 +1056,16 @@ export const CASES = [
   ["app receipts: one not read for two hours is told to be sent by hand", AR, [["invoice/notices.mjs", "読めたら自動で送るので、手では送らないでください（二重になります）。急いで手で送るときは、送る前に Moto さんに伝えてください（自動の送信を止めます）。", "必要なら写真を QuickBooks に手で送ってください。"]], { expect: /held when it is put in/ }],
   ["app receipts: the mail cuts a receipt's stores", AR, [["invoice/notices.mjs", "const receiptOf = d => clip(d.store_label || d.store, 300)", "const receiptOf = d => clip(d.store_label || d.store, 30)"]], { expect: /listed with all its stores/ }],
   ["app receipts: the list has no store for a receipt saved without one", AR, [["deploy/invoice-app-receipt-qb-v1266/5_要確認の一覧_読むだけ.sql", "  case when r.store_id = '' then coalesce(r.note->>'store_label', '（店舗の指定なし）') else coalesce(i.label, r.store_id) end as \"店\",", "  r.store_id as \"店\","]], { expect: /listed with all its stores/ }],
+  // レシートの名前（20270115090000・Moto 2026-12-26）
+  ['レシートの名前: posted, one from FTM is named like an invoice', RN, [['supabase/functions/invoice-intake/handler.mjs', "(t.receipt ? receiptName(", "(false ? receiptName("]]],
+  ['レシートの名前: QuickBooks gets the name of an invoice before it is posted', RN, [['supabase/functions/invoice-intake/handler.mjs', "? (k.receipt && receiptName(", "? (false && receiptName("]]],
+  ['レシートの名前: those sent before the change keep their name', RN, [['supabase/migrations/20270115090000_invoice_receipt_names.sql', " || case when f.source='ftm' then ':rcpt' else '' end\n from public.invoice_files f", "\n from public.invoice_files f"]]],
+  ['レシートの名前: saved with the evidence number', RN, [['supabase/functions/ftm-expense/handler.mjs', "const name = (b.receipt && receiptName(", "const name = (false && receiptName("]]],
+  ['レシートの名前: the parts in another order', RN, [['invoice/naming.mjs', "[appPart(person, 40) || '未割当', date, s,", "[appPart(person, 40) || '未割当', s, date,"]]],
+  ['レシートの名前: a name a person gave is overwritten', RN, [['supabase/functions/invoice-intake/handler.mjs', "t.want ? (g.file.name === t.current_name ? t.want : g.file.name)", "t.want ? (t.want)"]]],
+  ['レシートの名前: every receipt of the app is renamed', RN, [['deploy/receipt-names/5_アプリのレシートの店名を直す.sql', " and e.want_store <> e.m[2];", ";"]]],
+  ['レシートの名前: one put right is put right again', RN, [['deploy/receipt-names/5_アプリのレシートの店名を直す.sql', " where a.state='queued' and f.rename_key is null and", " where a.state='queued' and"], ['deploy/receipt-names/5_アプリのレシートの店名を直す.sql', " and e.want_store <> e.m[2];", ";"]]],
+  ['レシートの名前: a rename Drive refused is forgotten', RN, [['db/invoice-intake.sql', "  where f.source='app' and f.rename_key like 'want:_%' and", "  where false and"]]],
+  ['レシートの名前: the address on a receipt changes the store', RN, [['index.html', "if (_stTxt && invoiceDocType!=='Receipt'){", "if (_stTxt){"]]],
+  ['レシートの名前: the store checked does not follow the one chosen', RN, [['index.html', "ms.forEach(function(c){ c.checked = (c.value===id); });", "ms.length;"]]],
 ];

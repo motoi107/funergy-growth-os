@@ -11,6 +11,7 @@
 // does: a request with an Origin is refused. The key is checked before anything else is read.
 import { createDrive, googleAccessToken } from '../../../invoice/drive.mjs';
 import { REASONS } from '../../../invoice/rules.mjs';
+import { receiptName, receiptFields } from '../../../invoice/naming.mjs';
 
 export const MAX_FILE_BYTES = 10 * 1048576;
 const MAX_BODY_CHARS = 14500000;   // a 10 MB file in base64 and the rest
@@ -177,7 +178,9 @@ export function createHandler(deps) {
         // production had none when this changed on 2026-12-09, so every original has its ID recorded before it is uploaded.)
         if (!pin) pin = (await db.rpc('invoice_ftm_receipt_pin', { evidence_id: id, lease: b.lease, drive_id: await drive.generateId(), folder_id: folder })).drive_id;
         try {
-          saved = await drive.upload({ id: pin, parentId: folder, name: `FTM_${hstDate(now())}_${id}.${EXT[mime]}`, mime, bytes,
+          // 担当者_日付_店舗_内容 as the app names its receipts (Moto 2026-12-26); the amount is added once it is read (invoice-intake).
+          const name = (b.receipt && receiptName({ ...receiptFields(b.receipt), ext: EXT[mime] })) || `FTM_${hstDate(now())}_${id}.${EXT[mime]}`;
+          saved = await drive.upload({ id: pin, parentId: folder, name, mime, bytes,
             appProperties: { ftm_evidence: id, ftm_sha256: sha } });
         } catch (e) {
           // Made all the same (the answer was lost, or a try whose lease ran out made it first under the same ID): that one is used.

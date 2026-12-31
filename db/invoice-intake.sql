@@ -1570,7 +1570,7 @@ language sql stable security invoker set search_path=public,pg_temp as $$
    and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)
     -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.
     or f.rename_key like 'exc:%')
-   and f.rename_key is distinct from (d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end)
+   and f.rename_key is distinct from (d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end || case when f.source='ftm' then ':rcpt' else '' end)
    and not exists(select 1 from public.invoice_docs d2 where d2.file_id=f.id and d2.sha256=f.current_sha256 and d2.doc_index>0))
   -- Codex 2026-12-09 (#270): an original of several documents named 要確認_… (before 2026-12-09, or replaced by such content) has no
   -- posted name: it waits until its name as it was put in Drive is back (invoice_exc_name_waiting 'restore'), never goes on with that name.
@@ -1582,7 +1582,7 @@ $$;
 -- conditions of invoice_rename_waiting for all files at once (renaming, QuickBooks and the count on the screen use it).
 create function public.invoice_rename_waiting_all() returns table(file_id uuid, doc_id uuid, target_key text)
 language sql stable security invoker set search_path=public,pg_temp as $$
- select f.id, d.id, d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end
+ select f.id, d.id, d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end || case when f.source='ftm' then ':rcpt' else '' end
  from public.invoice_files f
  join public.invoice_docs d0 on d0.file_id=f.id and d0.sha256=f.current_sha256 and d0.doc_index=0 and d0.status in ('posted','merged')
  -- d: the posted invoice the original belongs to (itself, or the invoice it was merged into as one of its pages, UI案50 5).
@@ -1593,7 +1593,7 @@ language sql stable security invoker set search_path=public,pg_temp as $$
   and ((s.m->>'rename' = 'true' and d.posted_at >= nullif(s.m->>'rename_since', '')::timestamptz)
    -- An original named 要確認_… while it waited (mode.exc_name, Moto 2026-12-08) always gets its posted name before it goes on.
    or f.rename_key like 'exc:%')
-  and f.rename_key is distinct from (d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end)
+  and f.rename_key is distinct from (d.id::text || ':' || d.version || case when np.n > 1 then ':p' || coalesce(d0.part_no, 1) else '' end || case when f.source='ftm' then ':rcpt' else '' end)
   and not exists(select 1 from public.invoice_docs d2 where d2.file_id=f.id and d2.sha256=f.current_sha256 and d2.doc_index>0)
  union all
  -- Codex 2026-12-09 (#270): an original of several documents still named 要確認_… waits until its name as it was put in Drive is back
@@ -1608,6 +1608,7 @@ $$;
 -- run; the posting (and a correction of a posted invoice) asks for its own file at once (file_id). A failed rename is tried
 -- again later, 8 times at most, then waits for a person's retry. A missing, trashed or moved original is not touched (the
 -- problem is shown instead).
+set check_function_bodies = off;   -- invoice_receipt_parts (レシートの名前) comes later in this file
 create function public.invoice_rename_due(p jsonb) returns jsonb
 language sql stable security invoker set search_path=public,pg_temp as $$
  select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (
@@ -1620,15 +1621,25 @@ language sql stable security invoker set search_path=public,pg_temp as $$
    (select coalesce(jsonb_agg(fo.id), '[]') from public.invoice_folders fo where fo.store_id=f.store_id) store_folder_ids,
    -- A file a person assigned to another store may still sit in a store's 00_Upload; it may be renamed there.
    case when f.store_assigned_by is not null then (select coalesce(jsonb_agg(s2.upload_folder_id), '[]') from public.invoice_stores s2 where s2.upload_folder_id is not null)
-        else '[]'::jsonb end upload_folder_ids
+        else '[]'::jsonb end upload_folder_ids,
+   -- A receipt from FTM is named as the app names its receipts (担当者_日付_店舗_内容_金額, Moto 2026-12-26).
+   public.invoice_receipt_parts(f.id) receipt, null::text want, f.updated_at u
   from public.invoice_rename_waiting_all() w
   join public.invoice_files f on f.id=w.file_id
   join public.invoice_docs d on d.id=w.doc_id
   where f.drive_state='ok'
    and (case when nullif(p->>'file_id', '') is not null then f.id=(p->>'file_id')::uuid
         else f.rename_state<>'error' or (f.rename_next_at <= now() and f.rename_attempts < 8) end)
-  order by f.updated_at limit coalesce((p->>'limit')::int, 10)) x;
+  union all
+  -- A receipt of the app whose name is put right once (rename_key 'want:<name>', deploy/receipt-names): where it is, nothing else changes.
+  select f.id, f.drive_file_id, f.store_id, f.original_name, f.current_name, 'named:' || md5(substr(f.rename_key, 6)), null, null, null, null, null, 1, null, 1,
+   '[]'::jsonb, '[]'::jsonb, null, substr(f.rename_key, 6), f.updated_at
+  from public.invoice_files f
+  where f.source='app' and f.rename_key like 'want:_%' and f.drive_state='ok' and nullif(p->>'file_id', '') is null
+   and (f.rename_state<>'error' or (f.rename_next_at <= now() and f.rename_attempts < 8))
+  order by u limit coalesce((p->>'limit')::int, 10)) x;
 $$;
+set check_function_bodies = on;
 
 -- Result of a rename in Drive. It is recorded for the values the name was made from: a correction made meanwhile asks again.
 create function public.invoice_rename_result(p jsonb) returns jsonb
@@ -3877,7 +3888,8 @@ begin
  select x.invoice_date, coalesce(x.vendor_name, x.vendor_raw) vendor, x.invoice_no, x.doc_type into d0 from public.invoice_docs x
   where x.file_id=f.id and x.sha256=f.current_sha256 order by (x.status='posted') desc, x.doc_index limit 1;
  return jsonb_build_object('ok', true, 'named', v_rd is null or (f.intake_status='posted' and not public.invoice_rename_waiting(f.id) and coalesce(f.rename_key, '') not like 'exc:%'),
-  'known', case when v_rd is not null then jsonb_build_object('invoice_date', d0.invoice_date, 'vendor', d0.vendor, 'invoice_no', d0.invoice_no, 'doc_type', d0.doc_type, 'original_name', f.original_name) end,
+  'known', case when v_rd is not null then jsonb_build_object('invoice_date', d0.invoice_date, 'vendor', d0.vendor, 'invoice_no', d0.invoice_no, 'doc_type', d0.doc_type, 'original_name', f.original_name,
+   'receipt', public.invoice_receipt_parts(f.id)) end,
   -- the same Drive original went before with other content (it was replaced in Drive): this one goes as a correction (訂正_)
   'replaces', v_rd is not null and exists(select 1 from public.invoice_qb_outbox b where b.file_id=f.id and b.id<>o.id and b.state='sent' and b.sha256<>o.sha256 and b.parts is null and o.parts is null),
   'to', o.to_address, 'from', g.account, 'attempt_key', o.attempt_key, 'sha256', o.sha256,
@@ -4840,7 +4852,7 @@ end $$;
 create function public.invoice_ftm_receipt_begin(p jsonb) returns jsonb
 language plpgsql security invoker set search_path=public,pg_temp as $$
 declare r public.invoice_ftm_receipts; s public.invoice_stores; c public.invoice_expense_categories; e jsonb; tok uuid := gen_random_uuid();
- v_folder text; v_amount bigint;
+ v_folder text; v_amount bigint; n public.invoice_ftm_receipts;
 begin
  if coalesce(p->>'evidence_id', '') !~ '^EV-[A-Za-z0-9_-]{4,60}$' or coalesce(p->>'body_hash', '') !~ '^[0-9a-f]{64}$'
   or coalesce(p->>'sha256', '') !~ '^[0-9a-f]{64}$' then raise exception 'bad_value'; end if;
@@ -4882,10 +4894,13 @@ begin
   -- Another try of the same ID came first: it is saving the receipt now (FTM asks again a little later).
   if not found then raise exception 'busy'; end if;
  end if;
+ select * into n from public.invoice_ftm_receipts where evidence_id=p->>'evidence_id';
  select fo.id into v_folder from public.invoice_folders fo where fo.store_id=s.store_id and fo.role='ftm_receipts' and fo.parent_id=s.root_folder_id
  order by fo.created_at limit 1;
  return jsonb_build_object('state', 'uploading', 'lease', tok, 'store_id', s.store_id, 'root_folder_id', s.root_folder_id, 'folder_id', v_folder,
-  'resumed', r.evidence_id is not null, 'drive_id', r.drive_id);
+  'resumed', r.evidence_id is not null, 'drive_id', r.drive_id,
+  -- What the original is named with when it is saved (the same on every try, Moto 2026-12-26).
+  'receipt', public.invoice_receipt_named(n, s.store_id, n.amount_cents));
 end $$;
 
 -- The store's FTM Receipts folder, right in the store folder (found or made by ftm-expense). The intake's own checks then treat it as
@@ -6017,6 +6032,39 @@ end $$;
 do $$ declare f text; begin
  foreach f in array array['invoice_no_review_on()','invoice_auto_kept(public.invoice_docs)','invoice_auto_waiting(jsonb)','invoice_auto_scope(jsonb)','invoice_auto_decide(jsonb)',
    'invoice_post(jsonb)','invoice_purchase_month(text,jsonb)','invoice_qb_ready_all(uuid,uuid)','invoice_list(jsonb)'] loop
+  execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  execute format('grant execute on function public.%s to service_role', f);
+ end loop;
+end $$;
+
+-- ================================================================ レシートの名前（20270115090000・Moto 2026-12-26）
+-- What the name of a receipt from FTM is made of. The date is the day it reached Funergy＋ in Hawaii (the app: the day it was registered).
+create function public.invoice_receipt_named(r public.invoice_ftm_receipts, p_store text, p_cents bigint) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select jsonb_build_object('person', r.emp_name, 'date', to_char(r.created_at at time zone 'Pacific/Honolulu', 'YYYY-MM-DD'),
+  'store', (select case when s.store_id='OFFICE' then 'OFFICE' else s.label end from public.invoice_stores s where s.store_id=p_store),
+  'category', r.category_id, 'purpose', r.purpose, 'amount_cents', p_cents);
+$$;
+
+-- The same for an original (null: not from FTM): the store it belongs to now, and the total of its document (one of several pages: the
+-- invoice it is part of), else the amount the employee entered.
+create function public.invoice_receipt_parts(p_file uuid) returns jsonb
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select public.invoice_receipt_named(r, f.store_id, coalesce(
+   (select coalesce((select m.total_cents from public.invoice_docs m where m.id=x.merged_into), x.total_cents) from public.invoice_docs x
+     where x.file_id=f.id and x.sha256=f.current_sha256 order by (x.status in ('posted','merged')) desc, x.doc_index limit 1), r.amount_cents))
+ from public.invoice_files f join public.invoice_ftm_receipts r on r.file_id=f.id
+ where f.id=p_file and f.source='ftm';
+$$;
+
+do $$ declare f text; begin
+ foreach f in array array['invoice_receipt_named(public.invoice_ftm_receipts,text,bigint)',
+   'invoice_receipt_parts(uuid)',
+   'invoice_rename_waiting(uuid)',
+   'invoice_rename_waiting_all()',
+   'invoice_rename_due(jsonb)',
+   'invoice_qb_send_context(jsonb)',
+   'invoice_ftm_receipt_begin(jsonb)'] loop
   execute format('revoke all on function public.%s from public, anon, authenticated', f);
   execute format('grant execute on function public.%s to service_role', f);
  end loop;

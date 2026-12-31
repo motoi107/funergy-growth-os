@@ -27,7 +27,7 @@ UI案114（`docs/RECEIPT_FLOW_UI114_JA.md`）の Moto さんの答え（2026-12-
 | 操作 | 送るもの | Funergy＋ がすること | 返すもの |
 |---|---|---|---|
 | `config` | `emp_id`（任意） | 読むだけ | `employee`（`emp_id` を送ったとき：`{ ok, name, store }`・マスターに無ければ `{ ok:false }`）・`stores`（`store_id`・`label`・`ready`＝Drive の店のフォルダがある）・`categories`（`id`・`name_ja`・`name_en`・`kind` food／supply／gas／other・`receipt`＝通常レシートに使える・`reimburse`＝立替に使える）・`receipt`（`max_bytes` 10485760・`mime`） |
-| `receipt_put` | `evidence_id`（FTM が作る・`^EV-[A-Za-z0-9_-]{4,60}$`・二度と使わない）・`emp_id`・`store_id`・`category_id`（`receipt` が true のもの）・`purpose`（任意・200 文字まで）・`amount_cents`（任意・整数のセント・0〜100000000）・`files`（**ちょうど 1 つ**：`{ name, mime, base64, sha256 }`） | 店の Drive の `FTM Receipts` フォルダ（店のフォルダの直下・無ければ作る）に `FTM_<ハワイの日付>_<evidence_id>.<拡張子>` で保存 → 次の取り込み（5 分以内）で invoice と同じに読む（食材／それ以外は費目で決まる・`amount_cents` と合計が違えば要確認）→ 反映で名前を変える → QuickBooks の台帳 | そのレシートの状態（`status` の 1 行） |
+| `receipt_put` | `evidence_id`（FTM が作る・`^EV-[A-Za-z0-9_-]{4,60}$`・二度と使わない）・`emp_id`・`store_id`・`category_id`（`receipt` が true のもの）・`purpose`（任意・200 文字まで）・`amount_cents`（任意・整数のセント・0〜100000000）・`files`（**ちょうど 1 つ**：`{ name, mime, base64, sha256 }`） | 店の Drive の `FTM Receipts` フォルダ（店のフォルダの直下・無ければ作る）に `担当者_日付_店舗_内容.<拡張子>`（`amount_cents` があれば最後に金額・2026-12-26 から。`docs/RECEIPT_NAMES_JA.md`）で保存 → 次の取り込み（5 分以内）で invoice と同じに読む（食材／それ以外は費目で決まる・`amount_cents` と合計が違えば要確認）→ 反映で名前に合計を付ける → QuickBooks の台帳 | そのレシートの状態（`status` の 1 行） |
 | `status` | `evidence_ids[]`（100 まで・同じ形） | 読むだけ | `{ receipts: [ { evidence_id, state, reasons?, posted_at?, sent_at? } ] }` |
 
 - 原本：PDF・JPEG・PNG（中身の先頭のバイトでも確かめる）・1 つ 10 MB まで・`sha256` は原本のバイトの SHA-256（16 進）。複数ページのレシートは 1 つの PDF にする。HEIC は FTM で JPEG にしてから。

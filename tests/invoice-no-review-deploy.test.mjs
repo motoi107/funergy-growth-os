@@ -24,7 +24,9 @@ test('the files, the copy, the one-file function, the steps in order', { skip: p
   assert.equal(src.migration, 'supabase/migrations/' + MIG); assert.equal(sha(D + '3_関数_invoice-intake_index.ts'), src.intake.bundle_sha256);
   assert.deepEqual(Object.keys(src.intake.sources).sort(), ['supabase/functions/invoice-intake/index.ts', 'supabase/functions/invoice-intake/handler.mjs',
     ...fs.readdirSync(new URL('../invoice/', import.meta.url)).filter(f => f.endsWith('.mjs')).map(f => 'invoice/' + f)].sort());
-  for (const [f, h] of Object.entries(src.intake.sources)) assert.equal(sha(f), h, f + ': rebuild the one-file function');
+  // The sources moved on with レシートの名前 (deploy/receipt-names is built from the current ones): this folder is production's v34 until then, the
+  // function to go back to.
+  assert.equal(src.intake.bundle_sha256, '1374c38a1cb62926de15dfd75aa6b51caf3c1ccc8090fc5d81b24b37e77cf197');
   assert.deepEqual(Object.keys(src.intake.sources).filter(f => src.intake.sources[f] !== prev.intake.sources[f]).sort(), ['invoice/settle.mjs', 'supabase/functions/invoice-intake/handler.mjs'], 'only these differ from v33');
   const b = rd(D + '3_関数_invoice-intake_index.ts');
   assert.deepEqual((b.match(/^\s*import\s.*$/gm) || []).map(s => s.trim()), ['import { PDFDocument } from "npm:pdf-lib@1.17.1";']); assert.ok(/Deno\.serve\(createHandler/.test(b));
