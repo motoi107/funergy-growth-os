@@ -2702,19 +2702,39 @@ th.u11-hbch, td.u11-hbch { text-align:center; width:32px; }
 .fst-strip { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin:0 0 8px; }
 @media (min-width:1280px) { .main { position:relative; } .main > .fst-strip { position:absolute; right:16px; top:-36px; margin:0; z-index:2; } }
 @media (max-width:1023px) { .main > .fst-strip:not(:has([data-fst] > .ti-alert-circle, [data-fst] > .ti-alert-triangle, .btn)) { display:none; } .main { padding-top:8px; } }
-/* スマホ：日次一覧は 1 日 1 枠（日・実績・達成／ランチとディナー／予算・人件費率）。押すと下から全部の項目 */
+/* v1286（UI案125）：ランチとディナー（上のまとめ・日ごと・日の詳細） */
+.ldk .ldk-h { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:10px; } .ldk .ldk-h h3 { margin:0; white-space:nowrap; font-size:16px; font-weight:800; color:var(--text); } .ldk .ldk-h span { text-align:right; font-size:12.5px; color:var(--muted); }
+.ldk-t, .ldk-s { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; font-variant-numeric:tabular-nums; }
+.ldk-t th, .ldk-t td, .ldk-s th, .ldk-s td { padding:8px 0; border-top:1px solid var(--border); text-align:right; vertical-align:top; font-weight:400; }
+.ldk-t thead th, .ldk-s thead th { border-top:0; padding:0 0 7px; font-size:13.5px; font-weight:800; color:var(--tm); } .ldk-t thead .l, .ldk-s thead .l { color:#b23a0a; } .ldk-t thead .d, .ldk-s thead .d { color:#1D4ED8; }
+.ldk-t th:first-child { width:20%; } .ldk-t th[scope=row] { white-space:nowrap; } .ldk-t th[scope=row], .ldk-s th[scope=row] { text-align:left; font-size:12.5px; font-weight:700; color:var(--tm); } .ldk-s th:first-child { width:36%; text-align:left; } .ldk-s th[scope=row] { font-size:13.5px; overflow-wrap:anywhere; }
+.ldk-t td b { display:block; font-size:15.5px; font-weight:800; white-space:nowrap; } @media (max-width:767px) { .ldk-t td b { font-size:14.5px; letter-spacing:-.2px; } .ldk-t.big td b { font-size:12.5px; letter-spacing:-.4px; } .ldk-t td small { font-size:11.5px; letter-spacing:-.1px; } .ldk-t.big td small { font-size:11px; } } .ldk-s td b { display:block; font-size:15px; font-weight:800; } .ldk-s td small { display:block; } .ldk small { font-size:12px; font-weight:500; color:var(--muted); } .ldk-t small { display:block; font-size:12px; font-weight:500; color:var(--muted); white-space:nowrap; } .ldk-t th small { white-space:normal; font-size:11px; }
+.ldk-t td.no, .ldk-s td.no { color:var(--muted); font-size:13px; }
+.ldk-good { color:#0f7a49 !important; } .ldk-warn { color:#8a5a00 !important; } .ldk-danger { color:#c02626 !important; }
+.ldk-n { margin:0; padding-top:9px; border-top:1px solid var(--border); font-size:12px; line-height:1.65; color:var(--tm); } .ldk-n b { font-weight:700; }
+.ldk-h4 { margin:14px 0 8px; font-size:14px; font-weight:800; } .ldk-vh { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.ldk-g { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:13px 10px; margin:0 0 11px; font-variant-numeric:tabular-nums; } .ldk-g dt { font-size:12.5px; font-weight:600; color:var(--tm); } .ldk-g dt small { display:block; font-size:11px; } .ldk-g dd { margin:0; } .ldk-g dd b { display:block; font-size:17px; font-weight:800; } .ldk-g dd small { display:block; }
+.ldk-d { margin-top:8px; } .ldk-d > summary { cursor:pointer; min-height:36px; display:flex; align-items:center; font-size:12.5px; font-weight:700; color:var(--tm); } .ldk-d > summary::after { content:"▾"; margin-left:5px; font-size:11px; } .ldk-d[open] > summary::after { content:"▴"; } .ldk-d > p { margin:8px 0 0; font-size:12px; line-height:1.65; color:var(--muted); }
+.ldk-sp, .bd-sp, .sp-cols, .bud-dd-nav, .bud-dd-top, .bud-dd-t, .bud-dd-n { display:none; }
+@media (min-width:768px) { .ldk:not(.ldk-sp) .ldk-t, .ldk:not(.ldk-sp) .ldk-s { max-width:760px; } } @media (min-width:1024px) { .ldk-2 { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:44px; } .ldk-2 .ldk-h4 { margin-top:0; } .ldk-2 .ldk-s th, .ldk-2 .ldk-s td { padding:5px 0; } }
+/* スマホ：日次一覧は 1 日 1 枠（日・売上・予算・達成率）＋ランチとディナーの 2 行（6 項目）。押すと下から 3 列の詳細 */
 @media (max-width:767px) {
-  .card.bud-dl { overflow:visible !important; padding-left:12px; padding-right:12px; }
+  .ldk.ldk-sp { display:block; border-color:#e8b591; } .bud-ld-box, .bud-dl-sum { display:none; }
+  .card.bud-dl { overflow:visible !important; padding-left:10px; padding-right:10px; }
   .card.bud-dl > table.inv-table { display:block; min-width:0 !important; } .card.bud-dl > table > thead { display:none; } .card.bud-dl > table > tbody { display:block; }
-  .card.bud-dl > table > tbody > tr:not(.bud-fold):not([hidden]) { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); grid-template-areas:"d d a a a r" "l l l n n n" "b b b p p p"; gap:4px 8px; padding:11px 0; border-bottom:1px solid var(--border); align-items:center; }
-  .card.bud-dl > table > tbody > tr:not(.bud-fold) > td { display:none; padding:0; border:0; }
-  .card.bud-dl > table > tbody > tr > td.bd-d { display:block; grid-area:d; position:static; background:none; font-weight:800; font-size:15px; min-height:32px; } .card.bud-dl td.bd-d .bud-dk { font-size:11px; }
-  .card.bud-dl > table > tbody > tr > td.bd-a { display:block; grid-area:a; text-align:right; font-size:16.5px; font-weight:800 !important; } .card.bud-dl > table > tbody > tr > td.bd-r { display:block; grid-area:r; min-width:52px; text-align:right; } .card.bud-dl td.bd-r .tag { font-size:13px !important; }
-  .card.bud-dl > table > tbody > tr > td.bd-l, .card.bud-dl > table > tbody > tr > td.bd-n { display:flex; gap:6px; align-items:baseline; border-radius:8px; padding:4px 9px; font-size:13px !important; font-weight:700; } .card.bud-dl td.bd-l { grid-area:l; background:#fff4ec; } .card.bud-dl td.bd-n { grid-area:n; background:#eef3fe; }
-  .card.bud-dl td.bd-l::before { content:"L"; color:#C2410C; font-weight:800; } .card.bud-dl td.bd-n::before { content:"D"; color:#1D4ED8; font-weight:800; } .card.bud-dl td.bd-l > div, .card.bud-dl td.bd-n > div { font-size:12px !important; font-weight:500; color:var(--muted) !important; }
-  .card.bud-dl > table > tbody > tr > td.bd-b { display:block; grid-area:b; font-size:12.5px; } .card.bud-dl td.bd-b::before { content:"予算 "; } html[lang="en"] .card.bud-dl td.bd-b::before { content:"Budget "; }
-  .card.bud-dl > table > tbody > tr > td.bd-p { display:block; grid-area:p; text-align:right; font-size:12.5px !important; color:var(--muted); } .card.bud-dl td.bd-p::before { content:"人件費 "; } html[lang="en"] .card.bud-dl td.bd-p::before { content:"Labor "; } .card.bud-dl td.bd-p > div { display:none; }
+  .card.bud-dl > table > tbody > tr:not(.bud-fold):not([hidden]) { display:block; border-bottom:1px solid var(--border); } .card.bud-dl > table > tbody > tr:not(.bud-fold) > td { display:none; }
+  .card.bud-dl > table > tbody > tr > td.bd-sp { display:block; padding:0; border:0; }
+  .sp-day { padding:10px 0 11px; cursor:pointer; font-variant-numeric:tabular-nums; } .sp-day:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:8px; }
+  .sp-h { display:flex; align-items:baseline; gap:7px; min-height:26px; padding:0 3px; } .sp-h .bud-dk { margin:0; font-size:11px; white-space:nowrap; } .bud-dk.now { color:#8a5a00; background:#fff3d9; border-color:#f3dca8; } .sp-d { font-size:16px; font-weight:800; white-space:nowrap; } .sp-d i { font-style:normal; font-size:12.5px; } .sp-d .su { color:#c02626; } .sp-d .sa { color:#1D4ED8; } .sp-pen { font-size:12px; color:#8a5a00; }
+  .sp-s { margin-left:auto; font-size:16.5px; font-weight:800; white-space:nowrap; } .sp-b { font-size:12.5px; color:var(--muted); white-space:nowrap; } .sp-r { min-width:42px; text-align:right; font-size:14px; font-weight:800; }
+  .sp-ld { margin-top:7px; border-radius:9px; overflow:hidden; }
+  .sp-ln, .sp-cols { display:grid; grid-template-columns:57px 1.2fr .74fr 1.05fr 1.08fr .92fr .95fr; align-items:center; text-align:right; padding-right:7px; } .sp-ld.norr .sp-ln, .sp-cols.norr { grid-template-columns:57px 1.25fr .9fr 1.1fr .9fr 1fr; }
+  .sp-ln { min-height:33px; font-size:13px; font-weight:600; } .sp-ln > * { white-space:nowrap; } .sp-ln > b { text-align:left; padding-left:7px; font-size:12px; font-weight:800; } .sp-ln .y { font-weight:800; } .sp-ln .no { color:var(--muted); font-weight:500; } .sp-ln.L { background:#fff4ec; } .sp-ln.L > b { color:#b23a0a; } .sp-ln.D { background:#eef3fe; } .sp-ln.D > b { color:#1D4ED8; }
+  .sp-cols { position:sticky; top:var(--stk, 52px); z-index:4; margin:0 -2px; padding:8px 9px 8px 2px; background:var(--surface); border-bottom:1px solid var(--border); font-size:11px; font-weight:600; color:var(--tm); } .sp-cols > span { white-space:nowrap; } html[lang="en"] .sp-cols { font-size:10px; letter-spacing:-.2px; }
   .card.bud-dl > table > tbody > tr.bud-fold { display:block; } .card.bud-dl > table > tbody > tr.bud-fold > td { display:block; border-radius:10px; }
+  .bud-dd-g.has-ld { display:none; } .bud-dd-t { display:table; } .bud-dd-n { display:block; } .bud-day-side { max-height:82vh; }
+  .bud-dd-day { display:flex; align-items:center; gap:8px; } .bud-dd-day > span { flex:1; text-align:center; font-size:16px; } .bud-dd-nav { display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; border:1px solid var(--border); border-radius:12px; background:var(--surface); font-size:18px; font-weight:700; color:var(--text); cursor:pointer; }
+  .bud-dd-top { display:flex; align-items:baseline; gap:9px; margin:2px 0 12px; font-variant-numeric:tabular-nums; } .bud-dd-top b { font-size:25px; font-weight:800; } .bud-dd-top .r { font-size:17px; } .bud-dd-top span { margin-left:auto; font-size:12.5px; color:var(--muted); }
 }
 /* スマホ：押す所は縦 44px 以上（表の中の小さいボタンは 40px） */
 @media (max-width:767px) {
@@ -38170,6 +38190,8 @@ function renderAnnualPlan(){
   if(!stores.length) return html+'<div class="card" style="color:var(--muted)">'+t('見られる店舗がありません','No stores to show')+'</div>';
   var md=apModel(stores, y, metric);
   html+=_apSummaryHtml(md, stores);
+  /* v1286（UI案125）：この年のランチとディナー（予算の始まった月から・日次の実績から。読み込み中の月は、読めたら入る） */
+  if(typeof ldPeriodTop==='function'){ var _ldY=[], _ldW=0; for(var _lm=(md.start.m!=null?md.start.m:1);_lm<=12;_lm++){ var _ly=_apYm(y,_lm); if(_ly<=curYm()){ if(_apLoading(stores, _ly)) _ldW++; else _ldY.push(_ly); } } if(_ldY.length) html+=ldPeriodTop(stores, _ldY, {id:'ld-year', wait:_ldW, kick:stores.length===1?_apOnAnnual:null, cmpFrom:md.start.m!=null?_apYm(y, md.start.m):'9999-12'}); }
   /* 全店：今年と前年で店の数が違う */
   var notes=[];
   if(stores.length>1 && md.noPrev.length && (metric==='sales' || _apIsRate(metric)))
@@ -39441,7 +39463,8 @@ function qbQuarterSections(y, q, R){
   var sum=(R && (R.tSales||R.aSales)) ? renderQcSummary(_qbStore, y, q, R) : '';
   var auto='';
   if(st){ try{ auto=renderQcFocus(st.id, y, q, { canWrite:false, link:false, part:'result', ser:_qcFocusSer(st.id,y,q) }); }catch(e){ auto=''; } }
-  result=sum+auto;
+  var _ldYm=(typeof ldPeriodTop==='function') ? _quarterMonths(y,q).filter(function(m){ return m<=curYm(); }) : [];   /* v1286（UI案125）：この Q のランチとディナー */
+  result=sum+(_ldYm.length ? ldPeriodTop(all?stores:(st?[st]:[]), _ldYm, {id:'ld-q', kick:function(){ return curPage==='budget' && budgetTab==='quarter'; }}) : '')+auto;
   remain=(R && (R.tSales||R.aSales)) ? renderQcRemain(R) : ('<div class="card" style="font-size:12px;color:var(--muted)">'+t('記録なし','No record')+'</div>');
   return qbSec(t('約束（Qコミット）','Promise (Q commit)'), promise)
     +qbSec(t('行動（重点項目のメモ）','Actions (focus memo)'), action)
@@ -41863,13 +41886,13 @@ function ldAgg(storeId, dates){
     if(n('firstTimeBowlsDinner')!=null || n('repeatBowlsDinner')!=null){ D.first+=n('firstTimeBowlsDinner')||0; D.rep+=n('repeatBowlsDinner')||0; D.rHas=true; }
     if(n('firstTimeBowls')!=null || n('repeatBowls')!=null){ T.first+=n('firstTimeBowls')||0; T.rep+=n('repeatBowls')||0; T.rHas=true; }
     var lb=ldLaborDay(storeId, d);
-    L.hrs+=lb.hL; D.hrs+=lb.hD; T.hrs+=lb.hL+lb.hD; L.wage+=lb.cL; D.wage+=lb.cD;
+    L.hrs+=lb.hL; D.hrs+=lb.hD; T.hrs+=lb.hL+lb.hD; L.wage+=lb.cL; D.wage+=lb.cD; if(lb.hL+lb.hD>0) T.hd=(T.hd||0)+1;   /* v1286 */
   });
   /* 人件費：1日全体は月次KPIと同じ。L/D は時給×時間の比で分ける */
   var ym=String((dates||[])[0]||'').slice(0,7), lc=null; try{ lc=ym?laborCoreForYm(storeId, ym):null; }catch(e){}
   T.labor=lc?(Number(lc.total)||0):0;
   var base=(lc && lc.sales>0)?lc.sales:T.sales;
-  T.laborRate=(T.labor>0 && base>0)?T.labor/base*100:null;
+  T.laborRate=(T.labor>0 && base>0)?T.labor/base*100:null; T.base=base; T.hd=T.hd||0;   /* v1286 */
   var w=L.wage+D.wage;
   L.labor=(w>0)?T.labor*L.wage/w:0; D.labor=(w>0)?T.labor*D.wage/w:0;
   L.laborRate=(L.labor>0 && L.sales>0)?L.labor/L.sales*100:null; D.laborRate=(D.labor>0 && D.sales>0)?D.labor/D.sales*100:null;
@@ -41879,6 +41902,27 @@ function _ldM0(x){ return '$'+Math.round(Number(x)||0).toLocaleString('en-US'); 
 function _ldN1(x){ return (Math.round((Number(x)||0)*10)/10).toLocaleString('en-US', {minimumFractionDigits:1, maximumFractionDigits:1}); }
 function _ldPct(a, b){ return (b>0 && a!=null) ? a/b*100 : null; }
 function _ldPs(v){ return (v==null || !isFinite(v)) ? '—' : v.toFixed(1)+'%'; }
+/* ランチとディナーの割合（売上・集客・労働時間・人件費） */
+function ldBars(a){
+  var h='';
+  var bar=function(lb, l, d){
+    var tt=l+d; if(!(tt>0)) return '';
+    var lp=Math.round(l/tt*100), dp=100-lp;
+    return '<div style="display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:center;margin-top:5px"><div style="font-size:10px;color:var(--muted);font-weight:700;white-space:nowrap">'+lb+'</div>'
+      +'<div class="ld-bar"><div style="width:'+lp+'%;background:var(--accent)">L '+lp+'%</div><div style="width:'+dp+'%;background:var(--accent2);justify-content:flex-end">D '+dp+'%</div></div></div>';
+  };
+  var bars=bar(t('売上','Sales'), a.L.sales, a.D.sales)+bar(t('集客','Traffic'), a.L.g, a.D.g)+bar(t('労働時間','Hours'), a.L.hrs, a.D.hrs)+bar(t('人件費','Labor $'), a.L.labor, a.D.labor);
+  if(bars){
+    h+='<div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)"><div style="font-size:10.5px;font-weight:800;color:var(--tm)">'+t('ランチとディナーの割合','Lunch : dinner split')+'</div>'+bars;
+    var lsP=_ldPct(a.L.sales, a.L.sales+a.D.sales), lhP=_ldPct(a.L.hrs, a.L.hrs+a.D.hrs);
+    if(lsP!=null && lhP!=null && a.L.sales>0 && a.L.hrs>0)
+      h+='<div style="font-size:11px;color:var(--tm);margin-top:7px;line-height:1.6"><i class="ti ti-bulb" style="color:var(--accent)"></i> '
+        +t('ランチは','Lunch uses ')+'<b>'+t('労働時間の ','')+Math.round(lhP)+'%'+t('',' of hours')+'</b>'+t(' を使って',' for ')+'<b>'+t('売上の ','')+Math.round(lsP)+'%'+t('',' of sales')+'</b>'
+        +(Math.abs(lhP-lsP)>=2?('（'+(lhP>lsP?t('ランチのほうが人に対して売上が少ない','less sales per person at lunch'):t('ランチのほうが人に対して売上が多い','more sales per person at lunch'))+'）'):t('（ほぼ同じ）',' (about even)'))+t('。','.')+'</div>';
+    h+='</div>';
+  }
+  return h;
+}
 /* ランチ・ディナーのまとめ（UI案32-1）。store＝1店。days＝その月の日（{date} の配列）。opt.meeting＝会議タブ */
 function ldSummaryCard(store, days, opt){
   opt=opt||{};
@@ -41907,23 +41951,7 @@ function ldSummaryCard(store, days, opt){
   h+=row(t('労働時間','Labor hours'), function(x, all){ return cell(x.hrs>0?_ldN1(x.hrs)+'h':'—', x.hrs>0?[t('1日 ','/day ')+_ldN1(x.hrs/Math.max(1, x.days))+'h', '<span class="ld-lng">'+t('人時売上 ','Sales/h ')+'</span><span class="ld-sht">'+t('人時 ','Sales/h ')+'</span>$'+(x.sales/x.hrs).toFixed(0)]:'', all); });
   h+=row(t('人件費率','Labor %'), function(x, all){ return cell(_ldPs(x.laborRate), x.labor>0?[t('人件費 ','Labor ')+_ldM0(x.labor), t('1日 ','/day ')+_ldM0(x.labor/Math.max(1, x.days))]:'', all); });
   h+='</tbody></table></div>';
-  /* ランチとディナーの割合（売上・集客・労働時間・人件費） */
-  var bar=function(lb, l, d){
-    var tt=l+d; if(!(tt>0)) return '';
-    var lp=Math.round(l/tt*100), dp=100-lp;
-    return '<div style="display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:center;margin-top:5px"><div style="font-size:10px;color:var(--muted);font-weight:700;white-space:nowrap">'+lb+'</div>'
-      +'<div class="ld-bar"><div style="width:'+lp+'%;background:var(--accent)">L '+lp+'%</div><div style="width:'+dp+'%;background:var(--accent2);justify-content:flex-end">D '+dp+'%</div></div></div>';
-  };
-  var bars=bar(t('売上','Sales'), a.L.sales, a.D.sales)+bar(t('集客','Traffic'), a.L.g, a.D.g)+bar(t('労働時間','Hours'), a.L.hrs, a.D.hrs)+bar(t('人件費','Labor $'), a.L.labor, a.D.labor);
-  if(bars){
-    h+='<div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)"><div style="font-size:10.5px;font-weight:800;color:var(--tm)">'+t('ランチとディナーの割合','Lunch : dinner split')+'</div>'+bars;
-    var lsP=_ldPct(a.L.sales, a.L.sales+a.D.sales), lhP=_ldPct(a.L.hrs, a.L.hrs+a.D.hrs);
-    if(lsP!=null && lhP!=null && a.L.sales>0 && a.L.hrs>0)
-      h+='<div style="font-size:11px;color:var(--tm);margin-top:7px;line-height:1.6"><i class="ti ti-bulb" style="color:var(--accent)"></i> '
-        +t('ランチは','Lunch uses ')+'<b>'+t('労働時間の ','')+Math.round(lhP)+'%'+t('',' of hours')+'</b>'+t(' を使って',' for ')+'<b>'+t('売上の ','')+Math.round(lsP)+'%'+t('',' of sales')+'</b>'
-        +(Math.abs(lhP-lsP)>=2?('（'+(lhP>lsP?t('ランチのほうが人に対して売上が少ない','less sales per person at lunch'):t('ランチのほうが人に対して売上が多い','more sales per person at lunch'))+'）'):t('（ほぼ同じ）',' (about even)'))+t('。','.')+'</div>';
-    h+='</div>';
-  }
+  h+=ldBars(a);
   h+='<div class="ld-note" style="font-size:9.5px;color:var(--muted);margin-top:8px;line-height:1.65">'
     +t('＊大きい数字＝合計（率は合計から計算。1日の率の平均ではありません）、小さい数字＝1日平均。1日平均はその時間帯に売上のあった日数で割ります。',
        '* Large = total (rates from totals, not an average of daily rates); small = per-day average over days with sales in that daypart.')+'<br>'
@@ -41931,6 +41959,195 @@ function ldSummaryCard(store, days, opt){
        '* Labor % for the whole day matches the KPI (OT, payroll tax, salaries, insurance). L/D splits it by hourly-wage share. Split at '+hh(spl)+'.')
     +(opt.meeting?'<br>'+t('＊アプリの日次実績から計算しています（確定PL の数字ではありません）。','* From the app\'s daily actuals (not the closed P&L).'):'')+'</div>';
   return h+'</div>';
+}
+/* ===== v1286（UI案125・Moto さん 12/30 19:01 HST「１ A ２ 出す ３ 出す」）：ランチとディナー =====
+   スマホの予実（1 店・月）：上のまとめ（3 列）・日ごとの 2 行・日の詳細の 3 列。Q・年・全店：同じまとめ（PC も）。
+   実績は ldAgg（前からの「ランチ・ディナーのまとめ」と同じ数え方）。予算は meetingBudgetPlan の区分（店内ランチ・店内ディナー・テイクアウト）。
+   実績のランチ・ディナーは時間帯でテイクアウトを含むので、予算比は店内どうしで比べ、テイクアウトは別に出す（会議タブの _meetGapBreakdown と同じ分け方）。計算・保存は変えない。 */
+function ldDays(yms){ var today=bizToday(), o=[]; (yms||[]).forEach(function(ym){ daysOfYm(ym).forEach(function(d){ if(d.date<today) o.push(d.date); }); }); return o; }
+/* 店 × 日の集まり（ひと月のうち）：予算と実績を 店内ランチ L・店内ディナー D・テイクアウト TO・1日 T に。n＝予算のある日、ok＝その日の予算に区分の内訳があるか */
+function ldBudCmp(storeId, dates){
+  var z=function(){ return {b:0, a:0}; }, r={L:z(), D:z(), TO:z(), T:z(), ok:true, n:0, sL:0, sD:0, dL:[], dD:[], dT:[]}, da={}, plan=null, ym='';
+  try{ da=_daRO(storeId)||{}; }catch(e){}
+  (dates||[]).forEach(function(d){
+    if(d.slice(0,7)!==ym){ ym=d.slice(0,7); plan=_mdMemo('ldplan', storeId+'|'+ym, (function(m){ return function(){ try{ return meetingBudgetPlan(storeId, m); }catch(e){ return null; } }; })(ym)); }
+    var p=(plan && plan.days)?plan.days[d]:null, raw=da[d]||{};
+    if(p && Number(p.sales)>0){ r.n++; if(p.complete===false) r.ok=false; r.T.b+=Number(p.sales)||0; r.L.b+=p.segments.lunch.s||0; r.D.b+=p.segments.dinner.s||0; r.TO.b+=p.segments.takeout.s||0; }
+    if(!(Number(raw.actual)>0)) return;
+    var ov=salesActualForDay(storeId, d, raw), ls=Number(ov.lunchSales)||0, ds=Number(ov.dinnerSales)||0, tl=Number(ov.toLunchSales)||0, td=Number(ov.toDinnerSales)||0;
+    r.T.a+=Number(raw.actual)||0; r.L.a+=Math.max(0, ls-tl); r.D.a+=Math.max(0, ds-td); r.TO.a+=tl+td;
+    r.sL+=ls; r.sD+=ds; r.dT.push(d); if(ls>0) r.dL.push(d); if(ds>0) r.dD.push(d);
+  });
+  return r;
+}
+/* この店・この月に、ランチ・ディナーがあるか：予算の区分にある、または売上の 5% 以上（ディナーだけの店に数ドルのランチがあっても「ランチのある店」にしない） */
+function ldHas(storeId, ym){
+  return _mdMemo('ldhas', storeId+'|'+ym, function(){
+    var c=ldBudCmp(storeId, daysOfYm(ym).map(function(d){ return d.date; })), n=c.sL+c.sD, on=function(b, v){ return (c.ok && b>0) || (n>0 && v/n>=0.05); };
+    var o={L:on(c.L.b, c.sL), D:on(c.D.b, c.sD)}; if(!o.L && !o.D) o.D=true; return o;
+  });
+}
+/* 店 × 月を足す。cmpFrom：予算を比べ始める月（年の画面＝予算の始まり）。人件費は、時間の記録が売上のあった日の 9 割に無い店・月を、額も売上も入れない（率を低く見せない） */
+function ldGather(stores, yms, opt){
+  opt=opt||{};
+  var z=function(){ return {sales:0, g:0, days:0, tip:0, tipSales:0, first:0, rep:0, rHas:false, hrs:0, labor:0, base:0, dset:{}, c:{b:0, a:0}}; };
+  var mk=function(){ return {L:z(), D:z(), T:z(), TO:{b:0, a:0}, hasL:false, hasD:false, noSeg:0, noBud:[], labMiss:[], yms:[], cyms:[], bowls:0, guests:0}; };
+  var M=mk(); M.stores=[];
+  (stores||[]).forEach(function(s){
+    var S=mk(); S.id=s.id; S.name=s.name||s.id;
+    (yms||[]).forEach(function(ym){
+      var dates=ldDays([ym]); if(!dates.length) return;
+      var c=ldBudCmp(s.id, dates), cmpOn=c.n>0 && !(opt.cmpFrom && ym<opt.cmpFrom);
+      if(!c.dT.length && !cmpOn) return;
+      var a=ldAgg(s.id, dates), h=ldHas(s.id, ym), few=c.dT.length>0 && !(a.T.hd>=c.dT.length*0.9);
+      [S, M].forEach(function(X){
+        ['L','D','T'].forEach(function(k){ var x=X[k], y=a[k];
+          ['sales','g','days','tip','tipSales','first','rep'].concat(few?[]:['hrs','labor']).forEach(function(f){ x[f]+=Number(y[f])||0; }); if(y.rHas) x.rHas=true; });
+        if(!few){ X.T.base+=Number(a.T.base)||0; X.L.base+=a.L.sales; X.D.base+=a.D.sales; }
+        c.dL.forEach(function(d){ X.L.dset[d]=1; }); c.dD.forEach(function(d){ X.D.dset[d]=1; }); c.dT.forEach(function(d){ X.T.dset[d]=1; });
+        if(h.L) X.hasL=true; if(h.D) X.hasD=true;
+        if(few) X.labMiss.push({s:s.id, n:S.name, ym:ym});
+        if(X.yms.indexOf(ym)<0) X.yms.push(ym);
+        if(cmpOn){ X.T.c.b+=c.T.b; X.T.c.a+=c.T.a; if(X.cyms.indexOf(ym)<0) X.cyms.push(ym);
+          if(c.ok){ X.L.c.b+=c.L.b; X.L.c.a+=c.L.a; X.D.c.b+=c.D.b; X.D.c.a+=c.D.a; X.TO.b+=c.TO.b; X.TO.a+=c.TO.a; } else X.noSeg++; }
+      });
+    });
+    if(S.T.dset && Object.keys(S.T.dset).length){ if(guestCountType(s.id)==='bowls') M.bowls++; else M.guests++; if(!(S.T.c.b>0)) M.noBud.push(S.name); M.stores.push(S); }
+  });
+  [M].concat(M.stores).forEach(function(X){ ['L','D','T'].forEach(function(k){ X[k].nd=Object.keys(X[k].dset).length; X[k].laborRate=(X[k].labor>0 && X[k].base>0) ? X[k].labor/X[k].base*100 : null; }); });
+  M.bw=M.guests===0;
+  return M;
+}
+function _ldSg(v){ v=Math.round(Number(v)||0); return (v<0?'−$':v>0?'+$':'±$')+Math.abs(v).toLocaleString('en-US'); }
+function _ldRc(v){ return v==null ? '' : 'ldk-'+statusFromPct(v); }
+/* 上のまとめ。M＝ldGather。opt：sub（右の小さい字）・cls・id */
+function ldTopCard(M, opt){
+  opt=opt||{};
+  if(!M || !M.T.nd) return '';
+  var many=M.stores.length>1, one=(M.hasL!==M.hasD), only=one?(M.hasL?'L':'D'):'', u=M.bw?t('丼',''):'';
+  var gl=M.bw ? t('丼数','Bowls') : t('客数','Guests'), gs=(!M.bw && M.bowls>0) ? '<small>'+t('Totoya は丼数','Totoya: bowls')+'</small>' : '';
+  var nm={L:t('ランチ','Lunch'), D:t('ディナー','Dinner'), T:t('1日全体','Whole day')};
+  var pct=function(c){ return c.b>0 ? Math.round(c.a/c.b*1000)/10 : null; };
+  var per=function(v){ return t('1日 ','/d ')+v; };
+  var rows=[
+    [t('売上','Sales'), function(x){ return x.sales>0 ? [_ldM0(x.sales), x.nd?per(_ldM0(x.sales/x.nd)):''] : ['—','']; }],
+    [t('予算比','vs budget'), function(x){ var p=pct(x.c); return p==null ? ['—', x.sales>0?t('予算なし','no budget'):''] : [p.toFixed(1)+'%', _ldSg(x.c.a-x.c.b), _ldRc(p)]; }],
+    [gl+gs, function(x){ return x.g>0 ? [Math.round(x.g).toLocaleString(), x.nd?per(_ldN1(x.g/x.nd)):''] : ['—','']; }],
+    [t('客単価','Avg check'), function(x){ return [x.g>0?'$'+(x.sales/x.g).toFixed(2):'—','']; }],
+    [t('リピート率','Repeat %'), function(x){ var n=x.first+x.rep; return [(x.rHas && n>0)?_ldPs(x.rep/n*100):'—','']; }],
+    [t('チップ率','Tip %'), function(x){ return [_ldPs(_ldPct(x.tip, x.tipSales)), x.tip>0?_ldM0(x.tip):'']; }],
+    [t('人件費率','Labor %'), function(x){ return [_ldPs(x.laborRate), x.hrs>0?Math.round(x.hrs).toLocaleString()+'h':'']; }]
+  ];
+  var cell=function(v){ return '<b'+(v[2]?' class="'+v[2]+'"':'')+'>'+v[0]+'</b>'+(v[1]?'<small>'+v[1]+'</small>':''); };
+  var h='<div class="card ldk'+(opt.cls?' '+opt.cls:'')+'"'+(opt.id?' id="'+opt.id+'"':'')+'><div class="ldk-h"><h3>'+(one?nm[only]:t('ランチとディナー','Lunch & dinner'))+'</h3><span>'+(opt.sub||'')+'</span></div>';
+  if(many) h+='<div class="ldk-2"><div>';
+  if(one) h+='<dl class="ldk-g">'+rows.map(function(r){ return '<div><dt>'+r[0]+'</dt><dd>'+cell(r[1](M.T))+'</dd></div>'; }).join('')+'</dl>';
+  else h+='<table class="ldk-t'+(M.T.sales>=1e6?' big':'')+'"><thead><tr><th scope="col"><span class="ldk-vh">'+t('項目','Item')+'</span></th><th scope="col" class="l">'+nm.L+'</th><th scope="col" class="d">'+nm.D+'</th><th scope="col">'+nm.T+'</th></tr></thead><tbody>'
+    +rows.map(function(r){ return '<tr><th scope="row">'+r[0]+'</th><td>'+cell(r[1](M.L))+'</td><td>'+cell(r[1](M.D))+'</td><td>'+cell(r[1](M.T))+'</td></tr>'; }).join('')+'</tbody></table>';
+  /* 予算比の読み方・テイクアウト */
+  var nt=[], tp=pct(M.TO);
+  if(!one && M.L.c.b+M.D.c.b>0) nt.push(t('予算比のランチ・ディナーは店内どうし。','Lunch and dinner vs budget compare dine-in only. ')
+    +(tp!=null ? t('テイクアウトは ','Takeout: ')+'<b class="'+_ldRc(tp)+'">'+tp.toFixed(1)+'%</b>'+t('（','(')+_ldSg(M.TO.a-M.TO.b)+t('）。',').') : (M.TO.a>0 ? t('テイクアウト ','Takeout ')+_ldM0(M.TO.a)+t('（予算なし）。',' (no budget).') : '')));
+  if(one && M[only==='L'?'D':'L'].sales>0) nt.push(t((only==='D'?'ランチ':'ディナー')+'の時間の売上 ', (only==='D'?'Includes ':'Includes ')+(only==='D'?'lunch':'dinner')+'-time sales of ')+_ldM0(M[only==='L'?'D':'L'].sales)+t(' を含みます。','.'));
+  if(M.cyms.length && M.cyms.length<M.yms.length) nt.push(t('予算比は予算のある ','vs budget covers ')+ldYmTx(M.cyms)+t(' だけ。',' only.'));
+  if(M.noSeg && M.T.c.b>0) nt.push(t('予算にランチ・ディナーの内訳が無い月（'+M.noSeg+(many?' 店月':' か月')+'）は、1日全体の予算比にだけ入れています。', M.noSeg+' month(s) without a lunch/dinner budget split are only in the whole-day figure.'));
+  if(M.noBud.length && M.T.c.b>0 && many) nt.push(t('予算の無い店（'+escapeHtml(M.noBud.join('・'))+'）は予算比に入れていません。','Stores without a budget ('+escapeHtml(M.noBud.join(', '))+') are not in the comparison.'));
+  if(opt.wait) nt.push(t('ほかの '+opt.wait+' か月は読み込み中です。', opt.wait+' more month(s) are loading.'));
+  if(M.labMiss.length){ var ms=[]; M.labMiss.forEach(function(x){ var n=many?escapeHtml(x.n):ldYmTx([x.ym]); if(ms.indexOf(n)<0) ms.push(n); }); if(ms.length>3) ms=ms.slice(0,2).concat([t('ほか '+(ms.length-2)+(many?' 店':' か月'),(ms.length-2)+' more')]);
+    nt.push(M.T.laborRate==null ? t('勤怠の記録がそろっていないので、人件費率は出していません。','Labor % is hidden: labor records are not complete.') : t('勤怠の記録がそろっていない '+ms.join('・')+(many?' の月':'')+'は、人件費率に入れていません。','Labor % leaves out '+ms.join(', ')+' where labor records are not complete.')); }
+  if(nt.length) h+='<p class="ldk-n">'+nt.join(' ')+'</p>';
+  /* 全店：店ごと */
+  if(many) h+='</div><div><h4 class="ldk-h4">'+t('店ごと','By store')+'</h4><table class="ldk-s"><thead><tr><th scope="col">'+t('店','Store')+'</th><th scope="col" class="l">'+nm.L+'</th><th scope="col" class="d">'+nm.D+'</th></tr></thead><tbody>'
+    +M.stores.map(function(S){ var c=function(k){ var x=S[k], p=pct(x.c); if(!S['has'+k]) return '<td class="no">'+t('なし','None')+'</td>'; return '<td>'+cell([x.sales>0?_ldM0(x.sales):'—', '', ''])+(p==null?'':'<small class="'+_ldRc(p)+'">'+p.toFixed(1)+'%</small>')+'</td>'; };
+      return '<tr><th scope="row">'+escapeHtml(S.name)+'</th>'+c('L')+c('D')+'</tr>'; }).join('')+'</tbody></table></div></div>';
+  /* 割合と読み方：前からの「まとめ」と同じ帯 */
+  var bars=(one||!M.L.sales) ? '' : ldBars(M);
+  h+='<details class="ldk-d"><summary>'+(bars?t('割合と読み方','Split and notes'):t('読み方','Notes'))+'</summary>'+bars+'<p>'
+    +t('大きい数字＝合計（率は合計から計算）、小さい数字＝1日あたり（その時間帯に売上のあった日で割ります）。売上はテイクアウトも時間帯で入れています。','Large = total (rates from totals); small = per day with sales in that daypart. Sales include takeout by time of day.')+'<br>'
+    +t('客単価＝売上 ÷ '+gl+(M.bowls?'（丼数は店内＋テイクアウト）':'')+'。人件費率の 1日全体は KPI と同じ（残業割増・給与税・月給・保険込み）。ランチ・ディナーは時給×時間の比で分けます。','Avg check = sales ÷ '+gl.toLowerCase()+'. Whole-day labor % matches the KPI (OT, payroll tax, salaries, insurance); lunch and dinner split it by hourly-wage share.')+'</p></details>';
+  return h+'</div>';
+}
+function ldYmTx(yms){ var a=(yms||[]).map(function(y){ return parseInt(y.slice(5),10); }); if(!a.length) return ''; return a.length===1 ? t(a[0]+'月', String(yms[0])) : t(a[0]+'〜'+a[a.length-1]+'月', yms[0]+' – '+yms[yms.length-1]); }
+/* 1 店・ひと月（スマホだけに出す。PC は前からの「ランチ・ディナーのまとめ」） */
+function ldMonthTop(store, days){
+  var ym=String(((days||[])[0]||{}).date||'').slice(0,7); if(!store || !ym) return '';
+  try{ var M=ldGather([store], [ym]); return ldTopCard(M, {cls:'ldk-sp', id:'ld-top', sub:(ym===bizYm()?t('前日まで ','Through yesterday · '):'')+M.T.nd+t('日','d')}); }catch(e){ console.warn('ldMonthTop', e); return ''; }
+}
+/* Q・年・全店（スマホも PC も） */
+function ldPeriodTop(stores, yms, opt){
+  opt=opt||{};
+  try{
+    var M=ldGather(stores, yms, opt); if(opt.kick) ldKickLabor(M.labMiss, opt.kick);
+    var cur=yms.indexOf(bizYm())>=0;
+    return ldTopCard(M, {id:opt.id||'', wait:opt.wait||0, sub:ldYmTx(M.yms)+(cur?t('（前日まで）',' (through yesterday)'):'')});
+  }catch(e){ console.warn('ldPeriodTop', e); return ''; }
+}
+/* Q：前の月の勤怠がこの端末に無ければ読む（読むだけ・店 × 月で 1 回）。読めたら、同じ画面のときだけ描き直す */
+var _ldKick={};
+function ldKickLabor(miss, stay){
+  var todo=(miss||[]).filter(function(x){ return x.ym<curYm() && !_ldKick[x.s+'|'+x.ym]; });
+  if(!todo.length || typeof syncTipLaborFromDB!=='function') return;
+  todo.forEach(function(x){ _ldKick[x.s+'|'+x.ym]=1; });
+  setTimeout(async function(){
+    var n=0;
+    for(var i=0;i<todo.length;i++){ var x=todo[i], st=STORES.find(function(s){ return s.id===x.s; }); if(!st || !st.toastGuid) continue;
+      try{ var r=await syncTipLaborFromDB(st.id, st.toastGuid, daysOfYm(x.ym)); if(r && Number(r.updated)>0) n++; }catch(e){} }
+    if(n){ try{ if(stay()) renderPage('budget'); }catch(e){} }
+  }, 0);
+}
+/* 日ごと（スマホ）と日の詳細：その日のランチ・ディナーの材料。片方だけの日は、チップと人件費をその日の全部にする */
+function ldDayParts(storeId, date, x){
+  var raw=(_daRO(storeId)||{})[date]||{}, ov=salesActualForDay(storeId, date, raw), g=ldGuests(storeId, ov), ls=Number(ov.lunchSales)||0, ds=Number(ov.dinnerSales)||0, act=Number(raw.actual)||0;
+  var tf=x.tf, tip=!!(tf && tf.total>0), w=(x.lw||0)+(x.dw||0), has=ldHas(storeId, date.slice(0,7));
+  var L={sales:ls, to:Number(ov.toLunchSales)||0, g:g.L, f:x.lf, r:x.lr, tip:tip&&!tf.lunchOff?Number(tf.lunchTotal)||0:0, h:x.lh, cost:w>0?x.cost*x.lw/w:0};
+  var D={sales:ds, to:Number(ov.toDinnerSales)||0, g:g.D, f:x.df, r:x.dr, tip:tip?(tf.lunchOff?tf.total:Number(tf.dinnerTotal)||0):0, h:x.dh, cost:w>0?x.cost*x.dw/w:0};
+  var T={sales:act, to:L.to+D.to, g:g.T, f:x.first, r:x.rep, tip:tip?tf.total:0, h:x.h, cost:x.cost};
+  /* 片方だけの店（ディナーだけの店に数ドルのランチがあった日など）は、その日の全部を 1 行に */
+  var soloD=ds>0 && (!(ls>0) || !has.L), soloL=ls>0 && !x.today && (!(ds>0) || !has.D) && !soloD;
+  if(soloD) D=Object.assign({}, T); else if(soloL) L=Object.assign({}, T);
+  return {L:L, D:D, T:T, has:has, showL:!soloD && (has.L||ls>0) || (soloD && has.L), showD:!soloL && (has.D||ds>0) || (soloL && has.D), mix:soloD&&ls>0?ls:0};
+}
+function ldDayRow(k, p, o){
+  var nm=k==='L'?t('ランチ','Lunch'):t('ディナー','Dinner'), r0=function(a, b){ return (b>0 && a>0) ? Math.round(a/b*100)+'%' : '—'; }, n=p.f+p.r;
+  if(!(p.sales>0)) return '<div class="sp-ln '+k+'"><b>'+nm+'</b><span class="no">'+(o.today?'—':t('なし','None'))+'</span></div>';
+  return '<div class="sp-ln '+k+'"><b>'+nm+'</b><span class="y">'+_ldM0(p.sales)+'</span><span>'+(p.g>0?Math.round(p.g).toLocaleString():'—')+'</span><span>'+(p.g>0?'$'+(p.sales/p.g).toFixed(1):'—')+'</span>'
+    +(o.rr?'<span>'+(n>0?Math.round(p.r/n*100)+'%':'—')+'</span>':'')+'<span>'+r0(p.tip, p.sales)+'</span><span>'+(o.today?'—':r0(p.cost, p.sales))+'</span></div>';
+}
+/* 日次一覧の 1 日（スマホの形。PC では隠す） */
+function budDaySp(x, P, o){
+  var we=x.dow==='日'?' su':x.dow==='土'?' sa':'', mk=(o.kind==='miss'||o.kind==='watch')?'':budDayMark(o.kind);
+  if(o.today) mk+='<span class="bud-dk now">'+(x.hasAct?t('きょう・途中','Today · so far'):t('きょう','Today'))+'</span>';
+  var h='<div class="sp-h"><b class="sp-d">'+x.day+'<i class="'+we+'">'+t('（','(')+x.dow+t('）',')')+'</i></b>'+mk+(o.man?'<i class="ti ti-pencil sp-pen" title="'+t('手入力','Manual')+'"></i>':'')
+    +'<b class="sp-s">'+(x.hasAct?_ldM0(x.act):'—')+'</b>'+(x.bud>0?'<span class="sp-b">'+t('予算 ','Budget ')+_ldM0(x.bud)+'</span>':'')+((x.rate!=null && !o.today)?'<b class="sp-r '+_ldRc(x.rate)+'">'+x.rate+'%</b>':'')+'</div>';
+  if(P && x.hasAct && (P.L.sales>0||P.D.sales>0)) h+='<div class="sp-ld'+(o.rr?'':' norr')+'">'+(P.showL?ldDayRow('L', P.L, o):'')+(P.showD?ldDayRow('D', P.D, o):'')+'</div>';
+  return h;
+}
+/* 日の詳細（スマホ）：ランチ／ディナー／1日 の 3 列。項目は PC の日の詳細と同じ＋区分の予算比 */
+function budDayLd(x){
+  var P=x && x.ld; if(!P || !(P.L.sales>0||P.D.sales>0)) return '';
+  var c=ldBudCmp(x.storeId, [x.date]), ks=[]; if(P.showL) ks.push('L'); if(P.showD) ks.push('D'); ks.push('T');
+  if(ks.length===2) ks=['T'];
+  var nm={L:t('ランチ','Lunch'), D:t('ディナー','Dinner'), T:ks.length===1?(P.D.sales>0?t('ディナー','Dinner'):t('ランチ','Lunch')):t('1日','Day')};
+  var bd=function(k){ return k==='T' ? {b:x.bud, a:x.act} : (c.ok ? c[k] : {b:0, a:0}); }, pc=function(a, b){ return (b>0 && a>0) ? (a/b*100).toFixed(1)+'%' : '—'; };
+  var rows=[
+    [t('売上','Sales'), function(p){ return [_ldM0(p.sales), p.to>0?'TO '+_ldM0(p.to):'']; }],
+    [t('予算比','vs budget'), function(p, k){ var b=bd(k), v=b.b>0?b.a/b.b*100:null; return (v==null||x.today) ? ['—', b.b>0?t('予算 ','Bud. ')+_ldM0(b.b):''] : [v.toFixed(1)+'%', t('予算 ','Bud. ')+_ldM0(b.b), _ldRc(k==='T'?x.rate:Math.round(v))]; }],
+    [escapeHtml(x.guestLabel||t('客数','Guests')), function(p){ return [p.g>0?Math.round(p.g).toLocaleString():'—','']; }],
+    [t('客単価','Avg check'), function(p){ return [p.g>0?'$'+(p.sales/p.g).toFixed(2):'—','']; }]
+  ];
+  if(x.rr) rows.push([t('リピート率','Repeat %'), function(p){ var n=p.f+p.r; return [n>0?(p.r/n*100).toFixed(1)+'%':'—', n>0?t('新規 ','New ')+p.f:'']; }]);
+  rows.push([t('チップ率','Tip %'), function(p){ return [pc(p.tip, p.sales), p.tip>0?_ldM0(p.tip):'']; }],
+    [t('労働時間','Labor h'), function(p){ return p.h>0 ? [p.h.toFixed(1)+'h', x.today?'':t('1hで ','/h ')+_ldM0(p.sales/p.h)] : ['—','']; }],
+    [t('人件費率','Labor %'), function(p){ return [x.today?'—':pc(p.cost, p.sales), p.cost>0?_ldM0(p.cost):'']; }]);
+  var on=function(k){ return k==='T' || (P[k].sales>0 && !(k==='L' && P.mix)); }, cl={L:' class="l"', D:' class="d"', T:''};
+  return '<table class="ldk-t bud-dd-t"><thead><tr><th scope="col"><span class="ldk-vh">'+t('項目','Item')+'</span></th>'+ks.map(function(k){ return '<th scope="col"'+cl[k]+'>'+nm[k]+'</th>'; }).join('')+'</tr></thead><tbody>'
+    +rows.map(function(r){ return '<tr><th scope="row">'+r[0]+'</th>'+ks.map(function(k){ if(!on(k)) return '<td class="no">'+(x.today?'—':t('なし','None'))+'</td>'; var v=r[1](P[k], k); return '<td><b'+(v[2]?' class="'+v[2]+'"':'')+'>'+v[0]+'</b>'+(v[1]?'<small>'+v[1]+'</small>':'')+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table>'
+    +'<p class="ldk-n bud-dd-n">'+t('累計達成率 ','Cum. achievement ')+x.cumRate+'%'+t('。','. ')+(P.mix?t('ランチの時間の売上 '+_ldM0(P.mix)+' を含みます。','Includes lunch-time sales of '+_ldM0(P.mix)+'. '):'')+(x.evCount?t('イベント出店 ','Pop-up ')+_ldM0(x.evSales)+t('（別枠）。',' (separate). '):'')+(ks.length>1&&c.ok&&(c.L.b+c.D.b)>0?t('予算比のランチ・ディナーは店内どうし（TO＝テイクアウト）、1日はテイクアウトも入れて。','Lunch and dinner vs budget are dine-in only (TO = takeout); the day includes takeout.'):'')+'</p>';
+}
+/* 日の詳細の ‹ ›：前の日・次の日（この月の中・きょうまで） */
+function budDayStep(iso, n){
+  var p=iso.split('-'), d=new Date(Date.UTC(+p[0], +p[1]-1, +p[2]+n)).toISOString().slice(0,10);
+  if(d.slice(0,7)!==iso.slice(0,7) || d>bizToday()) return; _budDayPick=d; renderPage('budget'); setTimeout(_budDayKeepRow, 30);
 }
 /* 日次一覧のセルの下に L・D を小さく（tipLDHtml と同じ見た目） */
 function ldLDLines(lv, dv){
@@ -42263,7 +42480,8 @@ function budDayPanel(scan, x){
   var guest=(x.gv && x.gv.total!=null) ? (Number(x.gv.total)||0).toLocaleString() : null;
   var ppa=(guest!=null && x.hasAct && Number(x.gv.total)>0) ? fmtUSD2(x.act/Number(x.gv.total)) : null;
   var rateTag=(x.rate!=null) ? ' <span class="tag '+(x.rate>=100?'tag-green':x.rate>=90?'tag-yellow':'tag-red')+'" style="font-size:9px">'+x.rate+'%</span>' : '';
-  var g='<dl class="bud-dd-g">'
+  var ldT=(!x.isAgg && typeof budDayLd==='function') ? budDayLd(x) : '';   /* v1286：スマホは 3 列の表（PC は今まで） */
+  var g='<dl class="bud-dd-g'+(ldT?' has-ld':'')+'">'
     + row(t('予算','Budget'), fmtUSD2(x.bud))
     + row(t('実績','Actual'), (x.hasAct ? fmtUSD2(x.act) : dash)+rateTag)
     + row(t('累計達成率','Cum. achievement'), x.cumRate+'%')
@@ -42289,7 +42507,8 @@ function budDayPanel(scan, x){
   return '<aside class="bud-day-side" data-bud-day="'+escapeHtml(iso)+'" role="dialog" aria-label="'+t('日の詳細','Day detail')+'"><div class="card">'
     +'<div class="bud-dd-h"><div class="card-title"><i class="ti ti-calendar-event" style="color:var(--accent)"></i> '+t('日の詳細','Day detail')+'</div>'
     +'<button type="button" class="btn btn-secondary btn-sm bud-dd-x" onclick="budDayClose()" title="'+t('閉じる（一覧に戻る）','Close (back to the list)')+'"><i class="ti ti-x"></i> '+t('閉じる','Close')+'</button></div>'
-    +'<div class="bud-dd-day">'+escapeHtml(x.label)+' '+budDayMark(kind)+'</div>'
+    +'<div class="bud-dd-day"><button type="button" class="bud-dd-nav" onclick="budDayStep(\''+escapeHtml(iso)+'\',-1)" aria-label="'+t('前の日','Previous day')+'">‹</button><span>'+escapeHtml(x.label)+' '+budDayMark(kind)+'</span><button type="button" class="bud-dd-nav" onclick="budDayStep(\''+escapeHtml(iso)+'\',1)" aria-label="'+t('次の日','Next day')+'">›</button></div>'
+    +(ldT ? '<div class="bud-dd-top"><b>'+_ldM0(x.act)+'</b>'+((x.rate!=null && !x.today)?'<b class="r '+_ldRc(x.rate)+'">'+x.rate+'%</b>':'')+'<span>'+t('予算 ','Budget ')+_ldM0(x.bud)+'</span></div>'+ldT : '')
     + g
     + (notes.length ? '<div class="bud-dd-sec">'+notes.join('<br>')+'</div>' : '')
     +'<div class="bud-dd-sec"><b>'+t('理由','Reason')+'</b><br>'+w.why+'</div>'
@@ -42352,6 +42571,7 @@ function renderBudgetDaily() {
       _agg.daysWithActual = Math.max(_agg.daysWithActual, c.daysWithActual||0);
     });
     html += renderBudgetAllStoreAgg(vis, _cumBy, _agg, _aCur, _aDays.length, dailyMonthLabel());
+    html += ldPeriodTop(vis, [ymFromOffset(_aOff)], {id:'ld-all'});   /* v1286（UI案125）：全店 */
     html += renderBudgetSummaryStores(vis, _cumBy, _aCur);
     html += '<div style="font-size:10.5px;color:var(--muted);margin:-4px 2px 10px">'+t('タップで各店の日次詳細（日別入力・KPI・日次一覧）へ。','Tap a store for daily detail (per-day input · KPI · daily list).')+'</div>';
     return html;
@@ -42414,6 +42634,8 @@ function renderBudgetDaily() {
     ${budMissingNote(_budScan)}
   </div>`;
 
+  if(!isAgg && scopeStores.length===1) html += ldMonthTop(scopeStores[0], days);   /* v1286（UI案125）：スマホだけ */
+
   /* ★v982: 旧月次進捗のKPIカードをここへ移設（目標列・前週比・タップで内訳）。
      分母はヒーローカードと同じ cumulativeToToday（当月＝前日まで／過去月＝月間確定）。
      ★上の sumActual/sumBudgetToToday を使い回さない。あちらは日別予算の単純合計で、
@@ -42460,7 +42682,7 @@ function renderBudgetDaily() {
   if (_budScan) html += budCheckBar(_budScan.counts);
   setTimeout(budDlFit, 0);   /* v1177：表がカードに入るなら見出しを止める（budDlFit） */
   html += `<div class="card bud-dl" style="overflow-x:auto"><div class="card-title"><i class="ti ti-calendar"></i>${t('日次一覧','Daily list')}<span class="tag" style="margin-left:8px;font-size:10px;background:rgba(124,58,237,0.08);color:var(--accent);font-weight:700" title="${t('1日＝Toast の営業日（締め時刻で区切ります）','One day = Toast business day (split at the closeout time)')}">${t('営業日で集計','By business day')}</span></div>
-    <!--@@BUD_SUM@@-->
+    <!--@@BUD_SUM@@-->${isAgg?'':'<div class="sp-cols'+(showRR?'':' norr')+'" aria-hidden="true"><span></span><span>'+t('売上','Sales')+'</span><span>'+guestLabel+'</span><span>'+t('客単価','Avg')+'</span>'+(showRR?'<span>'+t('リピート','Repeat')+'</span>':'')+'<span>'+t('チップ','Tip')+'</span><span>'+t('人件費','Labor')+'</span></div>'}
     <table class="inv-table" style="min-width:${isAgg?'620':'1080'}px;font-size:12px"><thead><tr>
       <th>${t('日','Day')}</th>${isAgg?'':'<th class="d-wx">'+t('天気','Wx')+'</th><th class="d-wx">'+t('イベント','Event')+'</th>'}<th>${t('予算','Budget')}</th><th>${t('実績','Actual')}</th>${isAgg?'':'<th style="color:var(--accent2)">'+t('イベント出店','Pop-up')+'</th>'}${isAgg?'':'<th class="bud-ld">'+t('L売上','L Sales')+'</th><th class="bud-ld">'+t('D売上','D Sales')+'</th><th>'+guestLabel+'</th>'}${showRR?'<th>'+t('リピート率','Repeat %')+'<div style="font-size:9px;color:var(--tm);font-weight:500">'+t('1日／L・D','Day / L·D')+'</div></th>':''}<th>${t('達成','Ach.')}</th><th>${t('累計達成','Cum. Ach.')}</th>${isAgg?'':'<th>'+t('チップ率','Tip %')+'<div style="font-size:9px;color:var(--tm);font-weight:500">'+t('1日／L・D','Day / L·D')+'</div></th>'}<th>${t('労働h','Labor h')}<div style="font-size:9px;color:var(--tm);font-weight:500">${t('1日／L・D','Day / L·D')}</div></th><th>${t('人件費','Labor $')}</th><th>${t('人件費率*','Labor %*')}<div style="font-size:9px;color:var(--tm);font-weight:500">${t('1日／L・D','Day / L·D')}</div></th>${(!isAgg&&canEdit)?'<th></th>':''}
     </tr></thead><tbody>`;
@@ -42537,7 +42759,9 @@ function renderBudgetDaily() {
     var _isFut = _futFold && d.date>todayStr;   /* v1177（UI案85-1A）：今月のまだ来ていない日（明日から先・ハワイ時間） */
     var _kind = (_budScan && _budScan.kinds[d.date]) || '';
     var _skipRow = _budNeedOnly && !budIsCheck(_kind);
-    if (_budDayPick===d.date) _dayInfo = { date:d.date, dow:d.dow, label:t((Number(d.date.slice(5,7)))+'月'+d.day+'日（'+d.dow+'）', d.date), bud:dayBud, act:dayAct, hasAct:hasAct, rate:rate, cumRate:cumRate,
+    /* v1286（UI案125）：スマホの 1 日（ランチ・ディナーの 2 行）と日の詳細の 3 列 */
+    var _parts = (!isAgg && scopeStores[0] && hasAct) ? ldDayParts(scopeStores[0].id, d.date, {tf:tf, lw:dayLW, dw:dayDW, lh:dayLH, dh:dayDH, h:dayLaborH, cost:dayLaborCost, lf:dayLF, lr:dayLR, df:dayDF, dr:dayDR, first:dayFirst, rep:dayRepeat, today:isToday}) : null;
+    if (_budDayPick===d.date) _dayInfo = { ld:_parts, rr:showRR, today:isToday, date:d.date, dow:d.dow, label:t((Number(d.date.slice(5,7)))+'月'+d.day+'日（'+d.dow+'）', d.date), bud:dayBud, act:dayAct, hasAct:hasAct, rate:rate, cumRate:cumRate,
       gv:gv, guestLabel:guestLabel, tipRate:tipRate, laborH:dayLaborH, laborCost:dayLaborCost, laborRate:dayLaborRate, weather:weather, hol:dayHol, memo:dayMemo, manBy:_manBy,
       evCount:dayEv.count, evSales:dayEv.sum.sales, evLabel:dayEv.label, isAgg:isAgg, canEdit:canEdit, storeId:(!isAgg && scopeStores[0]) ? scopeStores[0].id : '' };   /* v1257 ①：日の詳細 */
     var _rowH = `<tr style="${rowBg}" class="${(_isFut?'bud-fut ':'')+(_budDayPick===d.date?'bud-day-on':'')}"${_isFut&&!_futOpen?' hidden':''}>
@@ -42555,6 +42779,7 @@ function renderBudgetDaily() {
       <td style="font-size:11px;color:var(--muted)">${dayLaborCost>0?fmtUSD2(dayLaborCost):'—'}</td>
       <td class="bd-p" style="font-size:11px">${dayLaborRate!=null?`<span title="${fmtUSD2(dayLaborCost)} ÷ ${fmtUSD2(dayAct)}">${dayLaborRate.toFixed(1)}%</span>${_ldRLines}`:'—'}</td>
       ${(!isAgg&&canEdit)?`<td><button class="btn btn-secondary btn-sm" style="padding:2px 6px" onclick="openDailyActualModal('${scopeStores[0].id}','${d.date}','${d.dow}')"><i class="ti ti-edit" style="font-size:11px"></i></button></td>`:''}
+      ${isAgg?'':`<td class="bd-sp"><div class="sp-day" role="button" tabindex="0" onclick="budPickDay('${d.date}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();budPickDay('${d.date}');}">${budDaySp({day:d.day, dow:d.dow, bud:dayBud, act:dayAct, hasAct:hasAct, rate:rate}, _parts, {kind:_kind, today:isToday, rr:showRR, man:_manBy})}</div></td>`}
     </tr>`;
     if (_skipRow) { /* 要確認以外は行だけ隠す。合計の数は変えない */ }
     else if (_isFut) { _futA.push(_rowH); _futBud += dayBud; _futN++; if (_futFrom==null) _futFrom = d.day; _futTo = d.day; }
@@ -52196,7 +52421,7 @@ function saveLaborHour(storeId, name) {
 
 
 /* アプリのビルド版。デプロイ反映確認用にログイン画面へ表示。更新のたびに数字を上げる。 */
-const APP_VERSION = '1285';
+const APP_VERSION = '1286';
 const DOW_SHIFT = ['日','月','火','水','木','金','土'];
 /* ===== 店舗別シフトスロット定義（新モデル）=====
    各店舗を「セクション（時間帯/系統）× ポジション枠」で定義。
