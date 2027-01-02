@@ -1,0 +1,1464 @@
+{
+ "version": "CAREER_2026_Q4_V1_EN1",
+ "basedOn": "CAREER_2026_Q4_V1",
+ "note": "Career Score 2026 Q4 の評価表（careerscore/cs-q4-v1.json）の英語。本人の画面（自己評価・自分の結果）だけで使う。採点・保存には使わない。ja は日本語の文の印：日本語が変わったら英語も直して `node scripts/gen-index-csq4-en.mjs --stamp` を流す。",
+ "scale": {
+  "0": "Not doing this yet",
+  "1": "Needs support / not steady yet",
+  "2": "Done steadily on your own, within your agreed scope",
+  "3": "Done steadily, plus you keep improving, coaching and being a good influence on others"
+ },
+ "types": {
+  "Kitchen中心": "Kitchen-focused",
+  "Server中心": "Server-focused",
+  "両部門育成": "Both departments",
+  "店長": "Store Manager",
+  "管轄責任": "Area responsibility",
+  "全社責任": "Company-wide responsibility"
+ },
+ "systems": {
+  "G": {
+   "categories": {
+    "PHILO": {
+     "name": "Funergy Philosophy",
+     "short": "Philosophy"
+    },
+    "BASIC": {
+     "name": "Basic Work Skills",
+     "short": "Basic work"
+    },
+    "SERVICE": {
+     "name": "Service Skills",
+     "short": "Service"
+    },
+    "KITCHEN": {
+     "name": "Kitchen / Prep",
+     "short": "Kitchen"
+    },
+    "MARKETING": {
+     "name": "Marketing",
+     "short": "Marketing"
+    },
+    "MGMT": {
+     "name": "Management",
+     "short": "Management"
+    },
+    "NUMBERS": {
+     "name": "Managing Numbers",
+     "short": "Numbers"
+    },
+    "DEVELOP": {
+     "name": "People Development",
+     "short": "Coaching & development"
+    }
+   },
+   "items": {
+    "01-01": {
+     "name": "Find your own ways to enjoy the work and take it on positively",
+     "desc": "Do not just wait to be told what to do. Find meaning and enjoyment in the work, and come up with ideas and cooperate on your own initiative. In difficult situations, ask for the support you need and keep working on it. This is not judged by a cheerful personality alone."
+    },
+    "01-02": {
+     "name": "Recognize and praise teammates' good actions and growth",
+     "desc": "Recognize teammates' good actions, ideas and growth in specific words, and share small successes and the sense of achievement. Do not favor certain people with praise because of their position or how close you are."
+    },
+    "01-03": {
+     "name": "Take an interest in guests and act to make them happy",
+     "desc": "Take an interest in guests' reactions and wishes, and find your own ways to help them enjoy their visit. Be considerate of guests who do not want conversation. This item looks at your attitude of valuing people; the technique of service steps is covered under Service."
+    },
+    "01-04": {
+     "name": "Never take guests' visits for granted",
+     "desc": "Express thanks when guests arrive and when they leave. Stay courteous even when it is busy, and with regular guests too."
+    },
+    "01-05": {
+     "name": "Thank teammates for their help",
+     "desc": "When someone helps you or hands work over to you, say in words what they did and how it helped."
+    },
+    "01-06": {
+     "name": "Notice the support around you and treat it with care",
+     "desc": "Show respect to the people who do prep, cleaning and deliveries, and to the community and business partners. Handle things others prepared for you and shared equipment with care, and do not take others' cooperation for granted."
+    },
+    "01-07": {
+     "name": "Watch how teammates are doing and help each other",
+     "desc": "Look beyond your own station: speak to teammates who are having trouble and give the support they need."
+    },
+    "01-08": {
+     "name": "Take an interest in teammates, and check their point of view before you act",
+     "desc": "Listen without making assumptions, and adjust how you communicate and respond to differences in experience, language and situation. Notice teammates' troubles and changes, and speak to them when needed."
+    },
+    "01-09": {
+     "name": "Speak and act with respect for others",
+     "desc": "Show the same respect whatever the person's position and whoever they are. Avoid intimidating language and words or actions that hurt people."
+    },
+    "01-10": {
+     "name": "Learn with an open mind and use it to improve",
+     "desc": "Ask about what you do not understand, and put feedback into action. Stating opinions or questions does not in itself lower the score."
+    },
+    "01-11": {
+     "name": "Take on things that are new or difficult for you",
+     "desc": "Know what you need to work on, and take on work that is new or difficult for you while asking for the support you need."
+    },
+    "01-12": {
+     "name": "Think about what you yourself can improve, and do it",
+     "desc": "Do not stop at blaming others. Look back at your own judgment, preparation and communication, change your next action, and keep checking afterward. Also report company-side issues such as equipment, systems and staffing as facts. Not everything is treated as the person's own responsibility."
+    },
+    "01-13": {
+     "name": "Tell the facts without lying or covering up",
+     "desc": "Do not treat work as finished when it has not been done. When you do not know something, check it instead of pretending to know."
+    },
+    "01-14": {
+     "name": "Do not hide mistakes or problems; speak up early",
+     "desc": "Report even when it does not look good for you. When something is hard to handle or likely to be late, do not leave it; ask for advice."
+    },
+    "01-15": {
+     "name": "Take pride and responsibility in your work, and keep promises and rules",
+     "desc": "Take every job seriously and see the work you are given through to the end. If that is difficult, explain the situation and follow through to a solution or handover. Do not change how careful you are depending on the role or type of work."
+    },
+    "01-16": {
+     "name": "Stay calm with others and do not take a bad mood out on them",
+     "desc": "Key points: Even when busy, you do not ignore or intimidate people or take it out on things; you keep giving the replies and cooperation that are needed, and ask for advice when it is hard.\nExample: You ask for support instead of taking your feelings out on teammates. Disagreeing, asking for advice or saying you are not feeling well is not treated as a bad mood.",
+     "detail": "Do not use being busy or personal feelings as a reason to deliberately ignore someone calling you, be harsh with people or handle things roughly. Keep giving the replies and cooperation that are needed, and ask for advice when it is hard. Look at actual words and actions; do not assume from mood or facial expression alone. Disagreeing, asking for advice or saying you are not feeling well is not treated as a bad mood."
+    },
+    "02-01": {
+     "name": "Understand and carry out the basics of store operations",
+     "desc": "Know the flow of operations, your own duties and who you work with, and do the preparation and handovers that are needed."
+    },
+    "02-02": {
+     "name": "Complete Opening duties accurately",
+     "desc": "Prepare by following the procedure, and be ready in time for opening. Report anything wrong or missing."
+    },
+    "02-03": {
+     "name": "Complete Closing duties accurately",
+     "desc": "Do the cleaning, restocking, storage, closing out and safety checks, so the store can run smoothly the next day."
+    },
+    "02-04": {
+     "name": "Use every required list without missing any: do the work, check it and record it",
+     "desc": "Key points: Within your duties, you use all of the store's lists (prep sheet, Closing List, checklists and cleaning list) without missing any.\nExample: You record only after actually doing and checking the work, and you handle and report anything unfinished or unusual.",
+     "detail": "Use all of the store's lists for your duties, such as the prep sheet, Closing List, checklists and cleaning list, at the set times without missing any. Record only after actually doing and checking the work, and if something is unfinished or unusual, handle it and report it."
+    },
+    "02-05": {
+     "name": "Understand and follow attendance and shift rules",
+     "desc": "Clock in and out, request changes, and report absences and lateness in the way that is set."
+    },
+    "02-07": {
+     "name": "Practice the basics of cleanliness (the C in QSC), hygiene and safety",
+     "desc": "Key points: You check the dining area, entrance, restrooms, kitchen and equipment for dirt, odors and so on, and keep things clean during service too.\nExample: Besides cleaning, restocking and tidying, you wash your hands, keep a neat appearance, prevent cross-contamination and work safely, and you also check the finished result.",
+     "detail": "Cleanliness (the C in QSC) means checking, within your duties, the dining area, tables, chairs, menus, entrance, restrooms, kitchen and equipment for dirt, stickiness, odors, trash and so on, and keeping them clean during service by cleaning, restocking and tidying. Also wash your hands, keep a neat appearance, prevent cross-contamination and work safely. Check the actual result, not only whether cleaning was done."
+    },
+    "02-08": {
+     "name": "Operate the POS / Toast accurately",
+     "desc": "Enter orders, changes and payments correctly. For voids and refunds, check your authority and the procedure."
+    },
+    "02-09": {
+     "name": "Understand the KPIs for your Grade and connect them to your daily actions",
+     "desc": "Key points: You understand what the company's KPIs for your grade mean, connect them to your own daily actions and put them into practice.\nExample: For measures such as guest satisfaction and guest count, you can explain how your work affects them, and it shows in your actions.",
+     "detail": "Explain what the KPIs set by the company mean and how they relate to your own actions, and put them into practice: for example guest satisfaction, repeat rate, guest count, drink ratio and Google reviews, which are shared by G2 and G3. G4 covers all KPIs, FL and sales management; G5 covers applying them to their area. This item looks at daily understanding and actions; analysis of the whole store's numbers is covered under Numbers. Whether targets were reached is evaluated separately. Definitions, calculation methods and targets are set separately."
+    },
+    "02-10": {
+     "name": "Report, inform and consult so that it gets across, and confirm understanding and next steps",
+     "desc": "Key points: You organize the facts, the impact, what is being done and what needs to be decided, share them at the right time, and confirm the other person's understanding and next action.\nExample: To match the person's language and level of understanding, you ask again, draw, demonstrate or use a translation tool so that you understand each other at work.",
+     "detail": "Organize the facts, the impact, what is being done and what you need decided, and share them at the right time. To match the other person's language and level of understanding, ask again, demonstrate, or use drawings, translation tools and so on, and confirm understanding and the next action. What is evaluated is communication for work, not fluency in English. Communication needed in an emergency is checked in actual work according to your role."
+    },
+    "02-11": {
+     "name": "Confirm instructions, deadlines and what counts as complete, then carry them out",
+     "desc": "Understand the task, and finish and report it by the deadline. If that is difficult, ask for advice before the deadline."
+    },
+    "02-12": {
+     "name": "Give the first response when trouble happens",
+     "desc": "Do what is within your duties, such as making things safe and checking the situation, and pass it to the person in charge as needed."
+    },
+    "02-13": {
+     "name": "Change the priority of your own tasks to fit the situation",
+     "desc": "Check safety, guest needs and delays in serving, and adjust the order of your tasks. If you are unsure, ask."
+    },
+    "02-14": {
+     "name": "Learn changes to products and work procedures, and apply them in your work",
+     "desc": "Understand what has changed in the menu, recipes, equipment operation and work procedures, and carry it out correctly in actual work. Following information-handling rules is covered by separate work rules."
+    },
+    "03-01": {
+     "name": "Carry out basic guest service accurately",
+     "desc": "Do your duties, such as seating, confirming orders, serving, payment and seeing guests off, to the store standard."
+    },
+    "03-02": {
+     "name": "Welcome guests and see them off with lively greetings, replies and calls",
+     "desc": "Key points: With a voice and expression that reach guests, you show welcome and thanks, and you keep up replies and the store's calls even when busy.\nExample: You greet guests on arrival and give them a lively send-off, matching the store's atmosphere and the guests' situation.",
+     "detail": "When guests arrive, show welcome with a voice and expression that reach them. When someone calls, reply so they know you heard. When guests leave, see them off with energy and gratitude. Also join in the \"yamabiko\" calls (echoing each other's calls) set by the store. This looks not only at volume, but at whether welcome and thanks come across and whether you keep it up when busy. Match the store's atmosphere and the guests' situation."
+    },
+    "03-03": {
+     "name": "Notice how guests are doing and give the care they need",
+     "desc": "Check on guests before they call you, and offer help that fits their situation, such as when they have children with them."
+    },
+    "03-04": {
+     "name": "Know the state of the dining and pickup areas, and adjust how you guide guests",
+     "desc": "Keep track of open tables, tables to clear, waiting guests and crowding at the pickup area, and seat or direct guests in a way that suits the store's style of service. Serving order and timing are evaluated in 03-05."
+    },
+    "03-05": {
+     "name": "Follow each order through to serving, and serve at the right time",
+     "desc": "Check how food and drinks are coming along, and serve them in line with the store's serving order and standard times. If you notice a delay or a missed item, work with the kitchen and the person in charge. The ability to plan the cooking order yourself is evaluated in 04-12."
+    },
+    "03-06": {
+     "name": "Suggest food and drinks that suit the guest",
+     "desc": "Recommend with a reason, based on taste, party size, amount and budget. Check any information you are not sure about."
+    },
+    "03-07": {
+     "name": "Offer additional items at the right time",
+     "desc": "Speak to guests in step with how their meal is going. Do not push sales, such as repeating an offer after it has been declined."
+    },
+    "03-08": {
+     "name": "Build relationships that bring guests back",
+     "desc": "Make use of the last conversation and the guest's preferences. Go beyond remembering names, and keep giving service that feels comfortable."
+    },
+    "03-09": {
+     "name": "Notice signs that could lead to a complaint, and act on them",
+     "desc": "Check waiting times and order mix-ups, and explain or inform the person in charge early."
+    },
+    "03-10": {
+     "name": "Handle complaints sincerely and properly",
+     "desc": "Listen, check the facts, and give the apology and explanation that are needed. Pass anything beyond your authority to the person in charge."
+    },
+    "03-11": {
+     "name": "Create an atmosphere that fits the store concept",
+     "desc": "Match your conversation, calls and attentiveness to the store, and consider the effect on other guests too."
+    },
+    "03-12": {
+     "name": "Add touches that suit the reason for the visit",
+     "desc": "When you have confirmed the purpose, such as an anniversary or a family meal, add touches that the store allows."
+    },
+    "04-01": {
+     "name": "Use product and menu knowledge in your work",
+     "desc": "Know the ingredients, cooking method, portion and features of the items you handle, as well as how the whole menu is built and the role of each item. Check any information you are not sure about, such as allergens."
+    },
+    "04-02": {
+     "name": "Do prep with the correct process",
+     "desc": "Follow the recipe, amounts and steps through to completion. Check the standard when needed."
+    },
+    "04-03": {
+     "name": "Plan prep from the amount needed and the finish time",
+     "desc": "Decide the order of work from the amount needed and the finish time, and reduce waiting and rework by doing tasks in parallel and arranging tools and movement well. Working speed itself is checked in 04-20, and the order of orders while cooking in 04-12."
+    },
+    "04-04": {
+     "name": "Manage ingredients properly",
+     "desc": "Check the condition on arrival, dates, storage place and order of use, and if you are unsure about quality, ask before using it."
+    },
+    "04-05": {
+     "name": "Keep accurate track of stock",
+     "desc": "Check the actual items and record them with quantities and units matched up. Share information about shortages and overstock."
+    },
+    "04-06": {
+     "name": "Do stocktaking accurately",
+     "desc": "Count at the set time and in the set way, and prevent missed or double counts. Do not fill in guesses."
+    },
+    "04-07": {
+     "name": "Order based on what is needed, and check deliveries",
+     "desc": "Check stock, planned use, delivery dates and order deadlines. Check deliveries against the order and report any differences."
+    },
+    "04-08": {
+     "name": "Keep to yield and set portions, and make full use of ingredients",
+     "desc": "Follow the specified cuts, weights and portions, and handle usable parts and waste properly. Check for trimming too much or over-portioning, and improve yield while keeping quality and safety."
+    },
+    "04-09": {
+     "name": "Keep track of waste and work to reduce it",
+     "desc": "Share how much is thrown away and why, and review prep amounts and storage. Do not sacrifice safety."
+    },
+    "04-10": {
+     "name": "Maintain cooking quality such as taste, texture and temperature",
+     "desc": "Follow the recipe and cooking standards, keep taste, texture, doneness, temperature and so on steady, and correct anything off standard before serving. The finish of plating is checked in 04-19."
+    },
+    "04-11": {
+     "name": "Carry out hygiene and temperature control",
+     "desc": "Check and record food and equipment according to the standards, and follow the set procedure when something is abnormal."
+    },
+    "04-12": {
+     "name": "Plan the cooking order from the orders and the cooking times",
+     "desc": "Adjust the order of starting and finishing by considering the order in which orders came in, each item's cooking time, serving together, and the condition of hot and cold items. This evaluates the judgment to have everything in the right condition when it is served, not simply speed."
+    },
+    "04-13": {
+     "name": "Respond to delays and shortages at peak times",
+     "desc": "Know where the load is heavy, and discuss getting help or adjusting the order of work."
+    },
+    "04-14": {
+     "name": "Improve the quality and work process of existing products",
+     "desc": "Sort out issues with existing products from taste, appearance, leftovers, serving time, workload and so on, and propose improvements to the recipe or process. Try them after getting approval, and check how quality and workload change."
+    },
+    "04-15": {
+     "name": "Create energy and teamwork with clear replies and calls",
+     "desc": "Key points: With clear replies and calls, you speak up on your own about finished dishes, delays in serving, out-of-stock items and so on, and keep the team working together.\nExample: Even when busy you share information in a voice that reaches people, and, depending on the store, you also join in welcoming guests, seeing them off and \"yamabiko\" calls.",
+     "detail": "Answer orders and requests clearly in a voice that reaches the other person. Speak up on your own about finished dishes, delays in serving, out-of-stock items and so on. In open kitchens and the like, also join in welcoming guests, seeing them off and \"yamabiko\" calls (echoing each other's calls). This looks not only at volume, but at whether it reaches people, leads to teamwork and continues even when busy. Match the store's atmosphere and the guests' situation."
+    },
+    "04-16": {
+     "name": "Understand the cost of each product, and handle ingredients and portions accordingly",
+     "desc": "Check the main ingredients and recipe cost of the items you handle, and explain how changes in portions, ingredients and purchase prices affect product cost. Get approval for substitute ingredients or portion changes that are not specified. Analysis of the whole store's Food Cost is covered under Numbers."
+    },
+    "04-17": {
+     "name": "Propose new products and menu items",
+     "desc": "Propose new products based on the store concept and guests' requests. When making samples, check taste, portion, ingredients, cost, equipment, and the workload of prep and serving, and go ahead after getting approval. Applies only to people who have been assigned to propose new products."
+    },
+    "04-18": {
+     "name": "Know the sales mix, and use it for prep and product review",
+     "desc": "Check how many of each item are sold and left over, and know what sells well and what does not. Also check sold-out items and differences in how items are featured, and use this for prep amounts and menu review. Simply memorizing the sales ranking is not counted."
+    },
+    "04-19": {
+     "name": "Plate carefully, keeping to the standard for portion, placement and appearance",
+     "desc": "Plate according to the specified portion, placement and sample, and check for marks on the dish, spills, collapse and untidiness and put them right before serving. Cooking quality such as taste and doneness is evaluated in 04-10."
+    },
+    "04-20": {
+     "name": "Finish prep and cooking within the company's standard time while keeping quality",
+     "desc": "With the product, quantity, process and equipment conditions matched, complete the assigned prep and cooking within the standard time. Time for redoing work is included, and items that fail quality are not counted as completed. How you order tasks and work in parallel is checked in 04-03 / 04-12."
+    },
+    "05-01": {
+     "name": "Use the store's strengths, concept and target guests in initiatives",
+     "desc": "Explain what value the store offers and to whom, and think of initiatives that fit that direction. Check that price promotions, posts and events do not harm trust in the store or its brand value."
+    },
+    "05-02": {
+     "name": "Sort out sales issues and propose initiatives",
+     "desc": "First check where the issue is, such as guest count, average check or time of day, and then think."
+    },
+    "05-03": {
+     "name": "Think of initiatives that bring in new guests",
+     "desc": "Based on the area, the type of guests and the occasions for visiting, make it concrete: who to reach, with what, and how."
+    },
+    "05-04": {
+     "name": "Review product combinations and menu structure to raise the average check",
+     "desc": "Consider main products, price range, set menus and ease of choosing, and check changes in what guests buy and in the average check. Systems for add-on orders such as drinks and toppings are evaluated in 05-13; the same initiative is not scored twice from the same viewpoint."
+    },
+    "05-05": {
+     "name": "Plan and carry out initiatives that please guests, and raise guest satisfaction",
+     "desc": "Catch needs and troubles from guests' comments, how they are doing and the store's situation, and carry out initiatives in products, service and convenience that suit the store. Check reactions, opinions and guest-satisfaction measures, and improve. Offering takeout is not required across the board."
+    },
+    "05-06": {
+     "name": "Share the appeal of the store and its products yourself, leading to guests' interest and visits",
+     "desc": "Key points: On Google Business, social media and so on, you put thought into photos and text and keep sharing the appeal of the store and its products.\nExample: You look back at views, reactions, inquiries and links to confirmed visits, and use them for the next post.",
+     "detail": "Keep posting on Google Business, social media and so on, putting thought into photos, text and content. Look back at views, reactions, inquiries and links to confirmed visits, and use them for the next post. (Photos and text from the former item 05-07 are merged here.)"
+    },
+    "05-08": {
+     "name": "Turn review comments into improvements",
+     "desc": "Sort out and share the points that are raised repeatedly and the points that are praised. Follow the company's rules for replying."
+    },
+    "05-09": {
+     "name": "Plan, carry out and check initiatives that bring guests back",
+     "desc": "Think about what prompts a return visit and what makes it easy to keep coming, carry out things such as invitations for the next visit and systems for continued use, and check the return visits that can be confirmed. Satisfaction with this visit is covered in 05-05, and referrals and posts in 05-14."
+    },
+    "05-10": {
+     "name": "Plan and run events and campaigns for guests",
+     "desc": "Key points: You decide the purpose of helping guests enjoy themselves, and the target, content, cost, people in charge and schedule, and carry out the plan together with the store.\nExample: You propose an event that suits the store, look back at guests' reactions and the load on staff, and use that for the next plan.",
+     "detail": "This evaluates plans for guests that lead to visits and satisfaction. G5 supports the stores in their area; G6 supports company-wide direction and cross-store plans. It is separate from 06-21, which is about connections and a culture of enjoyment inside the company. The effect of the same event is not scored twice from the same viewpoint as 05-05/09/12 and so on."
+    },
+    "05-11": {
+     "name": "Work with influencers and local media to build awareness and visits",
+     "desc": "Choose partners who suit the store's guests and appeal, and propose and carry out plans to have the store featured. Check what was posted, reactions, confirmed visits and cost-effectiveness, and improve. Evaluated within the scope you were officially assigned."
+    },
+    "05-12": {
+     "name": "Look back on initiatives and use that for the next decision",
+     "desc": "Decide the measures in advance, and look back at the results and cost. Explain the reason for continuing, changing or ending."
+    },
+    "05-13": {
+     "name": "Plan and carry out product suggestions and sales systems that lead to add-on orders",
+     "desc": "Put thought into the combination, presentation and timing of add-ons that suit the store, such as drinks, toppings, desserts and sides. Check the order rate, average check and reactions, and improve. This evaluates the store's system, separately from individual suggestions during service."
+    },
+    "05-14": {
+     "name": "Create and carry out things that spark word of mouth and referrals",
+     "desc": "Carry out ideas in products, service and the store space that make people want to tell others, and systems that make it easy to share impressions. Check reactions, referrals and posts, and improve. The same result is not scored twice with guest satisfaction or return visits."
+    },
+    "06-01": {
+     "name": "Turn goals and policies into concrete actions",
+     "desc": "Decide what will be done, by whom and by when, and check progress and completion."
+    },
+    "06-02": {
+     "name": "Explain the purpose and gain staff cooperation",
+     "desc": "Explain the background and aim, listen to the opinions of staff in the store, make roles clear and move forward."
+    },
+    "06-03": {
+     "name": "Give instructions that get across, and confirm understanding and action",
+     "desc": "Convey the content, priority, deadline and the result you want by explaining, demonstrating and so on to match the other person's language and level of understanding, and confirm that they understood and did it. This differs from reporting and consulting in 02-10 in that it is about concrete instructions to a department or team."
+    },
+    "06-04": {
+     "name": "Judge priorities and adjust how the team moves",
+     "desc": "Adjust people and tasks based on safety, quality, guest needs and staffing."
+    },
+    "06-05": {
+     "name": "Find problems and take them through to a solution",
+     "desc": "Identify repeated mistakes and things that are stuck, and settle the cause, who will handle it and the deadline. Do not stop at pointing it out."
+    },
+    "06-06": {
+     "name": "Listen to opinions in the store and reflect them in improvements",
+     "desc": "Check the situation with the people involved and think of ways that can actually be done. Explain the reason even for suggestions that are not adopted."
+    },
+    "06-07": {
+     "name": "Forecast weekly sales and busy times, and make shifts with the people and skills needed",
+     "desc": "From past sales, day-of-week trends, reservations, events and so on, forecast next week's sales and how busy it will be by day and time of day. Estimate the labor hours and skills needed, and build the shift in balance with labor cost. For G3, this covers forecasting and making shifts for the department entrusted to them."
+    },
+    "06-08": {
+     "name": "Adjust staffing to actual business, with quality and labor cost in mind",
+     "desc": "Look at how busy it actually is, serving time, workload, breaks and quality, and adjust help, working hours and staffing within your authority. Separate from building the shift in advance (06-07) and from assigning stations (06-09)."
+    },
+    "06-09": {
+     "name": "Adjust positions and task split at peak times to clear what is stuck",
+     "desc": "Look at the skills and load of the staff who are there, and decide who to move to which station or task. Adjusting the number of people and working hours is evaluated in 06-08."
+    },
+    "06-10": {
+     "name": "Make store meetings lead to action",
+     "desc": "Organize issues, opinions, decisions, people in charge and deadlines, and share them with those who were absent too."
+    },
+    "06-11": {
+     "name": "Build a team where it is easy to ask for advice and share opinions",
+     "desc": "When you receive a report, check the situation. Create chances for people who speak less to share their opinions too."
+    },
+    "06-12": {
+     "name": "Report to your manager and communicate to staff",
+     "desc": "Raise matters that need a decision at the right time, and explain company policy by linking it to actions in the store."
+    },
+    "06-13": {
+     "name": "Direct the response when trouble happens",
+     "desc": "Check safety and the impact, and decide within your authority. Pass anything beyond your authority to your manager."
+    },
+    "06-14": {
+     "name": "Keep improvements going and make them part of the system",
+     "desc": "Decide the procedure, who is in charge and how to check it, so that it continues even when the person in charge changes."
+    },
+    "06-15": {
+     "name": "Spread effective improvements to other stores",
+     "desc": "Organize the conditions it was done under and the results, check the conditions for using it at other stores, and share it."
+    },
+    "07-01": {
+     "name": "Understand the sales budget and what it is based on",
+     "desc": "Explain not only the amount but how the budget is built, such as operating days, guest count and average check."
+    },
+    "07-02": {
+     "name": "Check daily sales and how business went",
+     "desc": "Check sales, guest count and average check, and compare them with out-of-stock items, reservations, opening hours and so on."
+    },
+    "07-03": {
+     "name": "Know the gap between budget and actual",
+     "desc": "Check the difference and the achievement rate, and sort out the factors behind the gap. Do not state unknown causes as certain."
+    },
+    "07-04": {
+     "name": "Read guest count, average check and reasons for visiting",
+     "desc": "Look at guest count and average check separately, and organize reasons for visiting based on information that was confirmed."
+    },
+    "07-05": {
+     "name": "Understand Food Cost and what makes it change",
+     "desc": "Use the company's calculation method, and check the effect of purchase prices, stocktaking, waste and sales mix."
+    },
+    "07-06": {
+     "name": "Understand Labor % and what makes it change",
+     "desc": "Check sales and labor cost, and tell apart a higher ratio caused by lower sales from one caused by more working hours."
+    },
+    "07-07": {
+     "name": "Know and reduce lost sales from out-of-stock items, slow serving and so on",
+     "desc": "Key points: You record the number, time and cause of out-of-stock items, cancelled orders, slow serving and times when orders were stopped, and reduce lost sales.\nExample: From the trend of when these happen, you improve prep amounts, ordering and how you serve, and check the change after taking action.",
+     "detail": "For out-of-stock items, cancelled orders, slow serving, times when orders were stopped and so on, record the confirmed number, time and cause, and use this to improve prep amounts, ordering, how you serve and so on. Separately from the daily sales check, look at the trend and the effect of measures. Do not settle on a guess for the amount that should have sold. Evaluated within the responsibilities of G4 and above; it is not added to G2 and G3 as responsibility for the whole store's numbers."
+    },
+    "07-08": {
+     "name": "Compare numbers under matching conditions",
+     "desc": "Check differences in days of the week, operating days, closures and events against last year, last month and last week."
+    },
+    "07-09": {
+     "name": "Notice unusual numbers and calculation errors",
+     "desc": "When there is a large increase or decrease, first check the entry, the totals and the period it was recorded in, and then look into the cause."
+    },
+    "07-10": {
+     "name": "Come up with improvements from the numbers",
+     "desc": "Explain which number you will improve and with what action, and also check the effect on cost, quality and staff."
+    },
+    "07-11": {
+     "name": "Check the results of improvements",
+     "desc": "Judge by considering before and after and other changes, and do not call it a success only because sales went up."
+    },
+    "07-12": {
+     "name": "Understand how sales, Food Cost and Labor relate",
+     "desc": "Key points: You check the amounts and ratios of sales, Food Cost and Labor, and explain why they change and how they affect each other.\nExample: You look at how sales, purchasing, waste and working hours affect food cost and labor cost separately, not only as the FL total.",
+     "detail": "At G4, check the amounts and ratios of sales, food cost (Food Cost) and labor cost (Labor), and explain how changes in sales, purchasing, waste and working hours affect F and L each. Do not judge by the FL total alone. Profit management and reaching profit targets are not part of the G4 evaluation."
+    },
+    "08-01": {
+     "name": "Teach tasks and rules step by step",
+     "desc": "Explain the reason and the finish standard, then go from showing an example to doing it together, having the person do it, and checking. Also explain the meaning of our philosophy and rules."
+    },
+    "08-02": {
+     "name": "Coach to match the person's skill level",
+     "desc": "Check the person's skill level, and adjust how much you explain, how they practice and how much you entrust to them. If it does not get across, change how you teach."
+    },
+    "08-03": {
+     "name": "Recognize good actions and growth specifically",
+     "desc": "Say what was good and how, so the person can do it again next time."
+    },
+    "08-04": {
+     "name": "Point out what to improve, and support the person until it is mastered",
+     "desc": "Share the facts, the standard and the next action, then check again. Do not attack the person's character or coach in an intimidating way."
+    },
+    "08-05": {
+     "name": "See strengths and areas to work on specifically",
+     "desc": "Explain from actual work, not impressions, and also check how the person sees it."
+    },
+    "08-06": {
+     "name": "Judge skills by the standard",
+     "desc": "Check with the skill matrix or a demonstration. Do not judge only by likes and dislikes or length of service."
+    },
+    "08-07": {
+     "name": "Create chances to entrust work based on skill level and wishes, and support independence",
+     "desc": "Key points: Based on skill level and wishes, you widen the work a person can do through the stages of teaching, entrusting and checking that it is done.\nExample: You teach the ordering procedure and entrust it to the person, check the content and that it was done, and support them so they can do it on their own.",
+     "detail": "Give G2 and G3 staff chances for hands-on work such as ordering too. Share with the person what they will learn, what level to reach and when it will be checked, and entrust work based on their skill level and wishes and on safety and quality in the store. After widening their duties, keep checking that the work is done, and support independence with the advice and reflection needed. This is not judged only by the number of tasks entrusted, but by whether you are keeping less of the work to yourself and creating hands-on chances and independence. It also applies to day-to-day coaching by G3; developing leaders and successors at G4 and above is evaluated in 08-11."
+    },
+    "08-08": {
+     "name": "Judge Tip Rate requests based on evidence",
+     "desc": "Check the skill level according to the company standard, and explain the reason for the request. Applies only to people with the authority."
+    },
+    "08-09": {
+     "name": "Check motivation and troubles, and give support",
+     "desc": "Ask about workload, goals and troubles, and think about what is needed. Do not assume how the person feels."
+    },
+    "08-10": {
+     "name": "Find what keeps people from staying, and act on it",
+     "desc": "When you notice changes in what someone says or how they work, talk with them, and work with your manager if needed. This is not scored only by whether people have left."
+    },
+    "08-11": {
+     "name": "Create growth opportunities for the next leader candidates (G4 and above)",
+     "desc": "Key points: You entrust roles to leader and successor candidates step by step, and encourage independence through reflection and support.\nExample: You entrust them with decisions, carrying out the work and coaching others, and check what they have mastered and how much their scope has widened.",
+     "detail": "For G4 and above: entrust roles to leader and successor candidates step by step, with reflection and support. This looks not only at the number of people, but at how far they can make decisions, carry out work and coach others on their own. For G1 to G3 this item is not required; if there is no chance to do it, the manager selects \"Not applicable\". Day-to-day coaching and mastery checks by G3 are evaluated in 08-01 to 08-07 and so on. G4 entrusts decisions, carrying out the work and training step by step to the next leaders, G5 to store managers, and G6 to area managers (AM) and others responsible for an area and to successors, and each checks independence and that it has taken hold. Rather than continuing to keep the work to yourself, arrange the authority, support and reflection that are needed."
+    },
+    "06-16": {
+     "name": "Visit stores and catch small signs that something is off (mainly G5 and G6)",
+     "desc": "Key points: In the stores, you watch operations, QSC and how people move, compare it with what staff say, and check small changes and things that feel off early.\nExample: On a visit you notice slower serving or less conversation, check the situation with the store manager and lead it to action.",
+     "detail": "G5 is responsible for knowing what is happening in the stores of their area, and G6 across the company according to risk. Keep in touch with the stores in normal times too, and check for signs through observation (including busy hours), conversation and records. This is not judged only by the number or length of visits, but by what you noticed, what you checked and who you passed it to. Do not draw conclusions about people only from hearsay or impressions. Signs in the numbers are evaluated in 07-15, individual support plans in 06-17 and coordinating support across stores in 06-19; the same fact is not scored twice from the same viewpoint."
+    },
+    "06-17": {
+     "name": "Listen to store leaders and staff, and keep supporting them until issues are solved (mainly G5 and G6)",
+     "desc": "Key points: You listen to the workload and troubles of store leaders and staff, decide the support needed and the next action together, and check again afterward.\nExample: Even at a store without a store manager, you make clear who staff can turn to and how to reach them, arrange the support needed and check that the issue was solved.",
+     "detail": "G5 is responsible for the stores in their area; G6 for the company-wide support system through AMs and others responsible for an area, and for store support when needed. Do not assume a store manager is in place: hold regular conversations and chances to talk with the people in charge, leaders and staff. At stores without a store manager, make clear the contact point, who makes decisions and who gives support, and do not leave workload or problems in the store unattended. Listen, and separate facts, troubles and company-side issues. Decide the support, who is in charge and the deadline, keep your answers and promises, and build trust by checking through to the solution. Taking on everything or being liked is not what is evaluated; give necessary feedback too, with respect. Do not judge that all is well only because few people come to talk. This differs from the attitude in Philosophy 01-07/08/09 in that it looks at continuing and completing the support."
+    },
+    "06-18": {
+     "name": "Build policies, roles and ways of working together that store leaders and staff can agree with and support (mainly G5 and G6)",
+     "desc": "Key points: You explain the purpose, the reason for decisions, roles and the support needed, and arrange cooperation based on the opinions of store leaders and staff and the situation in the store.\nExample: You discuss a new initiative with the store, agree on who does what and by when, check that it is done, and adjust the difficult points.",
+     "detail": "G5 is responsible for cooperation among the stores in their area; G6 for company-wide cooperation including AMs, store leaders, staff, Office and so on. Including stores without a store manager, make clear the background of company policy, the standards to keep, who is in charge, who decides and the deadline, and provide the authority, information and support needed. Listen to objections and concerns, and give the reason even for opinions that are not adopted. Pressure, one-sided orders or surface-level agreement do not count as proof of cooperation. After agreeing, check that each person is able to carry out what is needed. Not scored twice from the same viewpoint as 06-02, explaining to the staff of a single store."
+    },
+    "06-19": {
+     "name": "Coordinate staffing, training and operations support for stores that need it (mainly G5 and G6)",
+     "desc": "Key points: You set priorities for support from how serious the issue is and the load on the store, check the effect on other stores too, and deliver the staffing help, training and operations support needed.\nExample: You check with the store manager which skills and people are lacking, arrange support while protecting the staffing of the store that sends help, and check how well the store stands on its own afterward.",
+     "detail": "G5 coordinates the allocation of resources within their area, and G6 across the company. For issues found from numbers or from watching the stores, decide the purpose of support, who is in charge, the deadline and when to review, and carry it out. Check the actual allocation and the effect of the support, and prevent a constant burden on the same store and dependence by the receiving side. This is not limited to stores in the red or below target; support that prevents quality, staffing or workload from getting worse is also evaluated. The viewpoint is separate from staffing adjustment at a single store (06-08), early detection from numbers (07-15) and individual conversations (06-17)."
+    },
+    "06-20": {
+     "name": "Work with Office, Chef and others to fully resolve issues a store cannot solve alone (mainly G5 and G6)",
+     "desc": "Key points: You share facts and issues among the stores, Office, Chef and others, make clear who is in charge, who decides and the deadline, and take it through to the solution.\nExample: You connect issues with equipment, purchasing or procedures to the right person, and after handing them over you still check that they were solved in the store.",
+     "detail": "G5 is responsible for the coordination the stores in their area need; G6 for cooperation between departments across the company and for resolving recurring issues. Do not keep to yourself what is beyond your authority; adjust what you can within your authority and raise the rest to your manager at the right time. Do not treat it as finished just because you contacted someone: check that it was done, solved in the store and handed over as needed. The specialist work itself is evaluated with each person in charge; managers are evaluated on coordination and completion. Separate from allocating staff and so on across stores in 06-19."
+    },
+    "06-21": {
+     "name": "Propose and carry out plans that teammates enjoy and that connect the stores (mainly G5 and G6)",
+     "desc": "Key points: Based on teammates' voices and each store's situation, you propose plans that lead to enjoyment, connection and learning, run them so people can join without strain, and look back on them.\nExample: You create occasions for connecting and giving praise across stores, and use participants' comments for the next plan and everyday cooperation.",
+     "detail": "G5 is responsible for connection and learning within their area; G6 for keeping a culture of enjoyment going across the company and for connections beyond individual stores. Organize the purpose, target, cost, workload and people in charge, discuss with those involved, and plan, carry out and look back. This is not judged only by how showy the events are, how many are held or how many attend, but by how they led to everyday communication, praise and cooperation. Do not assume that people who do not join lack motivation. The viewpoint is separate from plans for guests (05-10) and from the attitude in Philosophy 01-01/02."
+    },
+    "07-13": {
+     "name": "Make and review plans and forecasts for area or company sales and FL (mainly G5 and G6)",
+     "desc": "Key points: From company goals and store conditions, you plan sales, food cost and labor cost, and review the forecast and response based on results and changes in the environment.\nExample: You check changes in operating days, guest count, hiring and prices with store managers, and make concrete the actions and support needed to reach the plan.",
+     "detail": "G5 is responsible for planning for the stores in their area; G6 for the company-wide plan, consistency between stores and proposals to top management. Use the KGI and budget assumptions set by the company, and check the basis for operating conditions, staffing and cost with store managers. Do not impose across-the-board cuts or targets without grounds. When needed, also handle profit targets set by the company within your authority. For G4, the scope of the existing 07-12 is kept, and this company-wide planning does not automatically become required. Analysis of results is covered in 07-14/15, and carrying out support in the stores in 06-17/19."
+    },
+    "07-14": {
+     "name": "Analyze area or company FL by store, and show the issues to improve and their priority (mainly G5 and G6)",
+     "desc": "Key points: You check Food Cost and Labor for the area or company and for each store, in amounts and ratios, and explain the issues by breaking them down into sales, unit prices, usage, working hours and so on.\nExample: Even when overall FL is good, you do not miss stores that are getting worse, and you share the causes and priority issues with store managers and others involved.",
+     "detail": "G5 analyzes the area total and each store; G6 the whole company, each area and each store. Use the company's definitions and the same period, and calculate the combined ratio as total cost or total labor cost ÷ total sales for the same scope. Do not simply average the stores' ratios. Also separate factors that are hard for the person to move, such as purchase prices, operating conditions and changes in sales, and do not ask for cuts that sacrifice quality, service, hygiene or the load on staff. The scope of analysis is separate from understanding a single store in 07-05/06/12. Carrying out and checking improvements is evaluated in 07-10/11, and allocation of support in 06-19."
+    },
+    "07-15": {
+     "name": "Catch signs of problems from KGI and KPI, and find stores that need support (mainly G5 and G6)",
+     "desc": "Key points: You keep checking the final goals and the measures along the way set by the company, and find stores that need support not only from missed targets but from signs that things are getting worse.\nExample: You check changes in sales, FL, guest comments and so on in the store, decide the issues and deadlines with the store manager, and follow how they improve.",
+     "detail": "KGI = the final goals set by the company; KPI = measures that show progress. G5 covers their area and G6 the whole company. Besides regular checks, check early when something unusual or a sudden decline appears. Consider the level, the trend, the gap from budget and operating conditions, and also catch issues at stores that are hidden by the overall average. Follow the company's settings for the types of measures, their definitions and how often to check, and do not add unrelated measures across the board. Do not conclude that a worse measure is the person's fault; check the cause in the store, and record the priority of support and how things improve. Factor analysis of FL is 07-14 and the support itself is 06-17/19; the same fact is not scored twice from the same viewpoint."
+    },
+    "08-12": {
+     "name": "Check the basis for evaluating store managers and other managers, and even out differences in evaluation and development (mainly G5 and G6)",
+     "desc": "Key points: You check evaluations of store managers and other managers against results and standards, and sort out differences between evaluators or stores in strictness and in chances for hands-on work.\nExample: You check the reasons for \"Not applicable\" and the coaching given, and help evaluators explain it to the person with concrete grounds and the next growth goal.",
+     "detail": "G5 is responsible for evaluating and supporting the development of their store managers; G6 for evaluating AMs and others and for running the company-wide evaluation standards. Rather than making scores uniform, check that the reasons for judgments are consistent with the facts, the expected level and the chances the person was given. Do not give a person a low score because their manager did not entrust the work to them. Arrange concrete chances for hands-on work and support, and check progress after the evaluation too. This differs from judging skills (08-06) and entrusting roles to successors (08-11) in that it looks at fairness in running the evaluation system."
+    }
+   }
+  },
+  "S_CHEF": {
+   "categories": {
+    "PHILO": {
+     "name": "Philosophy",
+     "short": "Philosophy"
+    },
+    "TECH": {
+     "name": "Skills & Specialist Work",
+     "short": "Specialist skills"
+    },
+    "HYGIENE": {
+     "name": "Hygiene & Safety",
+     "short": "Hygiene & safety"
+    },
+    "QUALITY": {
+     "name": "Quality Control",
+     "short": "Quality control"
+    },
+    "PRODUCT": {
+     "name": "Product Development",
+     "short": "Product Development"
+    },
+    "COST_DESIGN": {
+     "name": "Cost Design",
+     "short": "Cost Design"
+    },
+    "COST_IMPROVE": {
+     "name": "Cost Improvement",
+     "short": "Cost Improvement"
+    },
+    "EFFICIENCY": {
+     "name": "Efficiency & Improvement",
+     "short": "Efficiency"
+    },
+    "TEACH": {
+     "name": "Sharing Skills & Development",
+     "short": "Coaching & development"
+    }
+   },
+   "items": {
+    "01-01": {
+     "name": "Find your own ways to enjoy the work and take it on positively",
+     "desc": "Key points: You find meaning and enjoyment in the work, come up with ideas and cooperate on your own initiative, and keep at it in difficult situations while asking for the support you need.\nExample: Even on busy days you suggest better ways of working and move things forward positively with teammates.",
+     "detail": "Do not just wait to be told what to do. Find meaning and enjoyment in the work, and come up with ideas and cooperate on your own initiative. In difficult situations, ask for the support you need and keep working on it. This is not judged by a cheerful personality alone."
+    },
+    "01-02": {
+     "name": "Recognize and praise teammates' good actions and growth",
+     "desc": "Key points: You recognize teammates' good actions, ideas and growth specifically, and give praise without favoring position or closeness.\nExample: When work moves forward thanks to a teammate's check or idea, you tell them in words what was good.",
+     "detail": "Recognize teammates' good actions, ideas and growth in specific words, and share small successes and the sense of achievement. Do not favor certain people with praise because of their position or how close you are."
+    },
+    "01-03": {
+     "name": "Take an interest in guests and act to make them happy",
+     "desc": "Key points: You take an interest in guests' reactions and wishes, and on your own you find ways to please them while being considerate of their situation.\nExample: You check guests' requests that reach the store, and respond in ways that your own work can help.",
+     "detail": "Take an interest in guests' reactions and wishes, and find your own ways to help them enjoy their visit. Be considerate of guests who do not want conversation. This item looks at your attitude of valuing people; the technique of service steps is covered under Service."
+    },
+    "01-16": {
+     "name": "Stay calm with others and do not take a bad mood out on them",
+     "desc": "Key points: Even when busy, you do not ignore or intimidate people or take it out on things; you keep giving the replies and cooperation that are needed, and ask for advice when it is hard.\nExample: You ask for support instead of taking your feelings out on teammates. Disagreeing, asking for advice or saying you are not feeling well is not treated as a bad mood.",
+     "detail": "Do not use being busy or personal feelings as a reason to deliberately ignore someone calling you, be harsh with people or handle things roughly. Keep giving the replies and cooperation that are needed, and ask for advice when it is hard. Look at actual words and actions; do not assume from mood or facial expression alone. Disagreeing, asking for advice or saying you are not feeling well is not treated as a bad mood."
+    },
+    "01-04": {
+     "name": "Never take guests' visits for granted",
+     "desc": "Key points: You do not forget to be thankful for guests' visits, and stay courteous even when it is busy and with regular guests.\nExample: You express thanks when guests arrive and leave, and respond politely to requests from guests and questions from the store.",
+     "detail": "Express thanks when guests arrive and when they leave. Stay courteous even when it is busy, and with regular guests too."
+    },
+    "01-05": {
+     "name": "Thank teammates for their help",
+     "desc": "Key points: You do not take help or handovers for granted, and thank teammates for their cooperation in specific words.\nExample: When a teammate helps with a sudden request, you tell them what they did and how it helped.",
+     "detail": "When someone helps you or hands work over to you, say in words what they did and how it helped."
+    },
+    "01-06": {
+     "name": "Notice the support around you and treat it with care",
+     "desc": "Key points: You respect the people who do prep, cleaning and deliveries, the community and business partners, and handle prepared and shared things with care.\nExample: You do not take others' cooperation for granted and say thank you, and you take good care of ingredients, documents and equipment.",
+     "detail": "Show respect to the people who do prep, cleaning and deliveries, and to the community and business partners. Handle things others prepared for you and shared equipment with care, and do not take others' cooperation for granted."
+    },
+    "01-07": {
+     "name": "Watch how teammates are doing and help each other",
+     "desc": "Key points: You look beyond your own station at how teammates are doing, speak to people who are having trouble, and give the support they need.\nExample: When a teammate has deadlines or tasks piling up, you check the situation and help with the work you can do.",
+     "detail": "Look beyond your own station: speak to teammates who are having trouble and give the support they need."
+    },
+    "01-08": {
+     "name": "Take an interest in teammates, and check their point of view before you act",
+     "desc": "Key points: You listen without making assumptions, and adjust how you communicate and respond to the person's experience, language and situation.\nExample: When an explanation does not get across you use drawings or a demonstration, and you also speak to teammates about their troubles and changes.",
+     "detail": "Listen without making assumptions, and adjust how you communicate and respond to differences in experience, language and situation. Notice teammates' troubles and changes, and speak to them when needed."
+    },
+    "01-09": {
+     "name": "Speak and act with respect for others",
+     "desc": "Key points: You show the same respect whatever the person's position and whoever they are, and avoid intimidating language and words or actions that hurt people.\nExample: Even when opinions differ you listen, do not blame people in front of others, and calmly share the facts and what to improve.",
+     "detail": "Show the same respect whatever the person's position and whoever they are. Avoid intimidating language and words or actions that hurt people."
+    },
+    "01-10": {
+     "name": "Learn with an open mind and use it to improve",
+     "desc": "Key points: You ask about what you do not understand, accept feedback and keep improving.\nExample: You review and redo the work you got feedback on, and afterward keep checking that the same thing is not missed again.",
+     "detail": "Ask about what you do not understand, and put feedback into action. Stating opinions or questions does not in itself lower the score."
+    },
+    "01-11": {
+     "name": "Take on things that are new or difficult for you",
+     "desc": "Key points: You know what you need to work on, and take on work that is new or difficult for you while asking for the support you need.\nExample: You ask for chances to practice and be checked, actually do the work, and widen what you can do on your own.",
+     "detail": "Know what you need to work on, and take on work that is new or difficult for you while asking for the support you need."
+    },
+    "01-12": {
+     "name": "Think about what you yourself can improve, and do it",
+     "desc": "Key points: You do not stop at blaming others; you also look back at your own judgment, preparation and communication, change your next action and check it.\nExample: You find out why working together was delayed, improve your own preparation and communication, and also report company-side issues as facts.",
+     "detail": "Do not stop at blaming others. Look back at your own judgment, preparation and communication, change your next action, and keep checking afterward. Also report company-side issues such as equipment, systems and staffing as facts. Not everything is treated as the person's own responsibility."
+    },
+    "01-13": {
+     "name": "Tell the facts without lying or covering up",
+     "desc": "Key points: You do not lie or cover up, and you say what has been done and what you do not know exactly as it is.\nExample: You do not report unfinished work as finished, and you check unclear numbers or situations before sharing them.",
+     "detail": "Do not treat work as finished when it has not been done. When you do not know something, check it instead of pretending to know."
+    },
+    "01-14": {
+     "name": "Do not hide mistakes or problems; speak up early",
+     "desc": "Key points: You report mistakes and problems without hiding them even when they do not look good for you, and ask for advice early instead of leaving difficult matters or delays.\nExample: As soon as you notice, you tell the people affected the facts, your proposed response and the support you need.",
+     "detail": "Report even when it does not look good for you. When something is hard to handle or likely to be late, do not leave it; ask for advice."
+    },
+    "01-15": {
+     "name": "Take pride and responsibility in your work, and keep promises and rules",
+     "desc": "Key points: You do not change how careful you are depending on the type of work, and you take responsibility for the work you are given through to completion or handover.\nExample: You keep promises and deadlines, and when that is difficult you ask for advice before the deadline and finish the response and handover.",
+     "detail": "Take every job seriously and see the work you are given through to the end. If that is difficult, explain the situation and follow through to a solution or handover. Do not change how careful you are depending on the role or type of work."
+    },
+    "CF-01": {
+     "name": "Judge the condition of ingredients and process them properly",
+     "desc": "Key points: You check the freshness, characteristics and use of ingredients, and do the initial prep and cutting properly.\nExample: After processing you check the finish and the yield, and adjust how you handle ingredients to their condition.",
+     "detail": "Check the characteristics, freshness and use of ingredients, and do the initial prep and cutting that are needed."
+    },
+    "CF-02": {
+     "name": "Carry out the cooking techniques needed correctly",
+     "desc": "Key points: You carry out the heat control, frying, grilling and so on needed for the items you handle, in line with the store standard.\nExample: Even when you cook the same item again and again, you consistently reproduce the specified finish.",
+     "detail": "Carry out the techniques needed for the items you handle, such as heat control, frying, grilling and raw dishes, to the store standard."
+    },
+    "CF-03": {
+     "name": "Finish with consistent taste, texture and temperature",
+     "desc": "Key points: You check taste, texture and temperature, and consistently keep the finish to the standard.\nExample: Before serving you taste and check the temperature, and if something is off you correct it or ask for advice, then check again.",
+     "detail": "Under the same conditions, reproduce the required finish again and again, and correct or ask for advice about anything off standard."
+    },
+    "CF-04": {
+     "name": "Complete prep and cooking within the standard time while keeping quality",
+     "desc": "Key points: With the product, quantity and equipment conditions matched, you meet both quality and the standard time, including time for corrections.\nExample: Under the same conditions, the finish time and the amount of good items are checked, and items that fail are not counted as completed.",
+     "detail": "With the product, amount, equipment and help from others matched, check against the company's standard time and the amount of good items completed. Time for corrections is included, and items that fail quality are not counted as completed."
+    },
+    "CF-05": {
+     "name": "Keep daily hygiene, and prevent and fix inspection issues",
+     "desc": "Key points: You keep cleaning the kitchen, equipment and tools and checking their actual condition, and prevent and fix hygiene issues.\nExample: You do daily checks whether or not there is an inspection, fix any issues or points raised, and check that it stays that way.",
+     "detail": "Keep cleaning the kitchen, equipment, tools and floor and checking their actual condition, and find and fix hygiene issues in advance. In periods without an inspection, this is checked through daily checks and how well things are maintained. When the Department of Health or others raise a point, correction, re-checking and prevention within your duties are confirmed. Problems outside the person's duties are not scored across the board based on inspection results alone."
+    },
+    "CF-06": {
+     "name": "Carry out temperature control, storage and handwashing correctly",
+     "desc": "Key points: You follow the standards for handwashing, cooling, temperature, storage dates and preventing cross-contamination, and keep the records needed.\nExample: You check that tools are switched and storage temperatures are right; if something is outside the standard, you ask whether the ingredient can be used, act on it and check again.",
+     "detail": "Carry out and record temperature, storage dates, cooling, prevention of cross-contamination and handwashing in daily work. Separate from cleaning and correcting inspection issues (CF-05) and from certification and staffing (CF-11)."
+    },
+    "CF-07": {
+     "name": "Prevent allergy incidents and foreign objects in food",
+     "desc": "Key points: You check ingredients, allergy information and tools, and work with the dining-room staff to keep them out of food.\nExample: You check unclear ingredients before serving, and if something is suspected to have got in, you stop serving and report it.",
+     "detail": "Do the checks, manage tools and share information, and when something is unclear, check before serving."
+    },
+    "CF-08": {
+     "name": "Prepare for food-safety incidents such as food poisoning, and when one happens or is suspected, give the first response and prevent it from happening again",
+     "desc": "Key points: You prepare for food poisoning, foreign objects and allergy incidents by continuing to review procedures and train. When one happens or is suspected, you make things safe, stop serving, report it and prevent it from happening again.\nExample: You share contacts and roles so everyone is ready to act, and when something happens you check the cause, the measures and how they are carried out afterward with the people involved.",
+     "detail": "Prepare for food poisoning (including suspected cases), foreign objects, allergy incidents and so on: share response procedures, contacts and roles, and through training and reviewing procedures keep everyone able to make things safe, stop serving and report. When one happens or is suspected, report and coordinate quickly, prevent the harm from spreading, find the cause, take measures within your authority and check that they are carried out afterward. In periods without incidents, this is checked through preparation and training; an incident happening is not a condition for the evaluation. Daily hygiene practice is covered in CF-06/07, and cleaning and responding to inspections in CF-05."
+    },
+    "CF-09": {
+     "name": "Reproduce the recipe's taste, portion and plating yourself",
+     "desc": "Key points: You follow the specified recipe's ingredients, measuring, process, total yield, single portion and plating, and consistently reproduce it yourself.\nExample: On different days too, you check taste, weight and appearance and keep quality and portions within the standard.",
+     "detail": "Follow the specified ingredients, measuring, process, total yield, single-portion amount and plating standard, and reproduce it yourself again and again. Separate from cooking technique (CF-02), judging taste (CF-03), written recipes (CF-10) and teaching others (CF-31)."
+    },
+    "CF-10": {
+     "name": "Maintain accurate recipes that make ingredients, amounts and steps clear",
+     "desc": "Key points: You write down ingredients, weights, process, heating and cooling conditions, total yield, single portion and storage method clearly, and keep recipes up to date.\nExample: You fix parts that are hard to understand, and share the change history and where the latest version is saved with the people involved.",
+     "detail": "Write down ingredient names, units, weights, initial prep, process, heating and cooling conditions, total yield, single portion and storage method clearly, and manage versions and change history. This evaluates the accuracy and ease of use of the document, separately from cost calculation (CF-17) and reproduction after teaching (CF-31)."
+    },
+    "CF-11": {
+     "name": "Get your Food Handler certification, and check that certified staff are on duty",
+     "desc": "Key points: You keep track of the expiry date of your own Food Handler certification and, within your duties, help with renewals and check that the certified staff needed are on duty.\nExample: You find times without certified staff or missed renewals in advance, arrange cover or getting and renewing certification with the store manager and others, and check that it is solved.",
+     "detail": "Check that your own Food Handler certification is valid. Within the scope of your grade, support getting and renewing it, and check with the store manager and the person making shifts that the certified person in charge who is needed is on duty during operating hours, including prep. When someone is lacking, record the cover, contact and re-check. Simply having the certification is treated separately from results in keeping certified staff on duty."
+    },
+    "CF-12": {
+     "name": "Prevent uneven quality, and improve it when something is off",
+     "desc": "Key points: You regularly compare finished items with the sample and the allowed range, and prevent and improve uneven quality.\nExample: If taste, weight or plating is off, you look into the ingredients and process, correct it, and check on a later day that it is still within the standard.",
+     "detail": "Regularly compare finished items with the sample and the allowed range, and keep quality even. If something is off, find the cause in ingredients, measuring, process, equipment and so on, correct it, check again and confirm it has taken hold. S1 to S3 cover their own store; S4 and above also check differences between stores across the company. The same fact is not scored twice from the same viewpoint as your own reproduction (CF-09) or teaching (CF-31)."
+    },
+    "CF-13": {
+     "name": "Take the initiative in developing new products based on the season and guests' tastes",
+     "desc": "Key points: Based on the season and the tastes of the store's guests, you propose new products yourself, and make and improve samples together with the people involved.\nExample: You propose a product from seasonal ingredients and guests' comments, and adjust taste and portion based on reactions at tastings.",
+     "detail": "Based on the season, seasonal ingredients and seasonal events, and on the tastes and requests of the store's guests, think up and propose products they will enjoy, and work on planning, samples and improvements. Match the store concept, cooperate with the store manager, Kitchen Leader and other Chefs, and share who is in charge, deadlines and sample results. S1 to S3 take part according to their grade or develop products for their store; S4 and above lead product development for the whole company. Regular updates to the product lineup are covered in CF-14, and launch and checks after sales begin in CF-16."
+    },
+    "CF-14": {
+     "name": "Update the menu regularly and on your own initiative to match guests' tastes",
+     "desc": "Key points: You regularly check sales and guests' comments, and propose and carry out improvements and changes to the menu that match their tastes.\nExample: While taking care of popular regular items, you review items with a weak response and the lineup of recommended items.",
+     "detail": "So that guests do not get bored and enjoy coming back, check sales, guests' comments and changes in taste at the interval set by the store, and propose keeping, improving or replacing menu items without waiting to be told. Carry out the update together with the store manager, Kitchen Leader and others. Take care of popular regular items, and do not make change itself the goal. Planning and sampling new products is covered in CF-13, and launch arrangements and checks after sales begin in CF-16; the same action is not evaluated twice from the same viewpoint."
+    },
+    "CF-15": {
+     "name": "Design products with prep workload and serving time in mind",
+     "desc": "Key points: Besides taste, value and cost, you consider equipment, prep workload and serving time, and design products the store can reproduce without strain.\nExample: When making samples you check the process and serving time during peak hours, move heavy tasks into prep and check again.",
+     "detail": "For new products, test whether they can be reproduced without strain in terms of taste, value, cost, equipment, prep process, serving time and skill. Separate from improving processes in current operations (CF-28) and coaching (CF-30)."
+    },
+    "CF-16": {
+     "name": "Work together on product launches, and keep improving after sales begin",
+     "desc": "Key points: Before launch you get the recipe, cost, prep and serving method ready, and after sales begin you check how it sells, quality, workload and cost.\nExample: You prepare with the people involved, and after sales begin you check the order rate, waste and serving time and improve the issues.",
+     "detail": "Check the preparation of the recipe, cost, prep and serving method with the people involved, and after sales begin check how it sells, quality, workload and cost. S4 and above check the launch and whether it takes hold across the company. The results of teaching the recipe are evaluated in CF-31."
+    },
+    "CF-17": {
+     "name": "Calculate recipe cost",
+     "desc": "Key points: You check the unit price, unit and usage of ingredients, and correctly calculate the cost per product and per serving.\nExample: You compare total yield with portions, and also update the cost when purchase terms or the recipe change.",
+     "detail": "Check ingredient unit prices, units and usage, and calculate product cost correctly."
+    },
+    "CF-18": {
+     "name": "Build yield into the design",
+     "desc": "Key points: You measure the weight before and after processing, and reflect the actual yield in the amount of ingredients needed and in the cost.\nExample: When the yield changes, you check the cause and review the planned usage and cost.",
+     "detail": "Check the amount purchased and the edible and used amount, and reflect the measured yield in the cost."
+    },
+    "CF-19": {
+     "name": "Compare purchase terms",
+     "desc": "Key points: You compare quality, price, specifications, delivery and stable supply, and present supplier options within your authority.\nExample: You do not decide on price alone; you compare and propose with delivery times and the risk of supply being interrupted included.",
+     "detail": "Compare quality, price, specifications, delivery and stable supply, and present a proposed choice within your authority."
+    },
+    "CF-20": {
+     "name": "Present options for selling price and substitute ingredients",
+     "desc": "Key points: While keeping quality, portion and product value, you check cost and profit and propose selling prices and substitute ingredients.\nExample: You compare the effect on quality and cost for each candidate, and show the advantages and points to watch if it is adopted.",
+     "detail": "Keep quality and product value, check cost and profit, and present proposals for changing prices or ingredients."
+    },
+    "CF-21": {
+     "name": "Know actual Food Cost and what makes it change",
+     "desc": "Key points: You check Food Cost with the company's calculation method, and explain changes by breaking them down into purchase prices, sales mix, usage and stocktake differences.\nExample: You catch signs of rising cost, and tell the people involved which causes to check first.",
+     "detail": "Read actual Food Cost with the company's calculation method, and explain it by breaking it down into purchase prices, sales mix, usage, stocktake differences and so on. S1 to S3 cover their own store; S4 and above know the issues of each store across the company. Carrying out and checking measures is covered in CF-23/24."
+    },
+    "CF-22": {
+     "name": "Prevent errors in stocktake numbers, and look into and correct any differences",
+     "desc": "Key points: You check stocktake quantities, units, unit prices and the period they are recorded in, and prevent wrong numbers from being finalized.\nExample: If there is a difference or something unusual, you compare it with actual stock and usage, look into the cause, correct it and check again.",
+     "detail": "Cross-check quantities, units, unit prices and the period they are recorded in, and prevent wrong stocktake numbers from being finalized. If there is a difference or something unusual, compare it with actual stock, usage and so on, find the cause, correct it and check again. Separate from daily ordering and stocktaking (CF-27) and the effect of measures (CF-24)."
+    },
+    "CF-23": {
+     "name": "Prevent and reduce waste from processing, overproduction and disposal",
+     "desc": "Key points: You adjust processing methods and prep amounts from expected sales, stock and yield, and prevent and reduce unnecessary waste.\nExample: You look into why disposal increased, and keep taking measures and checking their effect without making quality, hygiene or shortages worse.",
+     "detail": "Adjust processing methods, prep amounts and storage to expected sales, stock and yield, and prevent unnecessary waste. Check the type and amount of waste, and if it increases or there is excess, look into the cause and keep improving and checking the effect. Do not lower cost by lowering quality or hygiene. This evaluates individual measures, separately from overall improvement work (CF-24)."
+    },
+    "CF-24": {
+     "name": "Carry out cost-improvement measures and keep checking them",
+     "desc": "Key points: You decide the issue, goal, person in charge and deadline, and carry out and check cost improvements while keeping quality and serving amounts.\nExample: You check the effect of your efforts separately from outside factors such as purchase prices, and use the results for the next measure.",
+     "detail": "Set the issue, goal, person in charge and deadline, and carry out cost improvements while keeping quality and serving amounts. This checks how concrete the efforts are, whether they continue, how results are checked and the next correction. Changes the person cannot move, such as purchase prices, are separated out, and it is not scored only by whether the cost ratio target was met or by a statement that effort was made. S1 to S3 cover their own store; S4 and above the whole company."
+    },
+    "CF-25": {
+     "name": "Plan Prep steps and task split from the amount needed and the finish time",
+     "desc": "Key points: From the sales forecast, stock, amount needed and finish time, you plan the order of prep, what to do in parallel and who does what.\nExample: You check progress and shortages, and when the outlook changes you adjust the plan and task split to prevent delays.",
+     "detail": "Make the prep sheet from the sales forecast, stock, amount needed and finish time, and arrange the cooking order, parallel work and task split. Check what is finished and what is short. Doing the work independently is covered in CF-34, and actual working speed in CF-04."
+    },
+    "CF-26": {
+     "name": "Connect the kitchen and dining room, and improve the flow of serving",
+     "desc": "Key points: Based on the order in which orders came in, cooking time, serving a table together and guests' requests, you coordinate the kitchen and dining room.\nExample: You share when dishes are expected, and if things get stuck you adjust priorities and check that the flow is back.",
+     "detail": "From the order in which orders came in, cooking time, serving a table together and guests' requests, set priorities and coordination during that service and reduce delays in serving. Separate from planning Prep in advance (CF-25), permanent process changes (CF-28) and how to teach (CF-30)."
+    },
+    "CF-27": {
+     "name": "Run ordering, inventory and stocktaking",
+     "desc": "Key points: You check stock, planned use, delivery dates and storage, and fully complete the ordering, inventory and stocktaking in your duties.\nExample: You prevent shortages and overstock, and if the quantity or quality of a delivery is different you sort it out with the supplier or others and finish the process.",
+     "detail": "Check quantities, delivery dates, storage and consumption, and complete the ordering and inventory work in your duties."
+    },
+    "CF-28": {
+     "name": "Review cooking processes and movement to improve efficiency",
+     "desc": "Key points: You review movement, waiting, duplicated work and rework, and improve tool placement, the order of work and the process.\nExample: You compare quality and finish time before and after the change, and check whether cutting waste had an effect.",
+     "detail": "Find movement, waiting, duplicated work and rework, change tool placement, the order of work, parallel work and the process, and compare quality and finish time before and after. This evaluates process improvement, separately from hands-on teaching (CF-30)."
+    },
+    "CF-29": {
+     "name": "Know each staff member's prep skill, and set the next goal",
+     "desc": "Key points: You check staff prep hands-on, and know its quality, accuracy, care, time and how far they can work on their own.\nExample: You decide the next goal and practice chances that fit their skill level, and check progress while avoiding unreasonable task assignments.",
+     "detail": "For each prep task, check quality, accuracy, care, time and how far they can work on their own hands-on, and decide the next task to learn and practice chances. This evaluates judging skills and setting goals, separately from the act of teaching (CF-30) and reproducing recipes (CF-31)."
+    },
+    "CF-30": {
+     "name": "Teach efficient prep and cooking, and confirm mastery",
+     "desc": "Key points: Through demonstrations, having the person do it and advice, you teach planning and parallel work that keep quality, and increase the tasks they can do on their own.\nExample: You check whether they can complete it at the same quality and within the standard time on another day too, and review how you teach or practice the difficult steps.",
+     "detail": "Through demonstrations, having the person do it, advice and re-checking on another day, teach planning, parallel work and how to use tools while keeping quality. Increase the prep the person can do on their own. Not scored twice from the same viewpoint as process design (CF-28) or assessing skills (CF-29)."
+    },
+    "CF-31": {
+     "name": "Teach recipes and portions to staff, and confirm they can reproduce them",
+     "desc": "Key points: You teach the ingredients, measuring, process, portions, plating and storage of the latest recipe, and confirm that staff can reproduce it and that it has taken hold.\nExample: If quality or amounts vary, you check their understanding and process, and after coaching again you confirm they can make it to the standard.",
+     "detail": "Teach the ingredients, units, measuring, process, total yield, single portion, plating and storage of the latest recipe, and check hands-on whether another person can reproduce the same quality and amount. This evaluates reproducing standard products and making it stick, not the written recipe (CF-10) or teaching technique (CF-30)."
+    },
+    "CF-32": {
+     "name": "Develop Kitchen Leaders' judgment and coaching (S4 and above)",
+     "desc": "Key points: You entrust prep planning, hygiene, cost and staff coaching to Kitchen Leaders step by step, and develop them until they can decide, carry out and teach on their own.\nExample: You give advice on difficult points, keep checking how independent they are after entrusting the work, and create the next chance to grow.",
+     "detail": "For S4 and above: entrust technique, Prep planning, hygiene, cost and staff coaching to Kitchen Leaders and others across the company step by step, and develop them until they can decide, carry out and teach others. For S1 to S3 this item is not required; if there is no chance to do it, the manager selects \"Not applicable\". An S3 Head Chef works with the G3 Kitchen Leader of the same level, and day-to-day coaching and mastery checks in prep, cooking, efficiency and recipes are evaluated in CF-29 to CF-31. Authority over personnel matters is not automatically included."
+    },
+    "CF-33": {
+     "name": "Show hands-on what you have mastered in your positions",
+     "desc": "Key points: At the stations set at the start of the period, you show through hands-on checks of recipes, heat control, plating and speed what can be entrusted to you to do on your own.\nExample: Hands-on work on key items and the mastery sheet make clear the products, skills and finish times that can be entrusted to you.",
+     "detail": "At the start of the period, the stations needed at the store and your scope are specified. At each station, recipes, heat control, plating and speed are checked hands-on, and what can be entrusted to you to do on your own is recorded. The number of stations at a store alone does not give an advantage or disadvantage."
+    },
+    "CF-34": {
+     "name": "Complete your prep on your own, from setup to storage",
+     "desc": "Key points: You check the amount needed and complete everything on your own: getting ingredients ready, initial prep, processing, cooking, checking portions and quality, and storage.\nExample: You see your prep through from setup to storage with consistent quality.",
+     "detail": "Check the amount needed and complete your own scope: getting ingredients ready, initial prep, processing, cooking, checking portions, checking quality and storage. This evaluates how widely you can work on your own; speed (CF-04) and process planning (CF-25) are not scored twice."
+    },
+    "CF-35": {
+     "name": "Finish getting the kitchen ready before opening",
+     "desc": "Key points: You check the set lists against the actual items, and have prep, stock, equipment, tools, temperatures and cleaning ready by opening.\nExample: For shortages or faults, you share the effect on service and the response, and check that preparation is complete.",
+     "detail": "Use the set lists for prep, stock, equipment, tools, temperatures and cleaning, and have your kitchen ready by opening time. For shortages or faults, share the effect on service and the response."
+    },
+    "CF-36": {
+     "name": "Finish closing work, and the preparation and handover for the next day",
+     "desc": "Key points: With the Closing List you check food storage, date labels, restocking, cleaning and equipment shutdown, and complete the preparation and handover for the next day.\nExample: You share prep amounts, stock shortages and points to watch, and if something was missed you make up for it and reflect it in the next check.",
+     "detail": "With the set list, check food storage, date labels, restocking, tidying, cleaning and equipment shutdown, and hand over the next day's prep amounts, stock shortages and points to watch. The finishing time and the finished condition are checked. Hygiene itself is covered in CF-05 to CF-08."
+    }
+   }
+  },
+  "S_OFFICE": {
+   "categories": {
+    "PHILO": {
+     "name": "Philosophy",
+     "short": "Philosophy"
+    },
+    "TECH": {
+     "name": "Skills & Specialist Work",
+     "short": "Specialist skills"
+    },
+    "QUALITY": {
+     "name": "Quality Control",
+     "short": "Quality control"
+    },
+    "EFFICIENCY": {
+     "name": "Efficiency & Improvement",
+     "short": "Efficiency"
+    },
+    "TEACH": {
+     "name": "Sharing Skills & Development",
+     "short": "Coaching & development"
+    }
+   },
+   "items": {
+    "01-01": {
+     "name": "Find your own ways to enjoy the work and take it on positively",
+     "desc": "Key points: You find meaning and enjoyment in the work, come up with ideas and cooperate on your own initiative, and keep at it in difficult situations while asking for the support you need.\nExample: Even on busy days you suggest better ways of working and move things forward positively with teammates.",
+     "detail": "Do not just wait to be told what to do. Find meaning and enjoyment in the work, and come up with ideas and cooperate on your own initiative. In difficult situations, ask for the support you need and keep working on it. This is not judged by a cheerful personality alone."
+    },
+    "01-02": {
+     "name": "Recognize and praise teammates' good actions and growth",
+     "desc": "Key points: You recognize teammates' good actions, ideas and growth specifically, and give praise without favoring position or closeness.\nExample: When work moves forward thanks to a teammate's check or idea, you tell them in words what was good.",
+     "detail": "Recognize teammates' good actions, ideas and growth in specific words, and share small successes and the sense of achievement. Do not favor certain people with praise because of their position or how close you are."
+    },
+    "01-03": {
+     "name": "Take an interest in the stores and the people working there, and act to help",
+     "desc": "Key points: You take an interest in the troubles and support needs of the stores and teammates, and help through your own duties.\nExample: You ask about the store's situation, and support the work in the store by getting the needed information and preparation ready.",
+     "detail": "Take an interest in the situation and troubles in the stores, think about the support needed and act. Do not decide only by what is convenient for Office; aim for a response that is easy for the other person to use and that helps them get their work done. This checks interest in and consideration for others, separately from response speed and problem-solving."
+    },
+    "01-16": {
+     "name": "Stay calm with others and do not take a bad mood out on them",
+     "desc": "Key points: Even when busy, you do not ignore or intimidate people or take it out on things; you keep giving the replies and cooperation that are needed, and ask for advice when it is hard.\nExample: You ask for support instead of taking your feelings out on teammates. Disagreeing, asking for advice or saying you are not feeling well is not treated as a bad mood.",
+     "detail": "Do not use being busy or personal feelings as a reason to deliberately ignore someone calling you, be harsh with people or handle things roughly. Keep giving the replies and cooperation that are needed, and ask for advice when it is hard. Look at actual words and actions; do not assume from mood or facial expression alone. Disagreeing, asking for advice or saying you are not feeling well is not treated as a bad mood."
+    },
+    "01-05": {
+     "name": "Do not take cooperation from stores and teammates for granted; say thank you",
+     "desc": "Key points: You do not take things such as documents sent by stores or handovers from teammates for granted, and you thank people for their cooperation.\nExample: You tell the person who gathered information or documents for you specifically what helped.",
+     "detail": "Understand that busy stores are cooperating by submitting documents, checking things, sharing information and so on, and tell people specifically what they did and how it helped, including help and handovers."
+    },
+    "01-06": {
+     "name": "Respect the community and business partners, and value trust",
+     "desc": "Key points: You respect the community and business partners, and keep communicating courteously with consideration for their situation.\nExample: You are thankful for their cooperation with deliveries and requests, and value trust by communicating and coordinating with care.",
+     "detail": "Respect the community and business partners who support the company, and keep communicating and responding courteously with consideration for their situation. This checks everyday manner and consideration for others, separately from managing payment due dates."
+    },
+    "01-07": {
+     "name": "Watch how teammates are doing and help each other",
+     "desc": "Key points: You look beyond your own station at how teammates are doing, speak to people who are having trouble, and give the support they need.\nExample: When a teammate has deadlines or tasks piling up, you check the situation and help with the work you can do.",
+     "detail": "Look beyond your own station: speak to teammates who are having trouble and give the support they need."
+    },
+    "01-08": {
+     "name": "Take an interest in teammates, and check their point of view before you act",
+     "desc": "Key points: You listen without making assumptions, and adjust how you communicate and respond to the person's experience, language and situation.\nExample: When an explanation does not get across you use drawings or a demonstration, and you also speak to teammates about their troubles and changes.",
+     "detail": "Listen without making assumptions, and adjust how you communicate and respond to differences in experience, language and situation. Notice teammates' troubles and changes, and speak to them when needed."
+    },
+    "01-09": {
+     "name": "Speak and act with respect for others",
+     "desc": "Key points: You show the same respect whatever the person's position and whoever they are, and avoid intimidating language and words or actions that hurt people.\nExample: Even when opinions differ you listen, do not blame people in front of others, and calmly share the facts and what to improve.",
+     "detail": "Show the same respect whatever the person's position and whoever they are. Avoid intimidating language and words or actions that hurt people."
+    },
+    "01-10": {
+     "name": "Learn with an open mind and use it to improve",
+     "desc": "Key points: You ask about what you do not understand, accept feedback and keep improving.\nExample: You review and redo the work you got feedback on, and afterward keep checking that the same thing is not missed again.",
+     "detail": "Ask about what you do not understand, and put feedback into action. Stating opinions or questions does not in itself lower the score."
+    },
+    "01-11": {
+     "name": "Take on things that are new or difficult for you",
+     "desc": "Key points: You know what you need to work on, and take on work that is new or difficult for you while asking for the support you need.\nExample: You ask for chances to practice and be checked, actually do the work, and widen what you can do on your own.",
+     "detail": "Know what you need to work on, and take on work that is new or difficult for you while asking for the support you need."
+    },
+    "01-12": {
+     "name": "Think about what you yourself can improve, and do it",
+     "desc": "Key points: You do not stop at blaming others; you also look back at your own judgment, preparation and communication, change your next action and check it.\nExample: You find out why working together was delayed, improve your own preparation and communication, and also report company-side issues as facts.",
+     "detail": "Do not stop at blaming others. Look back at your own judgment, preparation and communication, change your next action, and keep checking afterward. Also report company-side issues such as equipment, systems and staffing as facts. Not everything is treated as the person's own responsibility."
+    },
+    "01-13": {
+     "name": "Tell the facts without lying or covering up",
+     "desc": "Key points: You do not lie or cover up, and you say what has been done and what you do not know exactly as it is.\nExample: You do not report unfinished work as finished, and you check unclear numbers or situations before sharing them.",
+     "detail": "Do not treat work as finished when it has not been done. When you do not know something, check it instead of pretending to know."
+    },
+    "01-14": {
+     "name": "Do not hide mistakes or problems; speak up early",
+     "desc": "Key points: You report mistakes and problems without hiding them even when they do not look good for you, and ask for advice early instead of leaving difficult matters or delays.\nExample: As soon as you notice, you tell the people affected the facts, your proposed response and the support you need.",
+     "detail": "Report even when it does not look good for you. When something is hard to handle or likely to be late, do not leave it; ask for advice."
+    },
+    "01-15": {
+     "name": "Take pride and responsibility in your work, and keep promises and rules",
+     "desc": "Key points: You do not change how careful you are depending on the type of work, and you take responsibility for the work you are given through to completion or handover.\nExample: You keep promises and deadlines, and when that is difficult you ask for advice before the deadline and finish the response and handover.",
+     "detail": "Take every job seriously and see the work you are given through to the end. If that is difficult, explain the situation and follow through to a solution or handover. Do not change how careful you are depending on the role or type of work."
+    },
+    "OF-T-01": {
+     "name": "Keeping documents, ledgers and data in order",
+     "desc": "Key points: You update ledgers and data by checking them against source documents, and make clear where they are saved, when they were updated and which is the latest version.\nExample: You prevent old information from being used, and if something does not match you correct it and confirm it was shared with the people involved.",
+     "detail": "Register information from source documents, and make the update date, where it is saved and the latest version clear to prevent old information from being used. If something changes or does not match, update it and confirm it was shared with the people involved."
+    },
+    "OF-T-02": {
+     "name": "Respond quickly by judging priorities, while staying accurate",
+     "desc": "Key points: You set priorities from the effect on the stores, urgency and deadlines, and respond quickly while staying accurate.\nExample: You confirm what is requested and what counts as complete, tell people when to expect an answer, and reduce waiting and rework.",
+     "detail": "For requests from stores and inside the company, set priorities from the effect on the stores, urgency and deadlines, and work efficiently. Confirm the content and what counts as complete and reply early; even when it cannot be finished right away, tell people when it will be handled. Check processing time, backlog and rework, and respond faster without losing accuracy. How you understand the issue and take it to a full solution is covered in OF-Q-04; this checks response speed, priorities and work efficiency."
+    },
+    "OF-T-03": {
+     "name": "Compare quality and price, and keep purchasing costs appropriate",
+     "desc": "Key points: You compare items bought for the stores and Office by quality, price, shipping, delivery time and ease of use, and keep costs down while keeping the quality needed.\nExample: You propose suppliers and substitutes, and keep checking quality and cost after they are adopted. You also manage arrangements, contracts and renewal information.",
+     "detail": "For items bought for the stores and Office, regularly compare quality, price, shipping, delivery time and ease of use, and propose suppliers and substitutes that keep the quality needed. Check quality and savings after they are adopted too. Also manage vendors, arranging supplies, and contract and renewal information. Changes in overall expenses are covered in OF-M-05; the same comparison or saving is not evaluated twice from the same viewpoint."
+    },
+    "OF-T-04": {
+     "name": "Applications, renewals and dealing with outside offices",
+     "desc": "Key points: You know the documents and deadlines for applications and renewals in advance, and manage them through submission, acceptance and completion.\nExample: You prevent permits, licenses and insurance from expiring, respond to requests for more documents and to corrections, and confirm completion.",
+     "detail": "Know the documents and deadlines for applications and renewals ahead of time, and manage checking with the office, submission, acceptance and completion to prevent expired deadlines and missed procedures. If something is incomplete, correct it and follow it through to completion."
+    },
+    "OF-Q-01／HR-Q-01": {
+     "name": "Keep your work accurate, and prevent and correct errors",
+     "desc": "Key points: Before sending or finalizing, you check the recipient, numbers, attachments and that it is the latest version, and prevent errors by checking against source documents.\nExample: If there is an error in employee information or documents, you check what it affects, correct it and inform people, and review how you check.",
+     "detail": "Before sending or finalizing, check the recipient, numbers, attachments and version, and also check employee information and HR documents against source documents. If there is an error, check what it affects, correct it and inform people, and reflect it in how you check."
+    },
+    "OF-Q-02／HR-Q-02": {
+     "name": "Managing deadlines, priorities and progress",
+     "desc": "Key points: You manage deadlines, importance, how tasks connect and progress, and prevent delays in procedures and payroll handoffs.\nExample: When there are signs of a delay, you ask for advice early, adjust the schedule and task split, and check through to completion.",
+     "detail": "Manage deadlines, importance, dependent tasks and completion status, and prevent delays in procedures and payroll handoffs. When there are signs of a delay, ask for advice early and adjust the schedule and task split, and do not leave things unfinished."
+    },
+    "OF-Q-03／HR-Q-03": {
+     "name": "Protect personal and confidential information, and prevent leaks",
+     "desc": "Key points: You check who personal and company information is shared with, where it is saved, where it is sent and who has access, and prevent unnecessary sharing and leaks.\nExample: You limit who payroll and consultation records are shared with. You report suspicious activity or suspected leaks to the company and ask for advice, and prevent spread, correct the problem and check again.",
+     "detail": "Share information about employees, applicants, payroll, consultations and so on only with people who have the authority and need it for work, and do not talk about it privately or share it unnecessarily. Including company information such as contracts, check where it is saved, where it is sent, access rights and the tools used. Bring security concerns to the company and deal with them after asking for advice. If there is a leak or a suspected one, report it quickly, and within your authority prevent spread, correct the problem and check afterward. Do not hold back reports and consultations that are necessary."
+    },
+    "OF-Q-04": {
+     "name": "Grasp the situation and issue correctly, and lead it to a solution and completion",
+     "desc": "Key points: You organize the purpose, facts and cause of a request, decide who is in charge, the deadline and what counts as complete, and take it through to the solution.\nExample: When you cannot solve it yourself you ask for advice and work with others, and after handing it over you still check that the problem in the store was solved.",
+     "detail": "Organize the purpose, facts, cause and response needed for a request, and act with the person in charge, the deadline and what counts as complete made clear. Do not stop at surface-level processing; when you cannot solve it alone, ask and work with the right person. After handing it over, still check how it is being handled and that it is solved and completed in the store. Response speed itself is treated separately in OF-T-02."
+    },
+    "AC-T-01": {
+     "name": "Record transactions correctly, and check and organize invoices, receipts and so on",
+     "desc": "Key points: You check the content, date, amount and approval of transactions on invoices, receipts and delivery slips, and record and save them without duplicates or omissions.\nExample: If there is an error, you correct it and leave the reason and correction history, and also check the effect on related numbers and documents.",
+     "detail": "On invoices, receipts, delivery slips and so on, check the content, date, amount and approval of the transaction, and record it under the correct item. Prevent duplicate entries and omissions, and organize and save documents so they can be checked later. If there is an error, leave what was corrected and why, and also check the effect on other numbers and documents."
+    },
+    "AC-T-02": {
+     "name": "Reconcile numbers, find the cause of differences and put them right",
+     "desc": "Key points: You regularly reconcile the numbers for sales, deposits, payments, control sheets and bank accounts, find the cause of differences and put them right.\nExample: When the POS and deposits do not match, you look into fees and deposit dates, check the balance again after processing and explain the reason.",
+     "detail": "Regularly reconcile the balances of sales, deposits, payments, control sheets, bank accounts and so on, and check that the numbers connect correctly. If there is a difference, look into causes such as fees, deposit timing and what was recorded, check again after the necessary processing, and explain the reason."
+    },
+    "AC-T-03": {
+     "name": "Finish payments, billing and monthly totals and checks on time",
+     "desc": "Key points: You gather the documents and approvals needed, and complete payments, billing and monthly totals and checks on time.\nExample: You check for items not yet processed or approved to prevent missed or double payments, and if something is incomplete you sort it out and confirm it is reflected.",
+     "detail": "Gather the documents and approvals needed, and complete payments, billing and the totals and checks of monthly numbers on time. Check what has not yet been processed or approved, and prevent missed or double payments. If there is a problem, check what it affects and finish dealing with it."
+    },
+    "AC-T-04": {
+     "name": "Understand the finances of the company and stores, and explain why they change",
+     "desc": "Key points: You check sales, costs and profit, assets and loans, profit by store, and the gap between budget and actual, and explain why they change.\nExample: You find the cause by breaking it down into food cost, labor cost and so on, and share changes that concern you with the people involved so they can be checked further.",
+     "detail": "Within the scope of your grade, regularly check the income statement (sales, costs and profit), the balance sheet (assets, loans and so on), profit by store, and the gap between budget and actual. Explain the basis for the numbers and why they changed, and if a change concerns you, share it with the people involved so it can be checked further."
+    },
+    "AC-Q-01": {
+     "name": "Check calculations and records to prevent errors, and when one is found, correct it and prevent it from happening again",
+     "desc": "Key points: Before finalizing numbers, you recalculate, check for duplicate entries and compare with the original documents to prevent errors.\nExample: When a mistake is found, you also check related documents and history and correct it, review how you check, and do it that way the next time too.",
+     "detail": "Before finalizing numbers, recalculate, check for duplicate entries and compare with the original documents. If there is an error, check what it affects and the correction history, review how you check, and do it that way the next time too. The same action is not evaluated twice from the same viewpoint as recording transactions (AC-T-01)."
+    },
+    "AC-Q-02": {
+     "name": "Meet due dates for payments and so on, and keep the trust of business partners",
+     "desc": "Key points: You build the schedule from the deadlines for payments, totals and tax filings, and check items not yet processed or approved in advance to prevent delays.\nExample: If there is a risk of being late, you ask for advice early, share the plan with the business partner and follow it through to completion.",
+     "detail": "From the deadlines for paying vendors, totaling and checking monthly numbers and tax filings, schedule document collection, approval and checks, and check items not yet processed or approved before the due date to prevent delays. If a problem affects payment, ask your manager for advice early, contact and coordinate with the business partner as needed, and follow it through to completion. Actual processing is covered in AC-T-03; this checks managing deadlines, contact and coordination, and the same action is not evaluated twice from the same viewpoint."
+    },
+    "AC-Q-03": {
+     "name": "Keep processing and approval roles separate, and manage company money and documents strictly",
+     "desc": "Key points: You separate the roles of the person who processes and the person who checks and approves, and properly manage access to cash, company cards, documents and information.\nExample: You cross-check approval records, invoices and transfers, and report and correct anything incomplete or unusual, then check again afterward.",
+     "detail": "Separate the roles of the person in charge and the person who checks and approves, and manage cash, company cards, document storage and who can view or operate information. Check invoices, receipts and so on against payments, and prevent wrong processing and fraud. If something is incomplete or unusual, report it, correct what you can handle yourself, and check again afterward."
+    },
+    "AC-Q-04": {
+     "name": "Work with tax accountants and others, and prepare the documents needed for tax filings and so on",
+     "desc": "Key points: You organize the documents, deadlines and unclear points for tax filings and so on early, and check with the tax accountant and others and with internal approvers as you handle them.\nExample: You also respond to requests for more documents and to corrections, and confirm that submission and handling are complete.",
+     "detail": "Organize the documents, deadlines and unclear points for tax filings and so on early, and handle them after checking with the tax accountant and others and getting internal approval. If more documents or corrections are needed, prepare them, and confirm that submission and handling are finished."
+    },
+    "HR-T-01": {
+     "name": "Carrying out recruiting and managing its progress",
+     "desc": "Key points: You handle applications, arrange the selection process and keep records according to the job conditions, and prevent missed contacts or steps.\nExample: You sort out misunderstandings and schedule changes between applicants and stores, inform both sides and confirm the new schedule.",
+     "detail": "Handle applications, arrange the selection process and keep records under the agreed job conditions, and prevent missed contacts or steps. If there is a misunderstanding or the like with an applicant or a store, check the facts, sort it out and reflect it in how you handle things."
+    },
+    "HR-T-02": {
+     "name": "Procedures for joining, transferring and leaving",
+     "desc": "Key points: You arrange the documents, deadlines and coordination with stores needed when people join, transfer or leave, and prevent missed procedures.\nExample: If something changes or documents are missing, you correct or add them with the people involved and check through to completion.",
+     "detail": "Arrange in advance the documents, due dates and information sharing needed when people join, transfer or leave, and prevent missed procedures. If something changes or is incomplete, correct or add to it with the people involved and check through to completion."
+    },
+    "HR-T-03": {
+     "name": "Managing attendance, payroll handoff and employee information",
+     "desc": "Key points: You check attendance and employee information before the deadline, and pass correct information to payroll and others following the approval procedure.\nExample: If there is an error, you keep the basis, correct it and pass it on, and confirm it is reflected in pay and so on.",
+     "detail": "Cross-check attendance and employee information before the deadline, and pass correct information to payroll and others following the approval procedure. If there is an error or omission, check the basis, correct it and pass it on, and confirm it is reflected in pay and so on."
+    },
+    "HR-T-04": {
+     "name": "Supporting employee consultations and how company programs are run",
+     "desc": "Key points: You tell people where they can go for advice, check the facts, confidentiality and your authority for what was discussed, and work with the people needed.\nExample: You follow how it is being handled, prevent it from being left or the problem from growing, and make the improvements needed.",
+     "detail": "Make clear where people can go for advice and who you work with, check the facts, confidentiality and authority for consultations you receive, and follow how they are handled. If a problem arises, pass it to the right person, check that it is not left or growing, and make the improvements needed. Do not judge that all is well only because there are no consultations."
+    },
+    "HR-Q-04": {
+     "name": "Apply rules fairly, and support store operations together with the stores",
+     "desc": "Key points: You clearly explain rules, deadlines and the reasons for decisions, and while listening to the situation in the stores you apply rules fairly and give the support needed.\nExample: You find out why a submission was late and help with preparation, bring exceptions to your manager, and also treat stores under the same conditions fairly.",
+     "detail": "As the Office that supports all stores, clearly explain the necessary rules, deadlines and reasons for decisions. Also listen to the situation and troubles in the stores, and think together about ways that can be done and the support needed. Use the same basis for decisions and the same conditions, and prevent unfair treatment. For unclear points and exceptions, ask your manager, specialists or others, and share what was confirmed. If treatment is inconsistent, correct it and check how it is applied afterward."
+    },
+    "OF-M-01／AC-M-01／HR-M-01": {
+     "name": "Keep manuals up to date so that everyone can judge and act by the same standard",
+     "desc": "Key points: You reflect what was decided with your manager in the manual, and make the decision standards, procedures, people in charge, update history and where it is saved clear.\nExample: You share the latest version and what changed, check whether the same judgment and action are possible even when the person in charge changes, and revise it.",
+     "detail": "Quickly reflect what was decided in consultation with your manager in the Office manual, and make the decision standards, procedures, people in charge and points to check clear. Keep the update date, change history, where it is saved and the latest version in order, and share them accurately with the people involved. Check whether the same judgment and response are possible even when the person in charge changes. When judgments differ, check with your manager and review what is written."
+    },
+    "OF-M-02／AC-M-02／HR-M-02": {
+     "name": "Use AI and systems to make the whole Office more efficient",
+     "desc": "Key points: You review manual entry, copying between records and so on, and improve efficiency by using AI and tools yourself as well as by asking coworkers and making proposals to the company.\nExample: After introducing something you check accuracy, processing time and ease of use, and improve it while keeping the human checks and information protection needed.",
+     "detail": "Review repetitive work, manual entry and copying between records, and keep looking for work that can be automated or reduced. Besides improving things yourself with AI and tools, ask coworkers or make proposals to the company so that systems are built and introduced. After introducing them too, check accuracy, processing time and ease of use, and improve while keeping the human checks needed. For personal and confidential information, keep to the scope of sharing and use in OF-Q-03."
+    },
+    "OF-M-03／AC-M-03／HR-M-03": {
+     "name": "Identify issues and risks, and check the effect of improvements",
+     "desc": "Key points: You catch signs of problems from results, progress and risks, and check the effect of preventive and improvement measures and whether they have taken hold.\nExample: You prevent delays in arrangements, deposits and document collection early, and if there is a problem you check the cause and measures and keep following the effect.",
+     "detail": "Check daily results, progress and risks, and catch signs of problems early to prevent them. If there is an issue, sort out the cause, carry out measures within your authority, and check the effect and whether it has taken hold. Even in periods without problems, check that preventive measures are being used and maintained."
+    },
+    "OF-M-04／AC-M-04／HR-M-04": {
+     "name": "Preparing for handovers and keeping work going",
+     "desc": "Key points: You organize the progress of work, where things are saved, exceptions and next steps, and keep it so that another person can take over and continue.\nExample: You hand over the status and next action for unfinished requests, accounting work, joining and leaving procedures and so on, together with the documents needed.",
+     "detail": "Organize the progress of your duties, where things are saved, exceptions and next actions, so that someone else can cover for you."
+    },
+    "OF-M-05": {
+     "name": "Catch changes in store expenses, and cut waste while keeping the quality needed",
+     "desc": "Key points: You check store expenses from usage, unit prices, sales volume and what was billed, and report and ask about unexplained increases instead of leaving them.\nExample: You cut waste together with the stores, and check the savings while protecting spending needed for quality, hygiene, safety and operations.",
+     "detail": "Regularly check variable costs and expenses for each store, and find out why they changed from usage, unit prices, sales volume, what was billed and so on. Do not leave unexplained increases or questions; report and ask about them quickly. Together with the stores, propose and carry out ways to cut waste and unnecessary costs, and check the effect. Secure the spending needed for quality, hygiene, safety and operations. Separate from comparing suppliers and purchase terms (OF-T-03) and from analyzing overall finances (AC-T-04)."
+    },
+    "OF-K-01／AC-K-01／HR-K-01": {
+     "name": "Explaining the basis and reasons for decisions",
+     "desc": "Key points: You explain the basis for how you processed something and the reason for your judgment so that the other person can check it in the documents.\nExample: For how something was arranged, accounting treatment, applying a company program and so on, you say specifically which documents you referred to and why you decided that way.",
+     "detail": "Explain the basis for how you processed something and the reason for your judgment so that the other person can check it."
+    },
+    "OF-K-02／AC-K-02／HR-K-02": {
+     "name": "Passing on specialist knowledge and procedures",
+     "desc": "Key points: You pass on the key points and cautions of your work, and confirm that the other person understands and does it.\nExample: You explain things such as updating ledgers, reconciling numbers and checking new-hire documents using real documents, and have the other person do it too.",
+     "detail": "Pass on the key points and cautions of your work to the other person, and confirm that they understand and do it."
+    },
+    "OF-K-03／AC-K-03／HR-K-03": {
+     "name": "Keep quality through specialist cross-checks and advice",
+     "desc": "Key points: You cross-check work and its basis within your duties, and prevent errors from reaching the people who receive it.\nExample: You say specifically what to correct and why, and also check the corrected version and that it is reflected in the next check.",
+     "detail": "Cross-check work and its basis within the scope entrusted to you, and prevent errors from getting out. When a correction is needed, say specifically where and why, and check again after it is corrected. Everyday checks and advice are also evaluated."
+    },
+    "OF-K-04／AC-K-04／HR-K-04": {
+     "name": "Sharing what you learned and case examples",
+     "desc": "Key points: You organize new knowledge, exceptional cases and cautions, share them with the people who need them, and check whether they were used at work.\nExample: You share what you learned from renewals, accounting work and running company programs, and check whether it helps in later work.",
+     "detail": "Organize new knowledge, exceptional cases and cautions, share them with the people who need them, and check that they are used."
+    },
+    "OF-K-05": {
+     "name": "Share out and request work properly, and trust people with it",
+     "desc": "Key points: Based on each person's duties, strengths and workload, you share out and request work with the purpose, deadline and finish standard made clear.\nExample: After entrusting work you give the support needed and check along the way, and if there is a problem you also review how you explained and entrusted it.",
+     "detail": "Based on teammates' duties, strengths and workload, share out and request work with the purpose, deadline and finish standard made clear. For people who report to you, also entrust a range of decisions according to their skill level and role, give the support needed and check along the way. If there is a problem, do not blame only the other person; look back at how you explained, entrusted and supported, and improve. Entrusting work is treated separately from teaching skills and procedures (OF-K-02)."
+    }
+   }
+  },
+  "PREP": {
+   "categories": {
+    "PHILO": {
+     "name": "Philosophy",
+     "short": "Philosophy"
+    },
+    "HYGIENE": {
+     "name": "Hygiene & safety",
+     "short": "Hygiene & safety"
+    },
+    "BASIC": {
+     "name": "Basics",
+     "short": "Basics"
+    }
+   },
+   "items": {
+    "PH1": {
+     "name": "Positive and calm attitude",
+     "desc": "Key points: Take on work positively, and do not ignore or intimidate people because of a bad mood.\nExample: Keep replying and cooperating even when busy, and when you are in trouble, calmly ask for advice."
+    },
+    "PH2": {
+     "name": "Cooperation and helping each other",
+     "desc": "Key points: Do the coordination, handovers and mutual help needed during your shift.\nExample: Share delays in prep, and do the handovers needed and help teammates with their work."
+    },
+    "PH3": {
+     "name": "Respect and gratitude",
+     "desc": "Key points: Respect others and thank them for their cooperation.\nExample: Tell a teammate who helped with your work specifically what helped."
+    },
+    "PH4": {
+     "name": "Learning, ownership and improvement",
+     "desc": "Key points: Learn from feedback. When a problem happens, do not stop at blaming people or the environment; look back at your own judgment, preparation and actions too, and put into practice what you can improve, such as skill, speed and efficiency.\nExample: When work runs late, look back at your own preparation and steps, and change how you plan it next time."
+    },
+    "PH5": {
+     "name": "Sincerity and responsibility",
+     "desc": "Key points: Do not hide mistakes or delays; ask for advice, and take the work you are given through to completion or handover.\nExample: Tell people about prep mistakes and delays without hiding them, and make sure the remaining work is handed over."
+    },
+    "H1": {
+     "name": "Ingredients and storage",
+     "desc": "Key points: Check freshness, temperature, dates and storage place, and ask before using any ingredient you are unsure about.\nExample: Check freshness, temperature and dates before use, and do not use ingredients you are unsure about; ask."
+    },
+    "H2": {
+     "name": "Cleanliness and preventing contamination",
+     "desc": "Key points: Wash your hands in the set way at the times needed, such as before starting work, after using the restroom and after handling raw ingredients. Prevent cross-contamination through cleaning and managing tools, and leave no dirt or trash.\nExample: After handling raw ingredients, wash your hands and switch tools as needed, and return the work area to a clean state."
+    },
+    "H3": {
+     "name": "Safe use of tools and equipment",
+     "desc": "Key points: Use tools safely and report faults. Check gas, water, equipment and so on when you finish work.\nExample: Report anything wrong with equipment, and check the state of gas, water and equipment at the end."
+    },
+    "B1": {
+     "name": "Being on time",
+     "desc": "Key points: Be prepared to begin work at your start time, and return from breaks on time. If you expect to be late, absent or delayed, let the store know as soon as you know.\nExample: Be prepared to begin work at your start time, and let the store know as soon as you know you will be late."
+    },
+    "B2": {
+     "name": "Keeping promises and deadlines",
+     "desc": "Key points: Keep to the tasks, deadlines and handovers you agreed to. If you will not make it, ask before the deadline, confirm the changed promise and carry it out.\nExample: Finish your prep by the deadline, and if you will not make it, ask for advice and hand it over before the deadline."
+    },
+    "B3": {
+     "name": "Neat and clean appearance",
+     "desc": "Key points: Wear a clean uniform and apron, tie your hair back so it does not touch your work or food, and use the hat or other headwear the store requires. Also check nails, jewelry and so on before work.\nExample: Before work, check your uniform, apron, nails and so on, tie your hair back and use the hat or other headwear the store requires."
+    },
+    "Q1": {
+     "name": "Portion and quantity",
+     "desc": "Key points: The specified ingredients, weight, count and portion are within the company's allowed range.\nExample: Weigh to the specified weight, and check ingredients, count and portion as you finish."
+    },
+    "Q2": {
+     "name": "Finish",
+     "desc": "Key points: Size, shape, taste and appearance match the sample and the finish standard.\nExample: Compare the size and shape of cuts, taste and appearance with the sample."
+    },
+    "Q3": {
+     "name": "Careful handling and finishing",
+     "desc": "Key points: There is no unnecessary crushing, breaking or damage, and everything is in order through to the container and storage.\nExample: Handle ingredients without crushing them, put them in the container with no breaking or damage, and keep things in order through to storage."
+    }
+   }
+  }
+ },
+ "ja": {
+  "scale": "f6886d7feb21",
+  "G:PHILO": "427251ef0004",
+  "G:BASIC": "6f9467db564c",
+  "G:SERVICE": "47c4d8687be4",
+  "G:KITCHEN": "2eacbbc3774c",
+  "G:MARKETING": "91779ae41865",
+  "G:MGMT": "9d92a76e0d85",
+  "G:NUMBERS": "01d346926f02",
+  "G:DEVELOP": "79e79e6c1282",
+  "G:01-01": "b3ac7cd30069",
+  "G:01-02": "50e3e4a3bff3",
+  "G:01-03": "baad02c454b0",
+  "G:01-04": "aaa4756e4301",
+  "G:01-05": "ef39937a77c7",
+  "G:01-06": "369aeb890fcd",
+  "G:01-07": "e7a7bff9786b",
+  "G:01-08": "ef5c28f119f6",
+  "G:01-09": "46635bad3cc0",
+  "G:01-10": "61ccd65a600d",
+  "G:01-11": "24ea1293b12f",
+  "G:01-12": "905a76137287",
+  "G:01-13": "8f56865b4604",
+  "G:01-14": "438640e742b8",
+  "G:01-15": "52e09d01f0cf",
+  "G:01-16": "84156c2b9ef2",
+  "G:02-01": "1b6ccc4fe3a0",
+  "G:02-02": "fb0e73f7f727",
+  "G:02-03": "a786957dbb87",
+  "G:02-04": "bd53089fd6f1",
+  "G:02-05": "811aefae3375",
+  "G:02-07": "edc1d615b59e",
+  "G:02-08": "ed9dbd5394ef",
+  "G:02-09": "557c13509aae",
+  "G:02-10": "ccfc48e15845",
+  "G:02-11": "5b30080cca80",
+  "G:02-12": "80629317c2d1",
+  "G:02-13": "c91d912874fb",
+  "G:02-14": "1b52c2ca77a6",
+  "G:03-01": "89093f33a15e",
+  "G:03-02": "e4d584b3f4ed",
+  "G:03-03": "60c24a272279",
+  "G:03-04": "4fdaa88d70f2",
+  "G:03-05": "8d95c835c24e",
+  "G:03-06": "11109d43399a",
+  "G:03-07": "67e5754dc5cd",
+  "G:03-08": "41bd3f88d85a",
+  "G:03-09": "8969b3b468b5",
+  "G:03-10": "777214f7c079",
+  "G:03-11": "df858798c745",
+  "G:03-12": "b5947f0ae05a",
+  "G:04-01": "5e7d3654a564",
+  "G:04-02": "8096f9703f63",
+  "G:04-03": "f8d887621f27",
+  "G:04-04": "f83d5e37e7b4",
+  "G:04-05": "9f36014a1390",
+  "G:04-06": "cfaab14a0c40",
+  "G:04-07": "8c6292a0427b",
+  "G:04-08": "bf31d29cfb40",
+  "G:04-09": "39b6bd8c09ff",
+  "G:04-10": "d78c9340b293",
+  "G:04-11": "860976bd0dc8",
+  "G:04-12": "ee91034f57be",
+  "G:04-13": "1e7419d8598b",
+  "G:04-14": "73b46cbefabf",
+  "G:04-15": "c4cab1e3a2ae",
+  "G:04-16": "2a6b78fb1063",
+  "G:04-17": "e510979aed76",
+  "G:04-18": "b1624ee85d85",
+  "G:04-19": "2d6c748210ce",
+  "G:04-20": "e780cdc2fecf",
+  "G:05-01": "3327f0d5e4f8",
+  "G:05-02": "5d8df54683c2",
+  "G:05-03": "9f598b7e55f0",
+  "G:05-04": "63c45813d152",
+  "G:05-05": "80e7cdecba14",
+  "G:05-06": "866cab3df83f",
+  "G:05-08": "2155c5d7c8e7",
+  "G:05-09": "2c55b078c5cc",
+  "G:05-10": "ab4e2179a3e3",
+  "G:05-11": "234282a69804",
+  "G:05-12": "4e744c800dab",
+  "G:05-13": "b48877add729",
+  "G:05-14": "de11c91a1e04",
+  "G:06-01": "b61ce544aeda",
+  "G:06-02": "1e4508ba5bb8",
+  "G:06-03": "59178c469590",
+  "G:06-04": "232cc895d727",
+  "G:06-05": "2ded49a659e1",
+  "G:06-06": "acb56f726700",
+  "G:06-07": "0ff58b7fc9ad",
+  "G:06-08": "b78aeec83e8e",
+  "G:06-09": "491bc12545b2",
+  "G:06-10": "ea32e5c82600",
+  "G:06-11": "ea63ba89bdf6",
+  "G:06-12": "dc53d09fcfe7",
+  "G:06-13": "127421453e28",
+  "G:06-14": "30f34ef91794",
+  "G:06-15": "ace9a51aeecb",
+  "G:07-01": "13e3f924f0f4",
+  "G:07-02": "0fbcc0f4d668",
+  "G:07-03": "68e05d2fc533",
+  "G:07-04": "88529e7fa734",
+  "G:07-05": "02885afc98b4",
+  "G:07-06": "fd4ebe051103",
+  "G:07-07": "1a138b33ce78",
+  "G:07-08": "19519df8565b",
+  "G:07-09": "bfe82e7fe5c2",
+  "G:07-10": "623e9bbf7235",
+  "G:07-11": "bb60553b2381",
+  "G:07-12": "6a7d603f984e",
+  "G:08-01": "3fb18ab7f987",
+  "G:08-02": "1119b7d15799",
+  "G:08-03": "820f2821cf03",
+  "G:08-04": "aae123b60aff",
+  "G:08-05": "ae295f0502ac",
+  "G:08-06": "92afdc0cc954",
+  "G:08-07": "4ff1f7cf99d2",
+  "G:08-08": "cebc394c7f8c",
+  "G:08-09": "bcaa7a87e750",
+  "G:08-10": "bdf87622620e",
+  "G:08-11": "c6f07e63857b",
+  "G:06-16": "76b2cc5f1f42",
+  "G:06-17": "da5245ba9807",
+  "G:06-18": "5fe7017abe01",
+  "G:06-19": "9528cf5113f5",
+  "G:06-20": "e8c3a9c9b62e",
+  "G:06-21": "1cb2b1906562",
+  "G:07-13": "0f753def9c78",
+  "G:07-14": "8e8656202733",
+  "G:07-15": "daeef3376a44",
+  "G:08-12": "ae2e7f8ea78f",
+  "S_CHEF:PHILO": "41b0f1bb0c8e",
+  "S_CHEF:TECH": "43fc3eba87a0",
+  "S_CHEF:HYGIENE": "843b07b4d4ba",
+  "S_CHEF:QUALITY": "05001f865e49",
+  "S_CHEF:PRODUCT": "176bcc9c20f8",
+  "S_CHEF:COST_DESIGN": "f06e7643f544",
+  "S_CHEF:COST_IMPROVE": "b2d357b36248",
+  "S_CHEF:EFFICIENCY": "3259d8cc6623",
+  "S_CHEF:TEACH": "b7ab926589af",
+  "S_CHEF:01-01": "39aa64742fe8",
+  "S_CHEF:01-02": "3671049d9f48",
+  "S_CHEF:01-03": "dc72edf1513c",
+  "S_CHEF:01-16": "84156c2b9ef2",
+  "S_CHEF:01-04": "5232228cd12b",
+  "S_CHEF:01-05": "be6b02ca61ab",
+  "S_CHEF:01-06": "c1ef54898061",
+  "S_CHEF:01-07": "83afaac23fc2",
+  "S_CHEF:01-08": "06ceeca53389",
+  "S_CHEF:01-09": "002641c87d12",
+  "S_CHEF:01-10": "d80af55fcaa6",
+  "S_CHEF:01-11": "231401c22e92",
+  "S_CHEF:01-12": "1b6aeca0a2e5",
+  "S_CHEF:01-13": "c5d3d5b2fef1",
+  "S_CHEF:01-14": "a8a728c8eb3a",
+  "S_CHEF:01-15": "a1a61b1c14e1",
+  "S_CHEF:CF-01": "ace1a697816f",
+  "S_CHEF:CF-02": "44605a638fbf",
+  "S_CHEF:CF-03": "43471f1d2b6a",
+  "S_CHEF:CF-04": "985d840ae784",
+  "S_CHEF:CF-05": "69d1113c88f3",
+  "S_CHEF:CF-06": "f56b8f488c5f",
+  "S_CHEF:CF-07": "c893a3ce2367",
+  "S_CHEF:CF-08": "db754b2cc615",
+  "S_CHEF:CF-09": "b5dc43221660",
+  "S_CHEF:CF-10": "c9fdc0cac3c2",
+  "S_CHEF:CF-11": "785333f4b435",
+  "S_CHEF:CF-12": "3aa0b03cd2d3",
+  "S_CHEF:CF-13": "4dce60741af1",
+  "S_CHEF:CF-14": "eb1f615cfcf8",
+  "S_CHEF:CF-15": "5f10ae4428d5",
+  "S_CHEF:CF-16": "05a9f26addf9",
+  "S_CHEF:CF-17": "a5a8bd4a6dcd",
+  "S_CHEF:CF-18": "862ba0437408",
+  "S_CHEF:CF-19": "0d8626973343",
+  "S_CHEF:CF-20": "e92f0040f177",
+  "S_CHEF:CF-21": "36338aa38e5d",
+  "S_CHEF:CF-22": "a6bce7893343",
+  "S_CHEF:CF-23": "bcb649594f5c",
+  "S_CHEF:CF-24": "5bf1a8b7a366",
+  "S_CHEF:CF-25": "e97bd8bdcfb9",
+  "S_CHEF:CF-26": "2afbc28b7143",
+  "S_CHEF:CF-27": "8f35facb891e",
+  "S_CHEF:CF-28": "7349bfe7e8d3",
+  "S_CHEF:CF-29": "1579fd65ddfe",
+  "S_CHEF:CF-30": "6ba3ef62b284",
+  "S_CHEF:CF-31": "240f2602100b",
+  "S_CHEF:CF-32": "5b6b722b0d4b",
+  "S_CHEF:CF-33": "3357e4bf5f56",
+  "S_CHEF:CF-34": "fc4483fb705b",
+  "S_CHEF:CF-35": "adc6208141c7",
+  "S_CHEF:CF-36": "dff0b03d5e59",
+  "S_OFFICE:PHILO": "41b0f1bb0c8e",
+  "S_OFFICE:TECH": "43fc3eba87a0",
+  "S_OFFICE:QUALITY": "05001f865e49",
+  "S_OFFICE:EFFICIENCY": "3259d8cc6623",
+  "S_OFFICE:TEACH": "b7ab926589af",
+  "S_OFFICE:01-01": "39aa64742fe8",
+  "S_OFFICE:01-02": "3671049d9f48",
+  "S_OFFICE:01-03": "d99031557490",
+  "S_OFFICE:01-16": "84156c2b9ef2",
+  "S_OFFICE:01-05": "383f80808dfe",
+  "S_OFFICE:01-06": "bbdda1b67175",
+  "S_OFFICE:01-07": "83afaac23fc2",
+  "S_OFFICE:01-08": "06ceeca53389",
+  "S_OFFICE:01-09": "002641c87d12",
+  "S_OFFICE:01-10": "d80af55fcaa6",
+  "S_OFFICE:01-11": "231401c22e92",
+  "S_OFFICE:01-12": "1b6aeca0a2e5",
+  "S_OFFICE:01-13": "c5d3d5b2fef1",
+  "S_OFFICE:01-14": "a8a728c8eb3a",
+  "S_OFFICE:01-15": "a1a61b1c14e1",
+  "S_OFFICE:OF-T-01": "c5bb6df2d1c9",
+  "S_OFFICE:OF-T-02": "954085d505bb",
+  "S_OFFICE:OF-T-03": "ab38e45930a9",
+  "S_OFFICE:OF-T-04": "0cd5c675b958",
+  "S_OFFICE:OF-Q-01／HR-Q-01": "308815514f5c",
+  "S_OFFICE:OF-Q-02／HR-Q-02": "20b32e3ebb2c",
+  "S_OFFICE:OF-Q-03／HR-Q-03": "278a75ae2f63",
+  "S_OFFICE:OF-Q-04": "bf606335ac1a",
+  "S_OFFICE:AC-T-01": "b523a382532d",
+  "S_OFFICE:AC-T-02": "dbceb63ae53e",
+  "S_OFFICE:AC-T-03": "f9821882e28a",
+  "S_OFFICE:AC-T-04": "a4357320123a",
+  "S_OFFICE:AC-Q-01": "fb984f5df5af",
+  "S_OFFICE:AC-Q-02": "71a65932aa9d",
+  "S_OFFICE:AC-Q-03": "3a2e76469a32",
+  "S_OFFICE:AC-Q-04": "ab8c1cec611e",
+  "S_OFFICE:HR-T-01": "d4214d69524f",
+  "S_OFFICE:HR-T-02": "fe9bad253463",
+  "S_OFFICE:HR-T-03": "1b47782d1770",
+  "S_OFFICE:HR-T-04": "d4b27b2bdf1b",
+  "S_OFFICE:HR-Q-04": "88e8320fd321",
+  "S_OFFICE:OF-M-01／AC-M-01／HR-M-01": "a252c5df97b8",
+  "S_OFFICE:OF-M-02／AC-M-02／HR-M-02": "eb5c8de57984",
+  "S_OFFICE:OF-M-03／AC-M-03／HR-M-03": "40f01b46cd18",
+  "S_OFFICE:OF-M-04／AC-M-04／HR-M-04": "fd3627f3286f",
+  "S_OFFICE:OF-M-05": "2495c70a9af7",
+  "S_OFFICE:OF-K-01／AC-K-01／HR-K-01": "8a60c1320d08",
+  "S_OFFICE:OF-K-02／AC-K-02／HR-K-02": "b1f778cd5980",
+  "S_OFFICE:OF-K-03／AC-K-03／HR-K-03": "eac18b1cf1a0",
+  "S_OFFICE:OF-K-04／AC-K-04／HR-K-04": "54adb3637bf0",
+  "S_OFFICE:OF-K-05": "5de7b918f597",
+  "PREP:PHILO": "41b0f1bb0c8e",
+  "PREP:HYGIENE": "c495da69094a",
+  "PREP:BASIC": "aa29fe2c554e",
+  "PREP:PH1": "48d58913b565",
+  "PREP:PH2": "8524453a74da",
+  "PREP:PH3": "13870a61ba2a",
+  "PREP:PH4": "5f28c094e940",
+  "PREP:PH5": "07d5dd0ff87b",
+  "PREP:H1": "c688d423e5e3",
+  "PREP:H2": "25cbb9bef272",
+  "PREP:H3": "6e4558a4511c",
+  "PREP:B1": "57556b81fd62",
+  "PREP:B2": "e6e7c591ebc1",
+  "PREP:B3": "c778d00707a3",
+  "PREP:Q1": "62f972842277",
+  "PREP:Q2": "94e83d7b3569",
+  "PREP:Q3": "3edd05936eba"
+ }
+}
